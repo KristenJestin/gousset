@@ -230,8 +230,9 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   and width** runs on the release pull request (`dev → main`, which the release requires), each
   night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
   commit ends with the trailer line `E2E-Matrix: full`. Use it only to reproduce a failure seen in
-  another browser or width, or when the change touches motion or a layout below 1024 px; any other
-  pull request merges on its Chromium run. A failure seen only in a full run is fixed at once.
+  another browser or width, when the change touches motion or a layout below 1024 px, or to run the
+  Redact comparison again (`docs/architecture.md`, "Redact"); any other pull request merges on its
+  Chromium run. A failure seen only in a full run is fixed at once.
 - **Required checks** on `dev`: `verify`, `ui`, `e2e`, `react-doctor` and `privacy`. `main` is
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and
