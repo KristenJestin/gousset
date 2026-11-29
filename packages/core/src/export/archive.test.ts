@@ -722,6 +722,13 @@ describe("a file imported", () => {
     expect(safeFileName("console.csv")).toBe("console.csv");
   });
 
+  test("a long name is cut before its extension, which it keeps", () => {
+    expect(safeFileName(`${"a".repeat(200)}.pdf`)).toBe(`${"a".repeat(116)}.pdf`);
+    expect(safeFileName("b".repeat(130))).toBe("b".repeat(120));
+    // A dot far in is no extension: the name is cut as a whole.
+    expect(safeFileName(`v1.${"c".repeat(200)}`)).toBe(`v1.${"c".repeat(117)}`);
+  });
+
   test("two files of the same name stay apart, each in its import's folder", () => {
     const content = strToU8("same name");
 

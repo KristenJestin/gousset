@@ -134,4 +134,19 @@ describe("the names inside a subject's zip", () => {
       "2026-10-15 .._.._toll",
     ]);
   });
+
+  test("a long name keeps its extension, its second too", () => {
+    const long = `${"hotel invoice ".repeat(9)}Lyon.pdf`;
+
+    const paths = zipPaths([
+      { bookedOn: "2026-10-14", fileName: long },
+      { bookedOn: "2026-10-14", fileName: long },
+    ]);
+
+    expect(paths.map((path) => [path.length, path.endsWith(".pdf")])).toEqual([
+      [120, true],
+      [124, true],
+    ]);
+    expect(paths[1]?.endsWith(" (2).pdf")).toBe(true);
+  });
 });

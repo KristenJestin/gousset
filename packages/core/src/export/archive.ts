@@ -130,15 +130,23 @@ export function csvOf(table: ExportTable, rows: ReadonlyArray<ExportRow>): strin
 /** Names Windows keeps for its devices, whatever their extension (`NUL.txt`). */
 const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
+const MAX_FILE_NAME = 120;
+
+/** What a system opens a file by: a short run of letters and digits after its last dot. */
+const EXTENSION = /\.[\p{L}\p{N}]{1,10}$/u;
+
 /**
  * A name a file can have in any archive and on any system: no folder, no character a system
  * refuses, no leading dot (so never `.` nor `..`), no trailing dot or space, which Windows drops,
- * and no device name of Windows. The import's folder keeps two files of the same name apart.
+ * and no device name of Windows. A long name is cut before its extension, which it keeps. The
+ * import's folder keeps two files of the same name apart.
  */
 export function safeFileName(name: string): string {
-  const safe = name
-    .replaceAll(/[\p{Cc}/\\:*?"<>|]/gu, "_")
-    .slice(0, 120)
+  const cleaned = name.replaceAll(/[\p{Cc}/\\:*?"<>|]/gu, "_");
+  const extension = cleaned.length > MAX_FILE_NAME ? (EXTENSION.exec(cleaned)?.[0] ?? "") : "";
+  const stem = cleaned.slice(0, cleaned.length - extension.length);
+
+  const safe = `${stem.slice(0, MAX_FILE_NAME - extension.length)}${extension}`
     .trim()
     .replace(/^\.+/, "_")
     .replace(/[. ]+$/, "");
