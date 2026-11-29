@@ -2,8 +2,8 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "2afa0950-3641-45a8-bb4f-00c74c072a88",
-  "prevIds": ["3007a1ba-04b8-486e-a9e4-acf5ff5f18a2"],
+  "id": "2f64fb28-0b81-4342-8c47-a64b209d1ae5",
+  "prevIds": ["4c5018b0-6683-4418-b534-51fa64c91afe"],
   "footprints": [
     {
       "statementType": "create_enum",
