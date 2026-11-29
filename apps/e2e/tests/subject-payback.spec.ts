@@ -240,6 +240,7 @@ test("an expense report pays a work trip back: no income, and the trip says what
     from: "Example Corp",
     to: "Everyday account",
     note: "Lyon trip",
+    lineId: report.lineId,
     amount: eur(10_000),
     subject: { id: trip, name: "Lyon trip" },
   });
