@@ -386,8 +386,8 @@ test("the fund dialog fades and grows in 200 ms, and appears at once under reduc
   user,
 }) => {
   const { owner, cookies } = await ownUser(app, user, "lou.works-council-motion");
+  const made = await worksCouncil(owner);
 
-  await worksCouncil(owner);
   await page.context().addCookies([...cookies]);
   await fixDay(page, TODAY);
   await fullMotion(page);
@@ -411,6 +411,9 @@ test("the fund dialog fades and grows in 200 ms, and appears at once under reduc
   await expect(dialog).toHaveCSS("transition-duration", "0s");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
+
+  // Cancelled twice: the expense is funded by nothing.
+  expect((await expenseOf(owner, made.sportsClub)).fundings).toEqual([]);
 });
 
 test("the month's spending does not count the refund as income", async ({ app, user }) => {

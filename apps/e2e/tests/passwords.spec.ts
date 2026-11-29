@@ -51,16 +51,15 @@ type Refused = {
 };
 
 /**
- * A refused password: its message under the field at fault and linked to it, there at once
- * (nothing fades or slides in), the passwords emptied, every other field as typed, no reload. Its
- * tests run in full motion (`fullMotion`), where "at once" is not a given.
+ * A refused password: its message under the field at fault and linked to it, the passwords
+ * emptied, every other field as typed, no reload. That it is there at once, nothing fading or
+ * sliding in, is the motion test's below, in full motion.
  */
 async function expectRefused(page: Page, { field, message, kept, emptied }: Refused) {
   const error = shown(page, message);
   const input = page.getByLabel(field, { exact: true });
 
   await expect(error).toBeVisible();
-  await expect(error).toHaveCSS("transition-duration", "0s");
   await expect(input).toHaveAttribute("aria-invalid", "true");
   await expect(input).toHaveAccessibleDescription(within(message));
 
@@ -87,7 +86,6 @@ test("a password too short and one too long on setup each show their own message
   );
 
   try {
-    await fullMotion(page);
     await visit(page, `${fresh.baseURL}/setup`);
     await markPage(page);
 
@@ -142,7 +140,6 @@ test("a temporary password too short says so on the users page, and keeps the na
   userPage,
   app,
 }) => {
-  await fullMotion(userPage);
   await visit(userPage, "/settings/users");
   await markPage(userPage);
 
@@ -185,7 +182,6 @@ test("a new password too long says so when changing the password, a current one 
 
   await createUser(app.baseURL, user, person);
 
-  await fullMotion(page);
   await visit(page, "/sign-in");
   await page.getByLabel("E-mail").fill(person.email);
   await page.getByLabel("Password", { exact: true }).fill(person.password);
@@ -234,8 +230,6 @@ test("the password is changed from the settings, in a dialog that keeps a refusa
   const chosen = "piper-own-new-password";
 
   await page.context().addCookies([...piper.cookies]);
-  // Its dialog's motion first, then the rest under reduced motion.
-  await fullMotion(page);
   await visit(page, "/settings/account");
   await expect(
     page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Account" }),
@@ -247,16 +241,9 @@ test("the password is changed from the settings, in a dialog that keeps a refusa
   const newPassword = dialog.getByLabel("New password", { exact: true });
   const submit = dialog.getByRole("button", { name: "Change the password" });
 
-  const transition = () => dialog.evaluate((node) => getComputedStyle(node).transitionDuration);
-
-  // It grows in 200 ms (the dialog's motion; on a phone it rises in 300 ms), at once under
-  // reduced motion. Cancel closes it,
-  // nothing changed, and focus is back on the button that opened it.
+  // Cancel closes it, nothing changed, and focus is back on the button that opened it.
   await trigger.click();
   await expect(dialog).toBeVisible();
-  expect(await transition()).toContain(onPhone(page) ? "0.3s" : "0.2s");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await transition()).not.toMatch(/[1-9]/);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -302,6 +289,52 @@ test("the password is changed from the settings, in a dialog that keeps a refusa
   await page.goto("/change-password");
   await expect(page).toHaveURL(/\/settings\/account$/);
   await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
+});
+
+test("the password dialog grows in 200 ms, and at once under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const sage = await addUser(app.baseURL, user, personOfItsOwn("sage"));
+
+  await page.context().addCookies([...sage.cookies]);
+  await fullMotion(page);
+  await visit(page, "/settings/account");
+
+  const dialog = page.getByRole("dialog", { name: "Change your password" });
+  const transition = () => dialog.evaluate((node) => getComputedStyle(node).transitionDuration);
+
+  // The dialog's motion; on a phone it rises in 300 ms.
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(dialog).toBeVisible();
+  expect(await transition()).toContain(onPhone(page) ? "0.3s" : "0.2s");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await transition()).not.toMatch(/[1-9]/);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("a refused password's message is there at once, with nothing fading in, motion on", async ({
+  userPage,
+  app,
+}) => {
+  await fullMotion(userPage);
+  await visit(userPage, "/settings/users");
+  await userPage.getByRole("button", { name: "Create a user" }).click();
+
+  const dialog = userPage.getByRole("dialog", { name: "Create a user" });
+
+  await userPage.getByLabel("Name", { exact: true }).fill("Rowan Example");
+  await userPage.getByLabel("E-mail", { exact: true }).fill("rowan@example.com");
+  await dialog.getByLabel("Temporary password", { exact: true }).fill("rowan");
+  await dialog.getByRole("button", { name: "Create the user" }).click();
+
+  const error = shown(userPage, TOO_SHORT);
+
+  await expect(error).toBeVisible();
+  await expect(error).toHaveCSS("transition-duration", "0s");
+  expect(await hasUser(app.database, "rowan@example.com")).toBe(false);
 });
 
 test("a form sends nothing before the page is ready, so no password lands in an address", async ({

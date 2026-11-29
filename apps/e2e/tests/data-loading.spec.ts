@@ -148,8 +148,6 @@ test("the first visit shows no skeleton", async ({ page }) => {
 test("with latency on, each block shows its own skeleton and the page's layout does not shift when data arrives", async ({
   page,
 }) => {
-  // Its skeleton's fade is part of the scenario.
-  await fullMotion(page);
   await signedInAs(page, lucien);
 
   const counts = await watchLoading(page);
@@ -161,12 +159,6 @@ test("with latency on, each block shows its own skeleton and the page's layout d
   // The list waits in its own block, as a skeleton; the filters are there at once.
   await expect(listBlock(page).getByRole("status", { name: "Loading" })).toBeVisible();
   await expect(searchBox(page)).toBeVisible();
-
-  // Shown only after about 150 ms, then faded in.
-  const skeleton = page.locator(SKELETON).first();
-
-  await expect(skeleton).toHaveCSS("animation-delay", "0.15s");
-  await expect(skeleton).toHaveCSS("animation-duration", "0.2s");
 
   const parts = [listBlock(page), count(page), searchBox(page)];
   const whileLoading = await Promise.all(parts.map((part) => part.boundingBox()));
@@ -187,6 +179,21 @@ test("with latency on, each block shows its own skeleton and the page's layout d
   expect(after.skeletons).toBeGreaterThan(0);
   // Chromium measures it; Firefox has no layout-shift entries (`null` before and after).
   expect(after.layoutShift).toBe(before.layoutShift);
+  await animationsDone(page);
+});
+
+test("a skeleton shows only after about 150 ms, then fades in", async ({ page }) => {
+  await fullMotion(page);
+  await signedInAs(page, lucien);
+  await openAccountsPage(page);
+  await slowServerFunctions(page, LATENCY_MS);
+  await toOperations(page);
+
+  const skeleton = page.locator(SKELETON).first();
+
+  await expect(skeleton).toHaveCSS("animation-delay", "0.15s");
+  await expect(skeleton).toHaveCSS("animation-duration", "0.2s");
+  await expect(page.locator(SKELETON)).toHaveCount(0, { timeout: 10_000 });
   await animationsDone(page);
 });
 

@@ -5,15 +5,7 @@ import type { Statement, StatementLine } from "@gousset/fixture";
 import { addUser } from "../src/auth";
 import { detailAtRest, detailSight, lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import {
-  animationsDone,
-  expect,
-  expectAccessible,
-  fixDay,
-  fullMotion,
-  test,
-  visit,
-} from "../src/test";
+import { animationsDone, expect, expectAccessible, fixDay, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #27 on the operations page: a cancellation proposed as a refund and confirmed, the expense
@@ -256,46 +248,54 @@ test("the operations page proposes a cancellation as a refund, links it once con
   await openSheet.getByRole("button", { name: "Cancel" }).click();
   await expect(openSheet).toHaveCount(0);
 
-  // The card's line separated again, its detail stays in sight (#158): once its motion has
-  // settled, nothing left under way on its content, which is fully opaque. A fade that never ends
-  // was seen there, its content held at opacity 0: in full motion, the page opened again.
-  await fullMotion(page);
-
+  // The card's line separated again, its detail stays in sight (#158); in full motion, the test
+  // below.
   const onCard = await linkThenSeparate(page);
 
   await expect.poll(async () => (await detailSight(onCard)).moving).toBe(0);
   expect(await detailSight(onCard)).toEqual({ opacity: 1, moving: 0 });
 });
 
-test("a line separated from its expense keeps its detail visible, nothing moving under reduced motion", async ({
-  page,
-  app,
-  user,
-}, testInfo) => {
-  test.setTimeout(60_000);
+for (const reduced of [false, true]) {
+  const how = reduced
+    ? "nothing moving under reduced motion"
+    : "once its motion has settled, nothing under way and fully opaque";
 
-  const person = await addUser(app.baseURL, user, {
-    name: "Sam Example",
-    email: `sam.separate.worker${app.slot}.${testInfo.repeatEachIndex}.${crypto.randomUUID().slice(0, 8)}@example.com`,
-    password: `e2e-sam-password-${app.slot}`,
+  // #158: a fade that never ends was seen there, the detail's content held at opacity 0.
+  test(`a line separated from its expense keeps its detail visible, ${how}`, async ({
+    page,
+    app,
+    user,
+  }, testInfo) => {
+    test.setTimeout(60_000);
+
+    const person = await addUser(app.baseURL, user, {
+      name: "Sam Example",
+      email: `sam.separate.worker${app.slot}.${testInfo.repeatEachIndex}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+      password: `e2e-sam-password-${app.slot}`,
+    });
+
+    const owner = await data.ownerOf(person.email);
+
+    await importInto(owner, "Everyday account", [
+      { bookedOn: "2026-10-12", amountMinor: -2500, label: HARBOR_HOME },
+    ]);
+
+    await importInto(owner, "Travel card", [
+      { bookedOn: "2026-10-12", amountMinor: -5000, label: HARBOR_HOME },
+    ]);
+
+    await page.context().addCookies([...person.cookies]);
+    await fixDay(page, TODAY);
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+
+    const onCard = await linkThenSeparate(page);
+
+    if (!reduced) {
+      await expect.poll(async () => (await detailSight(onCard)).moving).toBe(0);
+    }
+
+    // Under reduced motion, read at once: the detail is already whole, nothing under way on it.
+    expect(await detailSight(onCard)).toEqual({ opacity: 1, moving: 0 });
   });
-
-  const owner = await data.ownerOf(person.email);
-
-  await importInto(owner, "Everyday account", [
-    { bookedOn: "2026-10-12", amountMinor: -2500, label: HARBOR_HOME },
-  ]);
-
-  await importInto(owner, "Travel card", [
-    { bookedOn: "2026-10-12", amountMinor: -5000, label: HARBOR_HOME },
-  ]);
-
-  await page.context().addCookies([...person.cookies]);
-  await fixDay(page, TODAY);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-
-  // Nothing moves: read at once, the detail is already whole, with nothing under way on it.
-  const onCard = await linkThenSeparate(page);
-
-  expect(await detailSight(onCard)).toEqual({ opacity: 1, moving: 0 });
-});
+}
