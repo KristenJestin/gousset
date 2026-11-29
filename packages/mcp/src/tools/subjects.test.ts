@@ -23,7 +23,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Caller, Runner } from "../tool";
-import { listText, showText, waitingText } from "./subjects";
+import { listText, receiptsText, showText, waitingText } from "./subjects";
 
 // The subjects tool through the official client: its place, title, annotations and description,
 // the refusals that come before any subject is read, and the words it answers with. What it does
@@ -505,5 +505,45 @@ describe("a subject's page in words", () => {
 
     expect(text).not.toContain("Proposals");
     expect(text).not.toContain("Dates:");
+  });
+});
+
+describe("a subject's receipts in words", () => {
+  const ORIGIN = "https://gousset.example.com";
+
+  const receipts = Array.from({ length: 45 }, (_, index) => ({
+    id: `r-${index + 1}`,
+    lineId: `l-${index + 1}`,
+    fileName: `scan-${index + 1}.jpg`,
+    mediaType: "image/jpeg" as const,
+    size: 2500,
+    createdAt: "2026-07-20T10:00:00.000Z",
+    bookedOn: "2026-07-09",
+    label: "FUELSTOP",
+  }));
+
+  test("a page at a time, the next call written in the result", () => {
+    const text = showText(detail, "Alps 2026", receipts, ORIGIN);
+
+    expect(text).toContain("Its receipts (45),");
+    expect(text).toContain(
+      `\n- scan-30.jpg, JPEG, 2.5 KB, of the line of 2026-07-09 "FUELSTOP" (line: l-30): ${ORIGIN}/api/receipts/r-30`,
+    );
+    expect(text).not.toContain("scan-31.jpg");
+    expect(text).toContain(
+      'More receipts remain. Read them with: subjects {"action":"show","subject":"Alps 2026","after":"r-30"}',
+    );
+  });
+
+  test("the page after one, and none more past the last", () => {
+    const text = receiptsText(receipts, 30, { id: detail.id, path: "Alps 2026" }, ORIGIN).join(
+      "\n",
+    );
+
+    expect(text).toContain("Its receipts 31 to 45 of 45,");
+    expect(text).toContain("\n- scan-31.jpg,");
+    expect(text).toContain("\n- scan-45.jpg,");
+    expect(text).not.toContain("scan-30.jpg");
+    expect(text).not.toContain("More receipts remain");
   });
 });

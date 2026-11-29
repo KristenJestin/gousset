@@ -564,10 +564,17 @@ test("a subject's receipts are listed by subjects show through a real MCP client
   user,
   mcpClientId,
 }) => {
-  const { answer, subjects, handleOf } = await paybackUser(page, app, user, mcpClientId, "romane", [
-    [`${LAST_MONTH}-03`, -13_185, "CB GRAND HOTEL LYON"],
-    [`${LAST_MONTH}-20`, 13_185, "VIR EXAMPLE CORP NOTE DE FRAIS"],
-  ]);
+  const { answer, refusal, subjects, handleOf } = await paybackUser(
+    page,
+    app,
+    user,
+    mcpClientId,
+    "romane",
+    [
+      [`${LAST_MONTH}-03`, -13_185, "CB GRAND HOTEL LYON"],
+      [`${LAST_MONTH}-20`, 13_185, "VIR EXAMPLE CORP NOTE DE FRAIS"],
+    ],
+  );
 
   await subjects({ action: "create", name: "Lyon trip", payback_from: "Example Corp" });
   await subjects({ action: "create", name: "Flat" });
@@ -605,6 +612,18 @@ test("a subject's receipts are listed by subjects show through a real MCP client
     ),
   );
   expect(shown).not.toContain("%PDF");
+
+  // Read on after one, as a next call does; a handle no result gave is refused.
+  const [, first = ""] = /\/api\/receipts\/([\da-f-]{36})/.exec(shown) ?? [];
+
+  const after = await subjects({ action: "show", subject: "Lyon trip", after: first });
+
+  expect(after).toMatch(/^Its receipts 2 to 2 of 2,/);
+  expect(after).toContain("\n- expense-report.pdf, PDF,");
+  expect(after).not.toContain("hotel-invoice.pdf");
+  expect(
+    await refusal("subjects", { action: "show", subject: "Lyon trip", after: "made-up" }),
+  ).toContain("after is a handle only a previous show's next call gives");
 
   // A subject of none says nothing of them.
   expect(
