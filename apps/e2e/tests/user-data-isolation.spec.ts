@@ -2,6 +2,7 @@ import {
   account,
   entry,
   entrySubject,
+  lineAttachment,
   merchant,
   merchantAlias,
   merchantLogo,
@@ -451,6 +452,20 @@ test("a user never attaches a row to another user's row", async () => {
       transaction
         .insert(subjectPayback)
         .values({ userId: alex, subjectId: own.subject, lineId: theirLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+
+  // A receipt of one's own on the other user's line (#217).
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(lineAttachment).values({
+        userId: alex,
+        lineId: theirLine?.id ?? "",
+        fileName: "not-theirs.pdf",
+        mediaType: "application/pdf",
+        size: 10,
+        storedName: crypto.randomUUID(),
+      }),
     ),
   ).toBe("23503");
 
