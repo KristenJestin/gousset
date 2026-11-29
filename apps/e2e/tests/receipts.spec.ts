@@ -478,6 +478,31 @@ async function weighs(database: string, owner: string, receiptId: string, bytes:
 
 const FIVE_GIGABYTES = 5_000_000_000;
 
+test("a subject's zip that would pass what a zip holds is refused, saying what to do", async ({
+  app,
+  user,
+}) => {
+  const zoe = await personWithData(app, user, "zoe");
+
+  try {
+    const { van, line } = await vanAndLines(app.database, zoe.owner);
+    const receipt = await attached(zoe.http, line, "scan.jpg", madeUpFile(JPEG, 20_000, 14));
+
+    await weighs(app.database, zoe.owner, receipt.id, FIVE_GIGABYTES);
+
+    const answer = await zoe.http.get(`/api/subjects/${van}/receipts`);
+
+    expect(answer.status()).toBe(413);
+    expect(answer.headers()["content-type"]).toContain("text/plain");
+    expect(answer.headers()["content-disposition"]).toBeUndefined();
+    expect(await answer.text()).toBe(
+      "This zip is not made: the subject's receipts would pass 4 GB or 65,534 files, more than a zip holds. Download them one by one from the list, or from each line's detail.",
+    );
+  } finally {
+    await zoe.http.dispose();
+  }
+});
+
 test("an export whose receipts' files would pass what a zip holds leaves them out, its rows exported", async ({
   app,
   user,
