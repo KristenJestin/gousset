@@ -233,17 +233,28 @@ if [ -n "$first_import" ]; then
   prefixed=$(sql "select count(*) from merchant where user_id = '$camille'
     and name in ('Ann Carte Cafe Exemple', 'F Cotisation')")
   say "$from made $prefixed merchant(s) of an operation prefix."
-  # A release before #193 made a merchant per town of a shop's card labels: the update merges those
-  # Camille never touched, once, at boot, below. Pizza Nova, Freshmart and Bookmill, each paid in
-  # Riverton and in Lakeside, show the towns. Camille split Bookmill's by town herself (after
-  # merging them): the boot leaves it so. Cafe Bora Bora ends with a doubled word, which is no sure
-  # town: the boot leaves it whole.
+  # A release from 0.3.0 to before #193 (fixed by #229, in 0.5.0) made a merchant per town of a
+  # shop's card labels: the update merges those Camille never touched, once, at boot, below. Pizza
+  # Nova, Freshmart and Bookmill, each paid in Riverton and in Lakeside, show the towns. Camille
+  # split Bookmill's by town herself (after merging them): the boot leaves it so. Cafe Bora Bora
+  # ends with a doubled word, which is no sure town: the boot leaves it whole. From 0.5.0 the
+  # release's import makes one merchant per shop already, as the boot names them below.
   per_town=$(sql "select count(*) from merchant where user_id = '$camille' and name in
     ('Pizza Nova Riverton', 'Pizza Nova Lakeside', 'Freshmart Riverton', 'Freshmart Lakeside',
      'Bookmill Riverton', 'Bookmill Lakeside', 'Cafe Bora Bora')")
+  # Camille's merchants of a shop in two towns, by cleaned label.
+  shops_now() {
+    sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
+      from merchant m join merchant_alias a on a.merchant_id = m.id
+      where m.user_id = '$camille' and a.alias in ('PIZZA NOVA RIVERTON', 'PIZZA NOVA LAKESIDE',
+        'FRESHMART RIVERTON', 'FRESHMART LAKESIDE', 'BOOKMILL RIVERTON', 'BOOKMILL LAKESIDE',
+        'CAFE BORA BORA')"
+  }
+  one_per_shop="Bookmill:BOOKMILL LAKESIDE,Bookmill:BOOKMILL RIVERTON,Cafe:CAFE BORA BORA"
+  one_per_shop="$one_per_shop,Freshmart:FRESHMART LAKESIDE,Freshmart:FRESHMART RIVERTON,Pizza Nova:PIZZA NOVA LAKESIDE,Pizza Nova:PIZZA NOVA RIVERTON"
   case $from in
     0.1.* | 0.2.*) ;;
-    *)
+    0.3.* | 0.4.*)
       [ "$per_town" = 7 ] || fail "$from made $per_town merchant(s) of a shop in a town, not 7."
       # Her merge of Bookmill's two merchants, as the release does it: the labels move, the merged
       # one goes, the one kept is changed. Then her split: a new merchant, named as recognition
@@ -256,22 +267,38 @@ if [ -n "$first_import" ]; then
       sql "insert into merchant (user_id, name) values ('$camille', 'Bookmill Lakeside');
         update merchant_alias set merchant_id = (select id from merchant where user_id = '$camille'
         and name = 'Bookmill Lakeside') where user_id = '$camille' and alias = 'BOOKMILL LAKESIDE'" > /dev/null
+      say "$from made $per_town merchant(s) of a shop in a town."
+      ;;
+    *)
+      [ "$per_town" = 0 ] || fail "$from made $per_town merchant(s) of a shop in a town, not 0."
+      made=$(shops_now)
+      [ "$made" = "$one_per_shop" ] ||
+        fail "$from made the merchants \"$made\" of a shop in two towns, not \"$one_per_shop\"."
+      say "$from made one merchant per shop of a shop in two towns."
       ;;
   esac
-  say "$from made $per_town merchant(s) of a shop in a town."
-  # A release before #243 cleaned an English card label that starts with `CARD` and a date to `CARD`,
-  # and `POS DEBIT` to `DEBIT`: Noodle Bar and Hillside Pharmacy, paid by card, made one merchant
-  # "Card", and Greenmarket one "Debit", which Camille renamed. The update reads them again once, at
-  # boot, below. Their statement comes apart, after the first one's recognition: the first's
-  # `CARD PIXELPLAY STORE` and `CARD BRICOBOX EXEMPLE` have their merchants then, so that "Card" is
-  # made by the cut alone.
+  # A release from 0.3.0 to before #243 (fixed by #268, in 0.5.0) cleaned an English card label that
+  # starts with `CARD` and a date to `CARD`, and `POS DEBIT` to `DEBIT`: Noodle Bar and Hillside
+  # Pharmacy, paid by card, made one merchant "Card", and Greenmarket one "Debit", which Camille
+  # renamed. The update reads them again once, at boot, below. Their statement comes apart, after
+  # the first one's recognition: the first's `CARD PIXELPLAY STORE` and `CARD BRICOBOX EXEMPLE` have
+  # their merchants then, so that "Card" is made by the cut alone. From 0.5.0 the release's import
+  # names each shop already, as the boot names them below.
+  english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Noodle Bar:NOODLE BAR"
+  # Camille's merchants of her English card labels, by cleaned label.
+  cards_now() {
+    sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
+      from merchant m join merchant_alias a on a.merchant_id = m.id
+      where m.user_id = '$camille' and (m.name in ('Card', 'Debit', 'Market Stall')
+        or a.alias in ('CARD', 'DEBIT', 'NOODLE BAR', 'HILLSIDE PHARMACY', 'GREENMARKET'))"
+  }
   cards=$root/tools/check-upgrade.cards.ofx
   ended=$(settled "$(upload camille "$cards")")
   [ "$ended" = "done 3 0" ] ||
     fail "$from did not import $(basename "$cards") whole: $ended, not \"done 3 0\"."
   case $from in
-    0.1.* | 0.2.*) ;;
-    *)
+    0.1.* | 0.2.*) say "Camille imported $(basename "$cards")." ;;
+    0.3.* | 0.4.*)
       english_cut=$(sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
         from merchant m join merchant_alias a on a.merchant_id = m.id
         where m.user_id = '$camille' and m.name in ('Card', 'Debit')")
@@ -280,9 +307,15 @@ if [ -n "$first_import" ]; then
       # Her rename, as the release does it: the merchant is changed.
       sql "update merchant set name = 'Market Stall', updated_at = clock_timestamp()
         where user_id = '$camille' and name = 'Debit'" > /dev/null
+      say "Camille imported $(basename "$cards"): $from cleaned its English card labels to CARD and DEBIT."
+      ;;
+    *)
+      made=$(cards_now)
+      [ "$made" = "$english_cards" ] ||
+        fail "$from made the merchants \"$made\" of its English card labels, not \"$english_cards\"."
+      say "Camille imported $(basename "$cards"): $from named the shop of each English card label."
       ;;
   esac
-  say "Camille imported $(basename "$cards"): $from cleaned its English card labels to CARD and DEBIT."
 else
   say "$from has no import route: $(basename "$statement") is not imported."
 fi
@@ -513,21 +546,17 @@ if [ -n "$first_import" ]; then
   # The merchants the release made one per town (#193), which Camille never touched, are one per
   # shop after the boot, named after it, each with both its cleaned labels; Bookmill's, which she
   # split, and Cafe Bora Bora stay as they were. From a release before merchants, the boot's
-  # recognition names each shop without its town, and Cafe Bora Bora after its doubled word.
+  # recognition names each shop without its town, and Cafe Bora Bora after its doubled word; from
+  # 0.5.0, the release's import named them so, and the boot leaves them as they are.
   case $from in
-    0.1.* | 0.2.*)
-      one_per_shop="Bookmill:BOOKMILL LAKESIDE,Bookmill:BOOKMILL RIVERTON,Cafe:CAFE BORA BORA" ;;
-    *)
-      one_per_shop="Bookmill Lakeside:BOOKMILL LAKESIDE,Bookmill Riverton:BOOKMILL RIVERTON,Cafe Bora Bora:CAFE BORA BORA" ;;
+    0.3.* | 0.4.*)
+      one_per_shop="Bookmill Lakeside:BOOKMILL LAKESIDE,Bookmill Riverton:BOOKMILL RIVERTON,Cafe Bora Bora:CAFE BORA BORA"
+      one_per_shop="$one_per_shop,Freshmart:FRESHMART LAKESIDE,Freshmart:FRESHMART RIVERTON,Pizza Nova:PIZZA NOVA LAKESIDE,Pizza Nova:PIZZA NOVA RIVERTON"
+      ;;
   esac
-  one_per_shop="$one_per_shop,Freshmart:FRESHMART LAKESIDE,Freshmart:FRESHMART RIVERTON,Pizza Nova:PIZZA NOVA LAKESIDE,Pizza Nova:PIZZA NOVA RIVERTON"
   shops=
   for _ in $(seq 60); do
-    shops=$(sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
-      from merchant m join merchant_alias a on a.merchant_id = m.id
-      where m.user_id = '$camille' and a.alias in ('PIZZA NOVA RIVERTON', 'PIZZA NOVA LAKESIDE',
-        'FRESHMART RIVERTON', 'FRESHMART LAKESIDE', 'BOOKMILL RIVERTON', 'BOOKMILL LAKESIDE',
-        'CAFE BORA BORA')")
+    shops=$(shops_now)
     [ "$shops" != "$one_per_shop" ] || break
     sleep 1
   done
@@ -535,22 +564,24 @@ if [ -n "$first_import" ]; then
     fail "Camille's merchants of a shop in two towns are \"$shops\" a minute after the app's start, not \"$one_per_shop\"."
   [ "$(sql "select merchant_towns_merged from auth_user where id = '$camille'")" = t ] ||
     fail "Camille is not marked as having had her merchants of a shop in a town merged."
-  say "the $per_town merchant(s) $from made per town are one per shop after the boot, once: Pizza Nova and"
-  say "  Freshmart; Bookmill's, which Camille split, and Cafe Bora Bora, of no sure town, stay as they were."
+  case $from in
+    0.3.* | 0.4.*)
+      say "the $per_town merchant(s) $from made per town are one per shop after the boot, once: Pizza Nova and"
+      say "  Freshmart; Bookmill's, which Camille split, and Cafe Bora Bora, of no sure town, stay as they were."
+      ;;
+    *) say "Camille's merchants of a shop in two towns are one per shop after the boot." ;;
+  esac
 
   # The merchants the release made from the start of an English card label (#243): "Card", which
   # Camille never touched, is forgotten at boot, once, and each of its lines names its shop; "Debit",
   # which she renamed Market Stall, stays as she left it, with its cleaned label, while its line
-  # names its shop too. From a release before merchants, the boot names each shop at once.
+  # names its shop too. From a release before merchants, the boot names each shop at once; from
+  # 0.5.0, the release's import named each already, and the boot leaves them as they are.
   case $from in
-    0.1.* | 0.2.*) english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Noodle Bar:NOODLE BAR" ;;
-    *) english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Market Stall:DEBIT,Noodle Bar:NOODLE BAR" ;;
+    0.3.* | 0.4.*) english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Market Stall:DEBIT,Noodle Bar:NOODLE BAR" ;;
   esac
   for _ in $(seq 60); do
-    cards_after=$(sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
-      from merchant m join merchant_alias a on a.merchant_id = m.id
-      where m.user_id = '$camille' and (m.name in ('Card', 'Debit', 'Market Stall')
-        or a.alias in ('CARD', 'DEBIT', 'NOODLE BAR', 'HILLSIDE PHARMACY', 'GREENMARKET'))")
+    cards_after=$(cards_now)
     [ "$cards_after" != "$english_cards" ] || break
     sleep 1
   done
@@ -558,8 +589,13 @@ if [ -n "$first_import" ]; then
     fail "Camille's merchants of her English card labels are \"$cards_after\" a minute after the app's start, not \"$english_cards\"."
   [ "$(sql "select merchant_card_labels_reread from auth_user where id = '$camille'")" = t ] ||
     fail "Camille is not marked as having had her merchants of an English card label read again."
-  say "the merchant Card $from made of English card labels is forgotten at boot, once, and each line names"
-  say "  its shop; Market Stall, which Camille renamed, stays as she left it."
+  case $from in
+    0.3.* | 0.4.*)
+      say "the merchant Card $from made of English card labels is forgotten at boot, once, and each line names"
+      say "  its shop; Market Stall, which Camille renamed, stays as she left it."
+      ;;
+    *) say "each of Camille's English card labels names its shop after the boot." ;;
+  esac
 fi
 
 # The boot jobs of <n> starts of the app, for every user, ended: none waits or runs any more, and
