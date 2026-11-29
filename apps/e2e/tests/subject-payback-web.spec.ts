@@ -1,13 +1,20 @@
 import type { Page } from "@playwright/test";
 import { attachPayback, attachSubject, createSubject } from "@gousset/core";
 import type { SubjectInput } from "@gousset/core";
-import { entryPart, statementLine, subject, subjectPayback } from "@gousset/db/schema/ledger";
+import {
+  category,
+  entry,
+  entryPart,
+  statementLine,
+  subject,
+  subjectPayback,
+} from "@gousset/db/schema/ledger";
 import { exampleStatement } from "@gousset/fixture";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { onPhone } from "../src/frame";
+import { detailAtRest, lineDetail, onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { openBlock } from "../src/review";
 import {
@@ -314,6 +321,97 @@ test("a shared holiday settled in two transfers that cover less than it cost sho
   await expect(figure(page, "difference")).toContainText("−€430.00");
   await expect(paybackRows(page)).toHaveCount(2);
   await expect(payback(page)).toContainText("Sam Example");
+});
+
+/** Puts an expense in the top-level expense category of that name, as a choice would. */
+async function classify(owner: string, entryId: string, name: string) {
+  await data.asUser(owner, async (transaction) => {
+    const [target] = await transaction
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.name, name), eq(category.kind, "expense"), isNull(category.parentId)));
+
+    await transaction
+      .update(entry)
+      .set({ categoryId: target?.id ?? "" })
+      .where(eq(entry.id, entryId));
+  });
+}
+
+test("an expense attached to a paid-back subject from the operations moves the categories' averages at once", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person, owner } = await personFor(app, user, "payback-categories");
+
+  const made = await lines(owner, [
+    { day: "2026-10-12", minor: -20_000, label: "CB TRAIN LYON 1210" },
+    { day: "2026-10-14", minor: -20_000, label: "CB HOTEL LYON 1410" },
+    { day: "2026-10-28", minor: 10_000, label: "VIR EXAMPLE CORP NOTE DE FRAIS" },
+  ]);
+
+  // Lyon: the hotel, in Housing, and half of it paid back; the train, in Other, not attached yet.
+  const lyon = await newSubject(owner, { name: "Lyon", paybackFrom: "Example Corp" });
+  const hotel = idsOf(made, "CB HOTEL LYON 1410");
+
+  await classify(owner, hotel.entryId, "Housing");
+  await attach(owner, lyon, [hotel.entryId]);
+  await payBack(owner, lyon, [idsOf(made, "VIR EXAMPLE CORP NOTE DE FRAIS").lineId]);
+
+  await as(page, person, "/settings/categories");
+
+  const housing = page
+    .locator('[data-slot="category-row"]')
+    .filter({ hasText: /^Housing/ })
+    .first();
+
+  await expect(housing).toBeVisible();
+
+  const before = (await housing.textContent()) ?? "";
+
+  // The train attached to Lyon from its detail, the page reached as the user reaches it.
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Operations" })
+    .click();
+  await expect(page.locator('[data-slot="operation-row"][style*="top"]').first()).toBeAttached();
+  await page
+    .locator('[data-slot="operation-row"]')
+    .filter({ hasText: "CB TRAIN LYON 1210" })
+    .getByRole("button")
+    .first()
+    .click();
+
+  const detail = lineDetail(page, "CB TRAIN LYON 1210");
+
+  await expect(detail).toBeVisible();
+  await detailAtRest(detail);
+
+  const subjects = detail.getByRole("region", { name: "Subjects" });
+
+  await subjects.getByRole("button", { name: "Add a subject", exact: true }).click();
+
+  const picker = subjects.getByRole("combobox", { name: "Subject to add", exact: true });
+
+  await expect(picker).toBeFocused();
+  await picker.pressSequentially("Lyon");
+  await expect(page.getByRole("option", { name: "Lyon", exact: true })).toBeVisible();
+  await picker.press("Enter");
+  await expect(subjects.locator('[data-slot="subject-chip"]')).toHaveText(["Lyon"]);
+
+  // Back on the categories: what came back is spread over both expenses now, Housing's share grows,
+  // without waiting for the page's figures to go stale.
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings\/categories$/);
+  await expect(housing).not.toHaveText(before);
+
+  const shown = (await housing.textContent()) ?? "";
+
+  // As a fresh page reads it.
+  await page.reload();
+  await expect(housing).toHaveText(shown);
 });
 
 test("a proposed payback line is attached only on yes, and detached", async ({

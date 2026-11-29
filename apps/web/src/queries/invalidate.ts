@@ -58,7 +58,8 @@ export async function invalidateAccounts(queryClient: QueryClient): Promise<void
  * After a subject is made or changed, or expenses attached to it or declined (#37): every subjects
  * query is read again (a parent counts its children's), the rules (its merchants are rules), the
  * operations and the accounts' pages (their lines name each expense's subjects) and every month
- * (its "by subject").
+ * (its "by subject"); and the categories' figures, which count a paid-back subject's expenses at
+ * the share left to the user, spread over its expenses and its settings (#217).
  */
 export async function invalidateSubjects(queryClient: QueryClient): Promise<void> {
   await Promise.all([
@@ -67,6 +68,7 @@ export async function invalidateSubjects(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: lineKeys.all }),
     queryClient.invalidateQueries({ queryKey: accountKeys.all }),
     queryClient.invalidateQueries({ queryKey: monthKeys.all }),
+    queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
   ]);
 }
 
@@ -78,7 +80,6 @@ export async function invalidateSubjects(queryClient: QueryClient): Promise<void
 export async function invalidatePaybacks(queryClient: QueryClient): Promise<void> {
   await Promise.all([
     invalidateSubjects(queryClient),
-    queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
     queryClient.invalidateQueries({ queryKey: reviewKeys.all }),
   ]);
 }
