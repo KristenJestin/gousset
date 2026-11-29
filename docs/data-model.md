@@ -530,7 +530,7 @@ A photo or a PDF attached to a line, any line, not only a paid-back subject's (#
 - **Reading**: `lineReceipts(owner, lineId)`, a line's, the first attached first; `subjectReceipts(owner, subjectId)`, those of every line a subject's expenses come from (their payments and their refunds) and of its payback lines ([Paid back](#paid-back): the expense report's statement belongs there), its descendants' included as the counting rule counts them, each once, by the line's day; `openReceipt` (a stream, for a download) and `readReceipt` (the bytes whole); `subjectReceiptsZip(owner, subjectId, now)`, one zip of a subject's receipts, each named `<the line's day> <its name>`, a second of a name numbered (`fuel (2).jpg`), stored as they are and read from disk as the zip is downloaded. `ReceiptNotFound` and `SubjectNotFound` alike for another user's. **A zip holds at most 65,534 files and 4 GiB** (`zip-stream.ts`, `zipFits`: fflate writes no zip64, so a larger one would come out corrupt, with no error): a subject's zip or an export (`DataExport.archive`) that would pass it, its files' sizes and names weighed with their headers, less a 64 MiB margin, is refused (`ZipTooLarge`) before a byte is written, and its route answers `413` with a sentence saying what to do (the receipts one by one, or subject by subject).
 - **Deleting**: `deleteReceipt(owner, receiptId)` deletes the row, then the file. **A line deleted** (an undone import, a deleted account) **or a user deleted** takes the rows by their keys, never the files: the sweep job, every hour, deletes the files of each user's folder that no row of theirs names (a deleted user has none), and the parts left half written, once an hour old, then the empty folders ([`architecture.md`](architecture.md#background-jobs)). A file is written before its row, so the hour spares a receipt being attached.
 - **The export** carries `line_attachment` (`line-attachments`) and each receipt's file in `receipt-files/<its id>/<its name>`, read from disk as the archive is downloaded; a row whose file is no longer on disk keeps its row in the archive, alone.
-- **Not decided here**: how many receipts a line or a user may keep (no limit but the disk's); the pages and the MCP door's tools, which come after.
+- **Not decided here**: how many receipts a line or a user may keep (no limit but the disk's; a zip of them, a subject's or the export, holds what a zip holds, above).
 
 ### v0.6: Investments
 
@@ -566,6 +566,8 @@ erDiagram
   subject ||--o{ subject_entry_refused : "declined"
   entry ||--o{ subject_entry_refused : "declined for"
   subject |o--o{ rule : "attached by"
+  subject ||--o{ subject_payback : "paid back by"
+  statement_line ||--o| subject_payback : "pays back"
   statement_line ||--o{ line_attachment : "receipts of"
   account ||--o{ investment_operation : holds
   security |o--o{ investment_operation : "bought or sold"
