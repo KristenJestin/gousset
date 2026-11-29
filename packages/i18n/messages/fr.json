@@ -526,6 +526,7 @@
   "exportTitle": "Exporter vos données",
   "exportDescription": "Une archive (.zip) de tout ce que vous gardez dans Gousset : vos comptes, leurs lignes et leurs soldes, vos imports avec les fichiers importés, et vos profils CSV. Ses fichiers JSON et CSV s'ouvrent dans n'importe quel programme, sans Gousset ; manifest.json dit ce que contient chacun. Elle ne contient que vos propres données : la sauvegarde de toute l'installation revient à l'administrateur, comme l'explique la documentation de Gousset.",
   "exportDownload": "Télécharger l'export",
+  "exportTooLarge": "Votre export n'est pas fait : avec vos justificatifs, il dépasserait 4 Go ou 65 534 fichiers, plus qu'un zip n'en contient. Téléchargez les justificatifs sujet par sujet depuis la page de chaque sujet, ou un par un depuis le détail de chaque ligne, puis supprimez ceux que vous gardez ailleurs.",
   "settingsLanguageTitle": "Langue",
   "settingsLanguageDescription": "La langue de l'interface sur cet appareil. Elle suit votre navigateur tant que vous n'en choisissez pas une.",
   "settingsColorSchemeTitle": "Thème",
@@ -1289,5 +1290,6 @@
   "receiptsSize": "{type} · {size} Mo",
   "receiptsSizeKilobytes": "{type} · {size} Ko",
   "receiptsAttached": "{name} joint.",
+  "receiptsZipTooLarge": "Ce zip n'est pas fait : les justificatifs du sujet dépasseraient 4 Go ou 65 534 fichiers, plus qu'un zip n'en contient. Téléchargez-les un par un depuis la liste, ou depuis le détail de chaque ligne.",
   "receiptsDeleted": "{name} supprimé."
 }

@@ -20,6 +20,12 @@ export class ReceiptTypeRefused extends Schema.TaggedError<ReceiptTypeRefused>()
   { allowed: Schema.Array(Schema.Literals(RECEIPT_TYPES)) },
 ) {}
 
+/**
+ * A zip of receipts, a subject's or the whole export, would pass what a zip holds (`zip-stream.ts`:
+ * 65,534 files, or 4 GiB): refused before it is written, never a corrupt archive.
+ */
+export class ZipTooLarge extends Schema.TaggedError<ZipTooLarge>()("ZipTooLarge", {}) {}
+
 /** The file is empty. */
 export class ReceiptEmpty extends Schema.TaggedError<ReceiptEmpty>()("ReceiptEmpty", {}) {}
 

@@ -1,4 +1,5 @@
 import { subjectReceiptsZip } from "@gousset/core";
+import { m } from "@gousset/i18n/messages";
 import { createFileRoute } from "@tanstack/react-router";
 import { Clock, Effect } from "effect";
 
@@ -17,7 +18,8 @@ const refused = (refusal: ReceiptRefusal, status: number) =>
  * Every receipt of one of the signed-in user's subjects (#217) in one zip: those of every line its
  * expenses and its children's come from and of its payback lines, each named by its line's day and its own name, made as it
  * is downloaded. Another user's subject, or one that does not exist, is `SUBJECT_NOT_FOUND` alike;
- * a subject without a receipt gives an empty zip.
+ * a subject without a receipt gives an empty zip. One that would pass what a zip holds is refused
+ * before it is written, with a sentence the browser shows in place of the download.
  */
 export const Route = createFileRoute("/api/subjects/$subjectId/receipts")({
   server: {
@@ -48,6 +50,16 @@ export const Route = createFileRoute("/api/subjects/$subjectId/receipts")({
             ),
             Effect.catchTags({
               SubjectNotFound: () => Effect.succeed(refused({ refused: "SUBJECT_NOT_FOUND" }, 404)),
+              ZipTooLarge: () =>
+                Effect.succeed(
+                  new Response(m.receiptsZipTooLarge(), {
+                    status: 413,
+                    headers: {
+                      "Cache-Control": "no-store",
+                      "Content-Type": "text/plain; charset=utf-8",
+                    },
+                  }),
+                ),
               ReceiptStorageFailed: () =>
                 Effect.succeed(refused({ refused: "RECEIPT_UNAVAILABLE" }, 503)),
               QueryFailed: () => Effect.succeed(refused({ refused: "RECEIPT_UNAVAILABLE" }, 503)),

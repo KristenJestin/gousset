@@ -1,4 +1,5 @@
 import { DataExport } from "@gousset/core";
+import { m } from "@gousset/i18n/messages";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
 
@@ -14,7 +15,9 @@ const refused = (code: string, status: number) =>
 /**
  * The signed-in user's whole export (#22): a zip of their rows as JSON and CSV, the files they
  * imported, their receipts' files (#217), and a manifest, sent as it is made. A page of another site can make the browser download it, never read
- * it: it answers no CORS request, and the file lands on the user's own machine.
+ * it: it answers no CORS request, and the file lands on the user's own machine. An export that
+ * would pass what a zip holds is refused before it is written, with a sentence the browser shows in
+ * place of the download.
  */
 export const Route = createFileRoute("/api/export")({
   server: {
@@ -27,21 +30,35 @@ export const Route = createFileRoute("/api/export")({
           return refused(refusal, refusal === "SIGN_IN_REQUIRED" ? 401 : 403);
         }
 
-        const archive = await runCore(
+        return runCore(
           Effect.gen(function* () {
             const data = yield* DataExport;
 
             return yield* data.archive(session.user.id);
-          }),
+          }).pipe(
+            Effect.map(
+              (archive) =>
+                new Response(archive.content, {
+                  headers: {
+                    "Cache-Control": "no-store",
+                    "Content-Type": "application/zip",
+                    "Content-Disposition": `attachment; filename="${archive.fileName}"`,
+                  },
+                }),
+            ),
+            Effect.catchTag("ZipTooLarge", () =>
+              Effect.succeed(
+                new Response(m.exportTooLarge(), {
+                  status: 413,
+                  headers: {
+                    "Cache-Control": "no-store",
+                    "Content-Type": "text/plain; charset=utf-8",
+                  },
+                }),
+              ),
+            ),
+          ),
         );
-
-        return new Response(archive.content, {
-          headers: {
-            "Cache-Control": "no-store",
-            "Content-Type": "application/zip",
-            "Content-Disposition": `attachment; filename="${archive.fileName}"`,
-          },
-        });
       },
     },
   },

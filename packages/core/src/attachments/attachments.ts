@@ -8,9 +8,15 @@ import { LineNotFound } from "../errors";
 import { safeFileName } from "../export/archive";
 import { isId } from "../imports/rows";
 import { SubjectNotFound } from "../subjects/errors";
-import { zipStream } from "../zip-stream";
+import { zipFits, zipStream } from "../zip-stream";
 import type { ZipEntry } from "../zip-stream";
-import { ReceiptEmpty, ReceiptNotFound, ReceiptTooLarge, ReceiptTypeRefused } from "./errors";
+import {
+  ReceiptEmpty,
+  ReceiptNotFound,
+  ReceiptTooLarge,
+  ReceiptTypeRefused,
+  ZipTooLarge,
+} from "./errors";
 import type { ReceiptStorageFailed } from "./errors";
 import { MEDIA_TYPES, sniffReceiptType } from "./media";
 import type { ReceiptLimits, ReceiptMediaType } from "./media";
@@ -446,7 +452,8 @@ export function zipPaths(
 
 /**
  * Every receipt of `owner`'s subject `subjectId` in one zip, each named by its line's day and its
- * own name, made as it is downloaded. A receipt whose file is no longer on disk is left out.
+ * own name, made as it is downloaded. A receipt whose file is no longer on disk is left out. One
+ * that would pass what a zip holds is refused (`ZipTooLarge`) before a byte of it is written.
  */
 export const subjectReceiptsZip = (owner: string, subjectId: string, now: Date) =>
   Effect.gen(function* () {
@@ -458,8 +465,13 @@ export const subjectReceiptsZip = (owner: string, subjectId: string, now: Date) 
 
     const entries = kept.map((row, index): ZipEntry => ({
       path: paths[index] ?? row.storedName,
+      bytes: row.size,
       open: () => Effect.runPromise(storage.open(owner, row.storedName)),
     }));
+
+    if (!zipFits(entries)) {
+      return yield* Effect.fail(new ZipTooLarge());
+    }
 
     return {
       fileName: safeFileName(`${name} - receipts.zip`),

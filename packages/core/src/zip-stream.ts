@@ -5,10 +5,49 @@ import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 // (photos and PDFs are compressed already). Small files made in memory (an export's JSON and CSV)
 // are deflated.
 
-/** A file of the zip: its bytes at hand, or a stream opened when its turn comes. */
+/** A file of the zip: its bytes at hand, or a stream of `bytes` bytes opened when its turn comes. */
 export type ZipEntry =
   | { readonly path: string; readonly content: Uint8Array }
-  | { readonly path: string; readonly open: () => Promise<ReadableStream<Uint8Array>> };
+  | {
+      readonly path: string;
+      readonly bytes: number;
+      readonly open: () => Promise<ReadableStream<Uint8Array>>;
+    };
+
+// fflate writes no zip64: past 65,535 entries or 4 GiB, the zip's central directory would wrap and
+// the archive come out corrupt, with no error. A zip that may not fit is refused before it is
+// written (`zipFits`).
+
+/** The most entries a zip without zip64 holds: 0xFFFF says "look for zip64" to a reader. */
+export const MAX_ZIP_ENTRIES = 65_534;
+
+/** 4 GiB, less room for what the bound below does not weigh exactly (deflate's own overhead). */
+export const MAX_ZIP_BYTES = 2 ** 32 - 1 - 64 * 2 ** 20;
+
+/** An entry's local header, data descriptor and central record, beyond its name twice. */
+const ENTRY_HEADERS = 128;
+
+/** The end of central directory record. */
+const END_RECORD = 22;
+
+const encoder = new TextEncoder();
+
+/** Whether the zip of `entries` stays within what a zip without zip64 holds. */
+export function zipFits(entries: ReadonlyArray<ZipEntry>): boolean {
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    return false;
+  }
+
+  let bound = END_RECORD;
+
+  for (const entry of entries) {
+    const data = "content" in entry ? entry.content.byteLength : entry.bytes;
+
+    bound += data + ENTRY_HEADERS + 2 * encoder.encode(entry.path).byteLength;
+  }
+
+  return bound <= MAX_ZIP_BYTES;
+}
 
 /** The zip of `entries`, in their order, each dated `modifiedAt`. */
 export function zipStream(

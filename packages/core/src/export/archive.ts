@@ -1,10 +1,11 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { strToU8, zipSync } from "fflate";
 import type { ZippableFile } from "fflate";
 
 import { logoExtension } from "../look";
 import type { LogoMediaType } from "../look";
-import { zipStream } from "../zip-stream";
+import { ZipTooLarge } from "../attachments/errors";
+import { zipFits, zipStream } from "../zip-stream";
 import type { ZipEntry } from "../zip-stream";
 import { IMPORT_FILES_FOLDER, MERCHANT_LOGOS_FOLDER, RECEIPT_FILES_FOLDER } from "./tables";
 import type { ExportTable } from "./tables";
@@ -252,17 +253,24 @@ export function exportArchive(data: ExportData, exportedAt: Date): ExportArchive
 
 /**
  * The archive with the receipts' files after the others, each read from its stream when the
- * download comes to it.
+ * download comes to it; refused (`ZipTooLarge`) before a byte is written when it would pass what a
+ * zip holds.
  */
 export function exportArchiveStream(
   data: ExportData,
   receipts: ReadonlyArray<ExportedReceipt>,
   exportedAt: Date,
-): ExportStream {
+): Effect.Effect<ExportStream, ZipTooLarge> {
   const entries: Array<ZipEntry> = [
     ...archiveFiles(data, exportedAt, receipts),
-    ...receipts.map((receipt) => ({ path: receiptPath(receipt), open: receipt.open })),
+    ...receipts.map((receipt) => ({
+      path: receiptPath(receipt),
+      bytes: receipt.bytes,
+      open: receipt.open,
+    })),
   ];
 
-  return { fileName: archiveName(exportedAt), content: zipStream(entries, exportedAt) };
+  return zipFits(entries)
+    ? Effect.succeed({ fileName: archiveName(exportedAt), content: zipStream(entries, exportedAt) })
+    : Effect.fail(new ZipTooLarge());
 }

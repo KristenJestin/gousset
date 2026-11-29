@@ -9,7 +9,7 @@ import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 
-import type { ReceiptStorageFailed } from "../attachments/errors";
+import type { ReceiptStorageFailed, ZipTooLarge } from "../attachments/errors";
 import { ReceiptStorage } from "../attachments/storage";
 import { LogoMediaType } from "../look";
 import { exportArchiveStream } from "./archive";
@@ -45,11 +45,12 @@ export class DataExport extends Context.Service<
   {
     /**
      * The archive of every row of the user's, every file they imported and every receipt they
-     * attached, the rows read at once, the receipts' files as it is downloaded.
+     * attached, the rows read at once, the receipts' files as it is downloaded; refused
+     * (`ZipTooLarge`) when it would pass what a zip holds.
      */
     readonly archive: (
       owner: string,
-    ) => Effect.Effect<ExportStream, QueryFailed | ReceiptStorageFailed>;
+    ) => Effect.Effect<ExportStream, QueryFailed | ReceiptStorageFailed | ZipTooLarge>;
     /** What the archive would hold, counted without reading it. */
     readonly contents: (owner: string) => Effect.Effect<ExportContents, QueryFailed>;
   }
@@ -179,7 +180,7 @@ export const dataExportLayer = Layer.effect(
               : [],
           );
 
-          return exportArchiveStream(data, exported, new Date(now));
+          return yield* exportArchiveStream(data, exported, new Date(now));
         }),
 
       contents: (owner) => userData.snapshot(owner, countAll),

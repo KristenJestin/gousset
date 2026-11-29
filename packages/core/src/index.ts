@@ -663,6 +663,7 @@ export {
   ReceiptStorageFailed,
   ReceiptTooLarge,
   ReceiptTypeRefused,
+  ZipTooLarge,
 } from "./attachments/errors";
 
 export { ReceiptStorage, receiptStorageLayer } from "./attachments/storage";

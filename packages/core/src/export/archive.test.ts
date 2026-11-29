@@ -1,5 +1,5 @@
 import { madeUpAccounts, madeUpMonth } from "@gousset/fixture";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
@@ -14,7 +14,8 @@ import {
   exportArchiveStream,
   safeFileName,
 } from "./archive";
-import { bytesOf } from "../zip-stream";
+import { ZipTooLarge } from "../attachments/errors";
+import { MAX_ZIP_BYTES, bytesOf } from "../zip-stream";
 import type { ExportData, ExportRow } from "./archive";
 import {
   ACCOUNTS,
@@ -604,21 +605,23 @@ describe("the export's archive with its receipts (#217)", () => {
     const data = madeUpExport();
     let opened = 0;
 
-    const archive = exportArchiveStream(
-      data,
-      [
-        {
-          receiptId: RECEIPT_ID,
-          fileName: "fuel.pdf",
-          bytes: RECEIPT.byteLength,
-          open: () => {
-            opened += 1;
+    const archive = Effect.runSync(
+      exportArchiveStream(
+        data,
+        [
+          {
+            receiptId: RECEIPT_ID,
+            fileName: "fuel.pdf",
+            bytes: RECEIPT.byteLength,
+            open: () => {
+              opened += 1;
 
-            return Promise.resolve(new Blob([RECEIPT]).stream());
+              return Promise.resolve(new Blob([RECEIPT]).stream());
+            },
           },
-        },
-      ],
-      EXPORTED_AT,
+        ],
+        EXPORTED_AT,
+      ),
     );
 
     // Nothing is read before the download starts.
@@ -646,6 +649,28 @@ describe("the export's archive with its receipts (#217)", () => {
     expect(strFromU8(files["line-attachments.json"] ?? new Uint8Array())).toBe(
       strFromU8(unzipped(data).files["line-attachments.json"] ?? new Uint8Array([1])),
     );
+  });
+
+  test("receipts that would pass 4 GiB are refused before any is read, never a corrupt zip", () => {
+    let opened = 0;
+
+    const receipt = (index: number) => ({
+      receiptId: `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+      fileName: "scan.jpg",
+      bytes: Math.ceil(MAX_ZIP_BYTES / 2),
+      open: () => {
+        opened += 1;
+
+        return Promise.resolve(new Blob([RECEIPT]).stream());
+      },
+    });
+
+    expect(
+      Effect.runSync(
+        Effect.flip(exportArchiveStream(madeUpExport(), [receipt(1), receipt(2)], EXPORTED_AT)),
+      ),
+    ).toEqual(new ZipTooLarge());
+    expect(opened).toBe(0);
   });
 });
 

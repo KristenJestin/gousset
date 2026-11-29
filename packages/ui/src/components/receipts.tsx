@@ -195,7 +195,10 @@ export function LineReceipts({ receipts, accept, hint, onAttach, onDelete }: Lin
 export type SubjectReceiptsProps = {
   /** Every receipt of its lines, its expenses' and its payback lines', by the lines' days. */
   receipts: ReadonlyArray<ReceiptView>;
-  /** Where every receipt downloads, in one zip. */
+  /**
+   * Where every receipt downloads, in one zip: its route's attachment downloads it, and its refusal
+   * (a zip too large) is a page the browser shows, so the link has no `download` attribute.
+   */
   zipHref: string;
   /** What an empty list says, in the page's words. */
   emptyText: string;
@@ -224,7 +227,7 @@ export function SubjectReceipts({ receipts, zipHref, emptyText }: SubjectReceipt
         ))}
       </ul>
       <div className="flex">
-        <ButtonLink href={zipHref} variant="secondary" size="sm" download>
+        <ButtonLink href={zipHref} variant="secondary" size="sm">
           {messages.downloadAll}
         </ButtonLink>
       </div>
