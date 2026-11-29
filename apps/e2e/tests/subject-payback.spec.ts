@@ -373,3 +373,56 @@ test("the option is set and checked on a subject, and what the user waits for co
 
   expect(saved.payback).toBeNull();
 });
+
+test("a line only proposed as a refund can be attached as a subject's payback, and it then stops being proposed", async () => {
+  const moving = await newSubject({ name: "Moving house", paybackFrom: "Movebox" });
+  const boxes = await line(euros, "2026-04-03", -9000, "CARD MOVEBOX STORE");
+  const back = await line(euros, "2026-04-04", 3000, "CARD MOVEBOX STORE");
+
+  await run(attachSubject(owner, moving, [boxes.entryId]));
+
+  // Before: a maybe refund (#208) of the boxes, apart from received, among the lines to review.
+  const proposed = await run(lineExpensesOf(owner, back.lineId));
+
+  expect(proposed.maybeRefund).toBe(true);
+  expect(proposed.proposals.map((each) => each.line.lineId)).toEqual([boxes.lineId]);
+  expect((await run(monthSummary(owner, "2026-04", "EUR"))).maybeRefunds).toEqual({
+    count: 1,
+    amount: eur(3000),
+  });
+
+  expect(await pay(moving, [back.lineId])).toEqual({ subjectId: moving, lines: 1, changed: 1 });
+
+  // After: the subject's payback, proposed as a refund nowhere, and counted once.
+  const attached = await run(lineExpensesOf(owner, back.lineId));
+
+  expect(attached.maybeRefund).toBe(false);
+  expect(attached.proposals).toEqual([]);
+  expect((await run(showLine(owner, back.lineId))).payback).toEqual({
+    id: moving,
+    name: "Moving house",
+  });
+
+  const april = await run(monthSummary(owner, "2026-04", "EUR"));
+
+  expect(april.maybeRefunds).toEqual({ count: 0, amount: eur(0) });
+  expect(april.received).toEqual(eur(0));
+  expect(april.spent).toEqual(eur(6000));
+
+  const movements = (await run(monthMovements(owner, "2026-04", "EUR"))).movements;
+
+  expect(movements.filter((each) => each.lineId === back.lineId).map((each) => each.kind)).toEqual([
+    "payback",
+  ]);
+
+  const toReview = await run(
+    searchLines(owner, { toReview: true, from: "2026-04-01", to: "2026-04-30" }),
+  );
+
+  expect(toReview.lines.map((each) => each.id)).not.toContain(back.lineId);
+
+  const shown = await run(showSubject(owner, moving, "EUR", "all"));
+
+  expect(shown.payback?.paidBack).toEqual(eur(3000));
+  expect(shown.total).toEqual(eur(9000));
+});
