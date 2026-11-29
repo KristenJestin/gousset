@@ -28,6 +28,8 @@ The four run under reduced motion (`reducedMotion: "reduce"`), which the app hon
 nothing moves under a click or an assertion. A test whose subject is motion (a duration, the
 frames of a slide, or that something stays still while motion is on) calls `fullMotion(page)`
 first, before its first visit; the `motion-*` projects film the review's motions in full motion.
+A test tagged `@quarantine` (`AGENTS.md`, "Testing") is left out of every run;
+`E2E_QUARANTINE=only pnpm e2e` runs those alone, as CI's `quarantine` workflow does.
 
 ## Environment
 
@@ -35,6 +37,7 @@ first, before its first visit; the `motion-*` projects film the review's motions
 | ------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `E2E_DATABASE_URL` | `postgresql://postgres:password@localhost:5432/postgres` | A Postgres 18 server where the harness may create and drop `gousset_e2e_*` databases; `DATABASE_URL` when unset. |
 | `E2E_APP_IMAGE`    | unset: the built server                                  | An app image to test instead; each worker runs it with `docker run --network host`.                              |
+| `E2E_QUARANTINE`   | unset: quarantined tests left out                        | `only`: the tests tagged `@quarantine` alone, as CI's `quarantine.yml` runs them (`AGENTS.md`, "Testing").       |
 | `CI`               | unset                                                    | Set: `test.only` fails the run, and the reporters are `github`, `list` and `html` (`playwright-report/`).        |
 
 ## How a run is isolated

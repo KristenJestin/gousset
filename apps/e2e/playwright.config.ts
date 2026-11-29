@@ -8,6 +8,13 @@ const PHONE = { width: 390, height: 844 };
 /** The review's motions, filmed (issue #10): only the `motion-*` projects run them. */
 const MOTION = /motion\.spec\.ts$/;
 
+/**
+ * A test in quarantine (AGENTS.md, "Testing"): tagged `@quarantine`, with its Feedback issue as an
+ * annotation. Every run leaves it out, the required `e2e` check's among them, but CI's
+ * `quarantine` workflow, which runs these alone (`E2E_QUARANTINE=only`).
+ */
+const QUARANTINE = /@quarantine/;
+
 /** One recording project: Chromium, a width and a colour scheme, every test filmed. */
 function recording(name: string, viewport: typeof DESKTOP, colorScheme: "light" | "dark") {
   return {
@@ -40,6 +47,8 @@ export default defineConfig({
   // Each worker runs its own app server and browser; two keep a shared machine usable.
   workers: 2,
   timeout: 30_000,
+  grep: harness.quarantineOnly ? QUARANTINE : undefined,
+  grepInvert: harness.quarantineOnly ? undefined : QUARANTINE,
   // In CI each shard keeps its HTML report (playwright-report/) as an artifact on failure, and
   // `github` annotates the pull request.
   reporter: harness.inCi ? [["github"], ["list"], ["html", { open: "never" }]] : [["list"]],
