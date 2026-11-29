@@ -377,6 +377,79 @@ test("adding and removing a subject in the detail", async ({ page, app, user }) 
   await expectAccessible(page);
 });
 
+for (const reduced of [false, true]) {
+  const how = reduced ? "under reduced motion" : "in full";
+
+  // A chip fading out held its place, so what follows it moved once more as its fade ended: a
+  // press made then on "+ Add" began on the button and ended beside it, and added nothing.
+  test(`motion: the last chip removed fades out in its place, "+ Add" never pushed away; ${how}`, async ({
+    page,
+    app,
+    user,
+  }) => {
+    if (reduced) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
+
+    const { person, owner } = await personFor(
+      app,
+      user,
+      `subject-ops-chip-${reduced ? "cut" : "full"}`,
+    );
+
+    const lines = await imported(owner, [
+      { day: "2026-10-14", minor: -6200, label: "CB FUELSTOP 1410" },
+    ]);
+
+    const van = await subject(owner, { name: "Van" });
+
+    await attach(owner, van, [lines.of("CB FUELSTOP 1410").entryId]);
+    await as(page, person, "/operations");
+    await hydrated(page);
+
+    const detail = await openLine(page, "CB FUELSTOP 1410");
+    const subjects = detail.getByRole("region", { name: "Subjects" });
+    const add = subjects.getByRole("button", { name: "Add a subject", exact: true });
+
+    await expect(add).toBeVisible();
+
+    // Where "+ Add" is drawn at each frame, from the press on the chip's remove button on.
+    await add.evaluate((button) => {
+      const seen: Array<string> = [];
+      const start = performance.now();
+
+      Object.assign(window, { __e2eAddAt: seen });
+
+      const sample = () => {
+        const box = button.isConnected ? button.getBoundingClientRect() : null;
+
+        seen.push(box === null ? "gone" : `${Math.round(box.left)},${Math.round(box.top)}`);
+
+        if (performance.now() - start < 600) {
+          requestAnimationFrame(sample);
+        }
+      };
+
+      requestAnimationFrame(sample);
+    });
+    await subjects.getByRole("button", { name: "Remove Van" }).click();
+    await expect(subjects.locator('[data-slot="subject-chip"]')).toHaveCount(0);
+    await animationsDone(page);
+
+    const seen = await page.evaluate(() =>
+      "__e2eAddAt" in window && Array.isArray(window.__e2eAddAt)
+        ? window.__e2eAddAt.map(String)
+        : [],
+    );
+
+    const places = seen.filter((place, index) => index === 0 || place !== seen[index - 1]);
+
+    // Where it was, then where it stays, "None yet" in the chip's place: never pushed away between.
+    expect(places.length, places.join(" → ")).toBeLessThanOrEqual(2);
+    await expect(add).toBeVisible();
+  });
+}
+
 test("an income offers no subjects", async ({ page, app, user }) => {
   const { person, owner } = await personFor(app, user, "subject-ops-income");
 

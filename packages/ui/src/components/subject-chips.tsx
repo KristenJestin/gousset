@@ -104,8 +104,9 @@ export type SubjectsFieldProps = {
  * typing; the picker has the focus, and a choice adds the subject and hides it again. "None yet"
  * while none is chosen. A refusal is said under it.
  *
- * Motion: a chip added fades in, one removed fades out, in 150 ms (ease-out); a remove button's
- * background in 150 ms on hover. Cut under reduced motion.
+ * Motion: a chip added fades in, one removed fades out, in 150 ms (ease-out); "None yet" takes the
+ * last one's place in the frame its fade ends, never beside it while it fades, so that "+ Add" stays
+ * where it is meanwhile; a remove button's background in 150 ms on hover. Cut under reduced motion.
  */
 export function SubjectsField({
   label,
@@ -149,7 +150,7 @@ export function SubjectsField({
                 {...arrives(subject.id)}
                 exit={{ opacity: 0 }}
                 transition={transition.fast}
-                className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-muted ps-2.5 pe-0.5 text-xs font-medium"
+                className="peer inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-muted ps-2.5 pe-0.5 text-xs font-medium"
               >
                 <span className="truncate">{subject.name}</span>
                 <button
@@ -168,7 +169,9 @@ export function SubjectsField({
             ))}
           </AnimatePresence>
           {chosen.length === 0 ? (
-            <li className="flex h-7 items-center text-sm text-muted-foreground">
+            // Hidden while the last chip fades out before it: beside it, it pushed "+ Add" away,
+            // which came back as the chip went, under a press made meanwhile.
+            <li className="flex h-7 items-center text-sm text-muted-foreground peer-first:hidden">
               {words.subjectsNone}
             </li>
           ) : null}
