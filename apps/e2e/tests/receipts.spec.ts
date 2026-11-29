@@ -460,6 +460,58 @@ test("the export holds the files", async ({ app, user }) => {
   }
 });
 
+/**
+ * Says a receipt weighs `bytes`, as one of several gigabytes would: what a zip holds is weighed
+ * from the rows, so a small file stands for a large one, and no test writes gigabytes.
+ */
+async function weighs(database: string, owner: string, receiptId: string, bytes: number) {
+  const data = openUserData(database);
+
+  try {
+    await data.asUser(owner, (each) =>
+      each.update(lineAttachment).set({ size: bytes }).where(eq(lineAttachment.id, receiptId)),
+    );
+  } finally {
+    await data.close();
+  }
+}
+
+const FIVE_GIGABYTES = 5_000_000_000;
+
+test("an export whose receipts' files would pass what a zip holds leaves them out, its rows exported", async ({
+  app,
+  user,
+}) => {
+  const max = await personWithData(app, user, "max");
+
+  try {
+    const { line } = await vanAndLines(app.database, max.owner);
+    const receipt = await attached(max.http, line, "scan.jpg", madeUpFile(JPEG, 20_000, 15));
+
+    await weighs(app.database, max.owner, receipt.id, FIVE_GIGABYTES);
+
+    // The data page says so before the download.
+    const page = await max.http.get("/settings/data");
+
+    expect(await page.text()).toContain("it leaves them out, their list kept");
+
+    const answer = await max.http.get("/api/export");
+
+    expect(answer.status()).toBe(200);
+
+    const archive = readArchive(new Uint8Array(await answer.body()));
+
+    expect(Object.keys(archive.files).filter((path) => path.startsWith("receipt-files/"))).toEqual(
+      [],
+    );
+    expect(archive.texts("line-attachments", "id")).toContain(receipt.id);
+    expect(archive.texts("statement-lines", "id")).toContain(line);
+    expect(archive.manifest.about).toContain("The files of 1 receipt are left out");
+  } finally {
+    await max.http.dispose();
+  }
+});
+
 test("a receipt deleted, or its line, takes its file with it", async ({ app, user }) => {
   const ivy = await personWithData(app, user, "ivy");
   const data = openUserData(app.database);

@@ -12,7 +12,7 @@ import { Clock, Context, Effect, Layer, Schema } from "effect";
 import type { ReceiptStorageFailed, ZipTooLarge } from "../attachments/errors";
 import { ReceiptStorage } from "../attachments/storage";
 import { LogoMediaType } from "../look";
-import { exportArchiveStream } from "./archive";
+import { exportArchiveStream, exportFilesWeighed, receiptFilesFit } from "./archive";
 import type {
   ExportData,
   ExportStream,
@@ -30,13 +30,15 @@ import type { ExportTable } from "./tables";
 
 /**
  * How many rows each file of an export holds, how many files imported it carries, how many
- * merchants' logos (#204) and how many receipts (#217).
+ * merchants' logos (#204) and how many receipts (#217), and whether it leaves their files out:
+ * with them, it would pass what a zip holds (`receiptFilesFit`).
  */
 export type ExportContents = {
   readonly tables: ReadonlyArray<{ readonly table: ExportTable; readonly rows: number }>;
   readonly files: number;
   readonly logos: number;
   readonly receipts: number;
+  readonly receiptFilesLeftOut: boolean;
 };
 
 /** Exporting the data of the user `owner` of each call. */
@@ -144,11 +146,43 @@ async function countAll(transaction: UserTransaction): Promise<ExportContents> {
     tables.push({ table, rows: await countOf(transaction, table.table) });
   }
 
+  // The files weighed as the archive weighs them, by their sizes, none read.
+  const files = await transaction
+    .select({
+      importId: importFile.importId,
+      fileName: statementImport.fileName,
+      bytes: sql<number>`octet_length(${importFile.content})::int`,
+    })
+    .from(importFile)
+    .innerJoin(statementImport, eq(statementImport.id, importFile.importId));
+
+  const logoRows = await transaction
+    .select({
+      merchantId: merchantLogo.merchantId,
+      mediaType: merchantLogo.mediaType,
+      bytes: sql<number>`octet_length(${merchantLogo.content})::int`,
+    })
+    .from(merchantLogo);
+
+  const receipts = await transaction
+    .select({
+      receiptId: lineAttachment.id,
+      fileName: lineAttachment.fileName,
+      bytes: lineAttachment.size,
+    })
+    .from(lineAttachment);
+
+  const logos = logoRows.flatMap((row) =>
+    isLogoMediaType(row.mediaType) ? [{ ...row, mediaType: row.mediaType }] : [],
+  );
+
   return {
     tables,
-    files: await countOf(transaction, "import_file"),
-    logos: await countOf(transaction, "merchant_logo"),
-    receipts: await countOf(transaction, "line_attachment"),
+    files: files.length,
+    logos: logoRows.length,
+    receipts: receipts.length,
+    receiptFilesLeftOut:
+      receipts.length > 0 && !receiptFilesFit(exportFilesWeighed({ files, logos, receipts })),
   };
 }
 

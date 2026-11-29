@@ -5,8 +5,8 @@ import type { ZippableFile } from "fflate";
 import { logoExtension } from "../look";
 import type { LogoMediaType } from "../look";
 import { ZipTooLarge } from "../attachments/errors";
-import { zipFits, zipStream } from "../zip-stream";
-import type { ZipEntry } from "../zip-stream";
+import { zipFits, zipFitsSizes, zipStream } from "../zip-stream";
+import type { WeighedFile, ZipEntry } from "../zip-stream";
 import { IMPORT_FILES_FOLDER, MERCHANT_LOGOS_FOLDER, RECEIPT_FILES_FOLDER } from "./tables";
 import type { ExportTable } from "./tables";
 
@@ -79,6 +79,8 @@ export type ExportArchive = {
 export type ExportStream = {
   readonly fileName: string;
   readonly content: ReadableStream<Uint8Array>;
+  /** How many receipts' files it leaves out, beyond what a zip holds: 0, or every one. */
+  readonly receiptFilesLeftOut: number;
 };
 
 const ABOUT = [
@@ -165,11 +167,19 @@ const json = (value: Schema.Json) => strToU8(`${JSON.stringify(value, null, 2)}\
 export const receiptPath = (receipt: Pick<ExportedReceipt, "receiptId" | "fileName">) =>
   `${RECEIPT_FILES_FOLDER}/${receipt.receiptId}/${safeFileName(receipt.fileName)}`;
 
-/** The archive's files, the manifest first; the receipts' are only described in it. */
+/** What the receipts' files left out of an export are, and how the user gets them. */
+const leftOutText = (count: number) =>
+  `The files of ${count === 1 ? "1 receipt are" : `${count} receipts are`} left out: with them the archive would pass what a zip holds (65,534 files or 4 GiB). Their rows are in line-attachments.json; download the files in Gousset, a subject's in one zip from its page, or one by one from each line.`;
+
+/**
+ * The archive's files, the manifest first; the receipts' are only described in it. `leftOut`
+ * receipts' files are not in it, which the manifest says.
+ */
 export function archiveFiles(
   data: ExportData,
   exportedAt: Date,
   receipts: ReadonlyArray<ExportedReceipt> = [],
+  leftOut = 0,
 ): ReadonlyArray<ArchiveFile> {
   const files: Array<ArchiveFile> = [];
   const described: Array<Schema.JsonObject> = [];
@@ -225,12 +235,50 @@ export function archiveFiles(
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exported_at: exportedAt.toISOString(),
-    about: ABOUT,
+    about: leftOut === 0 ? ABOUT : `${ABOUT} ${leftOutText(leftOut)}`,
     files: described,
   };
 
-  return [{ path: MANIFEST, content: json(manifest) }, ...files];
+  const written = leftOut === 0 ? manifest : { ...manifest, receipt_files_left_out: leftOut };
+
+  return [{ path: MANIFEST, content: json(written) }, ...files];
 }
+
+/**
+ * The export's files as a zip would hold them, by path and size: the files imported, the logos and
+ * the receipts. The tables' JSON and CSV are weighed when the archive is made.
+ */
+export function exportFilesWeighed(held: {
+  readonly files: ReadonlyArray<{
+    readonly importId: string;
+    readonly fileName: string;
+    readonly bytes: number;
+  }>;
+  readonly logos: ReadonlyArray<{
+    readonly merchantId: string;
+    readonly mediaType: LogoMediaType;
+    readonly bytes: number;
+  }>;
+  readonly receipts: ReadonlyArray<Pick<ExportedReceipt, "receiptId" | "fileName" | "bytes">>;
+}): ReadonlyArray<WeighedFile> {
+  return [
+    ...held.files.map((file) => ({
+      path: `${IMPORT_FILES_FOLDER}/${file.importId}/${safeFileName(file.fileName)}`,
+      bytes: file.bytes,
+    })),
+    ...held.logos.map((logo) => ({
+      path: `${MERCHANT_LOGOS_FOLDER}/${logo.merchantId}.${logoExtension(logo.mediaType)}`,
+      bytes: logo.bytes,
+    })),
+    ...held.receipts.map((receipt) => ({ path: receiptPath(receipt), bytes: receipt.bytes })),
+  ];
+}
+
+/**
+ * Whether an export holds its receipts' files (#217): with them, its files must stay within what a
+ * zip holds (`zip-stream.ts`); beyond it the export leaves them out, its rows exported all the same.
+ */
+export const receiptFilesFit = (weighed: ReadonlyArray<WeighedFile>) => zipFitsSizes(weighed);
 
 /** `gousset-export-2026-11-23.zip`: the day of the export, in UTC. */
 export function archiveName(exportedAt: Date): string {
@@ -253,15 +301,22 @@ export function exportArchive(data: ExportData, exportedAt: Date): ExportArchive
 
 /**
  * The archive with the receipts' files after the others, each read from its stream when the
- * download comes to it; refused (`ZipTooLarge`) before a byte is written when it would pass what a
- * zip holds.
+ * download comes to it. When their files would pass what a zip holds, it leaves them out, the
+ * manifest saying so; refused (`ZipTooLarge`) before a byte is written only when even its rows and
+ * other files would.
  */
 export function exportArchiveStream(
   data: ExportData,
   receipts: ReadonlyArray<ExportedReceipt>,
   exportedAt: Date,
 ): Effect.Effect<ExportStream, ZipTooLarge> {
-  const entries: Array<ZipEntry> = [
+  const weighed = exportFilesWeighed({
+    files: data.files.map((file) => ({ ...file, bytes: file.content.byteLength })),
+    logos: data.logos.map((logo) => ({ ...logo, bytes: logo.content.byteLength })),
+    receipts,
+  });
+
+  const withReceipts: Array<ZipEntry> = [
     ...archiveFiles(data, exportedAt, receipts),
     ...receipts.map((receipt) => ({
       path: receiptPath(receipt),
@@ -270,7 +325,15 @@ export function exportArchiveStream(
     })),
   ];
 
+  const kept = receiptFilesFit(weighed) && zipFits(withReceipts);
+  const leftOut = kept ? 0 : receipts.length;
+  const entries = kept ? withReceipts : archiveFiles(data, exportedAt, [], leftOut);
+
   return zipFits(entries)
-    ? Effect.succeed({ fileName: archiveName(exportedAt), content: zipStream(entries, exportedAt) })
+    ? Effect.succeed({
+        fileName: archiveName(exportedAt),
+        content: zipStream(entries, exportedAt),
+        receiptFilesLeftOut: leftOut,
+      })
     : Effect.fail(new ZipTooLarge());
 }

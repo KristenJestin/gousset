@@ -1,4 +1,4 @@
-import { deleteReceipt, subjectReceipts } from "@gousset/core";
+import { DataExport, deleteReceipt, subjectReceipts } from "@gousset/core";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
@@ -19,6 +19,23 @@ const refused = (refused: "SUBJECT_NOT_FOUND" | "RECEIPT_NOT_FOUND") =>
 export const getReceiptLimits = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .handler(() => receiptLimits);
+
+/**
+ * Whether the user's export leaves their receipts' files out: with them, it would pass what a zip
+ * holds. The settings' data page says so before the download.
+ */
+export const getExportReceipts = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(({ context }) =>
+    runCore(
+      Effect.gen(function* () {
+        const data = yield* DataExport;
+        const contents = yield* data.contents(context.owner);
+
+        return { receiptFilesLeftOut: contents.receiptFilesLeftOut };
+      }),
+    ),
+  );
 
 /** Every receipt of a subject's lines, its expenses' and its payback lines', by the lines' days. */
 export const getSubjectReceipts = createServerFn({ method: "GET" })

@@ -32,21 +32,32 @@ const END_RECORD = 22;
 
 const encoder = new TextEncoder();
 
-/** Whether the zip of `entries` stays within what a zip without zip64 holds. */
-export function zipFits(entries: ReadonlyArray<ZipEntry>): boolean {
-  if (entries.length > MAX_ZIP_ENTRIES) {
+/** A file a zip would hold, weighed: its path and its size, in bytes. */
+export type WeighedFile = { readonly path: string; readonly bytes: number };
+
+/** Whether a zip of files of these paths and sizes stays within what a zip without zip64 holds. */
+export function zipFitsSizes(files: ReadonlyArray<WeighedFile>): boolean {
+  if (files.length > MAX_ZIP_ENTRIES) {
     return false;
   }
 
   let bound = END_RECORD;
 
-  for (const entry of entries) {
-    const data = "content" in entry ? entry.content.byteLength : entry.bytes;
-
-    bound += data + ENTRY_HEADERS + 2 * encoder.encode(entry.path).byteLength;
+  for (const file of files) {
+    bound += file.bytes + ENTRY_HEADERS + 2 * encoder.encode(file.path).byteLength;
   }
 
   return bound <= MAX_ZIP_BYTES;
+}
+
+/** Whether the zip of `entries` stays within what a zip without zip64 holds. */
+export function zipFits(entries: ReadonlyArray<ZipEntry>): boolean {
+  return zipFitsSizes(
+    entries.map((entry) => ({
+      path: entry.path,
+      bytes: "content" in entry ? entry.content.byteLength : entry.bytes,
+    })),
+  );
 }
 
 /** The zip of `entries`, in their order, each dated `modifiedAt`. */

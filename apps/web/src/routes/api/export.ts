@@ -15,9 +15,10 @@ const refused = (code: string, status: number) =>
 /**
  * The signed-in user's whole export (#22): a zip of their rows as JSON and CSV, the files they
  * imported, their receipts' files (#217), and a manifest, sent as it is made. A page of another site can make the browser download it, never read
- * it: it answers no CORS request, and the file lands on the user's own machine. An export that
- * would pass what a zip holds is refused before it is written, with a sentence the browser shows in
- * place of the download.
+ * it: it answers no CORS request, and the file lands on the user's own machine. Past what a zip
+ * holds it leaves the receipts' files out, the manifest saying so; one that would pass it even
+ * without them is refused before it is written, with a sentence the browser shows in place of the
+ * download.
  */
 export const Route = createFileRoute("/api/export")({
   server: {

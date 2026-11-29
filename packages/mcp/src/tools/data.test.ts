@@ -33,6 +33,7 @@ const CONTENTS: ExportContents = {
   files: 12,
   logos: 3,
   receipts: 3,
+  receiptFilesLeftOut: false,
 };
 
 /**
@@ -94,8 +95,18 @@ describe("data export", () => {
     expect(text).toContain("- import-profiles.json and import-profiles.csv: 1 row,");
     expect(text).toContain("- import-files/: 12 files you imported");
     expect(text).toContain("- merchant-logos/: 3 logos you uploaded for your merchants");
+    expect(text).toContain("- receipt-files/: the files of 3 receipts you attached to lines");
     expect(text).toContain("manifest.json: what each file and column holds");
     expect(text).toContain("Settings, Data (/settings/data)");
+  });
+
+  test("says when the receipts' files are left out, past what a zip holds, and how to get them", async () => {
+    const { client } = await connect(Effect.succeed({ ...CONTENTS, receiptFilesLeftOut: true }));
+    const { text } = await callText(client, "data", { action: "export" });
+
+    expect(text).toContain(
+      "- receipt-files/: left out: with the files of your 3 receipts the archive would pass what a zip holds (65,534 files or 4 GiB). Their list is in line-attachments; the user downloads them in Gousset, a subject's in one zip from its page, or one by one from each line.",
+    );
   });
 
   test("is a read: listed read only, idempotent, and given to a read-only connection", async () => {

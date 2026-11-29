@@ -12,9 +12,10 @@ import {
   csvOf,
   exportArchive,
   exportArchiveStream,
+  exportFilesWeighed,
+  receiptFilesFit,
   safeFileName,
 } from "./archive";
-import { ZipTooLarge } from "../attachments/errors";
 import { MAX_ZIP_BYTES, bytesOf } from "../zip-stream";
 import type { ExportData, ExportRow } from "./archive";
 import {
@@ -651,7 +652,7 @@ describe("the export's archive with its receipts (#217)", () => {
     );
   });
 
-  test("receipts that would pass 4 GiB are refused before any is read, never a corrupt zip", () => {
+  test("receipts whose files would pass what a zip holds leave them out, the rows exported all the same", async () => {
     let opened = 0;
 
     const receipt = (index: number) => ({
@@ -665,14 +666,45 @@ describe("the export's archive with its receipts (#217)", () => {
       },
     });
 
-    expect(
-      Effect.runSync(
-        Effect.flip(exportArchiveStream(madeUpExport(), [receipt(1), receipt(2)], EXPORTED_AT)),
-      ),
-    ).toEqual(new ZipTooLarge());
+    const archive = Effect.runSync(
+      exportArchiveStream(madeUpExport(), [receipt(1), receipt(2)], EXPORTED_AT),
+    );
+
+    expect(archive.receiptFilesLeftOut).toBe(2);
+
+    const files = unzipSync(await bytesOf(archive.content));
+
+    const manifest = Schema.decodeUnknownSync(
+      Schema.Struct({ about: Schema.String, receipt_files_left_out: Schema.Number }),
+    )(JSON.parse(strFromU8(files[MANIFEST] ?? new Uint8Array())));
+
+    // No receipt's file was read, none is in the zip; their rows are.
     expect(opened).toBe(0);
+    expect(Object.keys(files).filter((path) => path.startsWith("receipt-files/"))).toEqual([]);
+    expect(files["line-attachments.json"]).toBeDefined();
+    expect(manifest.receipt_files_left_out).toBe(2);
+    expect(manifest.about).toContain("The files of 2 receipts are left out");
+  });
+
+  test("an export whose receipts fit holds them, and says none is left out", () => {
+    const archive = Effect.runSync(exportArchiveStream(madeUpExport(), [], EXPORTED_AT));
+
+    expect(archive.receiptFilesLeftOut).toBe(0);
+  });
+
+  test("the receipts' files fit beside the export's other files up to what a zip holds", () => {
+    expect(receiptFilesFit(beside(3 * 2 ** 30))).toBe(true);
+    expect(receiptFilesFit(beside(MAX_ZIP_BYTES))).toBe(false);
   });
 });
+
+/** An export's files: one statement imported, and one receipt of `bytes`. */
+const beside = (bytes: number) =>
+  exportFilesWeighed({
+    files: [{ importId: "i1", fileName: "october.ofx", bytes: 4000 }],
+    logos: [],
+    receipts: [{ receiptId: "r1", fileName: "scan.jpg", bytes }],
+  });
 
 describe("the export's CSV", () => {
   const table: ExportTable = {
