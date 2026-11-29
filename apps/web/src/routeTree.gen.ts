@@ -44,6 +44,7 @@ import { Route as AuthedSettingsMerchantsIndexRouteImport } from './routes/_auth
 import { Route as AuthedSettingsMerchantsMerchantIdRouteImport } from './routes/_authed/settings/merchants/$merchantId'
 import { Route as ApiJobsJobIdEventsRouteImport } from './routes/api/jobs/$jobId/events'
 import { Route as ApiLinesLineIdReceiptsRouteImport } from './routes/api/lines/$lineId/receipts'
+import { Route as ApiMerchantsMerchantIdLogoRouteImport } from './routes/api/merchants/$merchantId/logo'
 import { Route as ApiSubjectsSubjectIdReceiptsRouteImport } from './routes/api/subjects/$subjectId/receipts'
 
 const AuthedRoute = AuthedRouteImport.update({
@@ -223,6 +224,12 @@ const ApiLinesLineIdReceiptsRoute = ApiLinesLineIdReceiptsRouteImport.update({
   path: '/api/lines/$lineId/receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMerchantsMerchantIdLogoRoute =
+  ApiMerchantsMerchantIdLogoRouteImport.update({
+    id: '/api/merchants/$merchantId/logo',
+    path: '/api/merchants/$merchantId/logo',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiSubjectsSubjectIdReceiptsRoute =
   ApiSubjectsSubjectIdReceiptsRouteImport.update({
     id: '/api/subjects/$subjectId/receipts',
@@ -264,6 +271,7 @@ export interface FileRoutesByFullPath {
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
+  '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
   '/api/subjects/$subjectId/receipts': typeof ApiSubjectsSubjectIdReceiptsRoute
   '/settings/merchants/': typeof AuthedSettingsMerchantsIndexRoute
 }
@@ -299,6 +307,7 @@ export interface FileRoutesByTo {
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
+  '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
   '/api/subjects/$subjectId/receipts': typeof ApiSubjectsSubjectIdReceiptsRoute
   '/settings/merchants': typeof AuthedSettingsMerchantsIndexRoute
 }
@@ -338,6 +347,7 @@ export interface FileRoutesById {
   '/_authed/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
+  '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
   '/api/subjects/$subjectId/receipts': typeof ApiSubjectsSubjectIdReceiptsRoute
   '/_authed/settings/merchants/': typeof AuthedSettingsMerchantsIndexRoute
 }
@@ -377,6 +387,7 @@ export interface FileRouteTypes {
     | '/settings/merchants/$merchantId'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
+    | '/api/merchants/$merchantId/logo'
     | '/api/subjects/$subjectId/receipts'
     | '/settings/merchants/'
   fileRoutesByTo: FileRoutesByTo
@@ -412,6 +423,7 @@ export interface FileRouteTypes {
     | '/settings/merchants/$merchantId'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
+    | '/api/merchants/$merchantId/logo'
     | '/api/subjects/$subjectId/receipts'
     | '/settings/merchants'
   id:
@@ -450,6 +462,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/merchants/$merchantId'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
+    | '/api/merchants/$merchantId/logo'
     | '/api/subjects/$subjectId/receipts'
     | '/_authed/settings/merchants/'
   fileRoutesById: FileRoutesById
@@ -469,6 +482,7 @@ export interface RootRouteChildren {
   ApiReceiptsReceiptIdRoute: typeof ApiReceiptsReceiptIdRoute
   ApiJobsJobIdEventsRoute: typeof ApiJobsJobIdEventsRoute
   ApiLinesLineIdReceiptsRoute: typeof ApiLinesLineIdReceiptsRoute
+  ApiMerchantsMerchantIdLogoRoute: typeof ApiMerchantsMerchantIdLogoRoute
   ApiSubjectsSubjectIdReceiptsRoute: typeof ApiSubjectsSubjectIdReceiptsRoute
 }
 
@@ -719,6 +733,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiLinesLineIdReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/merchants/$merchantId/logo': {
+      id: '/api/merchants/$merchantId/logo'
+      path: '/api/merchants/$merchantId/logo'
+      fullPath: '/api/merchants/$merchantId/logo'
+      preLoaderRoute: typeof ApiMerchantsMerchantIdLogoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/subjects/$subjectId/receipts': {
       id: '/api/subjects/$subjectId/receipts'
       path: '/api/subjects/$subjectId/receipts'
@@ -814,6 +835,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReceiptsReceiptIdRoute: ApiReceiptsReceiptIdRoute,
   ApiJobsJobIdEventsRoute: ApiJobsJobIdEventsRoute,
   ApiLinesLineIdReceiptsRoute: ApiLinesLineIdReceiptsRoute,
+  ApiMerchantsMerchantIdLogoRoute: ApiMerchantsMerchantIdLogoRoute,
   ApiSubjectsSubjectIdReceiptsRoute: ApiSubjectsSubjectIdReceiptsRoute,
 }
 export const routeTree = rootRouteImport

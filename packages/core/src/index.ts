@@ -31,6 +31,7 @@ export {
   NotHeld,
   NotLinked,
   ProposalChanged,
+  RefundNotProposed,
   SettlementRefused,
   SplitRefused,
   TransferRefused,
@@ -42,6 +43,7 @@ export {
   fundExpense,
   lineExpensesOf,
   linkLine,
+  refuseRefund,
   splitLine,
   unfundExpense,
   unlinkLine,
@@ -277,7 +279,18 @@ export type {
   MonthBenchmarks,
 } from "./benchmarks";
 
-export { CategoryStore } from "./category-store";
+export {
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
+  isCategoryColor,
+  isCategoryIcon,
+  shownColor,
+  shownIcon,
+} from "./category-looks";
+
+export type { CategoryColorKey, CategoryIconKey } from "./category-looks";
+
+export { CategoryStore, lineCategoryOf } from "./category-store";
 
 export type { Benchmark, CategoryRecord, EntryKind, LineCategory } from "./category-store";
 
@@ -444,8 +457,27 @@ export { ImportJobInput, importConnectionName, markFailed, runImport } from "./i
 export type { ImportProgress, ImportRun } from "./imports/run";
 
 export {
+  LOGO_MAX_BYTES,
+  LOGO_VERSION_LENGTH,
+  LOOK_COLORS,
+  LogoMediaType,
+  LookColor,
+  checkLogo,
+  logoExtension,
+  logoMediaTypeOf,
+  logoVersion,
+  lookOf,
+} from "./look";
+
+export type { Look, LogoRefusal } from "./look";
+
+export {
   LineMerchantRefused,
   MerchantAliasNotFound,
+  MerchantLabelRefused,
+  MerchantLabelTaken,
+  MerchantLogoNotFound,
+  MerchantLogoRefused,
   MerchantMergeRefused,
   MerchantNameRefused,
   MerchantNameTaken,
@@ -484,10 +516,14 @@ export type {
   AliasMoved,
   MerchantDefaultCategory,
   MerchantDetail,
+  MerchantEdit,
+  MerchantInput,
   MerchantLine,
+  MerchantLogo,
   MerchantPage,
   MerchantSearch,
   MerchantSummary,
+  MerchantWriteRefusal,
   Merged,
   Recognised,
 } from "./merchants/merchants";
@@ -519,7 +555,12 @@ export { EXPORT_FORMAT, EXPORT_VERSION, MANIFEST } from "./export/archive";
 
 export type { ExportArchive, ExportStream } from "./export/archive";
 
-export { EXPORT_TABLES, IMPORT_FILES_FOLDER, RECEIPT_FILES_FOLDER } from "./export/tables";
+export {
+  EXPORT_TABLES,
+  IMPORT_FILES_FOLDER,
+  MERCHANT_LOGOS_FOLDER,
+  RECEIPT_FILES_FOLDER,
+} from "./export/tables";
 
 export {
   RuleConditionsRefused,

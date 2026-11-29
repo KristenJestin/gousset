@@ -1,4 +1,9 @@
-import { importFile, lineAttachment, statementImport } from "@gousset/db/schema/ledger";
+import {
+  importFile,
+  lineAttachment,
+  merchantLogo,
+  statementImport,
+} from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import { asc, eq, sql } from "drizzle-orm";
@@ -6,8 +11,15 @@ import { Clock, Context, Effect, Layer, Schema } from "effect";
 
 import type { ReceiptStorageFailed } from "../attachments/errors";
 import { ReceiptStorage } from "../attachments/storage";
+import { LogoMediaType } from "../look";
 import { exportArchiveStream } from "./archive";
-import type { ExportData, ExportStream, ExportedReceipt, ExportedTable } from "./archive";
+import type {
+  ExportData,
+  ExportStream,
+  ExportedLogo,
+  ExportedReceipt,
+  ExportedTable,
+} from "./archive";
 import { EXPORT_TABLES } from "./tables";
 import type { ExportTable } from "./tables";
 
@@ -16,10 +28,14 @@ import type { ExportTable } from "./tables";
 // keeps the export to the user's own rows (docs/data-model.md, "Ownership and isolation"). The
 // receipts' files (#217) are on disk, read from the user's folder as the archive is downloaded.
 
-/** How many rows each file of an export holds, and how many files imported and receipts it carries. */
+/**
+ * How many rows each file of an export holds, how many files imported it carries, how many
+ * merchants' logos (#204) and how many receipts (#217).
+ */
 export type ExportContents = {
   readonly tables: ReadonlyArray<{ readonly table: ExportTable; readonly rows: number }>;
   readonly files: number;
+  readonly logos: number;
   readonly receipts: number;
 };
 
@@ -89,6 +105,22 @@ async function readAll(transaction: UserTransaction) {
     .innerJoin(statementImport, eq(statementImport.id, importFile.importId))
     .orderBy(asc(importFile.importId));
 
+  const logoRows = await transaction
+    .select({
+      merchantId: merchantLogo.merchantId,
+      mediaType: merchantLogo.mediaType,
+      content: merchantLogo.content,
+    })
+    .from(merchantLogo)
+    .orderBy(asc(merchantLogo.merchantId));
+
+  // The database checks the type is one of the three.
+  const logos = logoRows.flatMap((row): ReadonlyArray<ExportedLogo> =>
+    isLogoMediaType(row.mediaType)
+      ? [{ merchantId: row.merchantId, mediaType: row.mediaType, content: row.content }]
+      : [],
+  );
+
   const receipts = await transaction
     .select({
       receiptId: lineAttachment.id,
@@ -99,8 +131,10 @@ async function readAll(transaction: UserTransaction) {
     .from(lineAttachment)
     .orderBy(asc(lineAttachment.id));
 
-  return { data: { tables, files } satisfies ExportData, receipts };
+  return { data: { tables, files, logos } satisfies ExportData, receipts };
 }
+
+const isLogoMediaType = Schema.is(LogoMediaType);
 
 async function countAll(transaction: UserTransaction): Promise<ExportContents> {
   const tables: Array<{ table: ExportTable; rows: number }> = [];
@@ -112,6 +146,7 @@ async function countAll(transaction: UserTransaction): Promise<ExportContents> {
   return {
     tables,
     files: await countOf(transaction, "import_file"),
+    logos: await countOf(transaction, "merchant_logo"),
     receipts: await countOf(transaction, "line_attachment"),
   };
 }

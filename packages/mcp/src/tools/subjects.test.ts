@@ -192,6 +192,8 @@ const fuel: LineCategory = {
   name: "Fuel",
   parentName: "Transport",
   kind: "expense",
+  icon: null,
+  color: null,
 };
 
 describe("what the user waits for, in words", () => {

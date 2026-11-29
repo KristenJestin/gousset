@@ -11,11 +11,10 @@ import {
 import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, count, eq, gte, inArray, lte, min, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, count, eq, gte, inArray, lte, min, notInArray, or, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
-import { CategoryStore } from "./category-store";
+import { CategoryStore, lineCategoryOf } from "./category-store";
 import type {
   Benchmark,
   CategoryChange,
@@ -27,7 +26,9 @@ import type {
   MonthlySpending,
 } from "./category-store";
 import { takeCategoryTurn } from "./category-turn";
+import { categoryParent, shownCategoryColumns } from "./shown-category";
 import { CategoryNotFound, LineNotFound } from "./errors";
+import { maybeRefundsAmong } from "./expenses/expenses";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { MerchantNotFound } from "./merchants/errors";
 import { leftToUserIn } from "./subjects/payback";
@@ -62,6 +63,7 @@ function record(row: CategoryRow): CategoryRecord {
     kind: row.kind,
     name: row.name,
     icon: row.icon,
+    color: row.color,
     position: row.position,
     archivedAt: row.archivedAt === null ? null : row.archivedAt.toISOString(),
     benchmark: benchmarkOf(row),
@@ -173,36 +175,31 @@ async function apply(
   return inserted;
 }
 
-const parent = alias(category, "parent");
-
 /** A category with its parent's name, as a line's or a merchant's default shows it. */
 async function shownCategory(
   transaction: UserTransaction,
   categoryId: string,
 ): Promise<LineCategory | undefined> {
   const [shown] = await transaction
-    .select({
-      id: category.id,
-      name: category.name,
-      parentName: parent.name,
-      kind: category.kind,
-    })
+    .select(shownCategoryColumns)
     .from(category)
-    .leftJoin(parent, eq(parent.id, category.parentId))
+    .leftJoin(categoryParent, eq(categoryParent.id, category.parentId))
     .where(eq(category.id, categoryId));
 
-  return shown;
+  return shown === undefined ? undefined : lineCategoryOf(shown);
 }
 
 /**
  * Each entry that happened in `range`, of `kind` when given, at its net per currency of its lines'
  * accounts. Each part once: a split line counts in each of its entries for its own share, a refund
- * less, a transfer (no entry) and a works council's funding (no part) not at all.
+ * less, a transfer (no entry) and a works council's funding (no part) not at all; the parts of the
+ * lines `leaving` names not at all either.
  */
 function entryNetsIn(
   transaction: UserTransaction,
   range: { readonly from: string; readonly to: string },
   kind: "expense" | undefined,
+  leaving: ReadonlySet<string> = new Set(),
 ) {
   return transaction
     .select({
@@ -225,6 +222,7 @@ function entryNetsIn(
         kind === undefined ? undefined : eq(entry.kind, kind),
         gte(entry.happenedOn, range.from),
         lte(entry.happenedOn, range.to),
+        leaving.size === 0 ? undefined : notInArray(entryPart.lineId, [...leaving]),
       ),
     )
     .groupBy(entry.id, entry.kind, entry.categoryId, entry.happenedOn, account.currency);
@@ -246,10 +244,25 @@ export const DatabaseCategoryStore = Layer.effect(
             .from(entry)
             .groupBy(entry.categoryId);
 
+          const inRange = and(gte(entry.happenedOn, range.from), lte(entry.happenedOn, range.to));
+
+          // Money coming back that may be a refund is no income until the user answers (#208), as
+          // the month reads it: the range's incomes of one line, weighed as `maybeRefundsAmong` does.
+          const incomes = await transaction
+            .select({ lineId: entryPart.lineId })
+            .from(entry)
+            .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+            .where(and(inRange, eq(entry.kind, "income"), eq(entryPart.role, "payment")));
+
+          const waiting = await maybeRefundsAmong(
+            transaction,
+            incomes.map((each) => each.lineId),
+          );
+
           const leftOf = await leftToUserIn(transaction, range.today);
           const sums = new Map<string, { categoryId: string; currency: string; minor: number }>();
 
-          for (const each of await entryNetsIn(transaction, range, undefined)) {
+          for (const each of await entryNetsIn(transaction, range, undefined, waiting)) {
             const key = JSON.stringify([each.categoryId, each.currency]);
 
             const minor =
@@ -481,15 +494,12 @@ export async function categoriesOfLines(
     .selectDistinct({
       lineId: entryPart.lineId,
       entryId: entry.id,
-      id: category.id,
-      name: category.name,
-      parentName: parent.name,
-      kind: category.kind,
+      ...shownCategoryColumns,
     })
     .from(entryPart)
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
     .innerJoin(category, eq(category.id, entry.categoryId))
-    .leftJoin(parent, eq(parent.id, category.parentId))
+    .leftJoin(categoryParent, eq(categoryParent.id, category.parentId))
     .where(inArray(entryPart.lineId, [...lineIds]));
 
   const byLine = new Map<string, Array<(typeof rows)[number]>>();
@@ -510,12 +520,7 @@ export async function categoriesOfLines(
     const [only, ...others] = each;
 
     if (only !== undefined && others.length === 0) {
-      categories.set(lineId, {
-        id: only.id,
-        name: only.name,
-        parentName: only.parentName,
-        kind: only.kind,
-      });
+      categories.set(lineId, lineCategoryOf(only));
     }
   }
 
