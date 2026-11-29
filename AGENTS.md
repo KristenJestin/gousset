@@ -236,6 +236,8 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and
   asks for no check.
+- [`docs/ci-strategy.md`](docs/ci-strategy.md) is a study of these rules (#262), measured, with
+  the changes it proposes; until the maintainer decides on them, the rules above stand.
 
 ## Migrations
 

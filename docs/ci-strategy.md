@@ -1,0 +1,283 @@
+# Gousset: a test and merge strategy (study, #262)
+
+A study, not yet the rule: what the tests must guard, what runs when, how a change reaches `dev`,
+measured before and estimated after. The maintainer decides on it; each change it proposes is a
+pull request of its own. Until then [`AGENTS.md`](../AGENTS.md) ("Testing", "Migrations") and
+[`releases.md`](releases.md) stay the rules. Written on 2026-11-29, after 0.5.0.
+
+What was measured, and how:
+
+- **CI runs**: about 141 runs of `ci` read through the forge (2026-11-25 to 2026-11-27; the forge
+  keeps no older ones per branch): 90 finished and 18 cancelled pull-request runs over 34 pull
+  requests (#183 to #293), 30 pushes to `dev`, `next/0.5` and `next/0.4`, 3 nightly runs. A run's
+  duration is from its start to its last update, so the wait for runners inside the run is
+  included; the wait before a run starts is not. 13 failed runs that list no job and lasted from
+  25 min to 40 h were left out of the medians.
+- **What other browsers caught**: about 70 sources (14 tickets, the merged pull requests, about 45
+  commits found by `firefox`, `phone`, `mobile`, `width`, `webkit`), not the logs of failed shards.
+- **The e2e suite**: its 82 spec files read and classified by hand from their titles and fixtures
+  (±2; `playwright --list` was not run). Durations per test: not measured.
+
+## 1. What can break, and what it would cost Kris
+
+Ranked by cost to the main user, who has real data since 0.2. Kris's answers (#262): his data and
+his figures must be guarded before each merge; a leak between users and the interface were not
+ticked as blocking.
+
+| Rank | Risk | Cost | Guarded today by |
+| --- | --- | --- | --- |
+| 1 | **Data lost, duplicated or changed** by a migration, an update or an import | Rows he cannot rebuild; going back is a restore | `upgrade` (every row compared before and after), the migration rules, unit tests of parsers and deduplication, e2e on a real database (`import-deduplication` and the like) |
+| 2 | **Wrong figures**: the month, refunds, transfers, averages | Silent: he decides from them | Unit tests of `packages/core` (in memory), about 200 e2e tests that call `packages/core` on a real Postgres, the review and MCP scenarios |
+| 3 | **A leak between users** | Severe on a shared installation, rare with one main user | `user-data-isolation` (85 tests, real Postgres, row-level security) |
+| 4 | **An MCP client misled** (wrong data, a write it should not make) | An agent acts on it | 100 e2e tests through a real client, `packages/mcp` unit tests, the listing guards |
+| 5 | **A broken screen** | He cannot do a task until the fix | About 200 e2e scenarios in a browser |
+| 6 | **A visual or motion regression** | Cosmetic | `ui` (about 140 screenshots), the motion films, motion assertions in e2e |
+
+One gap seen on the way: `beta` waits for `verify` only, not for `upgrade`, so a push to `dev`
+whose upgrade check fails still publishes its beta. The release is not exposed (it requires
+`upgrade`); an installation that follows `beta` is.
+
+## 2. Which layer for which risk
+
+| Layer | Catches what the others don't | Cost to run | Cost to keep green |
+| --- | --- | --- | --- |
+| Unit and property (`vp test`, about 2,300) | Parsers, money, rules over wide inputs | In `verify`; seconds locally | Low |
+| Integration on a real Postgres | SQL, row-level security, transactions, concurrency, migrations on rows | Today only inside Playwright | Low when nothing renders |
+| E2E in a browser | A screen and a flow working, hydration, keyboard, accessibility | 3 shards in Chromium, 6 with every browser; a build each | High: motion and timing |
+| E2E through a real MCP client | OAuth, the tools' text, scopes | Inside the e2e shards; each test signs in again | Medium |
+| `upgrade` | An update of the last release keeps every row | One job, on what an update runs through | Low |
+| Visual (`ui`, Storybook) | A component's look in each browser | 2 shards, 4 with every browser; a round trip per new screen | Medium: references |
+
+**What is in the browser but needs none.** Of about 553 e2e tests in `chromium-desktop` (the
+ticket's "about 300" undercounted: loops generate many), by what they check:
+
+| Kind | Tests | Where it belongs |
+| --- | --- | --- |
+| A screen or a flow (UI, motion, accessibility) | 199 | E2E |
+| A real MCP client | 100 | E2E (the project's rule) |
+| `packages/core` on the worker's database, **no page opened** | 198 | Integration |
+| A browser or MCP call whose point is a figure of `packages/core` | 11 | Integration |
+| Pure logic, already covered by unit tests | 5 | Unit, or removed |
+| The server over HTTP, or the harness's own checks | 42 | E2E (no browser), or integration |
+
+The 198 already run against a real Postgres through `openUserData(app.database)`; the built app
+only signs their user up, and each still opens a browser context it does not use (the
+end-of-test accessibility check needs `page`). The largest groups: `user-data-isolation` (85),
+`import-deduplication` (16), `subject-rules` (12), `top-ups` (11), `transfers` (11), `expenses`
+(10), `subjects` (9), `import-profiles` (9), `categories` (6), `data-model-rules` (6),
+`balance-lines` (5), plus a few in `works-council-refunds`, the boot jobs of `card-labels`,
+`card-towns` and `operation-prefixes`, and the SQL migrations of `import-entities` and
+`merchants-recognition`. The 11: `card-labels`, `card-towns`, `operation-prefixes`,
+`import-balance` (2), `import-entities`, `paypal-import`, `benefit-accounts`,
+`categories-language` (2), `category-looks`. About 45 web and MCP pairs check the same figures
+twice (`maybe-refund` and `maybe-refund-mcp`, `balance-accounts` and its MCP twin…); the MCP
+twin's job is the tool's answer, which `packages/mcp`'s unit tests already read.
+
+No test outside e2e touches a real Postgres today. Moving these 214 tests is mostly a gain in
+feedback (they would run in `vp test`, with no build and no browser), less in CI minutes: the app
+and the database start once per worker, and these tests are short queries. Their CI time: not
+measured.
+
+## 3. Browsers and widths
+
+Kris uses Firefox on a computer, and asks whether Chromium alone is enough in CI. What the other
+browsers and widths caught, from the history:
+
+- **Real defects of the app found only in a full run: 5**, none breaking a page or changing data.
+  - **2 exist only there**: fades starting late in Firefox, a leaving line staying on screen for
+    seconds (#167, #176); Escape not closing the shortcuts over a sheet below 1024 px, where the
+    detail is a sheet (#164, chromium-phone).
+  - **3 are races another browser merely showed first**, which Chromium could hit too: a switch
+    shown saved before its save ended (#224), the same for the currency (#238, firefox-phone), the
+    MCP authorize limit read at build time (#244, chromium-phone).
+- **Failures of tests or tooling only, in another browser: about 20 causes**, almost all in
+  Firefox: motion and frame timing (#90, #98, #144, #169, #173, #223…), Playwright's Firefox
+  crashing on aria relations (#147) or on a file drop, a sheet kept in the DOM while it leaves, a
+  click on a list still moving.
+- The last full runs (3 nightly runs on `dev`, release pull requests #255 and #293) all passed.
+
+So, for a desktop Firefox user: one defect in Firefox's whole history that Chromium could not
+have shown, a visual one, against about twenty causes of Firefox-only failures that were the
+tests' or the tooling's.
+**Chromium on a desktop is enough on a pull request**; every browser and width each night on
+`dev` and on the release keeps catching the rare real one within a day, before a release.
+
+Today the rule is already "Chromium on a pull request", but in practice **56 of 77 classified
+pull-request runs were full ones**: agents add `E2E-Matrix: full` to most last commits, as
+`AGENTS.md` asks "when the change touches what other browsers draw", which most changes do. That
+habit, not the matrix, sets most of today's wait.
+
+## 4. Flaky tests
+
+**Causes seen here**:
+
+- **Motion**: a click or an assertion while something still moves. #223 clicked "Fund an
+  expense" during the detail's opening in Firefox; the dialog never came (fixed in the test, #233).
+- **Load-sensitive time limits**: #241's 3,000-line import took 20–25 s locally and stayed in
+  its save step for 60 s on a loaded runner, twice. Diagnostics landed (#242, #256); the cause is
+  not shown in the history read.
+- **Shared state**: one user and one app per worker. #244's rate limit was shared by every test
+  of a worker's app, and the configured limit was ignored: a real bug of the app (#246).
+- **Real bugs looking like flakiness**: #244, #238 (a setting shown saved before it is), #224.
+
+**Robust by construction**:
+
+- Functional tests run under reduced motion (`reducedMotion: "reduce"` in their projects), which
+  the app honours everywhere (`design.md`, "Motion"). Motion is asserted only in tests made for
+  it, and filmed in the `motion-*` projects.
+- Wait for a state, never for a time: web-first assertions, a settled marker the component sets
+  (`aria-busy`, `data-state`), the harness's wait for finished animations. 8 `waitForTimeout`
+  remain (`jobs` 3 s, `motion` 900 ms for the film, six of 300 ms in `review-lines` and
+  `shortcuts` that check nothing happens).
+- Heavy data is tested where it runs: a 3,000-line import's speed is an integration test with a
+  measured budget, not a 60 s wait under two browser workers.
+- Each test owns what it changes: a user of its own when it touches a limit or a setting.
+- No retries, as now.
+
+**Quarantine** (Kris's rule): a test that fails in a pull request whose change does not touch
+what it covers (it fails on `dev` too, or the change cannot reach it) is put in quarantine **in that
+pull request**, by a commit of its own (`test(e2e): quarantine <test> (#n)`), and an issue is opened
+for it in Feedback. The pull request merges. A quarantined test carries the tag `@quarantine` and
+its issue as an annotation; the blocking projects leave it out (`grepInvert`), and a job outside
+the required checks runs the quarantined tests on each push to `dev`, repeated, and says which
+ones pass again. A test leaves quarantine with its fix; one still quarantined at the next release
+is fixed or removed in the release's batch. Time a pull request waits on a failure outside it:
+the time to write that commit, and one run.
+
+## 5. How changes reach `dev`
+
+**Measured on 0.5.0** (2026-11-27), one tree run five times in a row:
+
+| Run of `ci` | Start | Duration | Scope |
+| --- | --- | --- | --- |
+| #276, `dev` into `next/0.5` | 15:19 | 14 min | full |
+| push to `next/0.5` | 15:33 | 7 min | Chromium |
+| #291, `next/0.5` into `dev` | 15:34 | 7 min | Chromium |
+| push to `dev` | 15:41 | 7 min | Chromium |
+| #293, the release `dev` into `main` | 15:43 | 19.5 min | full |
+
+About 55 min of runs, and **29 min of waiting after #276 had passed in full**, for no new code.
+Before that green run, #276 had failed 5 times in about an hour.
+
+**One full run per tree.** A git tree names every file, the workflows included: two commits with
+the same tree run the same tests with the same `ci.yml`. A run that passed records the tree it
+tested (its merge commit's tree on a pull request) and its scope, as an artifact of its last job
+(`tested-<tree>-<scope>`). `plan` looks for one, among this repository's own runs only (never a
+fork's); found, `verify`, `ui` and `e2e` pass at once and name the run they reuse, and the heavy
+jobs are skipped. On a push to `dev`, `image`, `upgrade` and `beta` still run: the image is built
+anew for the beta, and the release reads that push's `upgrade`. `release.yml` asks for a full run
+of the commit's tree, wherever it ran, instead of the release pull request's own run.
+
+With it, 0.5.0's chain is one full run (#276) and the push's image and upgrade; #291, the push to
+`next/0.5` and #293 reuse it.
+
+**Fewer hops for `next/x.y`.** Instead of a pull request of `dev` into `next/x.y` and then
+`next/x.y` into `dev`: a branch cut from `next/x.y`, `dev` merged into it there, its migrations
+generated again, and its pull request straight into `dev`, with the full matrix. It lands as the
+milestone's squash. One pull request and one push run less.
+
+**The release pull request** runs nothing new when `dev` has not moved since its tree passed in
+full; it stays the review and the release's input.
+
+**Merging past the checks, rarely.** For a case like #291 (the tree passed, GitHub asks again),
+once reuse exists it should not be needed. If it is: GitHub's ruleset can list the repository's
+administrator as a bypass actor, "for pull requests only", which shows a checkbox to merge
+without the checks and records each bypass in the ruleset's insights. The rule: only on the
+maintainer's written words, quoted in a comment on the pull request with the reason, before the
+merge. The agents here act through the maintainer's own account, so the bypass is open to them
+too: the written words are the safeguard, and an agent never asks for a bypass of its own
+accord. Not tried.
+
+**The "merge `dev` in, run again" cycle** comes from the ruleset asking for branches up to date.
+Three ways out:
+
+- **GitHub's merge queue**: each pull request tested once, on top of the ones before it. It needs
+  the repository in an organisation, a move whose first attempt broke the beta (#119, #120). Its
+  preconditions stand: no release open, the image path changed in the same step, Kris asked,
+  then the transfer and that merge together. Not worth it before the changes below are measured.
+- **No "up to date" requirement**: no cycle, but two pull requests could land untested together;
+  the push run on `dev` would catch it after the merge, and a migration that is no longer last
+  would already be on `dev`, where it is never edited. That risks rank 1: not proposed.
+- **Keep it, and make the run it costs short**: a Chromium run is about 7 min on a quiet day.
+
+## 6. Feedback time
+
+Kris's target: 10 to 20 min from a push to a useful verdict.
+
+**Before**, pull-request runs of `ci` (start to last update, finished runs, outliers left out):
+
+| Scope | Runs | Median | 90th percentile | Slowest |
+| --- | --- | --- | --- | --- |
+| Full, passed | 41 | 16.5 min | 35.2 min | 48.0 min |
+| Full, failed | 15 | 22.0 min | 31.7 min | 38.3 min |
+| Chromium, passed | 6 | 11.7 min | 24.0 min | 30.4 min |
+| References drawn (Chromium e2e, full `ui`), all failed by design | 14 | 21.2 min | 35.3 min | 38.9 min |
+
+- By day, full and passed: median 27.9 min on 2026-11-25 (a busy day), 14.8 on 2026-11-26, 14.6 on
+  2026-11-27. Chromium on a quiet day: 7.2 min (#291). Pushes to `dev`: median 7.1 min (11 runs).
+- **Runs per pull request**: median 2, at most 9; 43 of 90 runs failed; 14 of 34 pull requests
+  were green at their first run; 18 runs were cancelled by a newer push. How many failures were
+  flaky tests: not measured (the forge gives no commit to compare).
+- In a run, the e2e shard took 70 to 90 % of its duration (one shard read in each of two runs).
+  Steps inside a job (install, build, tests, `verify`, `upgrade`): not measured, the logs carry no
+  time per line.
+
+**After**, estimated per proposal below, for a pull request's first verdict: Chromium runs
+measured at 7 to 12 min (median of the quiet days to median overall), against 15 to 16.5 min for
+the full runs most pull requests run today.
+
+## Proposals, in order
+
+Each is one pull request. Unit tests, the upgrade check and the privacy checks keep their purpose
+in all of them.
+
+1. **Chromium on a pull request, for real.** `AGENTS.md`: `E2E-Matrix: full` only to reproduce a
+   failure seen in another browser, or for a change to motion or to a layout below 1024 px; the
+   nightly and release runs keep every browser. Gain: the first verdict from about 15–16.5 min
+   (median) to about 7–12 min, and 35 to about 24 min in the slow case. Risk: a Firefox-only
+   defect is found the next morning instead of in the pull request (2 such defects so far, both
+   minor). Keeps guarding: everything, in Chromium, on every pull request; every browser before a
+   release.
+2. **Quarantine and robust tests.** The `@quarantine` tag, its non-blocking job and its rule
+   (section 4); the functional projects under reduced motion, motion asserted only where it is
+   the point. Gain: a failure outside the pull request no longer costs another run, nor hours;
+   fewer flaky failures (their share today: not measured). Risk: a quarantined test hides a real
+   bug (#244 and #238 were real): each has an issue, and none survives the next release. Keeps
+   guarding: every other test, blocking; motion in its own tests and films.
+3. **One full run per tree**, in `ci.yml` and `release.yml` (section 5). Gain: on 0.5.0, about
+   27 min of waiting less (#291 and #293 reuse #276), and the push to `dev` runs only `image`,
+   `upgrade` and `beta` after a squash of an up-to-date pull request. Risk: a wrong key would skip
+   tests; the key is the whole tree, workflows included, and only this repository's runs count.
+   Keeps guarding: each tree is tested once, in the scope asked; `upgrade` runs on every push to
+   `dev`, as now.
+4. **`next/x.y` lands in one pull request** (`releases.md`, section 5). Gain: one pull request and
+   one push run less per minor (about 7 to 14 min, and a review). Risk: none new: `dev` is merged
+   in once, where it already is today. Keeps guarding: the full matrix and `upgrade` on the pull
+   request that lands.
+5. **An integration layer on a real Postgres**: the 198 tests that open no page, then the 11
+   whose browser only reads a figure, move from Playwright into `vp test`, on a Postgres the
+   `verify` job gets as a service; the 5 duplicates of unit tests are removed. Gain: data and
+   figures checked in minutes, locally, with no build and no browser; lighter e2e shards (CI
+   minutes saved: not measured, probably small). Risk: the most work of all; a second harness to
+   keep (a database per worker, as e2e has). Keeps guarding: data, figures and the isolation
+   between users, on the same real database, with the same row-level security.
+6. **A written path to merge past the checks** (section 5): the bypass for the administrator,
+   pull requests only, and the rule of written words. Gain: a decision of the maintainer can be
+   applied. Risk: it becomes the norm; the rule and the ruleset's record keep it visible.
+7. **Later, and only if the cycle still costs**: the merge queue, after the organisation move
+   with its preconditions. Measure 1 to 4 first.
+
+Also for the maintainer to weigh: `beta` waiting for `upgrade` as well as `verify` (section 1).
+
+## Decisions for the maintainer
+
+- Chromium alone on pull requests, every browser each night and on the release (proposal 1).
+- The quarantine's details: where it is put (in the pull request, as proposed), and its limit
+  (the next release, as proposed).
+- Whether functional e2e tests run under reduced motion.
+- Reuse by tree, and the release no longer requiring its own pull request's run.
+- The `next/x.y` flow in one pull request.
+- Whether to start the integration layer, and with what.
+- The bypass: whether to add it, and the rule of written words.
+- The "up to date" requirement kept; the organisation move later or never.
+- `beta` waiting for `upgrade`.
