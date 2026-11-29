@@ -103,10 +103,10 @@ tests' or the tooling's.
 **Chromium on a desktop is enough on a pull request**; every browser and width each night on
 `dev` and on the release keeps catching the rare real one within a day, before a release.
 
-Today the rule is already "Chromium on a pull request", but in practice **56 of 77 classified
-pull-request runs were full ones**: agents add `E2E-Matrix: full` to most last commits, as
-`AGENTS.md` asks "when the change touches what other browsers draw", which most changes do. That
-habit, not the matrix, sets most of today's wait.
+When this was measured the rule was already "Chromium on a pull request", but in practice **56 of
+77 classified pull-request runs were full ones**: agents added `E2E-Matrix: full` to most last
+commits, as `AGENTS.md` then asked "when the change touches what other browsers draw", which most
+changes do. That habit, not the matrix, set most of the wait.
 
 ## 4. Flaky tests
 
@@ -285,3 +285,6 @@ order:
 3. **The integration layer (proposal 5)**, after 1 to 4.
 4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
    requirement on `dev` stays until then.
+
+Landed so far: proposal 1. `ci.yml` already ran Chromium alone on a pull request and on a push to
+`dev` or `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.

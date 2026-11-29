@@ -229,15 +229,16 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   to `dev` and `next/x.y`; both are sharded, each shard on a runner of its own. **Every browser
   and width** runs on the release pull request (`dev → main`, which the release requires), each
   night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
-  commit ends with the trailer line `E2E-Matrix: full`: use it to reproduce a failure of another
-  browser, and make the last run before merging a full one when the change touches what other
-  browsers draw. A failure seen only in a full run is fixed at once.
+  commit ends with the trailer line `E2E-Matrix: full`. Use it only to reproduce a failure seen in
+  another browser or width, or when the change touches motion or a layout below 1024 px; any other
+  pull request merges on its Chromium run. A failure seen only in a full run is fixed at once.
 - **Required checks** on `dev`: `verify`, `ui`, `e2e`, `react-doctor` and `privacy`. `main` is
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and
   asks for no check.
 - [`docs/ci-strategy.md`](docs/ci-strategy.md) is a study of these rules (#262), measured, with
-  the changes it proposes; until the maintainer decides on them, the rules above stand.
+  the changes it proposes and what the maintainer decided; each lands as a pull request of its
+  own, and until it does, the rules above stand.
 
 ## Migrations
 
