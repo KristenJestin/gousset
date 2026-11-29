@@ -1,9 +1,10 @@
 # Gousset: a test and merge strategy (study, #262)
 
-A study, not yet the rule: what the tests must guard, what runs when, how a change reaches `dev`,
-measured before and estimated after. The maintainer decides on it; each change it proposes is a
-pull request of its own. Until then [`AGENTS.md`](../AGENTS.md) ("Testing", "Migrations") and
-[`releases.md`](releases.md) stay the rules. Written on 2026-11-29, after 0.5.0.
+A study: what the tests must guard, what runs when, how a change reaches `dev`, measured before
+and estimated after. Each change it proposes is a pull request of its own; what the maintainer
+decided is [at the end](#decided-2026-11-29). Until each change lands,
+[`AGENTS.md`](../AGENTS.md) ("Testing", "Migrations") and [`releases.md`](releases.md) stay the
+rules. Written on 2026-11-29, after 0.5.0.
 
 What was measured, and how:
 
@@ -269,15 +270,18 @@ in all of them.
 
 Also for the maintainer to weigh: `beta` waiting for `upgrade` as well as `verify` (section 1).
 
-## Decisions for the maintainer
+## Decided, 2026-11-29
 
-- Chromium alone on pull requests, every browser each night and on the release (proposal 1).
-- The quarantine's details: where it is put (in the pull request, as proposed), and its limit
-  (the next release, as proposed).
-- Whether functional e2e tests run under reduced motion.
-- Reuse by tree, and the release no longer requiring its own pull request's run.
-- The `next/x.y` flow in one pull request.
-- Whether to start the integration layer, and with what.
-- The bypass: whether to add it, and the rule of written words.
-- The "up to date" requirement kept; the organisation move later or never.
-- `beta` waiting for `upgrade`.
+The maintainer's decisions on the proposals, each landing as a pull request of its own, in this
+order:
+
+1. **Proposals 1 to 4, all of them**, as written: Chromium alone on a pull request with
+   `E2E-Matrix: full` kept for the cases of proposal 1; the quarantine and the functional projects
+   under reduced motion; one full run per tree, in `ci.yml` and `release.yml`; `next/x.y` landing
+   in one pull request. **`beta` waits for `upgrade`** as well as `verify`.
+2. **The bypass (proposal 6)**, with the rule of written words: the maintainer's words, quoted in
+   a comment on the pull request with the reason, before the merge. The ruleset's setting is the
+   maintainer's to make; its pull request says what to set.
+3. **The integration layer (proposal 5)**, after 1 to 4.
+4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
+   requirement on `dev` stays until then.
