@@ -55,6 +55,7 @@ import { ToolRefusal, defineTool } from "../tool";
 import { MOVEMENT, accountToWrite, amount, named } from "./accounts";
 import { benchmarkCurrency, namedCategory, pathText } from "./categories";
 import { proposedRule } from "./rules";
+import { RECEIPT_TYPES, sizeText } from "./receipt-words";
 import { detachPaybackCall, subjectPathOf } from "./subjects";
 
 /** The lines `search` gives when none are asked for, and the most: 100 fit the result's budget. */
@@ -540,24 +541,6 @@ function expensesText(lineId: string, found: LineExpenses): Array<string> {
       `If it is no refund: ${call({ action: "refuse_refund", line: lineId })}`,
     ].join("\n"),
   ];
-}
-
-const RECEIPT_TYPES = {
-  "application/pdf": "PDF",
-  "image/jpeg": "JPEG",
-  "image/png": "PNG",
-  "image/heic": "HEIC",
-} as const satisfies { readonly [Type in Receipt["mediaType"]]: string };
-
-/** A file's size as people read it, in decimal units, as the receipts' limit is written. */
-function sizeText(bytes: number): string {
-  if (bytes < 1000) {
-    return `${bytes} bytes`;
-  }
-
-  return bytes < 1_000_000
-    ? `${(bytes / 1000).toFixed(1)} KB`
-    : `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
 /**

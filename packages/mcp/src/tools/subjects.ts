@@ -15,6 +15,7 @@ import {
   showSubject,
   subjectMerchantsPreview,
   subjectNamed,
+  subjectReceipts,
 } from "@gousset/core";
 import type {
   AccountStore,
@@ -35,6 +36,7 @@ import type {
   SubjectList,
   SubjectName,
   SubjectPayback,
+  SubjectReceipt,
   SubjectRecord,
   SubjectRefused,
   SubjectSaved,
@@ -48,6 +50,7 @@ import type { Caller } from "../tool";
 import { amount, named } from "./accounts";
 import { benchmarkCurrency, pathText } from "./categories";
 import { merchantNamed } from "./merchants";
+import { RECEIPT_TYPES, sizeText } from "./receipt-words";
 
 // The subjects family (v0.5, #37; docs/vision.md, "Subjects"): what the money is spent for, beside
 // its category. Every figure, proposal and refusal is the core's (`@gousset/core`'s subjects); the
@@ -224,7 +227,7 @@ const PAYBACK_EXAMPLE = {
 
 const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived rather than deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loan it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
 
-\`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its accounts and loan with their balances, its value, children, latest expenses; with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
+\`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its accounts and loan with their balances, its value, children, latest expenses, its receipts (no file); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
 
 Use it for "what did the van cost this year?" or "what did the Alps trip cost?". For a month by subject, \`month\` \`spending\` with \`by: "subject"\`; for a subject's lines, \`lines\` \`search\` with \`subject\`; to share a line between subjects, \`lines\` \`split\` with each share's \`subjects\`.
 
@@ -470,7 +473,44 @@ export function waitingText(waiting: ReadonlyArray<PaybackWaiting>, currency: st
 }
 
 /** A subject's page: its costs in the period, its options, its children and expenses. */
-export function showText(detail: SubjectDetail, path: string): string {
+/** The most receipts `show` lists: a line's are all in `lines show`. */
+const RECEIPTS_SHOWN = 30;
+
+/**
+ * A subject's receipts (#217), its expenses' and its payback lines': name, type, size, the line, and
+ * where the user gets each, or all in one zip; never their bytes, which MCP does not carry.
+ * `origin`, the app's address, makes each a link.
+ */
+function receiptsText(
+  receipts: ReadonlyArray<SubjectReceipt>,
+  subjectId: string,
+  origin: string | undefined,
+): ReadonlyArray<string> {
+  if (receipts.length === 0) {
+    return [];
+  }
+
+  const shown = receipts.slice(0, RECEIPTS_SHOWN);
+  const more = receipts.length - shown.length;
+
+  return [
+    [
+      `Its receipts (${receipts.length}), its expenses' and its payback lines', by the lines' days. MCP carries no file: the user downloads them in Gousset, signed in, each at its address or all in one zip at ${origin ?? ""}/api/subjects/${subjectId}/receipts:`,
+      ...shown.map(
+        (receipt) =>
+          `- ${receipt.fileName}, ${RECEIPT_TYPES[receipt.mediaType]}, ${sizeText(receipt.size)}, of the line of ${receipt.bookedOn} ${JSON.stringify(receipt.label)} (line: ${receipt.lineId}): ${origin ?? ""}/api/receipts/${receipt.id}`,
+      ),
+      ...(more === 0 ? [] : [`And ${more} more: lines show lists each line's.`]),
+    ].join("\n"),
+  ];
+}
+
+export function showText(
+  detail: SubjectDetail,
+  path: string,
+  receipts: ReadonlyArray<SubjectReceipt> = [],
+  origin?: string,
+): string {
   const options = [
     ...(detail.value === null ? [] : [`Value: ${amount(detail.value)}.`]),
     ...(detail.loan === null ? [] : [`Loan: ${balanceText(detail.loan)}.`]),
@@ -546,6 +586,7 @@ export function showText(detail: SubjectDetail, path: string): string {
     ...categories,
     ...children,
     ...expenses,
+    ...receiptsText(receipts, detail.id, origin),
     ...proposalsText(detail, path),
   ].join("\n\n");
 }
@@ -1027,7 +1068,9 @@ function show(owner: string, input: SubjectsInput, caller: Caller) {
       period === undefined ? undefined : period === "all" ? "all" : { year: period },
     );
 
-    return showText(detail, found.path);
+    const receipts = yield* subjectReceipts(owner, found.id);
+
+    return showText(detail, found.path, receipts, caller.origin);
   }).pipe(
     Effect.catchTags({
       SubjectRefused: (refused) => subjectRefusal(refused, input, encoded, caller),

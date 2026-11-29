@@ -558,6 +558,60 @@ test("a line with a receipt lists it through a real MCP client", async ({
   ).not.toContain("Receipts");
 });
 
+test("a subject's receipts are listed by subjects show through a real MCP client", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { answer, subjects, handleOf } = await paybackUser(page, app, user, mcpClientId, "romane", [
+    [`${LAST_MONTH}-03`, -13_185, "CB GRAND HOTEL LYON"],
+    [`${LAST_MONTH}-20`, 13_185, "VIR EXAMPLE CORP NOTE DE FRAIS"],
+  ]);
+
+  await subjects({ action: "create", name: "Lyon trip", payback_from: "Example Corp" });
+  await subjects({ action: "create", name: "Flat" });
+
+  const hotel = await handleOf("CB GRAND HOTEL LYON");
+  const report = await handleOf("VIR EXAMPLE CORP NOTE DE FRAIS");
+
+  await subjects({ action: "attach", subject: "Lyon trip", lines: [hotel] });
+  await subjects({ action: "attach_payback", subject: "Lyon trip", lines: [report] });
+
+  // Attached in the browser, as a line's detail does: MCP carries no bytes.
+  for (const [line, name] of [
+    [hotel, "hotel-invoice.pdf"],
+    [report, "expense-report.pdf"],
+  ] as const) {
+    const sent = await page.request.post(
+      `${app.baseURL}/api/lines/${line}/receipts?${new URLSearchParams({ name }).toString()}`,
+      {
+        headers: { "Content-Type": "application/octet-stream" },
+        data: Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2491, 0x20)]),
+      },
+    );
+
+    expect(sent.status(), await sent.text()).toBe(200);
+  }
+
+  const shown = await subjects({ action: "show", subject: "Lyon trip", period: "all" });
+
+  expect(shown).toMatch(
+    /Its receipts \(2\), its expenses' and its payback lines', by the lines' days\. MCP carries no file: the user downloads them in Gousset, signed in, each at its address or all in one zip at http\S+\/api\/subjects\/[\da-f-]{36}\/receipts:\n/,
+  );
+  expect(shown).toMatch(
+    new RegExp(
+      `\\n- hotel-invoice\\.pdf, PDF, 2\\.5 KB, of the line of ${LAST_MONTH}-03 "CB GRAND HOTEL LYON" \\(line: ${hotel}\\): http\\S+/api/receipts/[\\da-f-]{36}\\n- expense-report\\.pdf, PDF, 2\\.5 KB, of the line of ${LAST_MONTH}-20 "VIR EXAMPLE CORP NOTE DE FRAIS" \\(line: ${report}\\): http\\S+/api/receipts/[\\da-f-]{36}`,
+    ),
+  );
+  expect(shown).not.toContain("%PDF");
+
+  // A subject of none says nothing of them.
+  expect(
+    await answer("subjects", { action: "show", subject: "Flat", period: "all" }),
+  ).not.toContain("receipts");
+});
+
 test("attach_payback refused to a read-only token", async ({ page, app, user, mcpClientId }) => {
   const { call } = await paybackUser(
     page,
