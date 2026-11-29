@@ -97,6 +97,7 @@ import { categoryQueries, invalidateCategories } from "@/queries/categories";
 import { invalidateTouched } from "@/queries/invalidate";
 import { lineQueries } from "@/queries/lines";
 import { merchantQueries } from "@/queries/merchants";
+import { receiptQueries } from "@/queries/receipts";
 import { reviewQueries } from "@/queries/review";
 import { invalidateSubjects, subjectQueries } from "@/queries/subjects";
 import { appHotkeys } from "@/shortcuts";
@@ -128,6 +129,7 @@ export const Route = createFileRoute("/_authed/operations")({
         ? []
         : [
             queryClient.ensureQueryData(lineQueries.detail(deps.line)).then(noop),
+            queryClient.ensureQueryData(receiptQueries.limits()).then(noop),
             // Who it paid, and whether it asks (#30), drawn with it.
             queryClient.ensureQueryData(lineQueries.merchant(deps.line)).then(noop),
             // The open line's category is chosen among them.
@@ -325,6 +327,7 @@ function useReviewMode({ applied, loaded, total, openId, detailRead, openLine }:
       queryClient.ensureQueryData(lineQueries.detail(id)),
       queryClient.ensureQueryData(lineQueries.merchant(id)),
       queryClient.ensureQueryData(reviewQueries.line(id)),
+      queryClient.ensureQueryData(receiptQueries.limits()),
     ]);
 
   const goTo = async (id: string) => {
@@ -553,14 +556,23 @@ function Operations() {
   );
 }
 
-/** The open line's detail, once read: the detail opens whole, its sheet never empty. */
+/**
+ * The open line's detail, once read with what a receipt may be (#217): the detail opens whole, its
+ * sheet never empty, and never grows once drawn.
+ */
 function useOpenedLine(openId: string | undefined) {
   const { data: opened } = useQuery({
     ...lineQueries.detail(openId ?? ""),
     enabled: openId !== undefined,
   });
 
-  return openId !== undefined && opened?.ok === true ? opened : undefined;
+  // Unread limits would draw the receipts after the sheet; failed, it opens without them.
+  const { isPending: limitsPending } = useQuery({
+    ...receiptQueries.limits(),
+    enabled: openId !== undefined,
+  });
+
+  return openId !== undefined && opened?.ok === true && !limitsPending ? opened : undefined;
 }
 
 type FilterBarProps = {
