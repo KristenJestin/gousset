@@ -18,6 +18,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   slowServerFunctions,
   test,
@@ -293,6 +294,7 @@ test("a test that closes a shared-layout panel and checks accessibility at once 
   app,
   user,
 }) => {
+  await fullMotion(page);
   await signedInWithMonths(page, app, user, "lucien");
   await visit(page, OCTOBER);
 
@@ -469,6 +471,7 @@ test("the lines to review lead into the review mode", async ({ page, app, user }
 });
 
 test("changing month keeps the page and moves the figures", async ({ page, app, user }) => {
+  await fullMotion(page);
   await signedInWithMonths(page, app, user, "hortense");
 
   // No month to come: November is today's, the last.

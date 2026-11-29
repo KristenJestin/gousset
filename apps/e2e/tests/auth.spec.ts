@@ -7,6 +7,7 @@ import {
   createUser,
   expect,
   expectAccessible,
+  fullMotion,
   signInStatus,
   test,
   visit,
@@ -406,6 +407,7 @@ test("form errors fade in and out, and do not move under reduced motion", async 
   page,
   user,
 }) => {
+  await fullMotion(page);
   await visit(page, "/sign-in");
 
   // Found by its role attribute: once it fades out, it leaves the accessibility tree. In the page

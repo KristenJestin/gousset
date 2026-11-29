@@ -1,7 +1,15 @@
 import { account, accountBalance, statementImport, statementLine } from "@gousset/db/schema/ledger";
 
 import { onPhone } from "../src/frame";
-import { animationsDone, expect, expectAccessible, fixDay, test, visit } from "../src/test";
+import {
+  animationsDone,
+  expect,
+  expectAccessible,
+  fixDay,
+  fullMotion,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #15's pages: the accounts overview and an account's own page, and the MCP tool's e2e
@@ -100,6 +108,7 @@ for (const { choice, group } of KINDS) {
 test("the motion wait ends on the accounts overview once its entrances have finished", async ({
   userPage: page,
 }) => {
+  await fullMotion(page);
   await visit(page, "/accounts");
   await animationsDone(page);
 

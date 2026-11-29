@@ -5,7 +5,15 @@ import type { Statement, StatementLine } from "@gousset/fixture";
 import { addUser } from "../src/auth";
 import { detailAtRest, detailSight, lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { animationsDone, expect, expectAccessible, fixDay, test, visit } from "../src/test";
+import {
+  animationsDone,
+  expect,
+  expectAccessible,
+  fixDay,
+  fullMotion,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #27 on the operations page: a cancellation proposed as a refund and confirmed, the expense
@@ -250,7 +258,9 @@ test("the operations page proposes a cancellation as a refund, links it once con
 
   // The card's line separated again, its detail stays in sight (#158): once its motion has
   // settled, nothing left under way on its content, which is fully opaque. A fade that never ends
-  // was seen there, its content held at opacity 0.
+  // was seen there, its content held at opacity 0: in full motion, the page opened again.
+  await fullMotion(page);
+
   const onCard = await linkThenSeparate(page);
 
   await expect.poll(async () => (await detailSight(onCard)).moving).toBe(0);

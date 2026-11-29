@@ -8,6 +8,7 @@ import {
   createUser,
   expect,
   expectAccessible,
+  fullMotion,
   personOfItsOwn,
   signInStatus,
   test,
@@ -51,7 +52,8 @@ type Refused = {
 
 /**
  * A refused password: its message under the field at fault and linked to it, there at once
- * (nothing fades or slides in), the passwords emptied, every other field as typed, no reload.
+ * (nothing fades or slides in), the passwords emptied, every other field as typed, no reload. Its
+ * tests run in full motion (`fullMotion`), where "at once" is not a given.
  */
 async function expectRefused(page: Page, { field, message, kept, emptied }: Refused) {
   const error = shown(page, message);
@@ -85,6 +87,7 @@ test("a password too short and one too long on setup each show their own message
   );
 
   try {
+    await fullMotion(page);
     await visit(page, `${fresh.baseURL}/setup`);
     await markPage(page);
 
@@ -139,6 +142,7 @@ test("a temporary password too short says so on the users page, and keeps the na
   userPage,
   app,
 }) => {
+  await fullMotion(userPage);
   await visit(userPage, "/settings/users");
   await markPage(userPage);
 
@@ -181,6 +185,7 @@ test("a new password too long says so when changing the password, a current one 
 
   await createUser(app.baseURL, user, person);
 
+  await fullMotion(page);
   await visit(page, "/sign-in");
   await page.getByLabel("E-mail").fill(person.email);
   await page.getByLabel("Password", { exact: true }).fill(person.password);
@@ -229,6 +234,8 @@ test("the password is changed from the settings, in a dialog that keeps a refusa
   const chosen = "piper-own-new-password";
 
   await page.context().addCookies([...piper.cookies]);
+  // Its dialog's motion first, then the rest under reduced motion.
+  await fullMotion(page);
   await visit(page, "/settings/account");
   await expect(
     page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Account" }),

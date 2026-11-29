@@ -6,7 +6,7 @@ import type { WorkerEnvironment } from "../src/app-server";
 import { addUser } from "../src/auth";
 import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail, onPhone } from "../src/frame";
-import { animationsDone, expect, fixDay, test, visit } from "../src/test";
+import { animationsDone, expect, fixDay, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #31 in the browser: an account kept by its balance makes one movement per noted balance,
@@ -265,6 +265,8 @@ test("the pairing dialog fades and grows in 200 ms, and appears at once under re
   app,
   user,
 }, testInfo) => {
+  await fullMotion(page);
+
   const owner = await signedInAsOwnUser({ page, app, user }, "kai.balance-motion", testInfo);
 
   await currentAccountWithTopUp(owner);

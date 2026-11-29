@@ -10,6 +10,7 @@ import {
   animationsDone,
   expect,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   signIn,
   slowServerFunctions,
@@ -147,6 +148,8 @@ test("the first visit shows no skeleton", async ({ page }) => {
 test("with latency on, each block shows its own skeleton and the page's layout does not shift when data arrives", async ({
   page,
 }) => {
+  // Its skeleton's fade is part of the scenario.
+  await fullMotion(page);
   await signedInAs(page, lucien);
 
   const counts = await watchLoading(page);

@@ -9,7 +9,16 @@ import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { openBlock } from "../src/review";
-import { addUser, animationsDone, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  animationsDone,
+  expect,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import type { WorkerEnvironment } from "../src/app-server";
 import { openUserData } from "../src/user-data";
 
@@ -445,10 +454,7 @@ for (const reduced of [false, true]) {
     app,
     user,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
-
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     await reviewer(page, app, user, reduced ? "zelie" : "lisandro");
     await openReview(page);
     await expect(page.locator("html")).toHaveAttribute("data-motion", reduced ? "reduced" : "full");
@@ -486,6 +492,7 @@ test("on a phone, the line opens in a sheet and Correct's dialog rises from the 
 }) => {
   test.skip(!onPhone(page), "On a wide screen Correct's dialog is centred");
 
+  await fullMotion(page);
   await reviewer(page, app, user, "timeo");
   await openReview(page);
   await row(page, GROCER.label).getByRole("button").click();

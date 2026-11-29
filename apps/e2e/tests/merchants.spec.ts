@@ -11,6 +11,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -392,6 +393,7 @@ test("a merchant's sheet slides in from the right (from the bottom on a phone) i
 }) => {
   const vera = await shopper(app.baseURL, user, "vera.merchants");
 
+  await fullMotion(page);
   await signedInAs(page, vera);
   await openMerchant(page, "Lanternfield");
 

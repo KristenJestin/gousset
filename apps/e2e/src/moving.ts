@@ -81,6 +81,16 @@ const ANIMATIONS_MOVING = `(() => {
   });
 })()`;
 
+/**
+ * Full motion for this page, as for a person who asked for nothing: the functional projects run
+ * under reduced motion (playwright.config.ts). A test whose subject is motion (a duration, the
+ * frames of a slide, or that something stays still while motion is on) calls it before its first
+ * visit: some components read the setting once, when they mount.
+ */
+export async function fullMotion(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
 /** What still moves under Motion's layout animations, one line each; empty once all are at rest. */
 export async function transformsMoving(page: Page): Promise<ReadonlyArray<string>> {
   return Schema.decodeUnknownSync(Descriptions)(await page.evaluate(TRANSFORMS_MOVING));

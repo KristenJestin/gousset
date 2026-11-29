@@ -17,6 +17,7 @@ function recording(name: string, viewport: typeof DESKTOP, colorScheme: "light" 
       ...devices["Desktop Chrome"],
       viewport,
       colorScheme,
+      reducedMotion: "no-preference" as const,
       video: { mode: "on" as const, size: viewport },
     },
   };
@@ -56,29 +57,32 @@ export default defineConfig({
   // the project. A changed screenshot is reviewed in the pull request, never updated blindly.
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}",
   // WebKit joins for the phone layout once CI runs it (issue #40).
-  // The `motion-*` projects film the review's motions; CI runs them in a job of their own, or in
-  // the e2e shards of a run with every browser and width, and keeps the videos
+  // The functional projects run under reduced motion, which the app honours everywhere
+  // (docs/design.md, "Motion"): nothing moves under a click or an assertion. A test whose
+  // subject is motion asks for full motion first (`fullMotion`, src/moving.ts).
+  // The `motion-*` projects film the review's motions in full; CI runs them in a job of their own,
+  // or in the e2e shards of a run with every browser and width, and keeps the videos
   // (.github/workflows/ci.yml, `motion` and `e2e-shard`).
   projects: [
     {
       name: "chromium-desktop",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Chrome"], viewport: DESKTOP },
+      use: { ...devices["Desktop Chrome"], viewport: DESKTOP, reducedMotion: "reduce" },
     },
     {
       name: "chromium-phone",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Chrome"], viewport: PHONE },
+      use: { ...devices["Desktop Chrome"], viewport: PHONE, reducedMotion: "reduce" },
     },
     {
       name: "firefox-desktop",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Firefox"], viewport: DESKTOP },
+      use: { ...devices["Desktop Firefox"], viewport: DESKTOP, reducedMotion: "reduce" },
     },
     {
       name: "firefox-phone",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Firefox"], viewport: PHONE },
+      use: { ...devices["Desktop Firefox"], viewport: PHONE, reducedMotion: "reduce" },
     },
     recording("motion-desktop-light", DESKTOP, "light"),
     recording("motion-desktop-dark", DESKTOP, "dark"),

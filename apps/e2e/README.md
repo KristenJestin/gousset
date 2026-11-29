@@ -24,6 +24,11 @@ A failed test also prints, with its failure, the warnings and errors its worker'
 ran (a save that lasts, a job's attempt that ended unfinished, a crash's trace; the last 40 lines),
 so that the job log shows them without the artifact.
 
+The four run under reduced motion (`reducedMotion: "reduce"`), which the app honours everywhere:
+nothing moves under a click or an assertion. A test whose subject is motion (a duration, the
+frames of a slide, or that something stays still while motion is on) calls `fullMotion(page)`
+first, before its first visit; the `motion-*` projects film the review's motions in full motion.
+
 ## Environment
 
 | Variable           | Default                                                  | What                                                                                                             |
@@ -89,6 +94,7 @@ Import `test` and `expect` from `src/test.ts`, never from `@playwright/test`.
 | `fixDay(page, "2026-10-15")`                | Fixes the browser's clock to noon UTC that day, and the server's day for this page's context (below).                                                                             |
 | `slowServerFunctions(page, ms)`             | Holds the browser's server function calls, for loading and skeleton scenarios.                                                                                                    |
 | `slowServerWrites(page, ms)`                | Holds only the browser's server function writes (POST): a save outlasts a reload made too early, and the reads it then waits for go at once.                                      |
+| `fullMotion(page)`                          | Full motion for this page: a test whose subject is motion calls it before its first visit; the projects run under reduced motion (`src/moving.ts`).                               |
 | `connectMcp({ baseURL, page, … })`          | The official MCP client through the real OAuth flow. Not run yet: `/mcp` comes with #39.                                                                                          |
 | `openUserData(app.database)`                | A worker's database through `UserData`, as a user's transaction sees it; `seed` writes the made-up data, `attempt` tries a write and rolls it back (`src/user-data.ts`).          |
 | `recoverAdministrator(app.database, email)` | Runs the image's `recover-admin` against the worker's database, as the tables' owner: the built command, or `E2E_APP_IMAGE`'s; its exit code and output (`src/recover-admin.ts`). |

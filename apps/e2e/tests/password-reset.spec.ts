@@ -8,7 +8,7 @@ import { resetDuringNextChange, sessionsOf, setMustChangePassword } from "../src
 import { authorizeByHand, clientWithToken, refreshStatus } from "../src/oauth-by-hand";
 import { onPhone } from "../src/frame";
 import { TEST_CLIENT_ID, TEST_REDIRECT_URL } from "../src/oauth-client";
-import { expect, fixDay, test, visit } from "../src/test";
+import { expect, fixDay, fullMotion, test, visit } from "../src/test";
 
 // The scenario of issue #70, "How to verify", and its refusal: the administrator gives a user a
 // new temporary password from Settings, Users; the user must change it at the next sign-in, and
@@ -120,9 +120,6 @@ test("reset by the administrator, the old password refused, the temporary one le
 
   const dialog = await openReset(userPage, person);
 
-  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
-  await expect(dialog).toHaveCSS("transition-duration", onPhone(userPage) ? "0.3s" : "0.2s");
-
   await dialog.getByLabel("Temporary password").fill("jude-temporary-e2e");
   await dialog.getByRole("button", { name: "Reset the password", exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -197,12 +194,25 @@ test("reset by the administrator, the old password refused, the temporary one le
   ).toBe(200);
 });
 
-test("the reset dialog does not move under reduced motion", async ({ userPage, app, user }) => {
+test("the reset dialog grows in 200 ms, and does not move under reduced motion", async ({
+  userPage,
+  app,
+  user,
+}) => {
   const person = await addUser(app.baseURL, user, {
     name: "Ode Example",
     email: "ode.reset@example.com",
     password: "ode-password-e2e",
   });
+
+  await fullMotion(userPage);
+
+  const moving = await openReset(userPage, person);
+
+  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
+  await expect(moving).toHaveCSS("transition-duration", onPhone(userPage) ? "0.3s" : "0.2s");
+  await moving.getByRole("button", { name: "Cancel" }).click();
+  await expect(moving).toBeHidden();
 
   await userPage.emulateMedia({ reducedMotion: "reduce" });
 
