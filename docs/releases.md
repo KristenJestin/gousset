@@ -399,9 +399,11 @@ break ([Every release is an upgrade](#every-release-is-an-upgrade), steps 4 to 1
 **`upgrade` on `next/x.y` until it lands.** A release of `dev` while `next/x.y` is open carries
 migrations `next/x.y` does not have, and `upgrade` fails on `next/x.y`'s pull requests for that
 reason alone (`migrate applied 54 migrations, the tree has 41`). The maintainer may lift it, in
-writing, for the pull requests into `next/x.y` until the landing; for v0.6: « Je lève upgrade pour
-les PR vers next/0.6 jusqu'à la réunion avec dev » (#334). Such a lifting ends with the landing:
-its pull request into `dev` passes `upgrade`, as every pull request and push after it does.
+writing (`AGENTS.md`, "Git and pull requests": his words quoted on each pull request merged past
+it, with the cause and the other checks passed), for the pull requests into `next/x.y` until the
+landing; for v0.6: « Je lève upgrade pour les PR vers next/0.6 jusqu'à la réunion avec dev »
+(#334). Such a lifting ends with the landing: its pull request into `dev` passes `upgrade`, as
+every pull request and push after it does.
 
 ## Betas
 
@@ -617,3 +619,29 @@ In the repository's settings, never in the repository:
 3. The release reads the runs of `ci.yml` and `pull-request.yml`, the `upgrade` job and the
    shards' names (`ui full i/n`, `e2e full i/n`): renaming one means changing `release.yml` with
    it.
+4. **`dev`'s ruleset lets the repository's administrator bypass it, for pull requests only.**
+   Without it, a pull request into `dev` whose required check fails cannot be merged at all, even
+   on the maintainer's written words (`AGENTS.md`, "Git and pull requests"). To set it:
+   1. the repository's **Settings**, then **Rules** › **Rulesets** in the left sidebar (under "Code,
+      planning, and automation", or "Code and automation", as GitHub's pages name it), and the name
+      of `dev`'s ruleset;
+   2. in its **Bypass list**, **Add bypass**: search for the administrator role (GitHub lists it as
+      "Repository admins"), select it under "Suggestions", then **Add Selected**;
+   3. to the right of "Always allow", open the menu beside it and choose **For pull requests
+      only**: the administrator still cannot push to `dev` past the rules, only merge a pull
+      request past them;
+   4. at the bottom of the page, **Save changes**.
+
+   Then, on a pull request into `dev` whose requirements are not met, the merge box offers the
+   administrator a checkbox, **Merge without waiting for requirements to be met** (GitHub's page
+   on the merge queue, the one that names it, ends it with "(bypass branch protections)"). **It
+   lifts every unmet requirement at once**, the branch being up to date with `dev` among them: the
+   rule uses it only for the failing check the maintainer's words name, on a branch up to date,
+   every other check finished and passed, and never when no check fails. GitHub records each
+   bypass: **Settings**, **Rules** › **Insights**, the "Rule Insights" page, where it is marked
+   "Bypass" and can be filtered by ruleset, branch, actor and period. **The agents act through the
+   maintainer's account, so the checkbox and the API that merges past the rules are theirs too**:
+   the rule of written words is the only safeguard. Sources, GitHub's documentation read on
+   2026-11-30: [creating rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#granting-bypass-permissions-for-your-branch-or-tag-ruleset),
+   [managing them and their insights](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository),
+   [the bypass checkbox, on the merge queue's page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).

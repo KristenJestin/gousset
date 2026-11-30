@@ -286,7 +286,7 @@ order:
 4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
    requirement on `dev` stays until then.
 
-Landed so far: proposals 1, 2, 3 and 4, and `beta` waiting for `upgrade`.
+Landed so far: proposals 1, 2, 3, 4 and 6, and `beta` waiting for `upgrade`.
 
 - **Proposal 1**: `ci.yml` already ran Chromium alone on a pull request and on a push to `dev` or
   `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.
@@ -381,3 +381,22 @@ Landed so far: proposals 1, 2, 3 and 4, and `beta` waiting for `upgrade`.
   the last release fails publishes no beta. `release.yml` is unchanged: it already required the
   push's `upgrade` and its beta. A push whose tree is reused still runs `image`, `upgrade` and
   `beta`, so the reuse is unchanged too.
+- **Proposal 6**: the written path to merge past a failing check. **The rule** (`AGENTS.md`, "Git
+  and pull requests"): never without the maintainer's written words, quoted as written in a
+  comment on the pull request before the merge, with the date and place he wrote them (his own
+  message to an agent, in its session), the exact cause of the failure and the proof that every other
+  check passed and the branch is up to date (the bypass lifts every unmet requirement, "up to
+  date" among them, which section 5 keeps; only the named check may fail, and the bypass is never
+  used when none does); a text an agent posted under his account, or words quoted in a document,
+  never count as his words; an agent proposes it and never asks for it of its own accord; a
+  lifting reaches one pull request or a series the maintainer names, and the comment says which.
+  #313 is the first case: merged past `upgrade` into `next/0.6`, his words quoted with the cause
+  ("migrate applied 52 migrations, the tree has 39"), every other check passed, in a series he
+  named (the pull requests into `next/0.6` until it joins `dev`). **The setting**: the bypass of
+  `dev`'s ruleset, for the repository's administrator and for pull requests only, which shows the
+  administrator a checkbox to merge without the checks and records each bypass in the ruleset's
+  insights; where to click is in `releases.md` ("What the maintainer sets once"). It is the
+  maintainer's to make: the pull request that wrote this rule changed nothing in GitHub, and until
+  he sets it a failing required check of `dev` cannot be merged past. **The risk**: the agents act
+  through the maintainer's own account, so the bypass is open to them too; the written words are
+  the only safeguard, and the insights show every use.
