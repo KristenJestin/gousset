@@ -453,16 +453,17 @@ function investmentsOf(state: Fake) {
   });
 }
 
+/** The fake's security of an id, or the core's refusal. */
+function securityOf(securityId: string) {
+  const found = [WORLD, EMERGING, SOLD].find((each) => each.id === securityId);
+
+  return found === undefined
+    ? Effect.fail(new SecurityNotFound({ securityId }))
+    : Effect.succeed(found);
+}
+
 /** `HandPrices` over the fake's list: each price checked as the core checks it, on `TODAY`. */
 function handPricesOf(state: Fake) {
-  const securityOf = (securityId: string) => {
-    const found = [WORLD, EMERGING, SOLD].find((each) => each.id === securityId);
-
-    return found === undefined
-      ? Effect.fail(new SecurityNotFound({ securityId }))
-      : Effect.succeed(found);
-  };
-
   return Layer.succeed(HandPrices, {
     enter: (_owner, securityId, input) =>
       Effect.gen(function* () {
@@ -976,13 +977,15 @@ describe("investments writes", () => {
     const state = fake();
     const call = await connect(state, reader);
 
-    for (const args of [
+    const writes: ReadonlyArray<Arguments> = [
       PURCHASE,
       { ...PURCHASE, action: "edit_operation", operation: purchase.id },
       { action: "delete_operation", operation: purchase.id },
       ENTER_PRICE,
       { action: "delete_price", isin: "XX0000000002", day: "2026-11-20" },
-    ]) {
+    ];
+
+    for (const args of writes) {
       const { text, isError } = await call(args);
 
       expect(isError).toBe(true);
