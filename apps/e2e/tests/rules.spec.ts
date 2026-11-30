@@ -150,6 +150,16 @@ const linePicker = (page: Page) =>
 const operationRow = (page: Page, label: string) =>
   page.locator('[data-slot="operation-row"]').filter({ hasText: label });
 
+/**
+ * The row whose label is `label`, word for word: every row of an account `expenseLines` made also
+ * holds its first label, in the account's name.
+ */
+function rowLabelled(page: Page, label: string) {
+  const exactLabel = page.getByText(label, { exact: true });
+
+  return page.locator('[data-slot="operation-row"]').filter({ has: exactLabel });
+}
+
 test("creating a rule from its screen", async ({ page, app, user }) => {
   const { person, owner } = await personFor(app, user, "rules-create");
 
@@ -294,7 +304,11 @@ test("a broad rule applied to the past keeps the lines of earlier rules, as its 
   await expect(sheet).toBeHidden();
   await expect(notifications(page).getByText("1 line changed")).toBeVisible();
 
-  // The job is done once it says so: the noodle bar's line is the rule's, the others kept theirs.
+  // The noodle bar's line is the rule's; the others kept theirs, on the page and in the database.
+  await visit(page, `/operations?line=${noodle}`);
+  await expect(rowLabelled(page, "CB E2E NOODLE BAR MEALCARD 03/10")).toContainText("Groceries");
+  await expect(rowLabelled(page, "CB E2E BURGER HUT MEALCARD 01/10")).toContainText("Eating out");
+  await expect(rowLabelled(page, "CB E2E FRIED CO MEALCARD 02/10")).toContainText("Eating out");
   expect(await categoryOfLine(owner, noodle)).toBe("Groceries");
   expect(await categoryOfLine(owner, burger)).toBe("Eating out");
   expect(await categoryOfLine(owner, fried)).toBe("Eating out");
