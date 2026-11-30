@@ -34,6 +34,7 @@ import { applyRulesToImport } from "../rules/rules";
 import { ImportFailed } from "./errors";
 import { dedupKeys, NEAR_DAYS, nearDuplicates } from "./keys";
 import type { ExistingLine, ImportFormat, ReadLine } from "./keys";
+import { importPeriod } from "./period";
 import { StatementReader } from "./read";
 import type { ReadStatement } from "./read";
 import { matchProfile, profileCandidates } from "./profiles";
@@ -353,15 +354,18 @@ export function runImport(
       return yield* fail("CURRENCY_MISMATCH", false);
     }
 
+    // The days its lines span, where near duplicates and transfers are looked for; the period the
+    // import covers is what the file declares, which may run past them (#264).
     const days = statement.lines.map((line) => line.bookedOn).toSorted();
-    const periodFrom = days[0] ?? statement.balance?.on ?? null;
-    const periodTo = days.at(-1) ?? statement.balance?.on ?? null;
+    const linesFrom = days[0] ?? statement.balance?.on ?? null;
+    const linesTo = days.at(-1) ?? statement.balance?.on ?? null;
+    const period = importPeriod(statement);
 
     yield* setStatus({
       accountId: target.id,
       linesRead: statement.lines.length,
-      periodFrom,
-      periodTo,
+      periodFrom: period.from,
+      periodTo: period.to,
     });
 
     const keys = dedupKeys(loaded.format, statement.lines, csvProfile?.layout);
@@ -400,7 +404,7 @@ export function runImport(
     const fresh = keyed.filter((line) => !known.has(line.dedupKey));
 
     const candidates: ReadonlyArray<ExistingLine> =
-      fresh.length === 0 || periodFrom === null || periodTo === null
+      fresh.length === 0 || linesFrom === null || linesTo === null
         ? []
         : yield* inTransaction((transaction) =>
             transaction
@@ -419,8 +423,8 @@ export function runImport(
                   // A side the app made for a transfer is replaced by the file's line, never held
                   // against it (the pairing below).
                   ne(statementLine.source, "counterpart"),
-                  gte(statementLine.bookedOn, shiftDay(periodFrom, -NEAR_DAYS)),
-                  lte(statementLine.bookedOn, shiftDay(periodTo, NEAR_DAYS)),
+                  gte(statementLine.bookedOn, shiftDay(linesFrom, -NEAR_DAYS)),
+                  lte(statementLine.bookedOn, shiftDay(linesTo, NEAR_DAYS)),
                   or(isNull(statementLine.importId), ne(statementLine.importId, importId)),
                 ),
               ),
@@ -548,13 +552,13 @@ export function runImport(
 
       // The transfers its lines make with the user's other lines (#26), in the transaction that ends
       // the import: an attempt that stops before it pairs nothing, and the next one pairs them.
-      if (periodFrom !== null && periodTo !== null) {
+      if (linesFrom !== null && linesTo !== null) {
         await pairTransfers(transaction, owner, {
           kind: "import",
           importId,
           accountId: target.id,
-          from: periodFrom,
-          to: periodTo,
+          from: linesFrom,
+          to: linesTo,
         });
       }
 

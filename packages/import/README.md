@@ -76,6 +76,11 @@ controls):
 - `balance`: `{ amountMinor, on }`, the closing balance, at the end of the day `on`, or `null`. OFX:
   the ledger balance (`LEDGERBAL`), never the available one. CAMT.053: `CLBD`. MT940: `:62F:`, never a
   page's `:62M:`. QIF: see below.
+- `period`: `{ from, to }`, the days the file says it covers, either `null` when not given; left
+  out when the file declares neither (#264). OFX: the transaction list's `DTSTART` and `DTEND`, a
+  time and a time zone read past. CAMT.053: `FrToDt`'s `FrDtTm` and `ToDtTm`, from the earliest
+  statement's start to the latest's end. QIF, MT940 and CSV declare none: MT940's days are its
+  balances'. A quiet account's statement covers days with no line, so the period may run past them.
 
 A balance is given as the file writes it, zero included: a reader cannot tell an empty account from
 a bank that writes 0.00 for one that is not (some OFX exports do). The import decides, with the

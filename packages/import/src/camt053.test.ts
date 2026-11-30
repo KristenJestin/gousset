@@ -50,6 +50,7 @@ function writtenByWriteCamt053(statement: MadeUpStatement): Statement {
     })),
     openingBalance: { amountMinor: statement.openingBalanceMinor, on: dayBefore(statement.from) },
     balance: { amountMinor: closingBalanceMinor(statement), on: statement.to },
+    period: { from: statement.from, to: statement.to },
   };
 }
 
@@ -103,6 +104,7 @@ describe("reading CAMT.053 files", () => {
       ],
       openingBalance: { amountMinor: 152_030, on: "2026-10-31" },
       balance: { amountMinor: 164_640, on: "2026-11-30" },
+      period: { from: "2026-11-01", to: "2026-11-30" },
     });
   });
 

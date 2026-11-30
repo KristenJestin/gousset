@@ -46,6 +46,7 @@ function writtenByWriteOfx(statement: MadeUpStatement): OfxStatement {
     openingBalance: null,
     balance: { amountMinor: closingBalanceMinor(statement), on: statement.to },
     amountSigns: AS_WRITTEN,
+    period: { from: statement.from, to: statement.to },
   };
 }
 
@@ -108,6 +109,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: { amountMinor: 123_456, on: "2026-11-04" },
       amountSigns: AS_WRITTEN,
+      period: { from: "2026-11-01", to: "2026-11-04" },
     });
   });
 
@@ -156,6 +158,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: null,
       amountSigns: AS_WRITTEN,
+      period: { from: "2026-10-01", to: "2026-10-09" },
     });
   });
 
@@ -173,6 +176,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: { amountMinor: 432_109, on: "2026-11-30" },
       amountSigns: { signs: "by-type", decidedBy: "default" },
+      period: { from: "2026-11-01", to: "2026-11-30" },
     });
   });
 
@@ -189,6 +193,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: { amountMinor: 250_000, on: "2026-11-30" },
       amountSigns: { signs: "by-type", decidedBy: "default" },
+      period: { from: "2026-11-01", to: "2026-11-30" },
     });
   });
 
@@ -228,6 +233,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: { amountMinor: -31_240, on: "2026-10-31" },
       amountSigns: AS_WRITTEN,
+      period: { from: "2026-10-01", to: "2026-10-31" },
     });
   });
 
@@ -258,6 +264,7 @@ describe("reading OFX and QFX files", () => {
       openingBalance: null,
       balance: { amountMinor: 100_000, on: "2026-11-07" },
       amountSigns: AS_WRITTEN,
+      period: { from: "2026-11-01", to: "2026-11-07" },
     });
   });
 
@@ -275,6 +282,24 @@ describe("reading OFX and QFX files", () => {
 
   test("gives no account when the file names none", () => {
     expect(read(encode(ofx([]))).account).toBeNull();
+  });
+
+  test("gives the period the transaction list declares, past its last line", () => {
+    const text = ofx(
+      ["<DTSTART>20251101", "<DTEND>20261120120000[+1:CET]"],
+      ["<STMTTRN>", "<TRNTYPE>CREDIT", "<DTPOSTED>20260402", "<TRNAMT>50.00", "</STMTTRN>"],
+    );
+
+    expect(read(encode(text)).period).toEqual({ from: "2025-11-01", to: "2026-11-20" });
+  });
+
+  test("gives the end alone when the list declares no start, and no period when it declares neither", () => {
+    expect(read(encode(ofx(["<DTEND>20261120"]))).period).toEqual({
+      from: null,
+      to: "2026-11-20",
+    });
+
+    expect(read(encode(ofx([]))).period).toBeUndefined();
   });
 
   test("reads back any statement writeOfx writes, its labels holding no entity", () => {

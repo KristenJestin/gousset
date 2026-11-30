@@ -12,6 +12,7 @@ import type {
   Statement,
   StatementAccount,
   StatementLine,
+  StatementPeriod,
 } from "./statement";
 import { cleanValue, decodeText, ibanOf, nonEmpty, quote, statementAccount } from "./text";
 import { readXml } from "./xml";
@@ -83,6 +84,18 @@ function requiredElement(
 
 const DATE_EXAMPLE = "a date such as 2026-10-02 or 2026-10-02T10:30:00+01:00";
 
+/** A date or a date and time, the day as written. */
+const readDay = (written: FieldText) =>
+  Effect.gen(function* () {
+    const day = isoDay(written.text);
+
+    if (day === undefined) {
+      return yield* invalidField(written, DATE_EXAMPLE);
+    }
+
+    return day;
+  });
+
 /** A date element (`BookgDt`, `ValDt`, a balance's `Dt`): its `Dt` or `DtTm`, the day as written. */
 const readDate = (holder: XmlElement) =>
   Effect.gen(function* () {
@@ -92,14 +105,30 @@ const readDate = (holder: XmlElement) =>
       return yield* new MissingField({ line: holder.line, field: "Dt" });
     }
 
-    const day = isoDay(written.text);
-
-    if (day === undefined) {
-      return yield* invalidField(written, DATE_EXAMPLE);
-    }
-
-    return day;
+    return yield* readDay(written);
   });
+
+/** The days a statement says it covers (`FrToDt`, its `FrDtTm` and `ToDtTm`), each when given. */
+const readPeriod = (statement: XmlElement) =>
+  Effect.gen(function* () {
+    const start = field(statement, "FrToDt", "FrDtTm");
+    const end = field(statement, "FrToDt", "ToDtTm");
+
+    return {
+      from: start === undefined ? null : yield* readDay(start),
+      to: end === undefined ? null : yield* readDay(end),
+    };
+  });
+
+/** The earliest of two days, either of which may be missing. */
+function earlier(one: string | null, other: string | null): string | null {
+  return one === null || (other !== null && other < one) ? other : one;
+}
+
+/** The latest of two days, either of which may be missing. */
+function later(one: string | null, other: string | null): string | null {
+  return one === null || (other !== null && other > one) ? other : one;
+}
 
 /** An amount (`Amt`) and its direction (`CdtDbtInd`): `credit` when the money came in. */
 const readSigned = (holder: XmlElement, currency: string) =>
@@ -286,7 +315,8 @@ const OTHER_MESSAGES = new Map([
  *
  * Amounts are signed by their credit or debit indicator (`CRDT` in, `DBIT` out). Entries that are
  * not booked (`PDNG`, `INFO`) are read past. A batch entry is one line. The opening balance is the
- * earliest statement's (`OPBD` or `PRCD`), the closing balance the latest's (`CLBD`).
+ * earliest statement's (`OPBD` or `PRCD`), the closing balance the latest's (`CLBD`); the period
+ * runs from the earliest statement's `FrDtTm` to the latest's `ToDtTm`.
  */
 export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadError> =>
   Effect.gen(function* () {
@@ -324,6 +354,7 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
     const openings: Array<Balance> = [];
     const closings: Array<Balance> = [];
     const lines: Array<StatementLine> = [];
+    const period: StatementPeriod = { from: null, to: null };
 
     for (const statement of statements) {
       if (!sameAccount(accountOf(statement), account)) {
@@ -352,6 +383,11 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
         closings.push(closing);
       }
 
+      const declared = yield* readPeriod(statement);
+
+      period.from = earlier(period.from, declared.from);
+      period.to = later(period.to, declared.to);
+
       for (const entry of children(statement, "Ntry")) {
         if (isBooked(entry)) {
           lines.push(yield* readEntry(entry, currency));
@@ -359,11 +395,13 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
       }
     }
 
-    return {
+    const read = {
       account,
       currency,
       lines,
       openingBalance: earliest(openings),
       balance: latest(closings),
     };
+
+    return period.from === null && period.to === null ? read : { ...read, period };
   });
