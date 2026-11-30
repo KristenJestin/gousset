@@ -84,6 +84,19 @@ describe("the budget", () => {
     }
   });
 
+  // TEMPORARY (#286): the listing's figures in the log, measured where it runs. Removed before the
+  // pull request is ready.
+  test("prints the listing's figures (temporary, #286)", async () => {
+    const tools = await listing();
+
+    const figures = tools.map(
+      (tool) =>
+        `${tool.name}: listed ${JSON.stringify(tool).length}, description ${tool.description?.length ?? 0}, schema ${JSON.stringify(tool.inputSchema).length}`,
+    );
+
+    process.stdout.write(`${[...figures, `all: ${JSON.stringify(tools).length}`].join("\n")}\n`);
+  });
+
   test("every tool has a title, a description and its annotations", async () => {
     for (const tool of await listing()) {
       expect(tool.title, tool.name).toBeTruthy();
