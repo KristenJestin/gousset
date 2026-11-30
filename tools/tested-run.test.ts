@@ -20,7 +20,7 @@ const OTHER_TREE = "fedcba9876543210fedcba9876543210fedcba98";
 const FULL = `tested-${TREE}-full`;
 const CHROMIUM = `tested-${TREE}-chromium`;
 
-/** Answers `gh api <path> [--jq <filter>]` from `$FAKE_GH/<path, all but letters and digits as _>`. */
+/** Answers `gh api <path> [--jq <filter>]` from `$FAKE_GH/<path, all but letters and digits _>`. */
 const FAKE_GH = `#!/usr/bin/env bash
 path=$2
 shift 2
@@ -102,7 +102,10 @@ class Api {
       FAKE_GH: this.answers,
     };
     this.answer(`repos/${REPOSITORY}`, JSON.stringify({ id: REPOSITORY_ID }));
-    this.answer(`repos/${REPOSITORY}/actions/workflows/ci.yml`, JSON.stringify({ id: CI_WORKFLOW }));
+    this.answer(
+      `repos/${REPOSITORY}/actions/workflows/ci.yml`,
+      JSON.stringify({ id: CI_WORKFLOW }),
+    );
     this.artifacts(FULL);
     this.artifacts(CHROMIUM);
   }
@@ -173,7 +176,7 @@ class Api {
 }
 
 describe("tools/tested-run.sh", () => {
-  it("finds a push, a nightly run or a run by hand that passed, for a full ask and a Chromium one", () => {
+  it("finds a passed push, nightly run or run by hand, for a full ask and a Chromium one", () => {
     for (const event of ["push", "schedule", "workflow_dispatch"]) {
       const api = new Api();
 
@@ -228,7 +231,7 @@ describe("tools/tested-run.sh", () => {
     expect(found.err).toContain("it is a pull_request run, which no commit ties to a tree");
   });
 
-  it("never takes a full record whose run shows no full shard, a missing one or a failed one", () => {
+  it("never takes a full record whose run lacks a passed full shard, or verify", () => {
     const missing = FULL_JOBS.filter((job) => job.name !== "e2e full 4/6");
     const failed = FULL_JOBS.map((job) =>
       job.name === "ui full 2/4" ? { name: job.name, conclusion: "failure" } : job,
@@ -302,12 +305,7 @@ describe("tools/tested-run.sh", () => {
   it("takes the newest run that counts", () => {
     const api = new Api();
 
-    api.artifacts(
-      FULL,
-      { name: FULL, run: 30 },
-      { name: FULL, run: 32 },
-      { name: FULL, run: 31 },
-    );
+    api.artifacts(FULL, { name: FULL, run: 30 }, { name: FULL, run: 32 }, { name: FULL, run: 31 });
     api.run({ id: 30 });
     api.run({ id: 31 });
     api.run({ id: 32, tree: OTHER_TREE });
