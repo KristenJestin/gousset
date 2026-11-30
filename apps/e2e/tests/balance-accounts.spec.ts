@@ -278,6 +278,20 @@ test("correct a note from the account's page and see the line's amount change", 
 
   await expect(amount).toHaveValue("80.00");
   await expect(correcting).toContainText("€80.00 is noted for this day: saving corrects it.");
+
+  // Another day of that month, noted on no day, empties the field; October 31st fills it again. The
+  // calendar opens on the month of the day chosen.
+  const calendar = page.locator('[data-slot="date-picker-content"]');
+
+  await correcting.getByRole("button", { name: "Choose a date" }).click();
+  await calendar.getByRole("gridcell", { name: /October 30, 2026/ }).click();
+  await expect(amount).toHaveValue("");
+  await expect(correcting).not.toContainText("is noted for this day");
+  await expect(correcting.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+  await expect(correcting.getByRole("button", { name: "Note the balance" })).toBeVisible();
+  await correcting.getByRole("button", { name: "Choose a date" }).click();
+  await calendar.getByRole("gridcell", { name: /October 31, 2026/ }).click();
+  await expect(amount).toHaveValue("80.00");
   await amount.fill("95.00");
   await correcting.getByRole("button", { name: "Correct the balance" }).click();
   await expect(correcting).toBeHidden();
