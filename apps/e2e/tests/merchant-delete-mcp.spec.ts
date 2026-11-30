@@ -99,6 +99,9 @@ test("the same through a real MCP client: Example Deposit, made from a PayPal ty
   expect(deleted.isError, deleted.text).toBe(false);
   expect(deleted.text).toContain("Deleted the merchant Example Deposit and its 1 cleaned label");
   expect(deleted.text).toContain("Its 3 line(s) have no merchant now, and keep their category");
+  expect(deleted.text).toContain(
+    "A new line of one of its labels that names a shop makes one again",
+  );
 
   const found = await callTool(client, "merchants", { action: "search", text: "deposit" });
 
@@ -109,6 +112,10 @@ test("the same through a real MCP client: Example Deposit, made from a PayPal ty
     { merchant: undefined, categoryId },
     { merchant: undefined, categoryId },
   ]);
+
+  // The merchants' job, at the next boot, does not make it again.
+  await deposits.reboot(owner);
+  expect(await deposits.merchantsOf(owner)).toEqual([]);
 
   // A new import of the same row type makes no merchant of it, nor of the lines before.
   const imported = await imports.importFile(owner, isidore.paypal, paypalSubscription);

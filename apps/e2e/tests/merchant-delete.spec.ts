@@ -62,6 +62,9 @@ test('a merchant "Example Deposit" made from a PayPal type with 3 lines is delet
   await expect(asked(page)).toContainText(
     "Its 3 lines will have no merchant and keep their category.",
   );
+  await expect(asked(page)).toContainText(
+    "a new line of one of them that names a shop will make one again.",
+  );
 
   // Cancelled, it stays.
   await asked(page).getByRole("button", { name: "Cancel" }).click();
@@ -84,6 +87,10 @@ test('a merchant "Example Deposit" made from a PayPal type with 3 lines is delet
     { merchant: undefined, categoryId },
     { merchant: undefined, categoryId },
   ]);
+
+  // The merchants' job, at the next boot, does not make it again.
+  await deposits.reboot(owner);
+  expect(await deposits.merchantsOf(owner)).toEqual([]);
 
   // A new import of the same row type makes no merchant of it, nor of the lines before.
   const imported = await imports.importFile(owner, philippa.paypal, paypalSubscription);

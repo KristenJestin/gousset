@@ -1,4 +1,4 @@
-import { Merchants, lineMerchant, merchantsLayer } from "@gousset/core";
+import { Merchants, lineMerchant, merchantsLayer, rereadMerchants } from "@gousset/core";
 import {
   category,
   entry,
@@ -83,6 +83,10 @@ export function exampleDeposits(
     );
   }
 
+  /** What the merchants' job does for the user at every boot (`recognise-merchants`). */
+  const reboot = (owner: string) =>
+    Effect.runPromise(rereadMerchants(owner).pipe(Effect.provide(data.layer)));
+
   /** The user's merchants, each with its cleaned labels, sorted. */
   async function merchantsOf(owner: string): Promise<Array<string>> {
     const rows = await data.asUser(owner, (transaction) =>
@@ -148,5 +152,5 @@ export function exampleDeposits(
     return { person, owner, paypal, merchantId: made.id, categoryId };
   }
 
-  return { depositor, depositsOf, merchantsOf };
+  return { depositor, depositsOf, merchantsOf, reboot };
 }
