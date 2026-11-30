@@ -8,6 +8,13 @@ const PHONE = { width: 390, height: 844 };
 /** The review's motions, filmed (issue #10): only the `motion-*` projects run them. */
 const MOTION = /motion\.spec\.ts$/;
 
+/**
+ * A test in quarantine (AGENTS.md, "Testing"): tagged `@quarantine`, with its Feedback issue as an
+ * annotation. Every run leaves it out, the required `e2e` check's among them, but CI's
+ * `quarantine` workflow, which runs these alone (`E2E_QUARANTINE=only`).
+ */
+const QUARANTINE = /@quarantine/;
+
 /** One recording project: Chromium, a width and a colour scheme, every test filmed. */
 function recording(name: string, viewport: typeof DESKTOP, colorScheme: "light" | "dark") {
   return {
@@ -17,6 +24,7 @@ function recording(name: string, viewport: typeof DESKTOP, colorScheme: "light" 
       ...devices["Desktop Chrome"],
       viewport,
       colorScheme,
+      reducedMotion: "no-preference" as const,
       video: { mode: "on" as const, size: viewport },
     },
   };
@@ -39,6 +47,8 @@ export default defineConfig({
   // Each worker runs its own app server and browser; two keep a shared machine usable.
   workers: 2,
   timeout: 30_000,
+  grep: harness.quarantineOnly ? QUARANTINE : undefined,
+  grepInvert: harness.quarantineOnly ? undefined : QUARANTINE,
   // In CI each shard keeps its HTML report (playwright-report/) as an artifact on failure, and
   // `github` annotates the pull request.
   reporter: harness.inCi ? [["github"], ["list"], ["html", { open: "never" }]] : [["list"]],
@@ -56,29 +66,32 @@ export default defineConfig({
   // the project. A changed screenshot is reviewed in the pull request, never updated blindly.
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}",
   // WebKit joins for the phone layout once CI runs it (issue #40).
-  // The `motion-*` projects film the review's motions; CI runs them in a job of their own, or in
-  // the e2e shards of a run with every browser and width, and keeps the videos
+  // The functional projects run under reduced motion, which the app honours everywhere
+  // (docs/design.md, "Motion"): nothing moves under a click or an assertion. A test whose
+  // subject is motion asks for full motion first (`fullMotion`, src/moving.ts).
+  // The `motion-*` projects film the review's motions in full; CI runs them in a job of their own,
+  // or in the e2e shards of a run with every browser and width, and keeps the videos
   // (.github/workflows/ci.yml, `motion` and `e2e-shard`).
   projects: [
     {
       name: "chromium-desktop",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Chrome"], viewport: DESKTOP },
+      use: { ...devices["Desktop Chrome"], viewport: DESKTOP, reducedMotion: "reduce" },
     },
     {
       name: "chromium-phone",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Chrome"], viewport: PHONE },
+      use: { ...devices["Desktop Chrome"], viewport: PHONE, reducedMotion: "reduce" },
     },
     {
       name: "firefox-desktop",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Firefox"], viewport: DESKTOP },
+      use: { ...devices["Desktop Firefox"], viewport: DESKTOP, reducedMotion: "reduce" },
     },
     {
       name: "firefox-phone",
       testIgnore: MOTION,
-      use: { ...devices["Desktop Firefox"], viewport: PHONE },
+      use: { ...devices["Desktop Firefox"], viewport: PHONE, reducedMotion: "reduce" },
     },
     recording("motion-desktop-light", DESKTOP, "light"),
     recording("motion-desktop-dark", DESKTOP, "dark"),

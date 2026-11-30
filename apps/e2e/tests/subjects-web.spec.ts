@@ -22,6 +22,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -689,6 +690,7 @@ test("on a phone, the sheet comes from the bottom", async ({ page, app, user }) 
   const { person, owner } = await personFor(app, user, "subjects-phone");
 
   await subject(owner, { name: "Van" });
+  await fullMotion(page);
   await as(page, person, "/subjects");
 
   // The tree first, the subject's page under it.
@@ -725,9 +727,7 @@ for (const reduced of [false, true]) {
     app,
     user,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(app, user, `subjects-motion-${String(reduced)}`);
     const { entries, alps } = await trip(owner);

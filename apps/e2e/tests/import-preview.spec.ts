@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 
 import { addUser } from "../src/auth";
 import { onPhone } from "../src/frame";
-import { animationsDone, expect, test, visit } from "../src/test";
+import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #19, the import screen's CSV preview: a CSV file detection could not read whole waits, its
@@ -443,6 +443,7 @@ test("the columns' sheet slides in from its edge in 300 ms, and is there at once
 }, testInfo) => {
   test.setTimeout(90_000);
 
+  await fullMotion(page);
   await importer(app, user, page, "sheet-motion");
   await visit(page, "/import");
   await previewOf(page, await frenchExport(testInfo, "sliding.csv", "08"), "sliding.csv");
@@ -467,6 +468,7 @@ test("the preview's motion: a column lights up as it is mapped, at once under re
 }, testInfo) => {
   test.setTimeout(90_000);
 
+  await fullMotion(page);
   await importer(app, user, page, "motion");
   await visit(page, "/import");
   await previewOf(page, await frenchExport(testInfo, "motion.csv", "06"), "motion.csv");

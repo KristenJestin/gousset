@@ -4,7 +4,7 @@ import { exampleStatement } from "@gousset/fixture";
 import { and, eq, isNull } from "drizzle-orm";
 
 import type { TestUser } from "../src/auth";
-import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
 import { importsOn, statementFile } from "../src/imports";
 import { openUserData } from "../src/user-data";
 
@@ -359,6 +359,7 @@ test("the currency chosen in Settings › General writes a fixed benchmark", asy
 test("a category just added slides in, and appears at once under reduced motion", async ({
   page,
 }) => {
+  await fullMotion(page);
   await asCamille(page, "/settings/categories");
   await addCategory(page, "E2E Sliding");
   await expect(row(page, "E2E Sliding")).toHaveCSS("animation-duration", "0.2s");

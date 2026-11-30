@@ -387,9 +387,7 @@ for (const reduced of [false, true]) {
     app,
     user,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(
       app,
@@ -785,9 +783,7 @@ for (const reduced of [false, true]) {
   }) => {
     test.setTimeout(60_000);
 
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(app, user, `subject-ops-motion-${String(reduced)}`);
 

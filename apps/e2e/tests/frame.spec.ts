@@ -11,6 +11,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -457,6 +458,7 @@ test("moving between screens fades the screen, the current item slides, empty st
   }
 
   await page.context().addCookies([...noor.cookies]);
+  await fullMotion(page);
   await visit(page, "/investments");
 
   // The empty state fades in through CSS, 200 ms.

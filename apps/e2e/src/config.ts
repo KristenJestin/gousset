@@ -17,6 +17,11 @@ const HarnessEnvironment = Schema.Struct({
    * `docker run --network host`, against its own database.
    */
   E2E_APP_IMAGE: Schema.optional(Schema.NonEmptyString),
+  /**
+   * `only`: the run takes the quarantined tests alone (`@quarantine`, AGENTS.md, "Testing"), as
+   * CI's `quarantine` workflow does. Unset, every run leaves them out.
+   */
+  E2E_QUARANTINE: Schema.optional(Schema.Literal("only")),
   CI: Schema.optional(Schema.String),
 });
 
@@ -24,6 +29,7 @@ const environment = Schema.decodeUnknownSync(HarnessEnvironment)({
   E2E_DATABASE_URL: process.env.E2E_DATABASE_URL || undefined,
   DATABASE_URL: process.env.DATABASE_URL || undefined,
   E2E_APP_IMAGE: process.env.E2E_APP_IMAGE || undefined,
+  E2E_QUARANTINE: process.env.E2E_QUARANTINE || undefined,
   CI: process.env.CI,
 });
 
@@ -33,5 +39,6 @@ const LOCAL_DATABASE_URL = "postgresql://postgres:password@localhost:5432/postgr
 export const harness = {
   databaseUrl: environment.E2E_DATABASE_URL ?? environment.DATABASE_URL ?? LOCAL_DATABASE_URL,
   appImage: environment.E2E_APP_IMAGE,
+  quarantineOnly: environment.E2E_QUARANTINE === "only",
   inCi: environment.CI !== undefined && environment.CI !== "" && environment.CI !== "false",
 };

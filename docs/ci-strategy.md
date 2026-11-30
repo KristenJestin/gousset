@@ -286,5 +286,21 @@ order:
 4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
    requirement on `dev` stays until then.
 
-Landed so far: proposal 1. `ci.yml` already ran Chromium alone on a pull request and on a push to
-`dev` or `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.
+Landed so far: proposals 1 and 2.
+
+- **Proposal 1**: `ci.yml` already ran Chromium alone on a pull request and on a push to `dev` or
+  `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.
+- **Proposal 2**: the four functional projects of `apps/e2e/playwright.config.ts` run under
+  reduced motion; a test whose subject is motion asks for full motion first (`fullMotion`), and
+  the `motion-*` projects film in full. The motion checks that sat inside functional scenarios
+  moved to motion tests of their own (the reset, password and fund dialogs, the skeleton's fade,
+  #158's detail, a refused password said at once), and those scenarios run under reduced motion.
+  Kept in full motion, because what they check happens only while something moves: the presses
+  made while a line's sheet slides out (#259), a detail opened from its address that does not
+  slide in, the harness's waits for layout animations and finished entrances (#167, #181), and
+  the `motion:` tests, which now set each of their two modes. The `@quarantine` tag is left out
+  of every run of `ci` (`grepInvert`), and the `quarantine` workflow (`quarantine.yml`), apart
+  from the `ci` run that `release.yml` reads and no required check, runs the quarantined tests
+  five times in every project on each push to `dev` (and by hand), its summary saying which pass
+  again; the first shard of `e2e` names those it leaves out. The rule is in `AGENTS.md`
+  ("Testing"). No test is in quarantine yet.
