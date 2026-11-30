@@ -5,8 +5,10 @@ import { sweepUploads } from "@gousset/core";
 import { account, importUpload } from "@gousset/db/schema/ledger";
 import { exampleStatement, writeStatement } from "@gousset/fixture";
 import { Effect } from "effect";
+import pg from "pg";
 
 import { addUser, personOfItsOwn } from "../src/auth";
+import { databaseUrl } from "../src/database";
 import type { TestUser } from "../src/auth";
 import { connectMcp, expect, test } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -217,6 +219,13 @@ test("a real client creates a file upload, a large invented file is sent to it, 
   const arrived = await callText(client, { action: "status", file_upload: upload.id });
 
   expect(arrived.text).toContain(`three-years.xml: uploaded, whole (${bytes.byteLength} bytes)`);
+
+  // TEMPORARY, removed before review: statistics taken while the user's tables are nearly empty.
+  const admin = new pg.Client({ connectionString: databaseUrl(app.database) });
+
+  await admin.connect();
+  await admin.query("ANALYZE entry, entry_part, statement_line");
+  await admin.end();
 
   const imported = await callText(client, { action: "upload", file_upload: upload.id });
 
