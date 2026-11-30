@@ -505,6 +505,99 @@ export type { OperationKind, Position, PositionOperation } from "./investments/p
 
 export { INSIDE_KINDS, movesInside } from "./investments/cash";
 
+export { STALE_AFTER_DAYS, daysBetween, isStale, positionValue } from "./investments/value";
+
+export type {
+  DayPrice,
+  NoValue,
+  PositionValue,
+  PriceOrigin,
+  SymbolState,
+  ValueFacts,
+} from "./investments/value";
+
+export { accountTotal } from "./investments/total";
+
+export type { AccountTotal, TotalFacts, TotalMissing } from "./investments/total";
+
+export {
+  HandPriceNotFound,
+  HandPriceRefused,
+  HandPrices,
+  checkHandPrice,
+  deleteHandPrice,
+  enterHandPrice,
+  handPricesLayer,
+} from "./investments/hand-prices";
+
+export type { HandPrice, HandPriceInput } from "./investments/hand-prices";
+
+export {
+  DEFAULT_PRICE_SOURCE,
+  PRICE_REQUEST_TIMEOUT_MS,
+  PRICE_SOURCES,
+  PriceHttp,
+  PriceSource,
+  PriceSourceDown,
+  PriceSourceIdSchema,
+  YAHOO,
+  fetchPriceHttp,
+} from "./prices/source";
+
+export type {
+  PriceQuote,
+  PriceRequest,
+  PriceResponse,
+  PriceSourceCalls,
+  PriceSourceId,
+} from "./prices/source";
+
+export {
+  YAHOO_HEADERS,
+  YAHOO_ORIGIN,
+  chartRequest,
+  searchRequest,
+  yahooPriceSource,
+} from "./prices/yahoo";
+
+export { fakePriceSource, noFakeCalls } from "./prices/fake";
+
+export type { FakeAnswers, FakeCalls } from "./prices/fake";
+
+export { PriceQuoteRefused, keptQuote } from "./prices/quote";
+
+export type { KeptQuote } from "./prices/quote";
+
+export { PriceStore } from "./prices/store";
+
+export type {
+  KnownSymbol,
+  PriceRunOutcome,
+  PriceSettings,
+  PriceSettingsChange,
+  StoredPrice,
+} from "./prices/store";
+
+export { databasePriceStore } from "./prices/store-database";
+
+export { memoryPriceStore, memoryPrices, symbolKey } from "./prices/store-memory";
+
+export type { MemoryPrice, MemoryPrices, MemorySymbol } from "./prices/store-memory";
+
+export { LOOKUP_AGAIN_DAYS, fetchPrices } from "./prices/fetch";
+
+export type { FetchSummary } from "./prices/fetch";
+
+export {
+  PriceFetching,
+  PriceSettingsInput,
+  changePriceSettings,
+  priceFetchingOf,
+  priceSettings,
+} from "./prices/settings";
+
+export type { FetchingState } from "./prices/settings";
+
 export { DataExport, dataExportLayer } from "./export/export";
 
 export type { ExportContents } from "./export/export";

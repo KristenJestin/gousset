@@ -13,6 +13,22 @@ With Docker Compose: `docker-compose.yml`, its secrets and its variables are des
 [`docs/releases.md`](docs/releases.md), "Installing", with how versions, betas and releases are
 made.
 
+## Prices
+
+Once a day (05:17 UTC), Gousset fetches the last price of every security its users hold from
+Yahoo Finance, the one call it makes out of the server. Yahoo's API is unofficial and may change;
+the tests never call it. What leaves the server is an ISIN or Yahoo's symbol for it, and nothing
+else: no account, quantity, amount, user, cookie or credential. Two requests, to
+`https://query2.finance.yahoo.com`, each with the headers `Accept: application/json` and
+`User-Agent: Mozilla/5.0 (compatible; Gousset)`:
+
+- `GET /v1/finance/search?q=<ISIN>&quotesCount=1&newsCount=0&listsCount=0&enableFuzzyQuery=false`,
+  once per ISIN, to find its symbol, which is kept (an ISIN with none is asked again a week later);
+- `GET /v8/finance/chart/<symbol>?range=5d&interval=1d`, each day, for its last close.
+
+The administrator turns fetching off in the settings: the job then asks nothing, and prices are
+entered by hand, which is possible for any security at any time.
+
 ## Develop
 
 Node.js 24 and pnpm 12.

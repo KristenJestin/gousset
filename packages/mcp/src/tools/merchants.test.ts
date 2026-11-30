@@ -2,6 +2,7 @@ import {
   CategoryStore,
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -449,6 +450,7 @@ function runnerOf(state: Store): Runner<GoussetServices> {
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     merchantsOf(state),
   );
 

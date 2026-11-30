@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -223,6 +224,7 @@ function onToday(
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     TRANSFERS,
     EXPENSES,
     MERCHANTS,

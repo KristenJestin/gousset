@@ -424,6 +424,25 @@ export const INVESTMENT_OPERATIONS: ExportTable = {
   ],
 };
 
+export const SECURITY_MANUAL_PRICES: ExportTable = {
+  table: "security_manual_price",
+  file: "security-manual-prices",
+  holds: "the prices you entered by hand for your securities, one a day",
+  columns: [
+    ID,
+    OWNER,
+    { name: "security_id", holds: "the security it prices (securities.id)" },
+    { name: "day", holds: "the day of the price" },
+    {
+      name: "price",
+      holds: "the price of one unit in the security's currency, an exact decimal written as text",
+      exact: true,
+    },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -440,6 +459,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   RULES,
   SECURITIES,
   INVESTMENT_OPERATIONS,
+  SECURITY_MANUAL_PRICES,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

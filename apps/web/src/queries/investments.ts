@@ -6,7 +6,10 @@ import { investmentKeys } from "./investment-keys";
 
 /** The investments page's queries, for its loader and its blocks alike. */
 export const investmentQueries = {
-  /** The investment accounts, each with its cash and its open positions, and today. */
+  /**
+   * The investment accounts, each with its cash, its open positions at cost and at their latest
+   * price, and its total value; and today.
+   */
   list: () =>
     queryOptions({
       queryKey: investmentKeys.list(),

@@ -1,12 +1,15 @@
 import {
+  accountTotal,
   correctInvestmentOperation,
+  deleteHandPrice,
   deleteInvestmentOperation,
+  enterHandPrice,
   enterInvestmentOperation,
   investmentAccounts,
   investmentOperations,
   today,
 } from "@gousset/core";
-import type { OperationRead } from "@gousset/core";
+import type { AccountTotal, InvestmentAccount, OperationRead, PositionRead } from "@gousset/core";
 import { AccountId } from "@gousset/core/account-values";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
@@ -93,9 +96,15 @@ const writeRefusals = {
     refused("INVALID_QUANTITY", refusal.text),
 };
 
+/** An investment account as the page shows it: with its total value, or what keeps it from one. */
+export type ShownInvestmentAccount = InvestmentAccount & {
+  readonly total: AccountTotal<PositionRead>;
+};
+
 /**
- * The investments page: the user's investment accounts, open and closed, each with its cash and
- * its open positions at cost, and today, the day an operation entered starts from.
+ * The investments page: the user's investment accounts, open and closed, each with its cash, its
+ * open positions at cost and at their latest price, and its total value (#251); and today, the day
+ * an operation or a price entered starts from.
  */
 export const getInvestments = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -105,7 +114,12 @@ export const getInvestments = createServerFn({ method: "GET" })
         const accounts = yield* investmentAccounts(context.owner);
         const day = yield* today;
 
-        return { day, accounts };
+        const shown = accounts.map((account): ShownInvestmentAccount => ({
+          ...account,
+          total: accountTotal(account),
+        }));
+
+        return { day, accounts: shown };
       }),
     ),
   );
@@ -162,6 +176,67 @@ export const correctOperation = createServerFn({ method: "POST" })
         Effect.catchTags({
           ...writeRefusals,
           OperationNotFound: () => refused("OPERATION_NOT_FOUND"),
+        }),
+      ),
+    ),
+  );
+
+/**
+ * Why a price entered by hand was refused, as a code for the interface to translate: a security
+ * the user no longer has, a day off the calendar or after today, a price that is no exact decimal
+ * above zero, a price to delete that no longer exists. A failure of the server itself is thrown.
+ */
+export type PriceRefusalCode =
+  | "SECURITY_NOT_FOUND"
+  | "DAY"
+  | "FUTURE"
+  | "INVALID_PRICE"
+  | "PRICE_NOT_FOUND";
+
+const priceRefused = (code: PriceRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+const DAY_CODES = { day: "DAY", future: "FUTURE" } as const;
+
+/** A price as the page sends it: checked by `@gousset/core`, which words what does not hold. */
+const HandPriceFields = Schema.Struct({
+  securityId: Schema.String,
+  day: Schema.String,
+  price: Schema.String,
+});
+
+/**
+ * Enters a price by hand for one of the user's securities (#251), whether prices are fetched or
+ * not; it replaces that day's. A refusal, a code.
+ */
+export const enterPrice = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(HandPriceFields))
+  .handler(({ data, context }) =>
+    runCore(
+      enterHandPrice(context.owner, data.securityId, { day: data.day, price: data.price }).pipe(
+        Effect.map((price) => ({ ok: true as const, price })),
+        Effect.catchTags({
+          SecurityNotFound: () => priceRefused("SECURITY_NOT_FOUND"),
+          HandPriceRefused: (refusal) => priceRefused(DAY_CODES[refusal.reason]),
+          InvalidQuantity: () => priceRefused("INVALID_PRICE"),
+        }),
+      ),
+    ),
+  );
+
+/** Deletes the price entered by hand of a day; one that no longer exists, a code. */
+export const deletePrice = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(
+    Schema.toStandardSchemaV1(Schema.Struct({ securityId: Schema.String, day: Schema.String })),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      deleteHandPrice(context.owner, data.securityId, data.day).pipe(
+        Effect.map((price) => ({ ok: true as const, price })),
+        Effect.catchTags({
+          SecurityNotFound: () => priceRefused("SECURITY_NOT_FOUND"),
+          HandPriceNotFound: () => priceRefused("PRICE_NOT_FOUND"),
         }),
       ),
     ),

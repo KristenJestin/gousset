@@ -1,9 +1,15 @@
+import { randomInt } from "node:crypto";
+
 import type { Page } from "@playwright/test";
 import {
   DatabaseAccountStore,
+  PriceStore,
+  fakePriceSource,
+  fetchPrices,
   investmentAccounts,
   investmentOperations,
   investmentsLayer,
+  isinCheckDigit,
 } from "@gousset/core";
 import type { AccountStore, Investments, PositionRead } from "@gousset/core";
 import type { UserData } from "@gousset/db/user-data";
@@ -18,7 +24,8 @@ import { openUserData } from "../src/user-data";
 // the real OAuth flow, against the built app and a real Postgres, on the made-up data's PEA
 // (`@gousset/fixture`, "Northbank PEA": two ETFs bought each month, a custody fee, a dividend).
 // Each test has a user of its own, so that no other test's operations meet its own. Every amount
-// and ISIN is invented; the ISINs are in the country code XX, which no country has.
+// and ISIN is invented; the ISINs are in the country code XX, which no country has. Issue #251: the
+// positions' values, after the price job's fetch on a fake source, and the prices entered by hand.
 
 const PEA = "Northbank PEA (Northbank)";
 
@@ -122,6 +129,47 @@ function positionRow(position: PositionRead): string {
 /** The handle the operation row of a write's answer gives. */
 const handleOf = (text: string) => /; operation: (\S+)$/m.exec(text)?.[1] ?? "";
 
+/** An ISIN of this run's own, invented (country code XX), its check digit valid. */
+function inventedIsin(): string {
+  const rest = `XX${String(randomInt(1_000_000_000)).padStart(9, "0")}`;
+
+  return `${rest}${isinCheckDigit(rest)}`;
+}
+
+/**
+ * Yesterday on this machine, which the app shares: a day the app's today is past, and a price of it
+ * is not stale.
+ */
+function yesterday(): string {
+  const date = new Date(Date.now() - 86_400_000);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+
+  return `${date.getFullYear()}-${month}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The price job's fetch, as the app's role, on a fake source: `priced` has a symbol and a price on
+ * `day`, `unlisted` has no symbol, and every other ISIN of the worker's database is down, so that
+ * the run keeps nothing of theirs.
+ */
+const runPriceJob = (priced: string, unlisted: string, day: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* PriceStore;
+      const held = yield* store.isins;
+
+      return yield* fetchPrices.pipe(
+        Effect.provide(
+          fakePriceSource({
+            symbols: new Map([[priced, `${priced}.XX`]]),
+            quotes: new Map([[`${priced}.XX`, { day, price: "116.4", currency: "EUR" }]]),
+            down: new Set(held.filter((isin) => isin !== priced && isin !== unlisted)),
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(data.prices)),
+  );
+
 test("list shows the made-up PEA's positions at cost", async ({ app, user, page, mcpClientId }) => {
   const { call, pea } = await investor(
     { app, user, page, mcpClientId },
@@ -137,7 +185,7 @@ test("list shows the made-up PEA's positions at cost", async ({ app, user, page,
 
   expect(isError, text).toBe(false);
   expect(text).toContain("at cost: what was paid, fees included");
-  expect(text).toContain("no value, gain or return");
+  expect(text).toContain("No gain or return yet");
   expect(text).toContain(`${PEA}, PEA in EUR: cash ${euros(held.cash.minor)}.`);
 
   for (const position of held.positions) {
@@ -289,7 +337,16 @@ test("a write refused to a read-only token", async ({ app, user, page, mcpClient
     amount: "-1.00",
   });
 
-  for (const again of [deleted, edited]) {
+  const priced = await call({
+    action: "enter_price",
+    isin: WORLD,
+    day: "2026-11-02",
+    unit_price: "116.40",
+  });
+
+  const unpriced = await call({ action: "delete_price", isin: WORLD, day: "2026-11-02" });
+
+  for (const again of [deleted, edited, priced, unpriced]) {
     expect(again.isError).toBe(true);
     expect(again.text).toContain("choose Read and write on Gousset's consent page");
   }
@@ -326,4 +383,81 @@ test("an invalid ISIN refused with what to do", async ({ app, user, page, mcpCli
   );
   expect(refused.text.length).toBeLessThan(2000);
   expect(await operations()).toEqual(before);
+});
+
+/** The row of `list` that names the security `name`. */
+const rowOf = (text: string, name: string) =>
+  text.split("\n").find((line) => line.startsWith(`- ${name} (`)) ?? "";
+
+const NO_SYMBOL =
+  "No value: the price source has no symbol for its ISIN; a price entered by hand (enter_price) values it.";
+
+test("a position shows its value and the date of its price", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { call } = await investor({ app, user, page, mcpClientId }, "investments-prices", "write");
+  const priced = inventedIsin();
+  const unlisted = inventedIsin();
+  const day = yesterday();
+
+  // Two invented funds bought by hand: the source prices one, and has no symbol for the other.
+  for (const [isin, name] of [
+    [priced, "Invented Priced Fund"],
+    [unlisted, "Invented Unlisted Fund"],
+  ] as const) {
+    const bought = await call({
+      action: "add_operation",
+      account: "Northbank PEA",
+      kind: "purchase",
+      day: "2026-11-02",
+      isin,
+      security_name: name,
+      quantity: "2",
+      unit_price: "100",
+      amount: "-200.00",
+    });
+
+    expect(bought.isError, bought.text).toBe(false);
+  }
+
+  await runPriceJob(priced, unlisted, day);
+
+  const fetched = `Value 232.80 EUR at 116.4 EUR on ${day}, fetched.`;
+  const listed = await call({ action: "list" });
+  const pricedRow = rowOf(listed.text, "Invented Priced Fund");
+  const unlistedRow = rowOf(listed.text, "Invented Unlisted Fund");
+
+  expect(listed.isError, listed.text).toBe(false);
+  expect(pricedRow).toContain(`(${priced}): 2 units`);
+  expect(pricedRow).toContain(`cost 200.00 EUR. ${fetched}`);
+  expect(unlistedRow).toContain(`(${unlisted}): 2 units`);
+  expect(unlistedRow).toContain(NO_SYMBOL);
+
+  const shown = await call({ action: "show", isin: priced });
+
+  expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain(`\n${fetched}\n`);
+
+  // No symbol: a price entered by hand values it.
+  const entered = await call({ action: "enter_price", isin: unlisted, day, unit_price: "95.50" });
+  const byHand = `Value 191.00 EUR at 95.5 EUR on ${day}, entered by hand.`;
+  const relisted = await call({ action: "list" });
+
+  expect(entered.isError, entered.text).toBe(false);
+  expect(entered.text).toContain(
+    `Entered by hand: Invented Unlisted Fund (${unlisted}) at 95.5 EUR on ${day}.`,
+  );
+  expect(entered.text).toContain(byHand);
+  expect(rowOf(relisted.text, "Invented Unlisted Fund")).toContain(byHand);
+
+  const deleted = await call({ action: "delete_price", isin: unlisted, day });
+
+  expect(deleted.isError, deleted.text).toBe(false);
+  expect(deleted.text).toContain(
+    `Deleted the price entered by hand of Invented Unlisted Fund (${unlisted}) on ${day}: 95.5 EUR.`,
+  );
+  expect(deleted.text).toContain(NO_SYMBOL);
 });

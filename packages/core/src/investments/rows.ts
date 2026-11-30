@@ -1,17 +1,21 @@
 import { investmentOperation, security } from "@gousset/db/schema/investments";
 import { account, statementLine } from "@gousset/db/schema/ledger";
+import { securityManualPrice, securityPrice, securitySymbol } from "@gousset/db/schema/prices";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { minorDigits } from "@gousset/currency";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Result } from "effect";
 
 import type { Money } from "../month";
+import type { FetchingState } from "../prices/settings";
 import { formatDecimal, parseDecimal } from "./decimal";
 import type { Decimal } from "./decimal";
 import { averageCost, isOpen, positionOf } from "./positions";
 import type { OperationKind, Position, PositionOperation } from "./positions";
+import { positionValue } from "./value";
+import type { DayPrice, PositionValue, SymbolState } from "./value";
 
 // The rows of the investments (docs/data-model.md, v0.6) as their reads and writes meet them, in a
 // transaction of the user's (`UserData`). Every value goes in as a parameter.
@@ -42,6 +46,8 @@ export type PositionRead = {
   readonly incomplete: boolean;
   /** False once its quantity reached zero: it is closed, its operations stay. */
   readonly open: boolean;
+  /** Its value at its latest price on the day read, in the security's currency, or why none. */
+  readonly value: PositionValue;
 };
 
 /** An operation as the investments page and the MCP door read it, with its line's day and cash. */
@@ -168,6 +174,7 @@ export function positionReadOf(
   read: SecurityRead,
   position: Position,
   currency: string,
+  value: PositionValue,
 ): PositionRead {
   const minorUnits = minorDigits(currency);
 
@@ -181,7 +188,123 @@ export function positionReadOf(
     cost: { minor: position.costMinor, currency },
     incomplete: position.incomplete,
     open: isOpen(position),
+    value,
   };
+}
+
+/** What values the positions of some securities on a day: their prices and their ISINs' mappings. */
+type PriceFacts = {
+  /** By ISIN: the latest fetched price on or before the day in each currency the source gave. */
+  readonly fetched: ReadonlyMap<string, ReadonlyArray<DayPrice>>;
+  /** By security: the latest price entered by hand on or before the day. */
+  readonly entered: ReadonlyMap<string, { readonly day: string; readonly price: string }>;
+  /** By ISIN, as the user may see it (`security_symbol`'s policy). */
+  readonly symbols: ReadonlyMap<string, SymbolState>;
+};
+
+/**
+ * The prices and mappings of these securities that the user's transaction sees: the fetched ones
+ * only of an ISIN held, recorded since the user's security of it was made (the policies of
+ * `security_price` and `security_symbol`).
+ */
+async function priceFactsIn(
+  transaction: UserTransaction,
+  securities: ReadonlyArray<SecurityRead>,
+  day: string,
+  fetching: FetchingState,
+): Promise<PriceFacts> {
+  const isins = [...new Set(securities.flatMap((each) => (each.isin === null ? [] : [each.isin])))];
+  const ids = [...new Set(securities.map((each) => each.id))];
+
+  const fetchedRows =
+    isins.length === 0
+      ? []
+      : await transaction
+          .selectDistinctOn([securityPrice.isin, securityPrice.currency], {
+            isin: securityPrice.isin,
+            day: securityPrice.day,
+            price: securityPrice.price,
+            currency: securityPrice.currency,
+          })
+          .from(securityPrice)
+          .where(and(inArray(securityPrice.isin, isins), lte(securityPrice.day, day)))
+          .orderBy(securityPrice.isin, securityPrice.currency, desc(securityPrice.day));
+
+  const enteredRows =
+    ids.length === 0
+      ? []
+      : await transaction
+          .selectDistinctOn([securityManualPrice.securityId], {
+            securityId: securityManualPrice.securityId,
+            day: securityManualPrice.day,
+            price: securityManualPrice.price,
+          })
+          .from(securityManualPrice)
+          .where(
+            and(inArray(securityManualPrice.securityId, ids), lte(securityManualPrice.day, day)),
+          )
+          .orderBy(securityManualPrice.securityId, desc(securityManualPrice.day));
+
+  const symbolRows =
+    isins.length === 0
+      ? []
+      : await transaction
+          .select({
+            isin: securitySymbol.isin,
+            symbol: securitySymbol.symbol,
+            failedAt: securitySymbol.failedAt,
+          })
+          .from(securitySymbol)
+          .where(
+            and(eq(securitySymbol.source, fetching.source), inArray(securitySymbol.isin, isins)),
+          );
+
+  const fetched = new Map<string, Array<DayPrice>>();
+
+  for (const row of fetchedRows) {
+    const prices = fetched.get(row.isin) ?? [];
+
+    prices.push({ day: row.day, price: row.price, currency: row.currency });
+    fetched.set(row.isin, prices);
+  }
+
+  const symbolOf = (row: (typeof symbolRows)[number]): SymbolState => {
+    if (row.symbol === null) {
+      return "none";
+    }
+
+    return row.failedAt === null ? "found" : "failed";
+  };
+
+  return {
+    fetched,
+    entered: new Map(
+      enteredRows.map((row) => [row.securityId, { day: row.day, price: row.price }]),
+    ),
+    symbols: new Map(symbolRows.map((row) => [row.isin, symbolOf(row)])),
+  };
+}
+
+/** A position's value from what `priceFactsIn` read. */
+function valueIn(
+  facts: PriceFacts,
+  read: SecurityRead,
+  position: Position,
+  day: string,
+  fetching: FetchingState,
+): PositionValue {
+  const entered = facts.entered.get(read.id);
+
+  return positionValue({
+    quantity: position.quantity,
+    currency: read.currency,
+    fetched: read.isin === null ? [] : (facts.fetched.get(read.isin) ?? []),
+    entered: entered === undefined ? [] : [entered],
+    day,
+    fetching: fetching.enabled,
+    // A holding without an ISIN has no symbol to look up.
+    symbol: read.isin === null ? "none" : (facts.symbols.get(read.isin) ?? "unknown"),
+  });
 }
 
 /** A security's operations on one account, as a position reads them. */
@@ -200,6 +323,7 @@ export async function positionsIn(
   transaction: UserTransaction,
   day: string,
   where: SQL | undefined,
+  fetching: FetchingState,
 ): Promise<ReadonlyArray<{ readonly accountId: string; readonly position: PositionRead }>> {
   const rows = await selectOperations(transaction).where(
     and(
@@ -238,11 +362,27 @@ export async function positionsIn(
     held.set(key, each);
   }
 
+  const facts = await priceFactsIn(
+    transaction,
+    [...held.values()].map((each) => each.security),
+    day,
+    fetching,
+  );
+
   return [...held.values()]
-    .map((each) => ({
-      accountId: each.accountId,
-      position: positionReadOf(each.security, positionOf(each.operations), each.currency),
-    }))
+    .map((each) => {
+      const position = positionOf(each.operations);
+
+      return {
+        accountId: each.accountId,
+        position: positionReadOf(
+          each.security,
+          position,
+          each.currency,
+          valueIn(facts, each.security, position, day, fetching),
+        ),
+      };
+    })
     .toSorted(
       (a, b) =>
         a.position.security.name.localeCompare(b.position.security.name) ||

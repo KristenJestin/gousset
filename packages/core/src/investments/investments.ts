@@ -12,6 +12,8 @@ import { entriesForLines, paymentsOfLines, settleEntries } from "../entries";
 import { AccountNotFound } from "../errors";
 import { isId } from "../imports/rows";
 import type { Money } from "../month";
+import { PriceFetching } from "../prices/settings";
+import type { FetchingState } from "../prices/settings";
 import { today } from "../today";
 import { pairTransfers } from "../transfers/pair-lines";
 import { unpairInTransaction } from "../transfers/transfers";
@@ -66,7 +68,7 @@ export type InvestmentAccount = {
   readonly closedOn: string | null;
   /** Its balance at the end of today: its opening balance and its counted lines. */
   readonly cash: Money;
-  /** Its open positions, by security name, at cost. */
+  /** Its open positions, by security name, at cost and at their value (#251). */
   readonly positions: ReadonlyArray<PositionRead>;
 };
 
@@ -104,7 +106,10 @@ type WriteRefusal = OperationRefused | InvalidQuantity | InvalidIsin | NotAnInve
 export class Investments extends Context.Service<
   Investments,
   {
-    /** The open positions of every investment account, open or closed, as of `day`. */
+    /**
+     * The positions of every investment account, open or closed, as of `day`, each with its value
+     * on that day or why it has none.
+     */
     readonly positions: (
       owner: string,
       day: string,
@@ -130,7 +135,7 @@ export class Investments extends Context.Service<
       accountId: string,
       operationId: string,
     ) => Effect.Effect<OperationRead, AccountNotFound | OperationNotFound | Failure>;
-    /** One security on one account: its position as of today and its operations there. */
+    /** One security on one account: its position and value as of today, its operations there. */
     readonly position: (
       owner: string,
       accountId: string,
@@ -523,6 +528,7 @@ async function positionByIsinIn(
   accountId: string,
   isin: string,
   day: string,
+  fetching: FetchingState,
 ): Promise<PositionDetail | { readonly noAccount: string } | { readonly noSecurity: string }> {
   const found = await accountIdIn(transaction, accountId);
 
@@ -546,7 +552,7 @@ async function positionByIsinIn(
 
   return named === undefined
     ? { noSecurity: isin }
-    : positionDetailIn(transaction, found, named.id, day);
+    : positionDetailIn(transaction, found, named.id, day, fetching);
 }
 
 async function positionDetailIn(
@@ -554,6 +560,7 @@ async function positionDetailIn(
   accountId: string,
   securityId: string,
   day: string,
+  fetching: FetchingState,
 ): Promise<PositionDetail | { readonly noAccount: string } | { readonly noSecurity: string }> {
   const [found] = isId(accountId)
     ? await transaction
@@ -592,7 +599,7 @@ async function positionDetailIn(
     eq(investmentOperation.securityId, held.id),
   );
 
-  const [position] = await positionsIn(transaction, day, ofBoth);
+  const [position] = await positionsIn(transaction, day, ofBoth, fetching);
 
   const rows = await selectOperations(transaction)
     .where(and(ofBoth, ne(statementLine.state, "discarded")))
@@ -605,6 +612,12 @@ async function positionDetailIn(
     operations: rows.map(operationOf),
   };
 }
+
+/**
+ * Whether prices are fetched, and from which source, for the reasons a position may have no price:
+ * read from the settings as the app's role before the user's transaction, which cannot read them.
+ */
+const fetchingState = Effect.flatMap(PriceFetching, (fetching) => fetching.state);
 
 /** `Investments` on the database (`UserData`). */
 export const investmentsLayer = Layer.effect(
@@ -632,9 +645,13 @@ export const investmentsLayer = Layer.effect(
 
     return {
       positions: (owner, day) =>
-        userData.transaction(owner, (transaction) =>
-          positionsIn(transaction, day, eq(account.kind, "investment")),
-        ),
+        Effect.gen(function* () {
+          const fetching = yield* fetchingState;
+
+          return yield* userData.transaction(owner, (transaction) =>
+            positionsIn(transaction, day, eq(account.kind, "investment"), fetching),
+          );
+        }),
 
       operations: (owner, accountId, paging) =>
         Effect.gen(function* () {
@@ -665,9 +682,10 @@ export const investmentsLayer = Layer.effect(
       positionByIsin: (owner, accountId, isin) =>
         Effect.gen(function* () {
           const day = yield* today;
+          const fetching = yield* fetchingState;
 
           const found = yield* userData.transaction(owner, (transaction) =>
-            positionByIsinIn(transaction, accountId, isin, day),
+            positionByIsinIn(transaction, accountId, isin, day, fetching),
           );
 
           if ("noAccount" in found) {
@@ -684,9 +702,10 @@ export const investmentsLayer = Layer.effect(
       position: (owner, accountId, securityId) =>
         Effect.gen(function* () {
           const day = yield* today;
+          const fetching = yield* fetchingState;
 
           const found = yield* userData.transaction(owner, (transaction) =>
-            positionDetailIn(transaction, accountId, securityId, day),
+            positionDetailIn(transaction, accountId, securityId, day, fetching),
           );
 
           if ("noAccount" in found) {
