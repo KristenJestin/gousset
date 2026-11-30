@@ -146,6 +146,7 @@ export const MAX_SEARCH_LINES = 500;
 const DECIMAL = /^[+-]?(\d{1,11})(?:[.,](\d+))?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
 /** The day, whether the line takes money out, and its id (`./line-order`'s key). */
 const CURSOR = /^(\d{4}-\d{2}-\d{2})_(in|out)_(.+)$/;
 

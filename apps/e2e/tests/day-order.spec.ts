@@ -285,6 +285,7 @@ test("a day split between two pages through the MCP door: each line once, its ba
   expect(shown).toEqual(SPLIT_SHOWN.map((line) => `${line.label} ${decimal(line.afterMinor)}`));
 
   const found: Array<string> = [];
+
   let search: Arguments | undefined = {
     action: "search",
     account: "Split day account",
