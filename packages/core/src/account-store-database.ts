@@ -10,7 +10,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, desc, eq, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -37,7 +37,7 @@ import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
 import { subjectsOfLines } from "./line-store-database";
 import { classifyByMerchants } from "./merchants/default-classification";
-import type { Conditions } from "./rules/conditions";
+import { afterAccountGone } from "./rules/conditions";
 import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
@@ -291,9 +291,13 @@ async function contentsOf(
   accountId: string,
 ): Promise<AccountContents> {
   const lines = await transaction
-    .select({ rows: count() })
+    .select({ source: statementLine.source, rows: count() })
     .from(statementLine)
-    .where(eq(statementLine.accountId, accountId));
+    .where(eq(statementLine.accountId, accountId))
+    .groupBy(statementLine.source);
+
+  const linesFrom = (source: (typeof lines)[number]["source"]) =>
+    rowsOf(lines.filter((each) => each.source === source));
 
   const balances = await transaction
     .select({ rows: count() })
@@ -331,7 +335,12 @@ async function contentsOf(
     .orderBy(asc(subject.name));
 
   return {
-    lines: rowsOf(lines),
+    lines: {
+      import: linesFrom("import"),
+      manual: linesFrom("manual"),
+      balance: linesFrom("balance"),
+      counterpart: linesFrom("counterpart"),
+    },
     balances: rowsOf(balances),
     imports: rowsOf(imports),
     cards: cards.map((each) => each.name),
@@ -339,26 +348,20 @@ async function contentsOf(
   };
 }
 
-/** Whether a rule's conditions name the account, to keep its lines or to leave them out. */
-const namesAccount = (conditions: Conditions, accountId: string) =>
-  conditions.children.some((each) => each.field === "account" && each.value === accountId);
-
-/** An account with what it holds and the rules turned on that name it in a condition. */
+/** An account with what it holds and the rules turned on that name it, with what each becomes. */
 async function deletionFacts(
   transaction: UserTransaction,
   found: AccountRecord,
 ): Promise<DeletionFacts> {
-  const listed = await rulesIn(transaction);
+  const { rules } = await rulesIn(transaction);
 
-  const naming = listed.rules.filter(
-    (each) => each.enabled && namesAccount(each.conditions, found.id),
-  );
+  const naming = rules.flatMap((rule) => {
+    const after = rule.enabled ? afterAccountGone(rule.conditions, found.id) : null;
 
-  return {
-    account: found,
-    contents: await contentsOf(transaction, found.id),
-    rules: { ...listed, rules: naming },
-  };
+    return after === null ? [] : [{ ...after, rule }];
+  });
+
+  return { account: found, contents: await contentsOf(transaction, found.id), rules: naming };
 }
 
 /** `AccountStore` on the user's tables, through `UserData`. */
@@ -795,15 +798,14 @@ export const DatabaseAccountStore = Layer.effect(
                 return Result.fail(decided.failure);
               }
 
-              const naming = facts.rules.rules.map((each) => each.id);
+              // Each rule as `afterAccountGone` says: one kept to the account's lines would match
+              // nothing, and is turned off; one that left them out loses that condition, true of
+              // every line once the account is gone, and stays on, matching the same lines.
+              for (const each of facts.rules) {
+                const change =
+                  each.fate === "turned_off" ? { enabled: false } : { conditions: each.conditions };
 
-              // Turned off, never left on pointing at nothing (a condition naming no account of
-              // the user's matches no line, and the rule's editor asks for another).
-              if (naming.length > 0) {
-                await transaction
-                  .update(rule)
-                  .set({ enabled: false })
-                  .where(inArray(rule.id, naming));
+                await transaction.update(rule).set(change).where(eq(rule.id, each.rule.id));
               }
 
               // Its undone and failed imports, and an agent's upload for it, go with it.

@@ -263,7 +263,18 @@ const named = <const Kind extends string>(kind: Kind) =>
  * (v0.6's positions) is one more case here, which every reader's `switch` must then say.
  */
 export const AccountHolding = Schema.Union([
-  counted("lines"),
+  Schema.Struct({
+    kind: Schema.Literal("lines"),
+    count: Schema.Int,
+    /** Read from a statement: they go with their import, undone. */
+    imported: Schema.Int,
+    /** A transfer's side Gousset made: it goes when the transfer is unpaired. */
+    transferSides: Schema.Int,
+    /** A noted balance's movement: it goes with its balance. */
+    balanceMovements: Schema.Int,
+    /** Entered by hand: nothing removes it. */
+    entered: Schema.Int,
+  }),
   counted("balances"),
   counted("imports"),
   Schema.Struct({

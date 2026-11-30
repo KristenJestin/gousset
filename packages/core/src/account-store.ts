@@ -6,7 +6,8 @@ import type { AccountEnvelope, AccountKind, AccountMode, CreditOrder } from "./a
 import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
 import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
-import type { RuleList } from "./rules/rules";
+import type { RuleAfterAccount } from "./rules/conditions";
+import type { RuleSummary } from "./rules/rules";
 import type { SubjectName } from "./subjects/counting";
 
 /** An account's row, as the logic reads it. */
@@ -160,8 +161,15 @@ export type EditFacts = {
  * deletes it. What `./accounts` reads as a holding, and what it lets go with the account.
  */
 export type AccountContents = {
-  /** Its lines, of every source and state: a discarded line is kept so that it does not come back. */
-  readonly lines: number;
+  /**
+   * Its lines of every state, by source: a discarded line is kept so that it does not come back.
+   */
+  readonly lines: {
+    readonly import: number;
+    readonly manual: number;
+    readonly balance: number;
+    readonly counterpart: number;
+  };
   /** Its balances, noted by the user or read from a statement. */
   readonly balances: number;
   /** Its imports done or under way; an undone or failed one holds nothing, and goes with it. */
@@ -172,15 +180,15 @@ export type AccountContents = {
   readonly subjects: ReadonlyArray<string>;
 };
 
+/** A rule turned on that names an account, with what the account's deletion does to it (#287). */
+export type NamingRule = RuleAfterAccount & { readonly rule: RuleSummary };
+
 /** An account with what it holds and the rules that name it: what its deletion is decided from. */
 export type DeletionFacts = {
   readonly account: AccountRecord;
   readonly contents: AccountContents;
-  /**
-   * The rules turned on whose conditions name it, which its deletion turns off, with what they
-   * name (every account, this one included), as the rules' screens name them.
-   */
-  readonly rules: RuleList;
+  /** The rules turned on whose conditions name it, each with what its deletion does to it. */
+  readonly rules: ReadonlyArray<NamingRule>;
 };
 
 /**
@@ -279,8 +287,8 @@ export class AccountStore extends Context.Service<
     /**
      * Deletes the account if `decide` allows it from what it holds, in one transaction that first
      * locks its row, so that no line or import lands on it meanwhile; the rules that name it are
-     * turned off in the same transaction. What refers to it goes as its foreign keys say. Gives the
-     * facts it was deleted on.
+     * changed in the same transaction, each as its `fate` says. What refers to it goes as its
+     * foreign keys say. Gives the facts it was deleted on.
      */
     readonly remove: <E>(
       owner: string,

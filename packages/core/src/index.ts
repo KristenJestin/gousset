@@ -233,7 +233,13 @@ export type {
 
 export { AccountStore } from "./account-store";
 
-export type { AccountRecord, BalanceCategory, LineExpiry, NotedBalance } from "./account-store";
+export type {
+  AccountRecord,
+  BalanceCategory,
+  LineExpiry,
+  NamingRule,
+  NotedBalance,
+} from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 

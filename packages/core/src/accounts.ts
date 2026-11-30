@@ -679,17 +679,26 @@ export const closeAccount = (owner: string, accountId: string, closedOn: string)
  * any source and state, its balances, its imports done or under way, an opening balance other than
  * zero (money the totals count, and a benefit account's first credit), the cards debited from it
  * (left with none, which a card may not be), the subjects that name it. Credits, transfers and
- * expenses are lines. None: it holds nothing. The rules that name it keep nothing: they are turned
- * off with it.
+ * expenses are lines. None: it holds nothing. The rules that name it keep nothing: its deletion
+ * changes them (`afterAccountGone`).
  */
 export function holdingsOf(
   account: AccountRecord,
   contents: AccountContents,
 ): ReadonlyArray<AccountHolding> {
   const holdings: Array<AccountHolding> = [];
+  const { lines } = contents;
+  const count = lines.import + lines.manual + lines.balance + lines.counterpart;
 
-  if (contents.lines > 0) {
-    holdings.push({ kind: "lines", count: contents.lines });
+  if (count > 0) {
+    holdings.push({
+      kind: "lines",
+      count,
+      imported: lines.import,
+      transferSides: lines.counterpart,
+      balanceMovements: lines.balance,
+      entered: lines.manual,
+    });
   }
 
   if (contents.balances > 0) {
@@ -719,12 +728,12 @@ export function holdingsOf(
   return holdings;
 }
 
-/** An account as its deletion is asked for: what it holds, and the rules its deletion turns off. */
+/** An account as its deletion is asked for: what it holds, and what it does to the rules. */
 export type AccountDeletion = {
   readonly account: AccountRecord;
   /** None: it may be deleted. */
   readonly holdings: ReadonlyArray<AccountHolding>;
-  /** The rules turned on that name it, with what they name, as the rules' screens name them. */
+  /** The rules turned on that name it, each with what the deletion does to it. */
   readonly rules: DeletionFacts["rules"];
 };
 
@@ -746,9 +755,9 @@ export const accountDeletion = (owner: string, accountId: string) =>
   });
 
 /**
- * Deletes an account that holds nothing (`holdingsOf`), in one transaction, and turns off the rules
- * that name it, which the result gives as they were. Closing keeps an account's history; deleting is
- * for one made by mistake (docs/data-model.md, "Nothing is soft-deleted"). Fails with
+ * Deletes an account that holds nothing (`holdingsOf`), in one transaction, and changes the rules
+ * that name it, which the result gives with what was done. Closing keeps an account's history;
+ * deleting is for one made by mistake (docs/data-model.md, "Nothing is soft-deleted"). Fails with
  * `AccountNotFound` or `AccountNotEmpty`, which says what it holds.
  */
 export const deleteAccount = (owner: string, accountId: string) =>

@@ -170,6 +170,10 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
     const deletionOf = (owner: string, account: AccountRecord): DeletionFacts => {
       const own = of(owner);
       const holds = (row: { readonly accountId: string }) => row.accountId === account.id;
+
+      const linesFrom = (source: HeldLine["source"]) =>
+        own.lines.filter((line) => holds(line) && line.source === source).length;
+
       const cards: Array<string> = [];
 
       for (const each of own.accounts) {
@@ -181,13 +185,18 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
       return {
         account,
         contents: {
-          lines: own.lines.filter(holds).length,
+          lines: {
+            import: linesFrom("import"),
+            manual: linesFrom("manual"),
+            balance: linesFrom("balance"),
+            counterpart: linesFrom("counterpart"),
+          },
           balances: own.balances.filter(holds).length,
           imports: own.imports.filter((each) => holds(each) && each.status === "done").length,
           cards,
           subjects: [],
         },
-        rules: { rules: [], accounts: own.accounts, merchants: [], subjects: [] },
+        rules: [],
       };
     };
 
