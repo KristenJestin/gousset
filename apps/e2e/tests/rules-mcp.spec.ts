@@ -356,7 +356,7 @@ test("a broad rule applied to the past keeps the lines of earlier rules and of t
 
   const { call, upload, rowOf } = await rulesUser(
     { app, user, page, mcpClientId, repeat: testInfo.repeatEachIndex },
-    "Alex",
+    "Jordan",
   );
 
   const burger = "CB BURGER HUT MEALCARD 0310";
