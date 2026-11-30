@@ -109,7 +109,7 @@ const CREATE_EXAMPLE = {
   category: "Groceries",
 } as const satisfies Encoded;
 
-const DESCRIPTION = `Rules classify lines by themselves: conditions a line must all meet, and a merchant, a category or both to set; tried in order, the first that applies wins. They classify each new line; lines already there change only with \`apply_to_past\`, which leaves the lines an earlier rule applies to, and those classified by hand unless \`include_by_hand: true\`. \`list\`: in order, each a sentence ending with its id; \`show\`: one, with its effect on the lines already there.
+const DESCRIPTION = `Rules classify lines by themselves: conditions a line must all meet, and a merchant, a category or both to set; tried in order, the first that applies wins. They classify each new line; lines already there change only with \`apply_to_past\`, which leaves earlier rules' lines and those classified by hand unless \`include_by_hand: true\`. \`list\`: in order, each a sentence ending with its id; \`show\`: one, with its effect on the lines already there.
 
 A rule may also match the line's merchant (a \`merchant\` condition) and attach a \`subject\`, both by name: every rule a line meets attaches its subject.
 
