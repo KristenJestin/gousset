@@ -1,5 +1,5 @@
 import { domAnimation, domMax, LazyMotion, m } from "motion/react";
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 import { transition } from "../lib/motion";
@@ -279,13 +279,65 @@ export type SectionLayoutProps = {
 };
 
 /**
+ * Keeps a row of links scrolled sideways so that its current one shows whole: from the start,
+ * whenever another becomes current, and whenever the row or a link changes size (a phone turned;
+ * the font, come after the first layout, widening the links). At once, never animated, and along
+ * the row only, so the page never jumps. Nothing moves while the current one already shows.
+ * Returns what stops it.
+ */
+function followCurrentLink(row: HTMLElement): () => void {
+  const reveal = () => {
+    const current = row.querySelector('[aria-current="page"]');
+
+    if (current === null) {
+      return;
+    }
+
+    const shown = row.getBoundingClientRect();
+    const link = current.getBoundingClientRect();
+
+    if (link.left < shown.left) {
+      row.scrollLeft -= shown.left - link.left;
+    } else if (link.right > shown.right) {
+      row.scrollLeft += link.right - shown.right;
+    }
+  };
+
+  reveal();
+
+  const changed = new MutationObserver(reveal);
+  const resized = new ResizeObserver(reveal);
+
+  changed.observe(row, { subtree: true, attributeFilter: ["aria-current"] });
+  resized.observe(row);
+
+  for (const link of row.children) {
+    resized.observe(link);
+  }
+
+  return () => {
+    changed.disconnect();
+    resized.disconnect();
+  };
+}
+
+/**
  * A screen in sections, like the settings: their links in a column beside the section shown, or
- * in a row above it on a phone.
+ * in a row above it on a phone. That row scrolls sideways when they do not fit, and shows the
+ * current section whole, at once, without motion (#297): a detail in a section (a merchant's page)
+ * has no way back but it.
  */
 export function SectionLayout({ label, navigation, children }: SectionLayoutProps) {
+  const row = useRef<HTMLElement>(null);
+
+  // Before the paint when the screen is reached by navigating; on the first load of a visit, at
+  // hydration, the server's page having shown the row unscrolled for a moment.
+  useLayoutEffect(() => (row.current === null ? undefined : followCurrentLink(row.current)), []);
+
   return (
     <div className="flex flex-col gap-6 md:flex-row">
       <nav
+        ref={row}
         aria-label={label}
         className="flex shrink-0 gap-1 overflow-x-auto md:w-44 md:flex-col md:overflow-visible"
       >

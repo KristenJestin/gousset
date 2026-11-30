@@ -18,7 +18,6 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { AppLink } from "@/components/app-link";
 import { MerchantForm } from "@/components/merchant-form";
 import { mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
 import type { MerchantRefusalCode } from "@/functions/merchants";
@@ -40,7 +39,8 @@ const TYPING_WAIT_MS = 200;
  * lines, with what the user does to it: edit it (its name, default category, mark, labels added,
  * logo and colour) in the merchant's form, a side sheet (#204); merge it into another merchant, or
  * move one of its labels to another merchant (a new one when the name is new), which splits it,
- * each in a dialog.
+ * each in a dialog. No way back of its own: the settings' Merchants section, marked current here,
+ * leads back to the list (docs/design.md, "A detail's way back").
  *
  * Motion: the form's sheet slides in from its edge in 300 ms and out in 200 ms (`Sheet`); each
  * dialog fades and grows in over 200 ms, ease-out, and leaves the same way (`Dialog`); the toast
@@ -127,7 +127,6 @@ function MerchantPage() {
           <Button variant="secondary" onClick={() => show({ kind: "merge", opened })}>
             {m.merchantMerge()}
           </Button>
-          <AppLink to="/settings/merchants">{m.merchantsAll()}</AppLink>
         </Actions>
       </Block>
       <Block title={m.merchantDefaultTitle()} description={m.merchantDefaultDescription()}>
