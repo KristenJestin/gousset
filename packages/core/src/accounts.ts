@@ -196,8 +196,8 @@ export type AccountDetail = {
   /** Null unless the account is a benefit account kept by its lines. */
   readonly credits: AccountCredits | null;
   /**
-   * An account kept by its balance: its balances noted up to today, oldest first, which its page
-   * corrects or removes (#274); none for an account kept by its lines.
+   * An account kept by its balance: every balance noted on it, a day after today included, oldest
+   * first, which its page corrects or removes (#274); none for an account kept by its lines.
    */
   readonly noted: ReadonlyArray<DayBalance>;
 };
@@ -382,6 +382,9 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
     const credits =
       account.kind === "benefit" && byLines ? yield* creditsOf(owner, account, day) : null;
 
+    // A day after today too: a balance noted ahead must still be corrected or removed (#274).
+    const noted = byLines ? [] : yield* store.notedBalances(owner, accountId);
+
     const detail: AccountDetail = {
       account: {
         ...summaryOf(found, day),
@@ -428,7 +431,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       },
       check: checkOf(found),
       credits,
-      noted: byLines ? [] : found.noted,
+      noted,
     };
 
     return detail;

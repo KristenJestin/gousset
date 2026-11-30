@@ -406,6 +406,19 @@ export const DatabaseAccountStore = Layer.effect(
             .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
         }),
 
+      notedBalances: (owner, accountId) =>
+        userData.transaction(owner, async (transaction) => {
+          if (!isId(accountId)) {
+            return [];
+          }
+
+          return transaction
+            .select({ day: accountBalance.day, minor: accountBalance.balanceMinor })
+            .from(accountBalance)
+            .where(and(eq(accountBalance.accountId, accountId), eq(accountBalance.source, "noted")))
+            .orderBy(asc(accountBalance.day));
+        }),
+
       create: <E>(
         owner: string,
         decide: (

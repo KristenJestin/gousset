@@ -231,6 +231,16 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
             })),
         ),
 
+      notedBalances: (owner, accountId) =>
+        Effect.sync(() =>
+          of(owner)
+            .balances.filter(
+              (balance) => balance.accountId === accountId && balance.source === "noted",
+            )
+            .sort((a, b) => a.day.localeCompare(b.day))
+            .map((balance) => ({ day: balance.day, minor: balance.minor })),
+        ),
+
       create: (owner, decide) =>
         Effect.gen(function* () {
           const own = of(owner);

@@ -561,6 +561,29 @@ describe("writes", () => {
     expect(outcome.afterRemoval.groups[2]?.accounts[0]?.balance.minor).toBe(170_000);
   });
 
+  test("the account's page reads every noted balance, one noted after today too", async () => {
+    const book = accountOf("Savings book", "savings", { mode: "balance" });
+
+    const detail = await inOrder(
+      {
+        accounts: [book],
+        balances: [
+          { accountId: book.id, day: "2026-12-31", minor: 3000, source: "noted" },
+          { accountId: book.id, day: "2026-10-31", minor: 2000, source: "noted" },
+          { accountId: book.id, day: "2026-11-01", minor: 9999, source: "statement" },
+        ],
+      },
+      showAccount(ADA, book.id),
+    );
+
+    // Today is 2026-11-23: the balance is October's, and the dialog still knows December's.
+    expect(detail.balance.minor).toBe(2000);
+    expect(detail.noted).toEqual([
+      { day: "2026-10-31", minor: 2000 },
+      { day: "2026-12-31", minor: 3000 },
+    ]);
+  });
+
   test("refuses to remove a balance from an account kept by its lines, or an unknown one", async () => {
     const current = accountOf("Current account", "current");
 

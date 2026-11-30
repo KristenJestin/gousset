@@ -200,6 +200,14 @@ export class AccountStore extends Context.Service<
       accountId: string,
       day: string,
     ) => Effect.Effect<ReadonlyArray<CountedLine>, QueryFailed>;
+    /**
+     * Every balance noted on an account, whatever its day, oldest first: what its page corrects or
+     * removes (#274), a day after today included.
+     */
+    readonly notedBalances: (
+      owner: string,
+      accountId: string,
+    ) => Effect.Effect<ReadonlyArray<DayBalance>, QueryFailed>;
     /** Creates the account `decide` makes from the user's accounts and categories, at once. */
     readonly create: <E>(
       owner: string,
