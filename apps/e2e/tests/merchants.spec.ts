@@ -357,22 +357,19 @@ test("merging a merchant into another gathers their labels, and the merged one i
   await animationsDone(page);
 });
 
-test(
-  "with no import yet, the merchants section says they come from imports",
-  {
-    tag: "@quarantine",
-    annotation: { type: "issue", description: "#262" },
-  },
-  async ({ page, app, user }) => {
-    const ulysse = await addUser(app.baseURL, user, personOfItsOwn("ulysse.merchants"));
+test("with no import yet, the merchants section says they come from imports", async ({
+  page,
+  app,
+  user,
+}) => {
+  const ulysse = await addUser(app.baseURL, user, personOfItsOwn("ulysse.merchants"));
 
-    await signedInAs(page, ulysse);
-    await visit(page, "/settings/merchants");
-    await expect(page.getByText("No merchant yet")).toBeVisible();
-    await expect(page.getByText(/Merchants come from your imports/)).toBeVisible();
-    await animationsDone(page);
-  },
-);
+  await signedInAs(page, ulysse);
+  await visit(page, "/settings/merchants");
+  await expect(page.getByText("No merchant yet")).toBeVisible();
+  await expect(page.getByText(/Merchants come from your imports/)).toBeVisible();
+  await animationsDone(page);
+});
 
 test("choosing a merchant's default category in its sheet shows it on its page; None clears it", async ({
   page,
