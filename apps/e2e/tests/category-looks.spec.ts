@@ -97,7 +97,7 @@ const row = (page: Page, name: string) =>
 /** A row's tile: its icon and its colour. */
 const tileOf = (page: Page, name: string) => row(page, name).locator('[data-slot="category-icon"]');
 
-/** Adds a category through the page's dialog, with a colour and an icon, under `parent` if given. */
+/** Adds a category through the page's sheet, with a colour and an icon, under `parent` if given. */
 async function addCategory(
   page: Page,
   name: string,
@@ -126,7 +126,7 @@ async function addCategory(
   await expect(dialog).toBeHidden();
 }
 
-test("choosing a colour and an icon shows them at once in the list and in a line's detail", async ({
+test("renaming, recolouring and changing the icon in one save shows in the list and in Operations", async ({
   page,
 }) => {
   const lineId = await expenseLine("CB E2E PLANT SHOP");
@@ -136,27 +136,29 @@ test("choosing a colour and an icon shows them at once in the list and in a line
   await expect(tileOf(page, "E2E Plants")).toHaveAttribute("data-color", "teal");
   await expect(tileOf(page, "E2E Plants")).toHaveAttribute("data-icon", "garden");
 
-  // Changed from the row's menu: the row shows it as soon as the dialog closes.
+  // Edited from the row's menu, the three in one sheet: the row shows them as soon as it closes.
   await page.getByRole("button", { name: "Actions on E2E Plants", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Colour and icon" }).click();
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Colour and icon of E2E Plants" });
+  const sheet = page.getByRole("dialog", { name: "Edit E2E Plants" });
 
-  await expect(dialog.getByRole("radio", { name: "Teal", exact: true })).toBeChecked();
-  await dialog.getByRole("radio", { name: "Pink", exact: true }).click();
-  await dialog.getByRole("radio", { name: "Gifts", exact: true }).click();
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(tileOf(page, "E2E Plants")).toHaveAttribute("data-color", "pink");
-  await expect(tileOf(page, "E2E Plants")).toHaveAttribute("data-icon", "gifts");
+  await expect(sheet.getByRole("radio", { name: "Teal", exact: true })).toBeChecked();
+  await sheet.getByRole("textbox", { name: "Name" }).fill("E2E Houseplants");
+  await sheet.getByRole("radio", { name: "Pink", exact: true }).click();
+  await sheet.getByRole("radio", { name: "Gifts", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(row(page, "E2E Plants")).toHaveCount(0);
+  await expect(tileOf(page, "E2E Houseplants")).toHaveAttribute("data-color", "pink");
+  await expect(tileOf(page, "E2E Houseplants")).toHaveAttribute("data-icon", "gifts");
 
-  // A line of it: its detail's category and its row show the icon, in the colour.
-  await classify(lineId, "E2E Plants");
+  // A line of it: its detail's category and its row show the new name and icon, in the colour.
+  await classify(lineId, "E2E Houseplants");
   await visit(page, `/operations?line=${lineId}`);
 
   const detail = page.locator('[data-slot="line-category"]');
 
-  await expect(detail.getByRole("combobox", { name: "Category" })).toHaveValue("E2E Plants");
+  await expect(detail.getByRole("combobox", { name: "Category" })).toHaveValue("E2E Houseplants");
   await expect(detail.locator('[data-icon="gifts"][data-color="pink"]')).toBeVisible();
 
   const lineRow = page.locator('[data-slot="operation-row"]').filter({
@@ -179,13 +181,13 @@ test("a child without a colour of its own is shown in its parent's", async ({ pa
 
   // The parent's colour changed, the child's follows.
   await page.getByRole("button", { name: "Actions on E2E Music", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Colour and icon" }).click();
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Colour and icon of E2E Music" });
+  const sheet = page.getByRole("dialog", { name: "Edit E2E Music" });
 
-  await dialog.getByRole("radio", { name: "Olive", exact: true }).click();
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toBeHidden();
+  await sheet.getByRole("radio", { name: "Olive", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
   await expect(tileOf(page, "E2E Concerts")).toHaveAttribute("data-color", "olive");
 });
 
