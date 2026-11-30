@@ -195,7 +195,8 @@ async function toTheLastLine(page: Page) {
 }
 
 // A window too short for the list's least height (its titles and three rows): the screen scrolls
-// in itself, the document still not, rather than leave the list's end under a phone's tab bar.
+// in itself rather than leave the list's end under a phone's tab bar. The document may scroll too
+// at such a height, for the sidebar's sake: its links are taller than 340 px.
 for (const size of [
   { width: 667, height: 375 },
   { width: 1280, height: 340 },
@@ -205,7 +206,7 @@ for (const size of [
   }) => {
     await page.setViewportSize(size);
     await openOperations(page);
-    expect(await fitOf(page)).toMatchObject({ pageScrolls: false, screenScrolls: true });
+    expect((await fitOf(page)).screenScrolls).toBe(true);
     await toTheLastLine(page);
 
     const bottom = await roomBottom(page);
