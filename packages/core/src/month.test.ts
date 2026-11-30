@@ -1400,6 +1400,7 @@ describe("a noted investment balance is a change in value (#270)", () => {
     });
 
     const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+
     const november = await run(
       monthSpending("ada", "2026-11", "EUR", "category"),
       rows,
