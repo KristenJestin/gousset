@@ -18,7 +18,7 @@ import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { AccountForm, accountFormInput } from "@/components/account-form";
@@ -26,13 +26,17 @@ import type { AccountFormResult, AccountFormValues } from "@/components/account-
 import { DataBlock } from "@/components/data-block";
 import {
   closeAccount,
+  deleteAccount,
   editAccount,
   getAccount,
+  getAccountDeletion,
   noteAccountBalance,
   removeAccountBalance,
   reopenAccount,
   setCreditExpiry,
 } from "@/functions/accounts";
+import type { AccountDeletionView } from "@/functions/accounts";
+import { accountDeletionDescription, accountHoldingsMessage } from "@/i18n/account-deletion";
 import { accountRefusalMessage } from "@/i18n/messages";
 import { longDay, monthLabel, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
@@ -44,8 +48,10 @@ import {
   creditOrderLabel,
 } from "@/lib/benefit-credits";
 import { whileBusy } from "@/lib/while-busy";
+import { accountKeys } from "@/queries/account-keys";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
+import { invalidateRules } from "@/queries/rules";
 
 export const Route = createFileRoute("/_authed/accounts/$accountId")({
   loader: async ({ context: { queryClient }, params }) => {
@@ -101,6 +107,12 @@ function AccountPage() {
   const [closeError, setCloseError] = useState<string>();
   const [reopenBusy, setReopenBusy] = useState(false);
   const [reopenError, setReopenError] = useState<string>();
+  const [deletion, setDeletion] = useState<AccountDeletionView>();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string>();
+  const navigate = useNavigate();
+  const locale = usePageLanguage();
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteOpened, setNoteOpened] = useState(0);
   const [noteSaved, setNoteSaved] = useState<string>();
@@ -168,6 +180,49 @@ function AccountPage() {
     await invalidateAccounts(queryClient);
   }
 
+  // What it holds is read first: an account that holds anything is refused here, saying what it
+  // holds, and only one that holds nothing is asked about, naming the rules turned off with it.
+  async function handleAskDelete() {
+    const result = await whileBusy(setDeleteBusy, () =>
+      getAccountDeletion({ data: { accountId: account.id } }),
+    );
+
+    if (!result.ok) {
+      setDeleteError(accountRefusalMessage(result.code));
+
+      return;
+    }
+
+    if (result.deletion.holdings.length > 0) {
+      setDeleteError(accountHoldingsMessage(account.name, result.deletion.holdings, locale));
+
+      return;
+    }
+
+    setDeleteError(undefined);
+    setDeletion(result.deletion);
+    setDeleteOpen(true);
+  }
+
+  async function handleDelete() {
+    const result = await deleteAccount({ data: { accountId: account.id } });
+
+    if (result.ok) {
+      await navigate({ to: "/accounts" });
+      // Gone: its page is never read again, and the list and the rules are.
+      queryClient.removeQueries({ queryKey: accountKeys.of(account.id) });
+      await Promise.all([invalidateAccounts(queryClient), invalidateRules(queryClient)]);
+
+      return;
+    }
+
+    setDeleteError(
+      result.code === "ACCOUNT_NOT_EMPTY"
+        ? accountHoldingsMessage(account.name, result.holdings, locale)
+        : accountRefusalMessage(result.code),
+    );
+  }
+
   return (
     <Page
       title={account.name}
@@ -200,10 +255,14 @@ function AccountPage() {
               {m.accountReopen()}
             </Button>
           )}
+          <Button variant="secondary" loading={deleteBusy} onClick={() => void handleAskDelete()}>
+            {m.accountDelete()}
+          </Button>
         </>
       }
     >
       {account.closedOn === null ? null : <FormMessage message={reopenError} />}
+      <FormMessage message={deleteError} />
       <StatusMessage message={noteSaved} />
       <DataBlock
         title={m.accountBlockFigures()}
@@ -290,6 +349,15 @@ function AccountPage() {
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
         onSubmit={handleEdit}
+      />
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={m.accountDeleteTitle({ name: account.name })}
+        description={accountDeletionDescription(deletion?.rules ?? [], locale)}
+        confirmLabel={m.accountDeleteSubmit()}
+        destructive
+        onConfirm={handleDelete}
       />
       <CloseDialog
         open={closeOpen}

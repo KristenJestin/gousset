@@ -1,6 +1,8 @@
 import {
+  accountDeletion,
   closeAccount as closeCoreAccount,
   createAccount as createCoreAccount,
+  deleteAccount as deleteCoreAccount,
   editAccount as editCoreAccount,
   listAccounts,
   noteBalance,
@@ -9,6 +11,8 @@ import {
   setCreditExpiry as setCoreCreditExpiry,
   showAccount,
 } from "@gousset/core";
+import type { AccountDeletion } from "@gousset/core";
+import type { AccountHolding } from "@gousset/core/account-values";
 import {
   AccountId,
   AccountInput,
@@ -148,6 +152,72 @@ export const closeAccount = createServerFn({ method: "POST" })
         Effect.catchTags({
           AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
           AccountAlreadyClosed: () => refused("ACCOUNT_ALREADY_CLOSED"),
+        }),
+      ),
+    ),
+  );
+
+/** An account's deletion as its page asks before it (#287): what it holds, the rules turned off. */
+export type AccountDeletionView = {
+  readonly name: string;
+  /** None: it may be deleted. */
+  readonly holdings: ReadonlyArray<AccountHolding>;
+  /** Each rule its deletion turns off, by what it sets: its merchant, category and subject. */
+  readonly rules: ReadonlyArray<{ readonly id: string; readonly sets: ReadonlyArray<string> }>;
+};
+
+function deletionView(deletion: AccountDeletion): AccountDeletionView {
+  return {
+    name: deletion.account.name,
+    holdings: deletion.holdings,
+    rules: deletion.rules.rules.map((rule) => ({
+      id: rule.id,
+      sets: [
+        ...(rule.merchant === null ? [] : [rule.merchant.name]),
+        ...(rule.category === null ? [] : [rule.category.name]),
+        ...(rule.subject === null ? [] : [rule.subject.path]),
+      ],
+    })),
+  };
+}
+
+const AccountOnly = Schema.Struct({ accountId: AccountId });
+
+/**
+ * What an account holds and the rules that name it, which its page reads before deleting it: one
+ * that holds anything is refused there, with what it holds, before any confirmation (#287).
+ */
+export const getAccountDeletion = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(AccountOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      accountDeletion(context.owner, data.accountId).pipe(
+        Effect.map((deletion) => ({ ok: true as const, deletion: deletionView(deletion) })),
+        Effect.catchTags({ AccountNotFound: () => refused("ACCOUNT_NOT_FOUND") }),
+      ),
+    ),
+  );
+
+/**
+ * Deletes an account that holds nothing, and turns off the rules that name it (#287). One that holds
+ * anything comes back with what it holds; one the user does not have, as a code.
+ */
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(AccountOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      deleteCoreAccount(context.owner, data.accountId).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
+          AccountNotEmpty: (refusal) =>
+            Effect.succeed({
+              ok: false as const,
+              code: "ACCOUNT_NOT_EMPTY" as const,
+              holdings: refusal.holdings,
+            }),
         }),
       ),
     ),
