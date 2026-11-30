@@ -651,7 +651,7 @@ function plan(
  * The entries among `found` that an enabled rule tried before the rule `ruleId` applies to (#272):
  * an import would give them to that rule today, so `ruleId` leaves their category alone. A rule not
  * saved yet would be made last: every enabled rule is tried before it. Their conditions are read in
- * JavaScript, as an import reads them.
+ * JavaScript, as an import reads them, the merchant too: the line's, not one a rule wrote.
  */
 async function takenBefore(
   transaction: UserTransaction,
@@ -680,7 +680,9 @@ async function takenBefore(
 
   return new Set(
     found.flatMap((each) => {
-      const row = conditionRow({ ...each, merchantId: merchantOf(each) });
+      // An import reads the merchant before any rule sets one: never the merchant a rule wrote.
+      const seen = each.classifiedBy === "rule" ? { ...each, entryMerchantId: null } : each;
+      const row = conditionRow({ ...each, merchantId: merchantOf(seen) });
       const first = firstApplying(before, (one) => one.matches(row), each, facts);
 
       return first === null ? [] : [each.id];
