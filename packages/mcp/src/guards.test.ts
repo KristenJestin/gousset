@@ -73,13 +73,8 @@ describe("the budget", () => {
   });
 
   test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async () => {
-    const tools = await listing();
-    const size = JSON.stringify(tools).length;
+    const size = JSON.stringify(await listing()).length;
 
-    // Temporary, for #333's figures: removed before the merge.
-    process.stdout.write(
-      `listing ${size}; ${tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length} (description ${tool.description?.length ?? 0})`).join("; ")}\n`,
-    );
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
