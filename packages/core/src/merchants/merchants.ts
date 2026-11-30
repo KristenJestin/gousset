@@ -4,6 +4,7 @@ import {
   account,
   category,
   entry,
+  entryPart,
   merchant,
   merchantAlias,
   merchantLogo,
@@ -12,7 +13,21 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, desc, eq, exists, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias as aliasOf } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
@@ -30,7 +45,7 @@ import { assignLineMerchantIn, lineMerchantIn } from "./line-merchant";
 import type { LineMerchant, LineMerchantAssigned } from "./line-merchant";
 import type { Money } from "../month";
 import { today } from "../today";
-import type { LineMerchantRefused } from "./errors";
+import type { LineMerchantRefused, RuleNamed } from "./errors";
 import {
   MerchantAliasNotFound,
   MerchantLabelRefused,
@@ -41,6 +56,7 @@ import {
   MerchantNameRefused,
   MerchantNameTaken,
   MerchantNameUnknown,
+  MerchantNamedByRules,
   MerchantNotFound,
 } from "./errors";
 import { MAX_KEY_LENGTH, assignMerchants, compactOf, merchantKey, nameKey } from "./labels";
@@ -165,6 +181,11 @@ export type MerchantDetail = {
   readonly defaultCategory: MerchantDefaultCategory | null;
   /** The cleaned labels that name it, in alphabetical order. */
   readonly aliases: ReadonlyArray<string>;
+  /**
+   * How many lines are its own in all, discarded ones aside: those its cleaned labels name, and
+   * those whose entry a rule or the user gave it (#30). What its deletion leaves without one.
+   */
+  readonly lineCount: number;
   /** Its latest counted lines, newest first, among the `MERCHANT_LINES_SCANNED` newest lines. */
   readonly lines: ReadonlyArray<MerchantLine>;
 };
@@ -179,6 +200,14 @@ export type AliasMoved = {
   readonly to: MerchantSummary;
   /** The merchant it went to was made for it. */
   readonly created: boolean;
+};
+
+/** A merchant deleted (#333): its name, how many cleaned labels went with it, and its lines. */
+export type MerchantDeleted = {
+  readonly name: string;
+  readonly aliases: number;
+  /** Its lines, as `MerchantDetail.lineCount` counts them: they have no merchant now. */
+  readonly lines: number;
 };
 
 /** A merge done: the merchant kept, with what it took over. */
@@ -252,6 +281,15 @@ export class Merchants extends Context.Service<
       merchantId: string,
       intoId: string,
     ) => Effect.Effect<Merged, MerchantNotFound | MerchantMergeRefused | Failure>;
+    /**
+     * Deletes a merchant (#333), with its cleaned labels and its logo. Its lines keep their category
+     * and have no merchant; those its labels named are marked as naming no one (`names_no_one`),
+     * so that no recognition makes it again of them. Refused while a rule names it.
+     */
+    readonly delete: (
+      owner: string,
+      merchantId: string,
+    ) => Effect.Effect<MerchantDeleted, MerchantNotFound | MerchantNamedByRules | Failure>;
     /** Recognises the merchants of every line whose cleaned label names none yet. */
     readonly recognise: (owner: string) => Effect.Effect<Recognised, Failure>;
     /**
@@ -592,6 +630,71 @@ async function list(
   };
 }
 
+/** A raw label and its counterparty's name, as recognition reads a line to clean it. */
+type RawLabel = { readonly label: string; readonly counterpartyName: string | null };
+
+/** A merchant's lines: the raw labels its cleaned labels name, and how many lines are its own. */
+type MerchantLines = { readonly labels: ReadonlyArray<RawLabel>; readonly count: number };
+
+/**
+ * The lines of the merchant `merchantId`, discarded ones aside, as a line's merchant is read
+ * (`./line-merchant`): those whose cleaned label is one of `aliases`, and those whose entry a rule
+ * or the user gave it, each once. A line's merchant is not stored: every raw label is read.
+ */
+async function linesOf(
+  transaction: UserTransaction,
+  merchantId: string,
+  aliases: ReadonlySet<string>,
+): Promise<MerchantLines> {
+  const grouped =
+    aliases.size === 0
+      ? []
+      : await transaction
+          .select({
+            label: statementLine.label,
+            counterpartyName: statementLine.counterpartyName,
+            lines: count(),
+          })
+          .from(statementLine)
+          .where(ne(statementLine.state, "discarded"))
+          .groupBy(statementLine.label, statementLine.counterpartyName);
+
+  const labels: Array<RawLabel> = [];
+  let named = 0;
+
+  for (const row of grouped) {
+    const key = merchantKey(row.label, row.counterpartyName);
+
+    if (key !== null && aliases.has(key)) {
+      labels.push({ label: row.label, counterpartyName: row.counterpartyName });
+      named += row.lines;
+    }
+  }
+
+  const given = await transaction
+    .selectDistinct({
+      id: statementLine.id,
+      label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+    })
+    .from(entry)
+    .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+    .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+    .where(and(eq(entry.merchantId, merchantId), ne(statementLine.state, "discarded")));
+
+  let others = 0;
+
+  for (const row of given) {
+    const key = merchantKey(row.label, row.counterpartyName);
+
+    if (key === null || !aliases.has(key)) {
+      others += 1;
+    }
+  }
+
+  return { labels, count: named + others };
+}
+
 async function show(
   transaction: UserTransaction,
   merchantId: string,
@@ -687,6 +790,7 @@ async function show(
     subscriptionDismissed: marks?.subscriptionDismissed === true,
     defaultCategory,
     aliases: [...names],
+    lineCount: (await linesOf(transaction, found.id, names)).count,
     lines,
   };
 }
@@ -968,6 +1072,94 @@ async function editIn(
   return Result.succeed(await written(transaction, found.id));
 }
 
+/**
+ * The rules that name the merchant `merchantId`, in a condition ("merchant is") or as the merchant
+ * they set, with their place in the order rules are tried. A user has a few rules (`MAX_RULES`):
+ * every one is read, for the places.
+ */
+async function rulesNaming(
+  transaction: UserTransaction,
+  merchantId: string,
+): Promise<ReadonlyArray<RuleNamed>> {
+  const naming = JSON.stringify({ children: [{ field: "merchant", value: merchantId }] });
+
+  const rows = await transaction
+    .select({
+      id: rule.id,
+      names: sql<boolean>`coalesce(${rule.setMerchantId} = ${merchantId}, false) or ${rule.conditions} @> ${naming}::jsonb`,
+    })
+    .from(rule)
+    .orderBy(asc(rule.position), asc(rule.id));
+
+  return rows.flatMap((row, index) => (row.names ? [{ id: row.id, place: index + 1 }] : []));
+}
+
+/** How many raw labels one update names. */
+const LABELS_CHUNK = 200;
+
+/**
+ * Deletes a merchant in `owner`'s transaction (#333), after every check, so that a refusal writes
+ * nothing. It takes the user's turn first (`../category-turn`): no recognition adds a cleaned label
+ * to it, nor makes it again, meanwhile. The lines its cleaned labels name are marked as naming no
+ * one (`names_no_one`, as PayPal's deposits are, #290), so that recognition, at the next import
+ * and at every boot, never makes it again of them; a new line of the same label, read as naming
+ * someone, still does. Its entries keep their category: no default classifies them again. Its
+ * cleaned labels and logo go with it, and the entries a rule or the user gave it lose their
+ * merchant (the keys' `on delete`).
+ */
+async function deleteIn(
+  transaction: UserTransaction,
+  owner: string,
+  merchantId: string,
+): Promise<Result.Result<MerchantDeleted, MerchantNotFound | MerchantNamedByRules>> {
+  await takeCategoryTurn(transaction, owner);
+
+  const found = await summaryById(transaction, merchantId);
+
+  if (found === undefined) {
+    return Result.fail(new MerchantNotFound({ merchantId }));
+  }
+
+  const naming = await rulesNaming(transaction, found.id);
+
+  if (naming.length > 0) {
+    return Result.fail(
+      new MerchantNamedByRules({ merchantId: found.id, name: found.name, rules: naming }),
+    );
+  }
+
+  const aliases = await transaction
+    .select({ alias: merchantAlias.alias })
+    .from(merchantAlias)
+    .where(eq(merchantAlias.merchantId, found.id));
+
+  const lines = await linesOf(transaction, found.id, new Set(aliases.map((row) => row.alias)));
+
+  for (let start = 0; start < lines.labels.length; start += LABELS_CHUNK) {
+    const chunk = lines.labels.slice(start, start + LABELS_CHUNK);
+
+    await transaction
+      .update(statementLine)
+      .set({ namesNoOne: true })
+      .where(
+        or(
+          ...chunk.map((raw) =>
+            and(
+              eq(statementLine.label, raw.label),
+              raw.counterpartyName === null
+                ? isNull(statementLine.counterpartyName)
+                : eq(statementLine.counterpartyName, raw.counterpartyName),
+            ),
+          ),
+        ),
+      );
+  }
+
+  await transaction.delete(merchant).where(eq(merchant.id, found.id));
+
+  return Result.succeed({ name: found.name, aliases: aliases.length, lines: lines.count });
+}
+
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const isLogoMediaType = Schema.is(LogoMediaType);
@@ -1224,6 +1416,15 @@ export const merchantsLayer = Layer.effect(
           );
 
           return yield* Effect.fromResult(merged);
+        }),
+
+      delete: (owner, merchantId) =>
+        Effect.gen(function* () {
+          const deleted = yield* inTransaction(owner, (transaction) =>
+            deleteIn(transaction, owner, merchantId),
+          );
+
+          return yield* Effect.fromResult(deleted);
         }),
 
       recognise: (owner) => inTransaction(owner, (transaction) => recogniseIn(transaction, owner)),

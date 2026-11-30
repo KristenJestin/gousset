@@ -28,11 +28,13 @@ import type {
   LineStore,
   Look,
   LookColor,
+  MerchantDeleted,
   MerchantDetail,
   MerchantLine,
   MerchantPage,
   MerchantSummary,
   Merged,
+  RuleNamed,
   Subscriptions,
 } from "@gousset/core";
 import { Day } from "@gousset/core/account-values";
@@ -48,12 +50,19 @@ const DEFAULT_MERCHANTS = 50;
 const MAX_MERCHANTS = 100;
 
 const MerchantsInput = Schema.Struct({
-  action: Schema.Literals(["list", "search", "show", "create", "edit", "merge", "assign"]).annotate(
-    {
-      description:
-        "list: every merchant by name. search: those whose name or a cleaned label contains text. show: one merchant, its default category, cleaned labels and latest lines. create: make one by hand. edit: rename one, move one of its cleaned labels to another merchant, or set its default category, colour, labels or logo. merge: fold one merchant into another. assign: who was paid on an intermediary's line.",
-    },
-  ),
+  action: Schema.Literals([
+    "list",
+    "search",
+    "show",
+    "create",
+    "edit",
+    "merge",
+    "assign",
+    "delete",
+  ]).annotate({
+    description:
+      "list: every merchant by name. search: those whose name or a cleaned label contains text. show: one merchant, its default category, cleaned labels and latest lines. create: make one by hand. edit: rename one, move one of its cleaned labels to another merchant, or set its default category, colour, labels or logo. merge: fold one merchant into another. assign: who was paid on an intermediary's line. delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes it again of them; refused while a rule names it, with those rules to change or delete first.",
+  }),
   text: Schema.optional(
     Schema.String.annotate({
       description: "search: a piece of a merchant's name or of a cleaned label, any case.",
@@ -73,7 +82,7 @@ const MerchantsInput = Schema.Struct({
   merchant: Schema.optional(
     Schema.String.annotate({
       description:
-        "show, edit, merge, assign: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
+        "show, edit, merge, assign, delete: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
     }),
   ),
   name: Schema.optional(
@@ -313,10 +322,13 @@ function showText(detail: MerchantDetail): string {
           ...detail.aliases.map((alias) => `- ${alias}`),
         ];
 
+  const total = `${detail.lineCount} line(s) in all are its own.`;
+
   const lines =
     detail.lines.length === 0
-      ? [`No line of its own among the ${SCANNED} newest lines of the user's accounts.`]
+      ? [total, `No line of its own among the ${SCANNED} newest lines of the user's accounts.`]
       : [
+          total,
           `Its latest ${detail.lines.length} line(s), newest first, found among the ${SCANNED} newest lines of the user's accounts, ${MERCHANT_LINES_SHOWN} at most (booked on, account: amount, label):`,
           ...detail.lines.map(lineText),
         ];
@@ -1026,6 +1038,63 @@ function merge(owner: string, input: MerchantsInput) {
   );
 }
 
+/** The most rules a refused deletion names: the others are counted. */
+const MAX_RULES_NAMED = 10;
+
+/** The rules that name a merchant, by place and id, as `rules` list writes them. */
+function rulesText(rules: ReadonlyArray<RuleNamed>): string {
+  const shown = rules.slice(0, MAX_RULES_NAMED);
+  const named = shown.map((each) => `rule ${each.place} (Id: ${each.id})`);
+  const more = rules.length - MAX_RULES_NAMED;
+
+  return more > 0
+    ? `${named.join(", ")}, and ${more} more (rules list gives them all)`
+    : named.join(", ");
+}
+
+function deletedText(deleted: MerchantDeleted): string {
+  const lines =
+    deleted.lines === 0
+      ? "No line was its own."
+      : `Its ${deleted.lines} line(s) have no merchant now, and keep their category; no import makes it again of them.`;
+
+  return `Deleted the merchant ${deleted.name} and its ${labels(deleted.aliases)}. ${lines} A new line of one of its labels that names a shop makes one again, as any new label does.`;
+}
+
+/** Deletes a merchant (#333), refused while a rule names it. */
+function remove(owner: string, merchant: string | undefined) {
+  if (merchant === undefined || blank(merchant)) {
+    return refuse(
+      "delete needs merchant: the name of the merchant to delete, as list or search writes it.",
+      { action: "list" },
+    );
+  }
+
+  return Effect.gen(function* () {
+    const found = yield* merchantNamed(owner, merchant);
+    const merchants = yield* Merchants;
+
+    return deletedText(yield* merchants.delete(owner, found.id));
+  }).pipe(
+    Effect.catchTags({
+      MerchantNamedByRules: (refused) => {
+        const [first] = refused.rules;
+        const count = refused.rules.length === 1 ? "1 rule" : `${refused.rules.length} rules`;
+
+        return Effect.fail(
+          new ToolRefusal({
+            message: `${refused.name} is named by ${count}: ${rulesText(refused.rules)}. Deleting it would change what they do: change or delete them first with rules (edit or delete, by id), then delete it again.`,
+            // Never empty: a merchant no rule names is deleted.
+            example: `rules ${JSON.stringify({ action: "show", rule: first?.id ?? "" })}`,
+          }),
+        );
+      },
+      MerchantNotFound: () => gone(merchant),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 /** Who was paid, set on an intermediary's line, and the rule that would do it next time (#30). */
 function assignedText(
   line: {
@@ -1115,8 +1184,8 @@ export const merchantsTool = defineTool<
   name: "merchants",
   title: "Merchants",
   description: DESCRIPTION,
-  // A repeated rename, move, merge or default category finds the work done, and changes nothing
-  // more.
+  // A repeated rename, move, merge, default category or deletion finds the work done, and changes
+  // nothing more.
   idempotent: true,
   input: MerchantsInput,
   example: { action: "search", text: "greenmarket" },
@@ -1128,6 +1197,7 @@ export const merchantsTool = defineTool<
     edit: "write",
     merge: "write",
     assign: "write",
+    delete: "write",
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -1168,6 +1238,10 @@ export const merchantsTool = defineTool<
 
       case "assign": {
         return assign(caller.userId, input);
+      }
+
+      case "delete": {
+        return remove(caller.userId, input.merchant);
       }
     }
   },

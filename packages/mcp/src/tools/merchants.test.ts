@@ -20,6 +20,7 @@ import {
   MerchantNameRefused,
   MerchantNameTaken,
   MerchantNameUnknown,
+  MerchantNamedByRules,
   MerchantNotFound,
   Merchants,
   MonthFacts,
@@ -45,6 +46,7 @@ import type {
   MerchantLine,
   MerchantLogo,
   MerchantSummary,
+  RuleNamed,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer, Result, Schema } from "effect";
@@ -72,6 +74,8 @@ type StoredMerchant = {
   color?: LookColor | null;
   /** Its logo (#204), as core keeps it. */
   logo?: MerchantLogo;
+  /** The rules that name it (#333), which refuse its deletion. */
+  rules?: ReadonlyArray<RuleNamed>;
 };
 
 /** A line paid through an intermediary (#30), as core reads it: its intermediary and who was paid. */
@@ -324,6 +328,7 @@ function merchantsOf(state: Store) {
         subscriptionDismissed: found.subscriptionDismissed === true,
         defaultCategory: defaultOf(state, found.id),
         aliases: found.aliases.toSorted(),
+        lineCount: state.lines.get(found.id)?.length ?? 0,
         lines: state.lines.get(found.id) ?? [],
       })),
     named: (_owner, name) => {
@@ -402,6 +407,23 @@ function merchantsOf(state: Store) {
         state.merchants = state.merchants.filter((each) => each.id !== from.id);
 
         return { into: summaryOf(into), merged: from.name, aliasesMoved: from.aliases.length };
+      }),
+    delete: (_owner, merchantId) =>
+      Effect.gen(function* () {
+        const found = yield* byId(merchantId);
+        const rules = found.rules ?? [];
+
+        if (rules.length > 0) {
+          return yield* new MerchantNamedByRules({ merchantId, name: found.name, rules });
+        }
+
+        state.merchants = state.merchants.filter((each) => each.id !== found.id);
+
+        return {
+          name: found.name,
+          aliases: found.aliases.length,
+          lines: state.lines.get(found.id)?.length ?? 0,
+        };
       }),
     recognise: () => Effect.succeed({ merchants: 0, aliases: 0 }),
     create: (_owner, input) =>
@@ -1306,6 +1328,85 @@ describe("merchants merge", () => {
   });
 });
 
+describe("merchants delete (#333)", () => {
+  test("deletes a merchant and its cleaned labels, saying what becomes of its lines", async () => {
+    const state = store();
+
+    const shown = await merchants(state, { action: "show", merchant: "Greenmarket" });
+
+    expect(shown.text).toContain("2 line(s) in all are its own.");
+
+    const { text, isError } = await merchants(state, {
+      action: "delete",
+      merchant: "greenmarket",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).toBe(
+      "Deleted the merchant Greenmarket and its 2 cleaned labels. Its 2 line(s) have no merchant now, and keep their category; no import makes it again of them. A new line of one of its labels that names a shop makes one again, as any new label does.",
+    );
+
+    const listed = await merchants(state, { action: "list" });
+
+    expect(namesOf(listed.text)).toEqual(["Corner Cafe", "Fuelstop", "Green Grocer"]);
+  });
+
+  test("refuses while rules name the merchant, with those rules and the call that reads one", async () => {
+    const state = store();
+    const fuelstop = state.merchants.find((each) => each.name === "Fuelstop");
+    const ruleId = "00000000-0000-4000-8000-0000000000aa";
+
+    if (fuelstop !== undefined) {
+      fuelstop.rules = [
+        { id: ruleId, place: 2 },
+        { id: "00000000-0000-4000-8000-0000000000bb", place: 5 },
+      ];
+    }
+
+    const { text, isError } = await merchants(state, { action: "delete", merchant: "Fuelstop" });
+
+    expect(isError).toBe(true);
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+    expect(text).toContain(
+      `Fuelstop is named by 2 rules: rule 2 (Id: ${ruleId}), rule 5 (Id: 00000000-0000-4000-8000-0000000000bb).`,
+    );
+    expect(text).toContain("change or delete them first with rules");
+    expect(text).toContain(`A valid call: rules {"action":"show","rule":"${ruleId}"}`);
+    expect(state.merchants.map((each) => each.name)).toContain("Fuelstop");
+  });
+
+  test("names ten rules at most, and counts the others", async () => {
+    const state = store();
+    const fuelstop = state.merchants.find((each) => each.name === "Fuelstop");
+
+    if (fuelstop !== undefined) {
+      fuelstop.rules = Array.from({ length: 12 }, (_, index) => ({
+        id: `rule-${index + 1}`,
+        place: index + 1,
+      }));
+    }
+
+    const { text } = await merchants(state, { action: "delete", merchant: "Fuelstop" });
+
+    expect(text).toContain("rule 10 (Id: rule-10), and 2 more (rules list gives them all).");
+    expect(text).not.toContain("rule-11");
+  });
+
+  test("refuses without a merchant, or with an unknown one", async () => {
+    const missing = await merchants(store(), { action: "delete" });
+
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("delete needs merchant");
+    await expectValidExample(missing.text);
+
+    const unknown = await merchants(store(), { action: "delete", merchant: "Pantry" });
+
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('No merchant of the user\'s is named "Pantry"');
+    await expectValidExample(unknown.text);
+  });
+});
+
 /** Ada's store, with PayPal, an intermediary, and a line of hers paid through it. */
 function withPaypal(change: Partial<PaidLine> = {}): Store {
   const state = store();
@@ -1793,6 +1894,7 @@ describe("the merchants tool", () => {
       { action: "edit", merchant: "Greenmarket", color: "teal" },
       { action: "edit", merchant: "Greenmarket", logo: base64(PNG) },
       { action: "edit", merchant: "Greenmarket", clear_logo: true },
+      { action: "delete", merchant: "Greenmarket" },
     ];
 
     for (const args of writes) {
