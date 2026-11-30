@@ -670,6 +670,7 @@ function envelopeSettings(
 
   const rule = envelopeDefaults(envelope, input.currency, input.openedOn ?? null);
   const kept = current !== null && current.envelope === envelope ? current : null;
+
   const keptCap =
     kept !== null && kept.currency === input.currency ? kept.contributionCapMinor : null;
 
