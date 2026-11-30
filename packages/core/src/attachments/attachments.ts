@@ -359,27 +359,48 @@ export const subjectReceipts = (owner: string, subjectId: string) =>
     ),
   );
 
-/** Deletes `owner`'s receipt `receiptId`, its file with it. */
+/**
+ * Deletes `owner`'s receipt `receiptId`, its file with it: what it was, with its line's day and
+ * label, for the caller to say which.
+ */
 export const deleteReceipt = (owner: string, receiptId: string) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
     const storage = yield* ReceiptStorage;
 
-    const [deleted] = isId(receiptId)
-      ? yield* userData.transaction(owner, (each) =>
-          each
+    const deleted = isId(receiptId)
+      ? yield* userData.transaction(owner, async (each) => {
+          const [row] = await each
             .delete(lineAttachment)
             .where(eq(lineAttachment.id, receiptId))
-            .returning({ storedName: lineAttachment.storedName }),
-        )
-      : [];
+            .returning(receiptColumns);
+
+          if (row === undefined) {
+            return undefined;
+          }
+
+          // The key on (user_id, line_id) keeps the line while a receipt names it.
+          const [line] = await each
+            .select({ bookedOn: statementLine.bookedOn, label: statementLine.label })
+            .from(statementLine)
+            .where(eq(statementLine.id, row.lineId));
+
+          return { row, bookedOn: line?.bookedOn ?? "", label: line?.label ?? "" };
+        })
+      : undefined;
 
     if (deleted === undefined) {
       return yield* Effect.fail(new ReceiptNotFound({ receiptId }));
     }
 
     // The row is gone: a file that stays (a disk that refused) is the sweep's.
-    yield* storage.remove(owner, deleted.storedName).pipe(Effect.ignore);
+    yield* storage.remove(owner, deleted.row.storedName).pipe(Effect.ignore);
+
+    return {
+      ...receiptOf(deleted.row),
+      bookedOn: deleted.bookedOn,
+      label: deleted.label,
+    } satisfies SubjectReceipt;
   });
 
 const findReceipt = (owner: string, receiptId: string) =>

@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { request } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { account, category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import type { Client } from "@modelcontextprotocol/client";
 import { and, eq } from "drizzle-orm";
@@ -195,6 +196,23 @@ function callAfter(text: string, lead: string): Arguments {
   expect(at, text).toBeGreaterThan(-1);
 
   return Schema.decodeUnknownSync(Written)(text.slice(at + lead.length).split("\n")[0] ?? "");
+}
+
+const Uploaded = Schema.Struct({ receipt: Schema.Struct({ id: Schema.String }) });
+
+/** Attaches a made-up PDF named `name` to `line` in the browser, as a line's detail does: its id. */
+async function attachedPdf(http: APIRequestContext, baseURL: string, line: string, name: string) {
+  const sent = await http.post(
+    `${baseURL}/api/lines/${line}/receipts?${new URLSearchParams({ name }).toString()}`,
+    {
+      headers: { "Content-Type": "application/octet-stream" },
+      data: Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2491, 0x20)]),
+    },
+  );
+
+  expect(sent.status(), await sent.text()).toBe(200);
+
+  return Schema.decodeUnknownSync(Uploaded)(await sent.json()).receipt.id;
 }
 
 test("a paid-back subject with three expenses and one larger transfer back shows spent, paid back and the difference", async ({
@@ -548,7 +566,7 @@ test("a line with a receipt lists it through a real MCP client", async ({
     "Receipts (1), the first attached first. MCP carries no file: the user opens or downloads one in Gousset, signed in, from this line or its subject's page (all of a subject's in one zip), or at its address:",
   );
   expect(shown).toMatch(
-    /\n- expense-report\.pdf, PDF, 2\.5 KB, attached on \d{4}-\d{2}-\d{2}: http\S+\/api\/receipts\/[\da-f-]{36}\n/,
+    /\n- expense-report\.pdf, PDF, 2\.5 KB, attached on \d{4}-\d{2}-\d{2}: http\S+\/api\/receipts\/([\da-f-]{36}); receipt: \1\n/,
   );
   expect(shown).not.toContain("%PDF");
 
@@ -629,6 +647,96 @@ test("a subject's receipts are listed by subjects show through a real MCP client
   expect(
     await answer("subjects", { action: "show", subject: "Flat", period: "all" }),
   ).not.toContain("receipts");
+});
+
+test("a line's receipt is deleted through a real MCP client, another user's refused", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { answer, refusal, handleOf } = await paybackUser(page, app, user, mcpClientId, "lucile", [
+    [`${LAST_MONTH}-03`, -13_185, "CB GRAND HOTEL LYON"],
+  ]);
+
+  const hotel = await handleOf("CB GRAND HOTEL LYON");
+  const kept = await attachedPdf(page.request, app.baseURL, hotel, "hotel-invoice.pdf");
+  const duplicate = await attachedPdf(page.request, app.baseURL, hotel, "hotel-invoice (2).pdf");
+
+  // Another user's receipt, attached in their own browser.
+  const other = await addUser(app.baseURL, user, personOfItsOwn("marius"));
+  const otherOwner = await data.ownerOf(other.email);
+
+  await seed(otherOwner, [[`${LAST_MONTH}-04`, -4500, "CB CITY TAXI"]]);
+
+  const [taxi] = await data.asUser(otherOwner, (each) =>
+    each.select({ id: statementLine.id }).from(statementLine),
+  );
+
+  const theirs = await request.newContext({
+    baseURL: app.baseURL,
+    storageState: { cookies: [...other.cookies], origins: [] },
+  });
+
+  const theirReceipt = await attachedPdf(theirs, app.baseURL, taxi?.id ?? "", "taxi.pdf");
+
+  // show gives each receipt's handle, and how to delete one.
+  const shown = await answer("lines", { action: "show", line: hotel });
+
+  expect(shown).toContain(`/api/receipts/${duplicate}; receipt: ${duplicate}`);
+  expect(callAfter(shown, "To delete one, only on the user's word: lines ")).toEqual({
+    action: "delete_receipt",
+    receipt: "<its handle>",
+  });
+
+  const deleted = await answer("lines", { action: "delete_receipt", receipt: duplicate });
+
+  expect(deleted).toContain(
+    `Deleted hotel-invoice (2).pdf (PDF, 2.5 KB), a receipt of the line of ${LAST_MONTH}-03 "CB GRAND HOTEL LYON", and its file: it cannot be undone.`,
+  );
+  expect((await page.request.get(`${app.baseURL}/api/receipts/${duplicate}`)).status()).toBe(404);
+  expect((await page.request.get(`${app.baseURL}/api/receipts/${kept}`)).status()).toBe(200);
+
+  const after = await answer("lines", { action: "show", line: hotel });
+
+  expect(after).toContain("Receipts (1),");
+  expect(after).not.toContain("hotel-invoice (2).pdf");
+
+  // Deleted already, or another user's: the same refusal, which tells nothing of the other user.
+  for (const receipt of [duplicate, theirReceipt]) {
+    expect(await refusal("lines", { action: "delete_receipt", receipt })).toContain(
+      `No receipt of the user's has the handle "${receipt}"`,
+    );
+  }
+
+  expect((await theirs.get(`/api/receipts/${theirReceipt}`)).status()).toBe(200);
+
+  await theirs.dispose();
+});
+
+test("delete_receipt refused to a read-only token", async ({ page, app, user, mcpClientId }) => {
+  const { call, handleOf } = await paybackUser(
+    page,
+    app,
+    user,
+    mcpClientId,
+    "nathan",
+    [[`${LAST_MONTH}-04`, -4500, "CB CITY TAXI"]],
+    allowReadOnly,
+  );
+
+  const receipt = await attachedPdf(
+    page.request,
+    app.baseURL,
+    await handleOf("CB CITY TAXI"),
+    "taxi.pdf",
+  );
+
+  const refused = await call("lines", { action: "delete_receipt", receipt });
+
+  expect(refused.isError, refused.text).toBe(true);
+  expect(refused.text).toContain("choose Read and write on Gousset's consent page");
+  expect((await page.request.get(`${app.baseURL}/api/receipts/${receipt}`)).status()).toBe(200);
 });
 
 test("attach_payback refused to a read-only token", async ({ page, app, user, mcpClientId }) => {

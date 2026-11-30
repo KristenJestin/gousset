@@ -5,6 +5,7 @@ import {
   Imports,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -49,6 +50,7 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
     TestClock.layer(),
   );

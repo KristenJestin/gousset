@@ -2,6 +2,7 @@ import {
   MAX_SHARES,
   accountNamed,
   classifyLine,
+  deleteReceipt,
   fundExpense,
   lineExpensesOf,
   lineMerchant,
@@ -41,6 +42,7 @@ import type {
   Merchants,
   PairingSummary,
   Receipt,
+  ReceiptStorage,
   SplitRefused,
   SubjectName,
   TransferRefused,
@@ -73,9 +75,10 @@ const LinesInput = Schema.Struct({
     "unlink",
     "split",
     "refuse_refund",
+    "delete_receipt",
   ]).annotate({
     description:
-      "search: the lines that match, across accounts, newest first. show: one line, all that is known of it. pair: two lines as one transfer (writes). classify: what one line is (writes). unpair: undoes a line's transfer (writes). link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes). unlink: a line leaves its expense, or unfunds (writes). split: a line across categories (writes). refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes).",
+      "search: the lines that match, across accounts, newest first. show: one line, all that is known of it. pair: two lines as one transfer (writes). classify: what one line is (writes). unpair: undoes a line's transfer (writes). link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes). unlink: a line leaves its expense, or unfunds (writes). split: a line across categories (writes). refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes). delete_receipt: deletes one of a line's receipts and its file, for good, only on the user's word; show lists them with their handles. Attaching one is the browser's: MCP carries no file (writes).",
   }),
   text: Schema.optional(
     Schema.String.annotate({
@@ -138,6 +141,11 @@ const LinesInput = Schema.Struct({
     Schema.String.annotate({
       description:
         "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
+    }),
+  ),
+  receipt: Schema.optional(
+    Schema.String.annotate({
+      description: "delete_receipt: the receipt's handle, as show gives it after each receipt.",
     }),
   ),
   other: Schema.optional(
@@ -559,8 +567,9 @@ function receiptsText(
     `Receipts (${receipts.length}), the first attached first. MCP carries no file: the user opens or downloads one in Gousset, signed in, from this line or its subject's page (all of a subject's in one zip), or at its address:`,
     ...receipts.map(
       (receipt) =>
-        `- ${receipt.fileName}, ${RECEIPT_TYPES[receipt.mediaType]}, ${sizeText(receipt.size)}, attached on ${receipt.createdAt.slice(0, 10)}: ${origin ?? ""}/api/receipts/${receipt.id}`,
+        `- ${receipt.fileName}, ${RECEIPT_TYPES[receipt.mediaType]}, ${sizeText(receipt.size)}, attached on ${receipt.createdAt.slice(0, 10)}: ${origin ?? ""}/api/receipts/${receipt.id}; receipt: ${receipt.id}`,
     ),
+    `To delete one, only on the user's word: ${call({ action: "delete_receipt", receipt: "<its handle>" })}`,
   ];
 
   return [listed.join("\n")];
@@ -1429,15 +1438,60 @@ function classifyAction(
   );
 }
 
+/** The call that lists a line's receipts with their handles. */
+const RECEIPTS_CALL = call({ action: "show", line: "<a handle search gave>" });
+
+/**
+ * Deletes one of the user's receipts (#217), its file with it, as a line's detail does in the
+ * browser; attaching one stays there, as MCP carries no file (docs/mcp.md).
+ */
+function deleteReceiptRun(input: LinesInput, owner: string) {
+  const handle = input.receipt?.trim() ?? "";
+
+  if (handle === "") {
+    return Effect.fail(
+      new ToolRefusal({
+        message:
+          "delete_receipt needs the receipt's handle: show lists a line's receipts, each with its handle.",
+        example: RECEIPTS_CALL,
+      }),
+    );
+  }
+
+  return deleteReceipt(owner, handle).pipe(
+    Effect.map(
+      (deleted) =>
+        `Deleted ${deleted.fileName} (${RECEIPT_TYPES[deleted.mediaType]}, ${sizeText(deleted.size)}), a receipt of the line of ${deleted.bookedOn} ${quoted(deleted.label)}, and its file: it cannot be undone. The line's receipts now: ${call({ action: "show", line: deleted.lineId })}`,
+    ),
+    Effect.catchTags({
+      ReceiptNotFound: () =>
+        Effect.fail(
+          new ToolRefusal({
+            message: `No receipt of the user's has the handle "${handle.slice(0, 80)}": deleted already, or never theirs. show lists a line's receipts, each with its handle.`,
+            example: RECEIPTS_CALL,
+          }),
+        ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 /**
  * The lines family (docs/mcp.md, "Tools"): searched and read; put in a category (#23), paired as
  * transfers (#26), linked into expenses of several parts and split across categories (#27), a
- * refund proposed refused (#208), with the write scope.
+ * refund proposed refused (#208), a receipt deleted (#217), with the write scope.
  */
 export const linesTool = defineTool<
   LinesInput,
   typeof LinesInput.Encoded,
-  AccountStore | LineStore | CategoryStore | Transfers | Expenses | Merchants | UserData
+  | AccountStore
+  | LineStore
+  | CategoryStore
+  | Transfers
+  | Expenses
+  | Merchants
+  | UserData
+  | ReceiptStorage
 >({
   name: "lines",
   title: "Lines",
@@ -1455,6 +1509,7 @@ export const linesTool = defineTool<
     unlink: "write",
     split: "write",
     refuse_refund: "write",
+    delete_receipt: "write",
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -1612,6 +1667,10 @@ export const linesTool = defineTool<
 
       case "refuse_refund": {
         return refuseRefundRun(input, caller.userId);
+      }
+
+      case "delete_receipt": {
+        return deleteReceiptRun(input, caller.userId);
       }
     }
   },
