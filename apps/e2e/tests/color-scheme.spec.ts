@@ -3,7 +3,16 @@ import type { Browser, Page } from "@playwright/test";
 import type { TestUser } from "../src/auth";
 import { colorSchemeOf } from "../src/database";
 import { openAccountMenu } from "../src/frame";
-import { addUser, animationsDone, expect, personOfItsOwn, signIn, test, visit } from "../src/test";
+import {
+  addUser,
+  animationsDone,
+  expect,
+  personOfItsOwn,
+  signIn,
+  slowServerWrites,
+  test,
+  visit,
+} from "../src/test";
 
 // The scenarios of issue #50 (the colour scheme kept on the user's account), "How to verify", one
 // test each. Every user here is the test's own: the worker's shared users keep the system's
@@ -90,6 +99,40 @@ test("a user picks dark, signs out; another user signs in on the same browser an
   await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   // The review's blocks fade in: axe, at the end, would measure their contrast halfway.
   await animationsDone(page);
+});
+
+// Issue #238: the other settings applied at once, checked as the currency was. The choice shows at
+// once; a reload before its save ended would read the account's previous one.
+test("the colour scheme keeps a new choice through a reload as soon as it shows saved", async ({
+  page,
+  app,
+  user,
+}) => {
+  const sam = await addUser(app.baseURL, user, personOfItsOwn("scheme-reload"));
+
+  await page.context().addCookies([...sam.cookies]);
+  await visit(page, "/settings");
+
+  const picker = page.getByRole("radiogroup", { name: "Colour scheme" });
+
+  await expect(picker.getByRole("radio", { name: "System" })).toBeChecked();
+
+  // A slow save: the browser holds it a second before it leaves.
+  const unslow = await slowServerWrites(page, 1000);
+
+  await picker.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+
+  // Saved once it no longer says it is being saved.
+  await expect(picker).not.toHaveAttribute("aria-busy", "true");
+  await expect(picker.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await unslow();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+  await expect(
+    page.getByRole("radiogroup", { name: "Colour scheme" }).getByRole("radio", { name: "Dark" }),
+  ).toBeChecked();
+  expect(await colorSchemeOf(app.database, sam.email)).toBe("dark");
 });
 
 test("the same user signs in on another browser and gets dark on the first paint", async ({

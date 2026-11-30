@@ -134,6 +134,51 @@ test.describe("SubjectTree", () => {
 
     expect(subject?.y ?? 0).toBeGreaterThan((tree?.y ?? 0) + (tree?.height ?? 0) - 1);
   });
+
+  test("long names: the column widens to its rows; a name still cut shows whole on hover and on focus", async ({
+    page,
+  }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < 1024, "The column widens from 1024 px on");
+
+    await page.goto(story("subjecttree", "long-names"));
+
+    const tree = page.getByRole("navigation", { name: "Your subjects" });
+
+    const row = (name: string) =>
+      tree
+        .locator('[data-slot="subject-row"]')
+        .filter({ has: page.getByText(name, { exact: true }) });
+
+    /** Whether the row's name is cut: wider or taller than its box. */
+    const cut = (name: string) =>
+      row(name)
+        .locator('[data-slot="subject-row-name"]')
+        .evaluate(
+          (node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight,
+        );
+
+    const column = await page.locator('[data-slot="subjects-column"]').boundingBox();
+
+    // Wider than the 256 px it had, so that a dated subject's name holds beside its dates.
+    expect(column?.width ?? 0).toBeGreaterThan(256);
+    expect(await cut("Moving house")).toBe(false);
+    expect(await cut("Sale of the flat")).toBe(false);
+
+    // Too long for any column: cut, then whole while hovered, cut again once left.
+    const attic = "Attic insulation and the new roof windows";
+
+    expect(await cut(attic)).toBe(true);
+    await row(attic).hover();
+    await expect.poll(() => cut(attic)).toBe(false);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => cut(attic)).toBe(true);
+
+    // Reached by the keyboard: whole while focused.
+    await row("Moving house").focus();
+    await page.keyboard.press("Tab");
+    await expect(row(attic)).toBeFocused();
+    await expect.poll(() => cut(attic)).toBe(false);
+  });
 });
 
 test.describe("SubjectFigures", () => {

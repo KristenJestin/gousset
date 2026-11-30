@@ -13,10 +13,12 @@ import type { ListAnnouncement } from "@ui-sdk/react/select";
 import { useState } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
+import { useUnhurried } from "../hooks/use-unhurried";
 import { controlClasses, groupFocusRing, itemClasses, popupClasses } from "../lib/form-classes";
 import type { UiMessages } from "../lib/messages";
 import { cn } from "../lib/utils";
 import { Icon } from "./icon";
+import { Loader } from "./loader";
 import { ChoiceIcon } from "./select";
 import type { ChoiceItem } from "./select";
 import { FormField } from "./text-field";
@@ -31,6 +33,12 @@ export type ComboboxProps = FieldProps & {
   /** The value chosen at first, when not controlled. A form reset returns to it. */
   defaultValue?: string | null;
   onValueChange?: (value: string | null) => void;
+  /**
+   * While the value it shows is being saved: `aria-busy`, and the loader in place of its button's
+   * arrows once the save lasts (after about 300 ms, then at least 500 ms, as a button's). It keeps
+   * its focus.
+   */
+  pending?: boolean;
   required?: boolean;
   /** `sm` in dense rows and toolbars, the height of a small button. */
   size?: "md" | "sm";
@@ -49,7 +57,9 @@ function announce(messages: UiMessages["forms"], change: ListAnnouncement) {
 /**
  * One choice among a long list, found by typing, on ui-sdk's `Combobox`: the input filters the
  * list as the user types (case and accents ignored), and says so when nothing matches. The
- * value is always one of the items; the text is only the search.
+ * value is always one of the items; the text is only the search. Saved by the page as soon as it
+ * is chosen, it shows the value at once and says it is `pending` until the save ends: only then is
+ * the value kept.
  */
 export function Combobox({
   label,
@@ -63,10 +73,12 @@ export function Combobox({
   value,
   defaultValue,
   onValueChange,
+  pending = false,
   required,
   size = "md",
 }: ComboboxProps) {
   const messages = useUiMessages().forms;
+  const loading = useUnhurried(pending);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   // The value chosen while uncontrolled; a controlled one is `value`.
   const [chosenHere, setChosenHere] = useState(defaultValue ?? null);
@@ -107,6 +119,7 @@ export function Combobox({
             </span>
           )}
           <ComboboxInput
+            aria-busy={pending || undefined}
             placeholder={placeholder}
             className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground data-disabled:cursor-not-allowed"
           />
@@ -114,7 +127,7 @@ export function Combobox({
             aria-label={messages.showOptions}
             className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted data-disabled:cursor-not-allowed"
           >
-            <Icon name="selector" />
+            {loading ? <Loader size="md" /> : <Icon name="selector" />}
           </ComboboxTrigger>
         </div>
         <ComboboxContent

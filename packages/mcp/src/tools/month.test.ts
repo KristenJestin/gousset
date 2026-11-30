@@ -5,6 +5,7 @@ import {
   Imports,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Today,
@@ -20,10 +21,12 @@ import type {
   AccountRecord,
   CategoryRecord,
   Charge,
+  InstalmentCharge,
   MemoryLineRows,
   MonthAccount,
   MonthPart,
   MonthRows,
+  MonthValueLine,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -88,6 +91,7 @@ type Month = {
   entrySubjects: Array<MonthRows["entrySubjects"][number]>;
   charges: Array<Charge>;
   maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
 };
 
 const empty = (): Month => ({
@@ -104,10 +108,11 @@ const empty = (): Month => ({
   entrySubjects: [],
   charges: [],
   maybeRefunds: [],
+  valueLines: [],
 });
 
 type Connection = {
-  readonly charges?: ReadonlyArray<Charge>;
+  readonly charges?: ReadonlyArray<InstalmentCharge>;
   readonly asked?: Array<Range>;
   readonly month?: Month;
   readonly lines?: MemoryLineRows;
@@ -141,6 +146,7 @@ function connect(given: Connection = {}) {
               Layer.mock(Expenses, {}),
               Layer.mock(UserData, {}),
               Layer.mock(RuleJobs, {}),
+              Layer.mock(ReceiptStorage, {}),
               Layer.succeed(Subscriptions, {
                 charges: (_owner, range) =>
                   Effect.sync(() => {
@@ -148,6 +154,8 @@ function connect(given: Connection = {}) {
 
                     return charges.filter((each) => each.day >= range.from && each.day <= range.to);
                   }),
+                markInstalments: () => Effect.void,
+                clearInstalments: () => Effect.void,
               }),
               Layer.succeed(MonthFacts, {
                 read: (_owner, scope) =>
@@ -199,6 +207,30 @@ describe("month subscriptions", () => {
     expect(text).toContain(
       'merchants {"action":"edit","merchant":"Streamly","subscription":false}; subscription true proposes it again.',
     );
+  });
+
+  test("lists the purchases paid in instalments apart, proposed until the user confirms them", async () => {
+    // A purchase in four instalments that its labels number (#269), three of them paid.
+    const instalments = ["2026-09-05", "2026-10-05", "2026-11-05"].map((day, index) => ({
+      ...charge("Bigshop", day, 4972),
+      instalment: {
+        numbered: { n: index + 1, of: 4 },
+        viaCredit: false,
+        marked: null,
+        refused: false,
+      },
+    }));
+
+    const { text, isError } = await month(
+      { action: "subscriptions", month: "2026-11" },
+      { charges: [...CHARGES, ...instalments] },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
+    );
+    expect(text).not.toContain("- Bigshop: monthly");
   });
 
   test("reads the current month when none is given, from the three years of charges up to today", async () => {
@@ -254,7 +286,12 @@ describe("month subscriptions", () => {
   });
 });
 
-function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAccount {
+function account(
+  rows: Month,
+  name: string,
+  kind: MonthAccount["kind"],
+  change: Partial<MonthAccount> = {},
+): MonthAccount {
   const opened: MonthAccount = {
     id: memoryId(),
     name,
@@ -266,6 +303,7 @@ function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAc
     openedOn: null,
     closedOn: null,
     creditOrder: "oldest_first",
+    ...change,
   };
 
   rows.accounts.push(opened);
@@ -509,6 +547,36 @@ describe("month summary", () => {
       "Imported: no account that expects statements was open in the month; one kept by hand, never imported, expects none.",
     );
     expect(read.text).toContain("Nothing flagged.");
+  });
+
+  // Issue #270: a balance noted on an investment account is a change in value, no income.
+  test("a balance noted on an investment account is a change in value, apart from received", async () => {
+    const { rows } = ada();
+    const broker = account(rows, "Securities account", "investment", { mode: "balance" });
+    const gains = category(rows, "income", "Investment income");
+
+    spend(rows, { category: gains, account: broker }, "2026-10-25", 6420, "", "income");
+    rows.valueLines.push({
+      lineId: rows.parts.at(-1)?.lineId ?? "",
+      accountId: broker.id,
+      day: "2026-10-25",
+      amountMinor: 6420,
+      since: "2026-03-02",
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: Securities account +64.20 EUR since 2026-03-02 (noted 2026-10-25).",
+    );
+    expect(text).toContain("Incomes and transfers in, and changes in value (3, oldest first):");
+    expect(text).toContain(
+      "- 2026-10-25, value noted, not income: Securities account, +64.20 EUR in value since 2026-03-02",
+    );
+    expect(text).not.toContain("Investment income");
   });
 
   test("a user with nothing yet reads an empty month", async () => {

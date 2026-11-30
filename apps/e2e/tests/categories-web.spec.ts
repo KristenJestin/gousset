@@ -100,7 +100,7 @@ const menuOf = async (page: Page, name: string) => {
   await page.getByRole("button", { name: `Actions on ${name}`, exact: true }).click();
 };
 
-/** Adds a category through the page's dialog, under `parent` when given. */
+/** Adds a category through the page's sheet, under `parent` when given. */
 async function addCategory(page: Page, name: string, parent?: string) {
   await page.getByRole("button", { name: "Add a category", exact: true }).click();
 
@@ -178,13 +178,13 @@ test("renaming and moving a category change its row", async ({ page }) => {
   await addCategory(page, "E2E Books");
 
   await menuOf(page, "E2E Books");
-  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
 
-  const rename = page.getByRole("dialog", { name: "Rename E2E Books" });
+  const edit = page.getByRole("dialog", { name: "Edit E2E Books" });
 
-  await rename.getByRole("textbox", { name: "Name" }).fill("E2E Novels");
-  await rename.getByRole("button", { name: "Rename" }).click();
-  await expect(rename).toBeHidden();
+  await edit.getByRole("textbox", { name: "Name" }).fill("E2E Novels");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toBeHidden();
   await expect(row(page, "E2E Novels")).toBeVisible();
 
   await menuOf(page, "E2E Novels");
@@ -323,9 +323,12 @@ test("the currency chosen in Settings › General writes a fixed benchmark", asy
 
   await expect(currency).toHaveValue("EUR");
   await currency.fill("");
-  await currency.pressSequentially("USD");
+  // In lower case: the input shows the code in capitals only once it is chosen.
+  await currency.pressSequentially("usd");
   await page.getByRole("option", { name: "USD", exact: true }).click();
   await expect(currency).toHaveValue("USD");
+  // Saved once it no longer says it is being saved (#238).
+  await expect(currency).not.toHaveAttribute("aria-busy", "true");
 
   // Kept on the account: read back on the next visit.
   await page.reload();

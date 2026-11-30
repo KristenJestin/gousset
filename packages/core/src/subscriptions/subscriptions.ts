@@ -1,24 +1,29 @@
+import { instalmentPlan } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed } from "@gousset/db/user-data";
+import { eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AccountStore } from "../account-store";
 import type { AccountRecord } from "../account-store";
 import { creditsLeft, expiringOf } from "../credits";
 import type { CountedLine } from "../credits";
-import { FutureMonthRefused } from "../errors";
+import { FutureMonthRefused, InstalmentSeriesNotFound } from "../errors";
 import type { Money } from "../month";
 import { today } from "../today";
 import { addMonths } from "../values";
 import { chargesIn } from "./charges";
-import { calendarDays, detectSubscriptions, subscriptionsOfMonth } from "./detection";
-import type { CalendarItem, Charge, MonthSubscriptions } from "./detection";
+import { calendarDays, subscriptionsOfMonth } from "./detection";
+import type { CalendarItem, MonthSubscriptions } from "./detection";
+import { instalmentsOfMonth, recurringOf, seriesPaidOn } from "./instalments";
+import type { InstalmentCharge, InstalmentPlan, Recurring } from "./instalments";
 
 // The subscriptions (#34; docs/data-model.md, v0.4): detected on read from the user's expenses,
 // never stored. A detection depends on today (a payment that did not come) and on every edit of the
 // user's (a split, a link, a merge, a moved cleaned label, a rule): a stored table would go stale.
-// The user's answer is the one thing kept, on the merchant (`subscription_dismissed`): a dismissed
-// merchant's charges are never read (`./charges`).
+// The user's answers are the one thing kept: on the merchant (`subscription_dismissed`), whose
+// charges are then never read (`./charges`), and a series marked as an instalment plan
+// (`instalment_plan`, #269), by its first payment's expense.
 
 /** How far back the charges are read: three years before the day detection looks from. */
 export const CHARGE_YEARS = 3;
@@ -31,7 +36,21 @@ export class Subscriptions extends Context.Service<
     readonly charges: (
       owner: string,
       range: { readonly from: string; readonly to: string },
-    ) => Effect.Effect<ReadonlyArray<Charge>, QueryFailed>;
+    ) => Effect.Effect<ReadonlyArray<InstalmentCharge>, QueryFailed>;
+    /**
+     * Marks the series that starts with `firstEntryId` as a plan of `count` instalments (#269);
+     * with no count, as no plan.
+     */
+    readonly markInstalments: (
+      owner: string,
+      firstEntryId: string,
+      count: number | null,
+    ) => Effect.Effect<void, QueryFailed>;
+    /** Takes back the answer on the series that starts with `firstEntryId`. */
+    readonly clearInstalments: (
+      owner: string,
+      firstEntryId: string,
+    ) => Effect.Effect<void, QueryFailed>;
   }
 >()("@gousset/core/Subscriptions") {}
 
@@ -44,14 +63,31 @@ export const subscriptionsLayer = Layer.effect(
     return {
       charges: (owner, range) =>
         userData.transaction(owner, (transaction) => chargesIn(transaction, range)),
+      markInstalments: (owner, firstEntryId, count) =>
+        userData.transaction(owner, async (transaction) => {
+          await transaction
+            .insert(instalmentPlan)
+            .values({ userId: owner, firstEntryId, count })
+            .onConflictDoUpdate({ target: instalmentPlan.firstEntryId, set: { count } });
+        }),
+      clearInstalments: (owner, firstEntryId) =>
+        userData.transaction(owner, async (transaction) => {
+          const plan = eq(instalmentPlan.firstEntryId, firstEntryId);
+
+          await transaction.delete(instalmentPlan).where(plan);
+        }),
     };
   }),
 );
 
-/** A month's subscriptions as of `asOf`: the month's last day, or today in the current month. */
+/**
+ * A month's subscriptions as of `asOf`: the month's last day, or today in the current month; and
+ * the instalment plans that run in it (#269), apart.
+ */
 export type MonthSubscriptionsRead = MonthSubscriptions & {
   readonly month: string;
   readonly asOf: string;
+  readonly instalments: ReadonlyArray<InstalmentPlan>;
 };
 
 /** What is left of a benefit account's credits on the day they expire, on the calendar. */
@@ -110,13 +146,13 @@ export const checkedToday = (month: string) =>
 /** The days whose charges a detection as of `asOf` reads: the three years up to it. */
 export const chargeRange = (asOf: string) => ({ from: yearsBefore(asOf, CHARGE_YEARS), to: asOf });
 
-/** The subscriptions detected as of `asOf`, from the three years of charges before it. */
+/** The subscriptions and instalment plans as of `asOf`, from the three years of charges up to it. */
 const detectedAsOf = (owner: string, asOf: string) =>
   Effect.gen(function* () {
     const store = yield* Subscriptions;
     const charges = yield* store.charges(owner, chargeRange(asOf));
 
-    return detectSubscriptions(charges, asOf);
+    return recurringOf(charges, asOf);
   });
 
 /**
@@ -133,7 +169,8 @@ export const monthSubscriptions = (owner: string, month: string) =>
     const read: MonthSubscriptionsRead = {
       month,
       asOf,
-      ...subscriptionsOfMonth(detected, month, asOf),
+      ...subscriptionsOfMonth(detected.subscriptions, month, asOf),
+      instalments: instalmentsOfMonth(detected.instalments, month),
     };
 
     return read;
@@ -206,7 +243,7 @@ export const subscriptionCalendar = (owner: string, month: string) =>
     const detected = yield* detectedAsOf(owner, asOf);
     const expiring = yield* expiringCredits(owner, { from, to }, asOf);
 
-    const items = [...calendarDays(detected, from, to, asOf), ...expiring].toSorted(
+    const items = [...calendarDays(detected.subscriptions, from, to, asOf), ...expiring].toSorted(
       (a, b) =>
         a.day.localeCompare(b.day) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
     );
@@ -214,4 +251,106 @@ export const subscriptionCalendar = (owner: string, month: string) =>
     const calendar: SubscriptionCalendar = { month, from, to, asOf, items };
 
     return calendar;
+  });
+
+/**
+ * The user's answer on a series, as it was given or taken back: a plan of `count` instalments
+ * (`plan`), no plan (`none`), or neither any more (`taken_back`).
+ */
+export type InstalmentsMarked = {
+  readonly merchant: string;
+  readonly firstOn: string;
+  readonly answer: "plan" | "none" | "taken_back";
+  readonly count: number | null;
+};
+
+/** The newest payment of each series of `merchantId`, or of each the user answered on. */
+function newestDays(
+  recurring: Recurring,
+  merchantId: string,
+  answeredOnly: boolean,
+): ReadonlyArray<string> {
+  const series = [...recurring.instalments, ...recurring.subscriptions];
+
+  return series.flatMap((each) => {
+    const answered = recurring.answered.has(each.charges[0]?.id ?? "");
+
+    return each.merchantId === merchantId && (answered || !answeredOnly)
+      ? [each.charges.at(-1)?.day ?? ""]
+      : [];
+  });
+}
+
+/**
+ * Says the series of the user's merchant paid on `day` (any of its payments), a subscription or a
+ * plan, is a purchase paid in `count` monthly instalments (#269): it is no subscription from then
+ * on, and ends after its last instalment; the merchant's other series stay as they are. With no
+ * `count`, it is no plan, and never proposed as one again. Answered again, the answer changes.
+ * Detected as of today; refused when no series of the merchant has a payment that day
+ * (`InstalmentSeriesNotFound`).
+ */
+export const markInstalmentPlan = (
+  owner: string,
+  merchantId: string,
+  day: string,
+  count: number | null,
+) =>
+  Effect.gen(function* () {
+    const recurring = yield* detectedAsOf(owner, yield* today);
+    const found = seriesPaidOn(recurring, merchantId, day);
+
+    if (found === null) {
+      return yield* new InstalmentSeriesNotFound({
+        merchantId,
+        day,
+        marked: false,
+        days: newestDays(recurring, merchantId, false),
+      });
+    }
+
+    const store = yield* Subscriptions;
+
+    yield* store.markInstalments(owner, found.first.id, count);
+
+    const marked: InstalmentsMarked = {
+      merchant: found.first.merchant,
+      firstOn: found.first.day,
+      answer: count === null ? "none" : "plan",
+      count,
+    };
+
+    return marked;
+  });
+
+/**
+ * Takes back the user's answer on the series of their merchant paid on `day` (#269), a plan marked
+ * or one said to be none: it is read again as any other. Refused when no series the user answered
+ * on has a payment that day (`InstalmentSeriesNotFound`).
+ */
+export const clearInstalmentPlan = (owner: string, merchantId: string, day: string) =>
+  Effect.gen(function* () {
+    const recurring = yield* detectedAsOf(owner, yield* today);
+    const found = seriesPaidOn(recurring, merchantId, day);
+
+    if (found === null || !recurring.answered.has(found.first.id)) {
+      return yield* new InstalmentSeriesNotFound({
+        merchantId,
+        day,
+        marked: true,
+        days: newestDays(recurring, merchantId, true),
+      });
+    }
+
+    const store = yield* Subscriptions;
+
+    yield* store.clearInstalments(owner, found.first.id);
+
+    const cleared: InstalmentsMarked = {
+      merchant: found.first.merchant,
+      firstOn: found.first.day,
+      answer: "taken_back",
+      count: null,
+    };
+
+    return cleared;
   });

@@ -2,6 +2,8 @@ import {
   account,
   entry,
   entrySubject,
+  instalmentPlan,
+  lineAttachment,
   merchant,
   merchantAlias,
   merchantLogo,
@@ -11,6 +13,7 @@ import {
   subject,
   subjectAccount,
   subjectEntryRefused,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { eq, sql } from "drizzle-orm";
 
@@ -418,6 +421,60 @@ test("a user never attaches a row to another user's row", async () => {
         .insert(subjectEntryRefused)
         .values({ userId: alex, subjectId: theirSubject, entryId: own.entry }),
     ),
+  ).toBe("23503");
+
+  // A line of one's own paying back the other user's subject, and the other way (#217); the
+  // oldest line, which is no payback line of the seed's already.
+  const [theirLine] = await data.asUser(sam, (transaction) =>
+    transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .orderBy(statementLine.id)
+      .limit(1),
+  );
+
+  const [ownLine] = await data.asUser(alex, (transaction) =>
+    transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .orderBy(statementLine.id)
+      .limit(1),
+  );
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectPayback)
+        .values({ userId: alex, subjectId: theirSubject, lineId: ownLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectPayback)
+        .values({ userId: alex, subjectId: own.subject, lineId: theirLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+
+  // A receipt of one's own on the other user's line (#217).
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(lineAttachment).values({
+        userId: alex,
+        lineId: theirLine?.id ?? "",
+        fileName: "not-theirs.pdf",
+        mediaType: "application/pdf",
+        size: 10,
+        storedName: crypto.randomUUID(),
+      }),
+    ),
+  ).toBe("23503");
+
+  // An instalment plan of one's own starting on the other user's expense (#269).
+  const theirPlan = { userId: alex, firstEntryId: theirEntry, count: 4 };
+
+  expect(
+    await data.refusal(alex, (transaction) => transaction.insert(instalmentPlan).values(theirPlan)),
   ).toBe("23503");
 
   // A rule of one's own that attaches the other user's subject.

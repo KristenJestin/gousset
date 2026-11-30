@@ -105,6 +105,8 @@ export type MemoryCategoryRows = {
     readonly id: string;
     readonly amountMinor: number;
     readonly paired?: boolean;
+    /** It pays back a subject (#217). */
+    readonly paidBack?: boolean;
     readonly maybeRefund?: boolean;
   }>;
   /** The merchants; none when left out. */
@@ -306,6 +308,7 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
             amountMinor: line.amountMinor,
             entries,
             paired: line.paired === true,
+            paidBack: line.paidBack === true,
             categories: own.categories,
           }),
         );

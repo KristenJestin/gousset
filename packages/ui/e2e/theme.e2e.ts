@@ -12,6 +12,7 @@ const THEME_TOKENS = themeTokens(
 const TOKENS = "/iframe.html?id=theme-tokens--tokens&viewMode=story";
 const WITH_CHART = "/iframe.html?id=theme-colour-scheme--with-chart&viewMode=story";
 const DISABLED = "/iframe.html?id=theme-colour-scheme--disabled&viewMode=story";
+const PENDING = "/iframe.html?id=theme-colour-scheme--pending&viewMode=story";
 const MOTION = "/iframe.html?id=theme-motion--fade&viewMode=story";
 
 /**
@@ -234,4 +235,24 @@ test("a disabled picker cannot change the scheme", async ({ page }) => {
       `picker-disabled-${scheme}.png`,
     );
   }
+});
+
+// Issue #238: a picker whose choice the page is saving says so until the save ends.
+test("a pending picker is busy, its choices stay enabled and focusable; its loader only pulses under reduced motion", async ({
+  page,
+}) => {
+  await page.goto(PENDING);
+
+  const picker = page.getByRole("radiogroup", { name: "Colour scheme" });
+  const system = picker.getByRole("radio", { name: "System" });
+  const coin = page.locator('[data-slot="loader"] circle');
+
+  await expect(picker).toHaveAttribute("aria-busy", "true");
+  await expect(system).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Dark" })).toBeEnabled();
+  await system.focus();
+  await expect(system).toBeFocused();
+  await expect(coin).toHaveCSS("animation-name", "coin-fall");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(coin).toHaveCSS("animation-name", "coin-pulse");
 });

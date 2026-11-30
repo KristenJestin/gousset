@@ -5,6 +5,7 @@ import type {
   Money,
   MonthFlag,
   MonthReview,
+  Movement,
   SubjectSpending,
   SubscriptionCalendar,
 } from "@gousset/core";
@@ -52,6 +53,7 @@ import { loadBlocks } from "@/lib/load-blocks";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import { monthSearch } from "@/lib/month";
 import { otherCurrencyNote } from "@/lib/other-currency";
+import { valueChangeNote } from "@/lib/value-change";
 import { monthQueries } from "@/queries/month";
 import { reviewQueries } from "@/queries/review";
 import { subjectQueries } from "@/queries/subjects";
@@ -367,7 +369,10 @@ function Summary({ month }: { month: string }) {
           <DeltaList lead={m.reviewSpendingWord()} items={comparisons} />
         )
       }
-      notes={summary.elsewhere.map((other) => otherCurrencyNote(other, locale))}
+      notes={[
+        ...summary.valueChanges.map((change) => valueChangeNote(change, locale)),
+        ...summary.elsewhere.map((other) => otherCurrencyNote(other, locale)),
+      ]}
       locale={locale}
     />
   );
@@ -653,9 +658,13 @@ function Movements({ month }: { month: string }) {
       <MovementList
         movements={movements.movements.map((movement, index) => ({
           id: `${movement.day}-${String(index)}`,
-          from: movement.from,
+          // A balance noted on an investment account says what it is (#270): no one paid it.
+          from:
+            movement.kind === "value"
+              ? m.reviewMovementValueNoted({ day: shortDay(movement.day, locale) })
+              : movement.from,
           to: movement.to,
-          note: movement.note ?? undefined,
+          note: movementNote(movement),
           amount: movement.amount,
           maybeRefund: movement.kind === "maybe-refund",
         }))}
@@ -665,6 +674,23 @@ function Movements({ month }: { month: string }) {
       />
     </Folded>
   );
+}
+
+/**
+ * What a movement is, after its accounts: an income's category, the subject a payback pays back
+ * (#217: "pays back Lyon trip", never income), nothing for a transfer, a maybe refund (#208) nor a
+ * change in value (#270).
+ */
+function movementNote(movement: Movement): string | undefined {
+  switch (movement.kind) {
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "value":
+      return movement.note ?? undefined;
+    case "payback":
+      return m.reviewMovementPaysBack({ subject: movement.subject?.name ?? movement.note ?? "" });
+  }
 }
 
 /** A flag as the page says it: its key, its icon and its sentence. */

@@ -20,11 +20,9 @@ import { Suspense, useState } from "react";
 import type { CategoryAnswer } from "@/components/category-forms";
 import {
   BenchmarkDialog,
-  CreateCategoryDialog,
-  LookCategoryDialog,
+  CategoryForm,
   MergeCategoryDialog,
   MoveCategoryDialog,
-  RenameCategoryDialog,
 } from "@/components/category-forms";
 import {
   archiveCategory,
@@ -40,9 +38,10 @@ import { categoryQueries, invalidateCategories } from "@/queries/categories";
 
 /**
  * The categories (#23; docs/wireframes, screen 10): the expense and income categories on two
- * levels, with their six-month average, benchmark and lines, and the archived ones apart. Each
- * change asks in a dialog; a refusal says why in words. There is no "Delete": merging a category
- * into another is how one goes, its lines with it.
+ * levels, with their six-month average, benchmark and lines, and the archived ones apart. A
+ * category is added, or its name, colour and icon edited, in one sheet (#294); each other change
+ * asks in a dialog; a refusal says why in words. There is no "Delete": merging a category into
+ * another is how one goes, its lines with it.
  */
 export const Route = createFileRoute("/_authed/settings/categories")({
   loader: async ({ context: { queryClient } }) => {
@@ -72,8 +71,8 @@ async function answerOf<Answer extends CategoryAnswer>(
   }
 }
 
-/** The dialog a row's menu opened, and on which category. */
-type Action = "rename" | "look" | "move" | "merge" | "benchmark" | "archive";
+/** The sheet or the dialog a row's menu opened, and on which category. */
+type Action = "edit" | "move" | "merge" | "benchmark" | "archive";
 
 function isView(value: string): value is CategoryView {
   return value === "expense" || value === "income" || value === "archived";
@@ -145,10 +144,9 @@ function CategoriesContent() {
         </MenuItem>
       ) : (
         <>
-          <MenuItem icon="edit" onSelect={() => openAction("rename", node)}>
-            {m.categoriesRename()}
+          <MenuItem icon="edit" onSelect={() => openAction("edit", node)}>
+            {m.categoriesEdit()}
           </MenuItem>
-          <MenuItem onSelect={() => openAction("look", node)}>{m.categoriesLook()}</MenuItem>
           <MenuItem onSelect={() => openAction("move", node)}>{m.categoriesMove()}</MenuItem>
           <MenuItem onSelect={() => openAction("merge", node)}>{m.categoriesMerge()}</MenuItem>
           <MenuItem onSelect={() => openAction("benchmark", node)}>
@@ -208,13 +206,20 @@ function CategoriesContent() {
           </TabsPanel>
         ))}
       </Tabs>
-      <CreateCategoryDialog
+      <CategoryForm
         key={createKey}
         open={creating}
         onOpenChange={setCreating}
-        initialKind={view === "income" ? "income" : "expense"}
-        parentsOfKind={(kind) => parentsOf(tree, kind)}
-        onCreate={async (input) => {
+        editing={null}
+        initial={{
+          name: "",
+          kind: view === "income" ? "income" : "expense",
+          parentId: null,
+          icon: null,
+          color: null,
+        }}
+        parents={parentsByKind(tree)}
+        onSave={async (input) => {
           const answer = await answerOf(() => createCategory({ data: input }));
 
           if (!answer.ok) {
@@ -271,7 +276,12 @@ function benchmarkOf(node: CategoryNode, currency: string, locale: string): stri
   }
 }
 
-/** The dialog a row's menu opened: each asks for what its change needs, then makes it. */
+/** The top-level categories in use of each kind, one may go under. */
+function parentsByKind(tree: CategoryTree) {
+  return { expense: parentsOf(tree, "expense"), income: parentsOf(tree, "income") };
+}
+
+/** What a row's menu opened: each sheet or dialog asks for what its change needs, then makes it. */
 function ActionDialog({
   action,
   node,
@@ -302,24 +312,22 @@ function ActionDialog({
   }) => change(() => editCategory({ data: { categoryId, ...patch } }));
 
   switch (action) {
-    case "rename":
+    case "edit":
       return (
-        <RenameCategoryDialog
+        <CategoryForm
           open={open}
           onOpenChange={onOpenChange}
-          name={node.name}
-          onRename={(name) => edit({ name })}
-        />
-      );
-    case "look":
-      return (
-        <LookCategoryDialog
-          open={open}
-          onOpenChange={onOpenChange}
-          name={node.name}
-          initial={{ icon: node.icon, color: node.color }}
-          parent={parentsOf(tree, kind).find((each) => each.id === node.parentId)}
-          onSave={(look) => edit(look)}
+          editing={node.name}
+          initial={{
+            name: node.name,
+            kind,
+            parentId: node.parentId,
+            icon: node.icon,
+            color: node.color,
+          }}
+          parents={parentsByKind(tree)}
+          // Its name, colour and icon, in one change.
+          onSave={(draft) => edit({ name: draft.name, icon: draft.icon, color: draft.color })}
         />
       );
     case "move":

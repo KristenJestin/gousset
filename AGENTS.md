@@ -107,7 +107,8 @@ The whole toolchain is vite-plus: no ESLint, no Prettier, no Jest beside it.
 - **Every UI issue states its motion, and tests it** (`docs/design.md`, "Motion"): what moves,
   how long, and that it is cut under reduced motion.
 - **A feature is reachable from the MCP server in the same pull request** (see [MCP](#mcp)),
-  but the administration of users, which has no tool.
+  but the administration of users, which has no tool, and attaching a receipt, which stays in the
+  browser.
 
 ## Lint
 
@@ -182,7 +183,10 @@ The app serves MCP at `/mcp` (`docs/mcp.md`). For every change to its tools:
   end-to-end tests through a real MCP client. **One exception: the administration of users**
   (creating one, a ban, a password reset) has no tool and stays on the users page: an agent
   holding the administrator's token could otherwise reset a user's password and sign in with the
-  temporary one before the user does, unattended (`docs/mcp.md`, "Tools").
+  temporary one before the user does, unattended (`docs/mcp.md`, "Tools"). **A second one:
+  attaching a receipt** stays in the browser: a receipt is a file of up to 50 MB, past the 4 MB a
+  request to the door carries, and MCP carries no file. Reading receipts and deleting one go
+  through MCP.
 - **One family tool per concept, with actions** (`accounts` with `list`, `show`…), never one tool
   per verb; about ten tools in all.
 - **Every tool has a `title`, a description and annotations**: the description says what it does,

@@ -407,6 +407,16 @@ export const SUBJECTS: ExportTable = {
     { name: "ends_on", holds: "the last day of its period; empty while it goes on" },
     CREATED_AT,
     UPDATED_AT,
+    // Added after the others (#217): the database keeps them last.
+    {
+      name: "payback_from",
+      holds: "who pays it back, when someone else does; empty when it is not paid back",
+    },
+    { name: "payback_asked_on", holds: "the day you asked to be paid back; empty for none" },
+    {
+      name: "payback_settled_on",
+      holds: "the day you marked it paid back by hand; empty for none",
+    },
   ],
 };
 
@@ -446,6 +456,52 @@ export const SUBJECT_ENTRIES_REFUSED: ExportTable = {
   orderedBy: ["subject_id", "entry_id"],
 };
 
+export const SUBJECT_PAYBACKS: ExportTable = {
+  table: "subject_payback",
+  file: "subject-paybacks",
+  holds:
+    "the lines coming in that pay back a subject: each is no income, but what came back for it",
+  columns: [
+    { name: "line_id", holds: "the line that pays it back (statement-lines.id)" },
+    { name: "subject_id", holds: "the subject it pays back (subjects.id)" },
+    OWNER,
+    CREATED_AT,
+  ],
+  orderedBy: ["line_id"],
+};
+
+export const LINE_ATTACHMENTS: ExportTable = {
+  table: "line_attachment",
+  file: "line-attachments",
+  holds: "the receipts you attached to lines: each one's file is in receipt-files/<its id>/",
+  columns: [
+    ID,
+    OWNER,
+    { name: "line_id", holds: "the line it is attached to (statement-lines.id)" },
+    { name: "file_name", holds: "the file's name, as you attached it" },
+    {
+      name: "media_type",
+      holds: "what the file is: application/pdf, image/jpeg, image/png or image/heic",
+    },
+    { name: "size", holds: "the file's size, in bytes" },
+    { name: "stored_name", holds: "the file's name on the server, in its receipts directory" },
+    { name: "created_at", holds: "when it was attached" },
+  ],
+};
+
+export const INSTALMENT_PLANS: ExportTable = {
+  table: "instalment_plan",
+  file: "instalment-plans",
+  holds: "the series of payments you said are a purchase paid in instalments: no subscription",
+  columns: [
+    { name: "first_entry_id", holds: "the expense of its first instalment (entries.id)" },
+    OWNER,
+    { name: "count", holds: "how many monthly instalments pay it" },
+    CREATED_AT,
+  ],
+  orderedBy: ["first_entry_id"],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -464,6 +520,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ENTRY_SUBJECTS,
   SUBJECT_ACCOUNTS,
   SUBJECT_ENTRIES_REFUSED,
+  SUBJECT_PAYBACKS,
+  LINE_ATTACHMENTS,
+  INSTALMENT_PLANS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */
@@ -471,3 +530,6 @@ export const IMPORT_FILES_FOLDER = "import-files";
 
 /** Where the merchants' logos go (#204): one file each, named by its merchant's id. */
 export const MERCHANT_LOGOS_FOLDER = "merchant-logos";
+
+/** Where the receipts' files go (#217): one folder per receipt, named by its id. */
+export const RECEIPT_FILES_FOLDER = "receipt-files";

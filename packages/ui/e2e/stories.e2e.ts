@@ -188,6 +188,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslayout--phone", width: 390 },
   { id: "categories-categorytree--default" },
   { id: "categories-categorypicker--chosen" },
+  // One sheet to add or edit a category (#294): edited, new, a child in its parent's colour, a name
+  // refused, being saved, and on a phone.
+  { id: "categories-categorysheet--default" },
+  { id: "categories-categorysheet--new" },
+  { id: "categories-categorysheet--inherited" },
+  { id: "categories-categorysheet--refused" },
+  { id: "categories-categorysheet--saving", open: "click", trigger: "Save" },
+  { id: "categories-categorysheet--phone", width: 320 },
   { id: "operations-linedetail--with-category" },
   { id: "operations-lineexpense--linked" },
   // A works council refund and the expense it funds, each on its side's detail (#29).
@@ -197,11 +205,25 @@ const SHOTS: ReadonlyArray<Shot> = [
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },
   { id: "subjects-subjecttree--phone", width: 390 },
+  // Long names beside dated figures: the column widens on a desktop, the tree whole on a phone (#298).
+  { id: "subjects-subjecttree--long-names" },
+  { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
   { id: "subjects-subjectproposals--default" },
   { id: "subjects-subjectmerchants--with-other-rules" },
   { id: "subjects-subjecteditor--default" },
   { id: "subjects-subjecteditor--phone", width: 390 },
+  // A paid-back subject (#217): its figures, its state and its payback lines.
+  { id: "subjects-subjectpayback--default" },
+  { id: "subjects-subjectpayback--phone", width: 390 },
+  // What the user still waits to be paid back for, under the tree (#217).
+  { id: "subjects-paybackwaiting--default" },
+  { id: "subjects-paybackwaiting--phone", width: 390 },
+  // A line's receipts, each to download or delete, and "Attach a receipt" (#217).
+  { id: "operations-receipts--default" },
+  { id: "operations-receipts--phone", width: 390 },
+  // A payback line's detail: the subject it pays back, no income (#217).
+  { id: "operations-linepayback--default" },
   // Where the subjects meet the money (#37): a line's chips and "+ Add", the operations' column and
   // filter, an account's lines, a split by subject and the review's "by subject".
   { id: "subjects-subjectchips--in-detail" },

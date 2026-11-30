@@ -82,19 +82,23 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
    | Family | Arrives in |
    |---|---|
-   | `month` | v0.1 (made-up data; since 0.2.1 it says the review is not available yet, with no figure), then v0.4 on the user's own data: `subscriptions` (#34), `benchmarks` (#33), `summary`, `spending` (by category or merchant) and `days` (#32) |
+   | `month` | v0.1 (made-up data; since 0.2.1 it says the review is not available yet, with no figure), then v0.4 on the user's own data: `subscriptions` (#34; since #269 with the purchases paid in instalments apart), `benchmarks` (#33), `summary`, `spending` (by category or merchant) and `days` (#32) |
    | `accounts`, `lines`, `imports` | v0.2 |
    | `data` (what an export holds, and where to download it) | v0.2 |
    | `categories`, `merchants`, `rules` (`list`, `show`, `create`, `edit`, `disable`, `delete`, `apply_to_past`) | v0.3 |
    | `review` (`list`, `accept`, `correct`: the lines to review, each with its proposal) | v0.4 |
-   | `subjects` (`list`, `show`, `create`, `edit`, `attach`: the subjects' tree, a subject's costs and a dated one's proposals, attached only once the user says yes) | v0.5 |
+   | `subjects` (`list`, `show`, `create`, `edit`, `attach`: the subjects' tree, a subject's costs and a dated one's proposals, attached only once the user says yes; `attach_payback` (#217): the lines coming in that pay back a subject paid back by someone else (`payback_from`), its state, spent, paid back and difference in `list` and `show`, its candidates in `show`, and `list` with `waiting: true` for what the user still waits for, with how much. `lines` and `month` name a payback line's subject: a payback, never an income; `lines` `show` lists a line's receipts, name, type, size and day, and `subjects` `show` a subject's, each with its line, 30 at a time (`after` reads on), with the address the user downloads each from (and the subject's zip), signed in, never the bytes; `lines` `delete_receipt` (a write) deletes one, its file with it, by the handle `show` gives it; a receipt is attached in the browser alone, see below) | v0.5 |
    | `investments` | v0.6 |
 
-   `merchants` gives `list`, `search`, `show`, `create` (#204: a merchant made by hand, with the labels that name it, its default category, its mark and its colour), `edit` (one change a call: its name, a label moved, its default category, its mark, its subscriptions, and since #204 its colour, labels added, its logo or its logo cleared), `merge` and `assign`. A logo comes as base64 in `edit`'s `logo`: 256 KiB at most, about 350,000 characters, well within the 4 MB a request to the door carries; it is refused, with a valid call, as the logo route refuses it (too large, neither PNG, JPEG nor WebP by its bytes, empty). `show` and `list` say a merchant's colour and whether it has a logo.
+   `merchants` gives `list`, `search`, `show`, `create` (#204: a merchant made by hand, with the labels that name it, its default category, its mark and its colour), `edit` (one change a call: its name, a label moved, its default category, its mark, its subscriptions, and since #204 its colour, labels added, its logo or its logo cleared, since #269 one series answered on, named by a day it was paid: a purchase in instalments (2 to 36), or none, or the answer taken back), `merge` and `assign`. A logo comes as base64 in `edit`'s `logo`: 256 KiB at most, about 350,000 characters, well within the 4 MB a request to the door carries; it is refused, with a valid call, as the logo route refuses it (too large, neither PNG, JPEG nor WebP by its bytes, empty). `show` and `list` say a merchant's colour and whether it has a logo.
 
    A line coming back that may be a refund, not answered yet, is no income (#208, v0.4): `month` `summary` leaves it out of received, says how many such lines wait and how much, and lists each among the movements flagged "maybe a refund" with the call that shows it; `lines` `search` and `show` and `review` `list` flag it the same way. `show` writes both answers: `lines` `link` confirms it as a refund, and `lines` `refuse_refund` (a write) makes it an ordinary income, classified as it was, never proposed again; answering again changes nothing, and a line with no refund proposed is refused with the call that shows it.
 
+   A line coming in that pays back a subject (#217) is no income either, and never a maybe refund: attached with `subjects` `attach_payback`, it loses its entry, while #208 flags only a line counted as an income. `month` `summary` leaves it out of received and lists it among the movements as "payback of <subject>, not income", from its payer; the list's heading then reads "Incomes and transfers in, and paybacks of subjects", and ", and lines that may be refunds" joins it when such lines are listed too. `lines` `search` and `show` say "pays back <subject>". A line already confirmed as a refund (#27) is refused as a payback; one that may be a refund can be attached, and is then no longer proposed as one.
+
    The administration of users (creating one, a ban, a password reset) has no tool: it stays on the users page, an act of the administrator in person. A tool would let an agent holding the administrator's token reset a user's password and sign in with the temporary one before the user does, unattended.
+
+   Attaching a receipt (#217) has no tool either: a receipt is a photo or a PDF of up to 50 MB by default (`RECEIPT_MAX_MB`), past the 4 MB a request to the door carries, and MCP carries no file. It is attached in the browser, from a line's detail. Reading a line's or a subject's receipts and deleting one go through MCP: `lines` `delete_receipt` is refused, with a valid call, for a handle that is none of the user's receipts, whether deleted already or another user's.
 
 8. **Every tool has a `title`, a description following §3, and annotations**:
    - `readOnlyHint` on reads;
@@ -133,7 +137,7 @@ They are not a number to trim to. **A tool keeps the description and the example
 
 ### Every feature ticket adds its tools
 
-A feature is reachable from the MCP server in the same pull request that builds it: its family tool and actions, following this file, with end-to-end tests through a real MCP client. The one exception is the administration of users, which has no tool (rule 7, under the planned families).
+A feature is reachable from the MCP server in the same pull request that builds it: its family tool and actions, following this file, with end-to-end tests through a real MCP client. Two exceptions: the administration of users, which has no tool, and attaching a receipt, which stays in the browser (rule 7, under the planned families).
 
 ### Review of every tool change
 

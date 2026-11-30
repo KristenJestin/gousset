@@ -5,6 +5,7 @@ import {
   editAccount,
   listAccounts,
   noteBalance,
+  notedBefore,
   reopenAccount,
   searchLines,
   setCreditExpiry,
@@ -582,14 +583,34 @@ export function accountToWrite(
 /** The lines of one account and one day a search reads to find its movement among them. */
 const DAY_LINES = 100;
 
-/** The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. */
-function movementText(movement: LineRow | undefined, search: string): string {
+/**
+ * An investment account's movement (#270): a change in value of `account`, counted from `since`,
+ * the balance noted before or the account's opening day (null when it has none).
+ */
+type ValueMovement = { readonly account: string; readonly since: string | null };
+
+/**
+ * The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. On an
+ * investment account (`value`), it is a change in value, not income.
+ */
+function movementText(
+  movement: LineRow | undefined,
+  search: string,
+  value: ValueMovement | null,
+): string {
   if (movement === undefined) {
     return `Gousset makes its movement, a line of that day: read it with ${search}`;
   }
 
   if (movement.amount.minor === 0) {
     return "No movement: the noted balance is the one before plus the account's other lines booked between them.";
+  }
+
+  if (value !== null) {
+    const sign = movement.amount.minor > 0 ? "+" : "";
+    const since = value.since === null ? "since it was opened" : `since ${value.since}`;
+
+    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, a change in value of ${value.account} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
   }
 
   const category =
@@ -1170,6 +1191,17 @@ const note = (owner: string, input: AccountsInput) =>
 
     const search = `lines ${JSON.stringify({ action: "search", account: found.name, institution: found.institution ?? undefined, from: day, to: day })}`;
 
+    // On an investment account, the movement is a change in value (#270), counted from the balance
+    // noted before, else from the account's opening.
+    const before = yield* notedBefore(owner, found.id, day).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
+    const value =
+      found.kind === "investment"
+        ? { account: named(found), since: before ?? found.openedOn }
+        : null;
+
     return yield* writtenText(
       owner,
       found.id,
@@ -1178,6 +1210,7 @@ const note = (owner: string, input: AccountsInput) =>
         movementText(
           page.lines.find((line) => line.fromBalance),
           search,
+          value,
         ),
       ].join("\n"),
     );

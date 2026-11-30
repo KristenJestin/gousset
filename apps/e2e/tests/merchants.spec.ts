@@ -121,13 +121,57 @@ const ALONE = /^QUILLBROOK\s*Move$/;
 const block = (page: Page, title: string) =>
   page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: title }) });
 
+/**
+ * The settings' Merchants section: the way to the list, and back to it from a merchant's page,
+ * which has no way back of its own (#297).
+ */
+const merchantsSection = (page: Page) =>
+  page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Merchants" });
+
+/**
+ * The screen's opacity at every frame for a second from the next press: the fade of the screen it
+ * leads to. Nothing depends on how fast frames come.
+ */
+function screenOpacities(page: Page): Promise<Array<number>> {
+  return page.evaluate(
+    (duration) =>
+      new Promise<Array<number>>((resolve) => {
+        const seen: Array<number> = [];
+
+        document.addEventListener(
+          "pointerdown",
+          () => {
+            const start = performance.now();
+
+            const sample = () => {
+              const screen = document.querySelector('[data-slot="screen"]');
+
+              seen.push(screen === null ? 1 : Number(getComputedStyle(screen).opacity));
+
+              if (performance.now() - start < duration) {
+                requestAnimationFrame(sample);
+              } else {
+                resolve(seen);
+              }
+            };
+
+            requestAnimationFrame(sample);
+          },
+          { once: true, capture: true },
+        );
+      }),
+    1000,
+  );
+}
+
+/** The frames where the screen was neither hidden nor fully drawn: its fade. */
+const fading = (opacities: Array<number>) =>
+  opacities.filter((opacity) => opacity > 0.01 && opacity < 0.99);
+
 /** Opens a merchant's page from the settings' Merchants section. */
 async function openMerchant(page: Page, name: string) {
   await visit(page, "/settings");
-  await page
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Merchants" })
-    .click();
+  await merchantsSection(page).click();
   await merchantRow(page, name).click();
   await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
 }
@@ -139,7 +183,7 @@ test("the same shop under several labels becomes one merchant", async ({ page, a
   await openMerchant(page, "Quillbrook");
 
   // One merchant for the three labels, and another for the other shop.
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantList(page).getByRole("link")).toHaveCount(2);
   await expect(merchantRow(page, "Quillbrook")).toContainText("3 labels");
   await expect(merchantRow(page, "Lanternfield")).toContainText("1 label");
@@ -205,7 +249,7 @@ test("renaming a merchant in its sheet shows its new name; a name another mercha
     page.getByRole("heading", { level: 2, name: "Quillbrook Grocer", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook Grocer")).toBeVisible();
   await expect(merchantRow(page, "Quillbrook")).toHaveCount(0);
   await animationsDone(page);
@@ -240,7 +284,7 @@ test("moving a label to a new name splits the merchant", async ({ page, app, use
   await expect(labelList(page).getByRole("listitem")).toHaveText([ALONE, /^QUILLBROOK RIVERTON/]);
   await expect(block(page, "Latest lines").getByRole("listitem")).toHaveCount(2);
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook")).toContainText("2 labels");
   await merchantRow(page, "Quillbrook Market Hall").click();
   await expect(labelList(page).getByRole("listitem")).toHaveText([/^QUILLBROOK MARKET HALL/]);
@@ -269,7 +313,7 @@ test("merging a merchant into another gathers their labels, and the merged one i
   await move.getByRole("button", { name: "Move the label" }).click();
   await expect(move).toBeHidden();
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await merchantRow(page, "Hall Stall").click();
   await page.getByRole("button", { name: "Merge into…" }).click();
 
@@ -307,7 +351,7 @@ test("merging a merchant into another gathers their labels, and the merged one i
     /^QUILLBROOK RIVERTON/,
   ]);
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook")).toContainText("3 labels");
   await expect(merchantRow(page, "Hall Stall")).toHaveCount(0);
   await animationsDone(page);
@@ -383,6 +427,56 @@ test("choosing a merchant's default category in its sheet shows it on its page; 
   await expect(sheet).toBeHidden();
   await expect(chosen).toContainText("None");
   await expectAccessible(page);
+  await animationsDone(page);
+});
+
+test("from a merchant's page, the user reaches the merchants list again", async ({
+  page,
+  app,
+  user,
+}) => {
+  const listAddress = /\/settings\/merchants(\?|$)/;
+  const xavier = await shopper(app.baseURL, user, "xavier.merchants");
+
+  await signedInAs(page, xavier);
+  await openMerchant(page, "Quillbrook");
+
+  // The merchant's header holds its actions alone; the way back is the settings' Merchants
+  // section, marked current and at the top of the page on a phone too.
+  const header = block(page, "Quillbrook");
+
+  await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…"]);
+  await expect(header.getByRole("link")).toHaveCount(0);
+  await expect(merchantsSection(page)).toHaveAttribute("aria-current", "page");
+  await expect(merchantsSection(page)).toBeInViewport({ ratio: 1 });
+
+  // Back to the list: a move between screens, the list fading in (200 ms).
+  const faded = screenOpacities(page);
+
+  await merchantsSection(page).click();
+  await expect(page).toHaveURL(listAddress);
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  expect(fading(await faded).length).toBeGreaterThan(1);
+
+  // The browser's back leads there too.
+  const heading = page.getByRole("heading", { level: 2, name: "Quillbrook", exact: true });
+
+  await merchantRow(page, "Quillbrook").click();
+  await expect(heading).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(listAddress);
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+
+  // Under reduced motion the list is there at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await merchantRow(page, "Quillbrook").click();
+  await expect(heading).toBeVisible();
+
+  const cut = screenOpacities(page);
+
+  await merchantsSection(page).click();
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  expect(fading(await cut)).toEqual([]);
   await animationsDone(page);
 });
 

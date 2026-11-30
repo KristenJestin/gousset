@@ -17,6 +17,7 @@ import type {
   CategoryStore,
   Expenses,
   FutureMonthRefused,
+  InstalmentPlan,
   LineStore,
   MerchantSpending,
   Merchants,
@@ -27,6 +28,7 @@ import type {
   MonthReview,
   MonthSpending,
   MonthSubscriptionsRead,
+  Money,
   SpendingDays,
   SubjectSpending,
   SubjectSpendingRead,
@@ -78,13 +80,13 @@ const MOVEMENTS_LISTED = 60;
 
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, incomes and transfers, lines to review (review settles them), imports, flags.
+\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts kept by their balance are given apart, never received nor spent.
 
 \`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
 
 \`days\`, with by and name (a row as spending names it): its running total by day against the previous month.
 
-\`subscriptions\`, with \`month\` (YYYY-MM, the current one if left out; a month to come is refused): the payments that recur (merchant, weekly, monthly or yearly, usual price, last paid day and amount, next expected day), those that stopped (the expected day that did not come) and the prices that rose (from, to). Detected on read from the user's own expenses of the three years up to the month's end (today, in the current month): one merchant paid at a steady rhythm and price, at least ${MIN_CHARGES.weekly} times weekly, ${MIN_CHARGES.monthly} monthly or ${MIN_CHARGES.yearly} yearly; a bill that varies is none. A merchant the user says is no subscription is never proposed: merchants edit with subscription false; true proposes it again.
+\`subscriptions\`, with \`month\` (YYYY-MM, the current one if left out; a month to come is refused): the payments that recur (merchant, weekly, monthly or yearly, usual price, last paid day and amount, next expected day), those that stopped (the expected day that did not come) and the prices that rose (from, to). Detected on read from the user's own expenses of the three years up to the month's end (today, in the current month): one merchant paid at a steady rhythm and price, at least ${MIN_CHARGES.weekly} times weekly, ${MIN_CHARGES.monthly} monthly or ${MIN_CHARGES.yearly} yearly; a bill that varies is none. A merchant the user says is no subscription is never proposed: merchants edit with subscription false; true proposes it again. Apart, the purchases paid in monthly instalments that run in the month: each with its count, how many are paid and its end, never stopped; one whose labels number it (n/N) or name a credit intermediary (Klarna) is proposed until the user confirms it with merchants edit with paid_on and instalments.
 
 \`benchmarks\`, with \`month\` (the current one if left out): every expense category's spending against its benchmark, the categories that drift above it first. Use it for "am I spending more than usual?" or "which categories went over?". Each category: what its expenses cost in the month, each at its net cost (payments less refunds; a split line counts its share in each category; transfers are no spending), a top-level category with its children's; then its benchmark: the monthly average of the six months before (automatic), an amount the user set (set), or none. An automatic benchmark counts only the full months from the user's first entry on, so a new user's is the average of fewer months; there is none yet for a category with nothing spent, net, in those months. A category drifts when it cost more than its benchmark, by any amount; one without a benchmark never drifts. Amounts are in the user's currency; spending on accounts of another currency is shown apart, never converted nor compared. Archived categories show only when they had spending that month. To change a benchmark, use categories edit.
 
@@ -95,6 +97,9 @@ Examples: {"action":"summary"} · {"action":"spending","by":"merchant","month":"
 const CADENCES = { weekly: "weekly", monthly: "monthly", yearly: "yearly" } as const;
 
 const money = (minor: number, currency: string) => amount({ minor, currency });
+
+/** An amount with its sign, a plus on a rise: a change in value (#270). */
+const signed = (value: Money) => `${value.minor > 0 ? "+" : ""}${amount(value)}`;
 
 /** The month's subscriptions as text: names, not ids, and how to dismiss one. */
 function subscriptionsText(read: MonthSubscriptionsRead): string {
@@ -136,13 +141,56 @@ function subscriptionsText(read: MonthSubscriptionsRead): string {
           ),
         ];
 
+  const instalments =
+    read.instalments.length === 0
+      ? []
+      : [
+          `Instalment plans (${read.instalments.length}; purchases paid in monthly instalments, no subscription; each counts as spent in its month):`,
+          ...read.instalments.map((plan) => instalmentText(plan)),
+        ];
+
   const [first] = [...read.recurring, ...read.stopped];
 
-  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again.`;
+  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay.`;
 
-  return [header, recurring.join("\n"), stopped.join("\n"), rises.join("\n"), dismiss]
+  return [
+    header,
+    recurring.join("\n"),
+    stopped.join("\n"),
+    rises.join("\n"),
+    instalments.join("\n"),
+    dismiss,
+  ]
     .filter((part) => part !== "")
     .join("\n\n");
+}
+
+/** One instalment plan (#269): its price, how far it is paid, and how the user confirms it. */
+function instalmentText(plan: InstalmentPlan): string {
+  const price = money(plan.amountMinor, plan.currency);
+
+  const paid =
+    plan.count === null
+      ? `${plan.paid} paid, how many in all unknown`
+      : `${plan.paid} of ${plan.count} paid`;
+
+  const end =
+    plan.nextOn === null
+      ? "ended with its last instalment"
+      : `next ${plan.nextOn}${plan.endsOn === null ? "" : `, last ${plan.endsOn}`}`;
+
+  const confirm = {
+    action: "edit",
+    merchant: plan.merchant,
+    paid_on: plan.lastOn,
+    instalments: plan.count ?? Math.max(plan.paid, 2),
+  };
+
+  const proposed = plan.confirmed
+    ? ""
+    : ` Proposed from its labels; the user confirms it with merchants ${JSON.stringify(confirm)}${plan.count === null ? ", asked how many instalments in all" : ""}, or says it is none with instalments false.`;
+
+  return `- ${plan.merchant}: ${price} a month, ${paid}; first paid ${plan.firstOn}, last paid ${plan.lastOn}; ${end}.${proposed}`;
 }
 
 function subscriptions(owner: string, input: MonthInput) {
@@ -331,6 +379,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `In other currencies, never converted: ${summary.elsewhere.map((each) => `${each.currency}: received ${amount(each.received)}${each.maybeRefunds.minor === 0 ? "" : ` (and ${amount(each.maybeRefunds)} that may be refunds, apart)`}, spent ${amount(each.spent)}, set aside ${amount(each.setAside)}, left ${amount(each.left)}`).join("; ")}.`;
 
+  // A balance noted on an investment account is a change in value, in no figure above (#270).
+  const values =
+    summary.valueChanges.length === 0
+      ? ""
+      : `Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: ${summary.valueChanges.map((each) => `${each.account} ${signed(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
+
   const waiting = summary.maybeRefunds;
 
   // Lines coming back that may be refunds are no income until the user answers (#208).
@@ -345,6 +399,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Spent ${amount(summary.spent)}; ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts).`,
     `Left ${amount(summary.left)}${restricted}.`,
+    values,
     elsewhere,
   ]).join("\n");
 }
@@ -366,19 +421,37 @@ function movementsOf(review: MonthReview): string {
         ]
       : [];
 
-  const maybe = movements.some((each) => each.kind === "maybe-refund")
-    ? ", and lines that may be refunds"
-    : "";
+  // Paybacks of subjects (#217) and lines that may be refunds (#208) are named when listed.
+  const apart = [
+    ...(movements.some((each) => each.kind === "payback") ? ["paybacks of subjects"] : []),
+    ...(movements.some((each) => each.kind === "maybe-refund")
+      ? ["lines that may be refunds"]
+      : []),
+    ...(movements.some((each) => each.kind === "value") ? ["changes in value"] : []),
+  ];
+
+  const alsoIn = apart.length === 0 ? "" : `, and ${apart.join(" and ")}`;
 
   return [
-    `Incomes and transfers in${maybe} (${movements.length}, oldest first):`,
+    `Incomes and transfers in${alsoIn} (${movements.length}, oldest first):`,
     ...shown.map((each) => {
-      const note = each.note === null ? "" : ` (${each.note})`;
+      // A payback (#217) is no income: it pays back its subject, which it names in place of a note.
+      const kind =
+        each.kind === "payback"
+          ? `payback of ${each.subject?.name ?? each.note ?? "a subject"}, not income`
+          : each.kind;
+
+      const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
+
+      // A balance noted on an investment account is no income: a change in value (#270).
+      if (each.kind === "value") {
+        return `- ${each.day}, value noted, not income: ${each.to}, ${signed(each.amount)} in value since ${each.since ?? "it was opened"}`;
+      }
 
       // A maybe refund is no income: flagged, with the call that shows both answers (#208).
       return each.kind === "maybe-refund"
         ? `- ${each.day}, ${MAYBE_REFUND}: ${each.from} → ${each.to}, ${amount(each.amount)}; lines ${JSON.stringify({ action: "show", line: each.lineId ?? "" })}`
-        : `- ${each.day}, ${each.kind}: ${each.from} → ${each.to}, ${amount(each.amount)}${note}`;
+        : `- ${each.day}, ${kind}: ${each.from} → ${each.to}, ${amount(each.amount)}${note}`;
     }),
     ...more,
   ].join("\n");

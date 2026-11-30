@@ -7,15 +7,20 @@ import { authOauthClient, authOauthConsent, authUser } from "@gousset/db/schema/
 import {
   account,
   entry,
+  entryPart,
   entrySubject,
   importProfile,
   importUpload,
+  instalmentPlan,
+  lineAttachment,
   merchant,
   merchantLogo,
   rule,
   subject,
   subjectAccount,
+  statementLine,
   subjectEntryRefused,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { recogniseMerchants } from "@gousset/core";
 import { seedMadeUpData } from "@gousset/db/seed";
@@ -57,6 +62,9 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "entry_subject", key: "entry_id", rows: "expenses' subjects" },
   { name: "subject_account", key: "account_id", rows: "subjects' accounts" },
   { name: "subject_entry_refused", key: "entry_id", rows: "proposals refused for a subject" },
+  { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
+  { name: "line_attachment", key: "id", rows: "lines' receipts" },
+  { name: "instalment_plan", key: "first_entry_id", rows: "instalment plans" },
 ];
 
 /**
@@ -362,7 +370,8 @@ export function openUserData(database: string) {
               });
 
               // A subject of the user's (#37), linked to an account, with an expense attached and
-              // another refused as a proposal, so that its tables hold rows of theirs too.
+              // another refused as a proposal, paid back by someone (#217) with a line of its own,
+              // so that its tables hold rows of theirs too.
               yield* userData.transaction(owner, async (each) => {
                 const [van] = await each
                   .insert(subject)
@@ -400,6 +409,83 @@ export function openUserData(database: string) {
                 await each
                   .insert(subjectEntryRefused)
                   .values({ userId: owner, subjectId: van.id, entryId: refused.id });
+
+                // A subject of its own, with no expense, and a line of no entry, as a payback line
+                // is: discarded, so that it changes no balance nor figure the seed's specs read.
+                const [trip] = await each
+                  .insert(subject)
+                  .values({ userId: owner, name: "Work trip", paybackFrom: "Example Fleet Ltd" })
+                  .returning({ id: subject.id });
+
+                const [payback] = await each
+                  .insert(statementLine)
+                  .values({
+                    userId: owner,
+                    accountId: linked.id,
+                    source: "manual",
+                    state: "discarded",
+                    bookedOn: "2026-10-20",
+                    amountMinor: 4200,
+                    label: "VIR EXAMPLE FLEET LTD EXPENSES",
+                  })
+                  .returning({ id: statementLine.id });
+
+                if (trip === undefined || payback === undefined) {
+                  throw new Error("The paid-back subject or its line was not made.");
+                }
+
+                await each
+                  .insert(subjectPayback)
+                  .values({ userId: owner, subjectId: trip.id, lineId: payback.id });
+              });
+
+              // A receipt's row on a line (#217): its row alone, no file on disk; the receipts'
+              // spec attaches real files through the app.
+              yield* userData.transaction(owner, async (each) => {
+                const [line] = await each
+                  .select({ id: statementLine.id })
+                  .from(statementLine)
+                  .orderBy(statementLine.id)
+                  .limit(1);
+
+                if (line === undefined) {
+                  throw new Error("The seed wrote no line.");
+                }
+
+                await each.insert(lineAttachment).values({
+                  userId: owner,
+                  lineId: line.id,
+                  fileName: "seeded-receipt.pdf",
+                  mediaType: "application/pdf",
+                  size: 1024,
+                  storedName: randomUUID(),
+                });
+              });
+
+              // An instalment plan the user marked (#269), on a fuel expense: its amounts vary, so
+              // that no series the seed's specs read starts or ends with it.
+              yield* userData.transaction(owner, async (each) => {
+                const [fuel] = await each
+                  .select({ id: entry.id })
+                  .from(entry)
+                  .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+                  .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+                  .where(
+                    and(
+                      eq(entry.kind, "expense"),
+                      eq(statementLine.label, "CB FUELSTOP 0412 RIVERTON"),
+                    ),
+                  )
+                  .orderBy(entry.id)
+                  .limit(1);
+
+                if (fuel === undefined) {
+                  throw new Error("The seed wrote no fuel expense.");
+                }
+
+                await each
+                  .insert(instalmentPlan)
+                  .values({ userId: owner, firstEntryId: fuel.id, count: 2 });
               });
             }),
           ),

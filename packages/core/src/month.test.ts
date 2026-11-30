@@ -28,11 +28,14 @@ import type {
   MonthAccount,
   MonthMerchant,
   MonthPart,
+  MonthPayback,
   MonthScope,
   MonthSubject,
   MonthTransfer,
+  MonthValueLine,
   StatementReach,
 } from "./month";
+import type { PaidBackSubject } from "./subjects/payback-share";
 import type { Charge } from "./subscriptions/detection";
 import { Today } from "./today";
 import { Transfers } from "./transfers/transfers";
@@ -55,7 +58,10 @@ type Draft = {
   subjects: Array<MonthSubject>;
   entrySubjects: Array<{ readonly entryId: string; readonly subjectId: string }>;
   charges: Array<Charge>;
+  paidBack: Array<PaidBackSubject>;
+  paybacks: Array<MonthPayback>;
   maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
 };
 
 let made = 0;
@@ -80,7 +86,10 @@ function draft(): Draft {
     subjects: [],
     entrySubjects: [],
     charges: [],
+    paidBack: [],
+    paybacks: [],
     maybeRefunds: [],
+    valueLines: [],
   };
 }
 
@@ -1211,5 +1220,199 @@ describe("monthSubjectSpending", () => {
     expect(read.days[2]).toEqual({ date: "2026-10-03", current: 4000, previous: 0 });
     expect(read.days[8]).toEqual({ date: "2026-10-09", current: 6000, previous: 0 });
     expect(read.days[14]).toEqual({ date: "2026-10-15", current: 6000, previous: 1200 });
+  });
+});
+
+/**
+ * A work trip of 251.85, its train in September and its hotel in October, that the employer paid
+ * back 100.00 of in October (#217); `paidBackMinor` what came back.
+ */
+function workTrip(paidBackMinor = 10_000) {
+  const { rows, current } = household();
+  const travel = category(rows, "expense", "Travel");
+  const trip = subject(rows, "Lyon trip");
+  const hotels = subject(rows, "Hotels", trip);
+
+  attach(
+    rows,
+    entry(rows, { category: travel, account: current, day: "2026-09-28", minor: 12_000 }).entryId,
+    trip,
+  );
+  attach(
+    rows,
+    entry(rows, { category: travel, account: current, day: "2026-10-02", minor: 13_185 }).entryId,
+    hotels,
+  );
+
+  rows.paidBack.push({ subjectId: trip.id, currency: "EUR", spentMinor: 25_185, paidBackMinor });
+  rows.paybacks.push({
+    lineId: "payback-line",
+    bookedOn: "2026-10-15",
+    amountMinor: paidBackMinor,
+    accountId: current.id,
+    subjectId: trip.id,
+    subject: "Lyon trip",
+    from: "Example Corp",
+  });
+
+  return { rows, trip, travel };
+}
+
+describe("a subject paid back by someone else (#217)", () => {
+  test("each month counts its own expenses at the share left, adding up to spent less paid back", async () => {
+    const { rows } = workTrip();
+    const september = await run(monthSummary("ada", "2026-09", "EUR"), rows);
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    // 120.00 × 151.85 / 251.85 and 131.85 × 151.85 / 251.85, each rounded half away from zero.
+    expect(september.spent).toEqual(eur(7235));
+    expect(october.spent).toEqual(eur(7950));
+    expect(
+      Math.abs(september.spent.minor + october.spent.minor - (25_185 - 10_000)),
+    ).toBeLessThanOrEqual(2);
+
+    // What came back is no income.
+    expect(october.received).toEqual(eur(0));
+  });
+
+  test("the categories and the subjects of the month count the share left", async () => {
+    const { rows, travel, trip } = workTrip();
+    const read = await run(monthSpending("ada", "2026-10", "EUR", "category"), rows);
+    const bySubject = await run(monthSubjectSpending("ada", "2026-10", "EUR"), rows);
+
+    expect(read.rows.find((row) => row.id === travel.id)?.spent).toEqual(eur(7950));
+    expect(bySubject.rows.find((row) => row.id === trip.id)?.spent).toEqual(eur(7950));
+  });
+
+  test("paid back in full or beyond, it counts nothing", async () => {
+    const { rows } = workTrip(91_450);
+
+    expect((await run(monthSummary("ada", "2026-10", "EUR"), rows)).spent).toEqual(eur(0));
+    expect((await run(monthSummary("ada", "2026-09", "EUR"), rows)).spent).toEqual(eur(0));
+  });
+
+  test("the payback is among the month's movements, with its subject", async () => {
+    const { rows, trip } = workTrip();
+    const { movements } = await run(monthMovements("ada", "2026-10", "EUR"), rows);
+
+    expect(movements).toEqual([
+      {
+        kind: "payback",
+        day: "2026-10-15",
+        from: "Example Corp",
+        to: "Current account",
+        note: "Lyon trip",
+        lineId: "payback-line",
+        amount: eur(10_000),
+        subject: { id: trip.id, name: "Lyon trip" },
+      },
+    ]);
+  });
+});
+
+/**
+ * A securities account kept by its balance (#270), opened on 2026-03-02 with 1,000.00 paid in from
+ * the current account; its balance noted at 1,064.20 on 2026-11-25, in Investment income.
+ */
+function securities() {
+  const { rows, current } = household();
+  const gains = category(rows, "income", "Investment income");
+
+  const broker = account(rows, "Securities account", "investment", {
+    mode: "balance",
+    openedOn: "2026-03-02",
+  });
+
+  transfer(rows, current, broker, 100_000, "2026-03-02");
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: gains,
+    account: broker,
+    day: "2026-11-25",
+    minor: 6420,
+    label: "",
+  });
+
+  rows.valueLines.push({
+    lineId,
+    accountId: broker.id,
+    day: "2026-11-25",
+    amountMinor: 6420,
+    since: null,
+  });
+
+  return { rows, broker };
+}
+
+describe("a noted investment balance is a change in value (#270)", () => {
+  test("the invented account gives a review of 2026-11 with Received 0.00 EUR and a value change of +64.20 EUR", async () => {
+    const { rows, broker } = securities();
+    const review = await run(monthReview("ada", "2026-11", "EUR"), rows, "2026-11-30");
+
+    expect(review.summary.received).toEqual(eur(0));
+    expect(review.summary.receivedFrom).toEqual([]);
+    expect(review.summary.spent).toEqual(eur(0));
+    expect(review.summary.setAside).toEqual(eur(0));
+    expect(review.summary.left).toEqual(eur(0));
+    expect(review.summary.valueChanges).toEqual([
+      {
+        accountId: broker.id,
+        account: "Securities account",
+        since: "2026-03-02",
+        notedOn: "2026-11-25",
+        amount: eur(6420),
+      },
+    ]);
+
+    expect(review.movements.movements).toEqual([
+      {
+        kind: "value",
+        day: "2026-11-25",
+        from: "Securities account",
+        to: "Securities account",
+        note: null,
+        lineId: rows.valueLines[0]?.lineId,
+        amount: eur(6420),
+        since: "2026-03-02",
+      },
+    ]);
+  });
+
+  test("a value that fell is no expense, in the month nor in its averages", async () => {
+    const { rows, broker } = securities();
+    const fees = category(rows, "expense", "Bank fees");
+
+    const { lineId } = entry(rows, {
+      category: fees,
+      account: broker,
+      day: "2026-10-31",
+      minor: 2000,
+      label: "",
+    });
+
+    rows.valueLines.push({
+      lineId,
+      accountId: broker.id,
+      day: "2026-10-31",
+      amountMinor: -2000,
+      since: "2026-09-30",
+    });
+
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+
+    const november = await run(
+      monthSpending("ada", "2026-11", "EUR", "category"),
+      rows,
+      "2026-11-30",
+    );
+
+    expect(october.spent).toEqual(eur(0));
+    expect(october.left).toEqual(eur(0));
+    expect(october.valueChanges.map((each) => [each.amount, each.since])).toEqual([
+      [eur(-2000), "2026-09-30"],
+    ]);
+    // A category that spent nothing may not be listed at all: either way, it spent nothing before.
+    expect(november.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
   });
 });

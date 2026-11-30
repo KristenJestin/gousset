@@ -74,6 +74,12 @@ export const CsvProfile = Schema.Struct({
    * the file writes them. Left out for a plain table.
    */
   layout: Schema.optionalKey(Schema.Literal("paypal-activity")),
+  /**
+   * Whether the bank's export goes up to the day it is downloaded, as the user said (#264): a CSV
+   * declares no period, so the import then reaches the day it was made, past its last line. Left
+   * out, the import covers its lines' days. The reader reads past it; the import applies it.
+   */
+  reachesImportDay: Schema.optionalKey(Schema.Boolean),
 });
 
 export type CsvProfile = typeof CsvProfile.Type;

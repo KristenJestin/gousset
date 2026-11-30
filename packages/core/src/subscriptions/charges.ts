@@ -2,6 +2,7 @@ import {
   account,
   entry,
   entryPart,
+  instalmentPlan,
   merchant,
   merchantAlias,
   statementLine,
@@ -13,7 +14,8 @@ import { lookOf } from "../look";
 import type { Look } from "../look";
 import { merchantKey } from "../merchants/labels";
 import { logoShaOf } from "../merchants/look-columns";
-import type { Charge } from "./detection";
+import { instalmentNumberOf, namesCreditIntermediary } from "./instalments";
+import type { ChargeInstalment, InstalmentCharge } from "./instalments";
 
 // What subscriptions are detected from (#34; docs/data-model.md, v0.4): the user's expenses, read
 // in a transaction of theirs, each as one charge of one merchant in one currency. Nothing is stored:
@@ -32,6 +34,10 @@ export type ChargePart = {
   readonly counterpartyName: string | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly currency: string;
+  /** The count of the instalment plan the user marked from this expense (#269); null for none. */
+  readonly marked: number | null;
+  /** The user said the series this expense starts is no instalment plan (#269). */
+  readonly refused: boolean;
 };
 
 /** A merchant as the charges name it. */
@@ -44,14 +50,14 @@ export type ChargeMerchant = {
 };
 
 /** An expense made a charge, with the lines it was paid by. */
-type EntryCharge = { readonly charge: Charge; readonly lines: ReadonlyArray<string> };
+type EntryCharge = { readonly charge: InstalmentCharge; readonly lines: ReadonlyArray<string> };
 
 /**
  * The charges of one merchant and currency that share a payment line made one: a line split into
  * several expenses pays one bill. Their amounts added up, the earliest day, the smallest entry id;
  * in the order each first comes.
  */
-function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<Charge> {
+function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<InstalmentCharge> {
   const parent = made.map((_, index) => index);
 
   const root = (index: number): number => {
@@ -79,7 +85,7 @@ function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<Charge> {
     }
   }
 
-  const joined = new Map<number, Charge>();
+  const joined = new Map<number, InstalmentCharge>();
 
   for (const [index, { charge }] of made.entries()) {
     const at = root(index);
@@ -94,11 +100,30 @@ function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<Charge> {
             id: charge.id < known.id ? charge.id : known.id,
             day: charge.day < known.day ? charge.day : known.day,
             amountMinor: known.amountMinor + charge.amountMinor,
+            instalment: joinedInstalment(known.instalment, charge.instalment),
           },
     );
   }
 
   return [...joined.values()];
+}
+
+/**
+ * What two expenses joined by a line say of instalments: the user's answer on either, whichever
+ * comes first (#269); a number either label gives; a credit intermediary only when both name one.
+ */
+function joinedInstalment(
+  first: ChargeInstalment | undefined,
+  second: ChargeInstalment | undefined,
+): ChargeInstalment | undefined {
+  const numbered = first?.numbered ?? second?.numbered ?? null;
+  const viaCredit = first?.viaCredit === true && second?.viaCredit === true;
+  const marked = first?.marked ?? second?.marked ?? null;
+  const refused = first?.refused === true || second?.refused === true;
+
+  return numbered === null && !viaCredit && marked === null && !refused
+    ? undefined
+    : { numbered, viaCredit, marked, refused };
 }
 
 /**
@@ -114,13 +139,14 @@ function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<Charge> {
  *   difference of balances, not a payment the bank billed;
  * - so is one paid in several currencies;
  * - the charges of one merchant and currency that share a payment line are one (`joinedByLine`): a
- *   split line is one bill, not one per share.
+ *   split line is one bill, not one per share;
+ * - each says what its labels and the user say of instalments (#269, `instalmentOf`).
  */
 export function chargesOf(
   parts: ReadonlyArray<ChargePart>,
   merchantOfAlias: ReadonlyMap<string, string>,
   merchants: ReadonlyMap<string, ChargeMerchant>,
-): ReadonlyArray<Charge> {
+): ReadonlyArray<InstalmentCharge> {
   const byEntry = new Map<string, Array<ChargePart>>();
   // Each label cleaned once: three years of payments repeat the same few shops.
   const keys = new Map<string, string | null>();
@@ -200,6 +226,7 @@ export function chargesOf(
               day: first.happenedOn,
               amountMinor,
               currency,
+              instalment: instalmentOf(payments),
             },
             lines: payments.map((part) => part.lineId),
           },
@@ -211,14 +238,35 @@ export function chargesOf(
 }
 
 /**
+ * What an expense's payments say of instalments (#269): the number its first payment's label gives
+ * (`n/N`), whether every payment's label names a known credit intermediary, and the user's answer
+ * (a plan marked, or no plan); nothing when none says anything.
+ */
+function instalmentOf(payments: ReadonlyArray<ChargePart>): ChargeInstalment | undefined {
+  const [first] = payments;
+  const numbered = first === undefined ? null : instalmentNumberOf(first.label);
+  const marked = first?.marked ?? null;
+  const refused = first?.refused === true;
+
+  const viaCredit = payments.every((part) =>
+    namesCreditIntermediary(`${part.label} ${part.counterpartyName ?? ""}`),
+  );
+
+  return numbered === null && !viaCredit && marked === null && !refused
+    ? undefined
+    : { numbered, viaCredit, marked, refused };
+}
+
+/**
  * The user's expenses that happened from `from` to `to`, both included, as charges (`chargesOf`), in
- * `owner`'s transaction.
+ * `owner`'s transaction, in the order of their ids: the same read gives the same charges. An answer
+ * on instalments with no count is a series the user said is no plan (#269).
  */
 export async function chargesIn(
   transaction: UserTransaction,
   range: { readonly from: string; readonly to: string },
-): Promise<ReadonlyArray<Charge>> {
-  const parts = await transaction
+): Promise<ReadonlyArray<InstalmentCharge>> {
+  const rows = await transaction
     .select({
       entryId: entry.id,
       lineId: entryPart.lineId,
@@ -229,22 +277,31 @@ export async function chargesIn(
       counterpartyName: statementLine.counterpartyName,
       source: statementLine.source,
       currency: account.currency,
+      marked: instalmentPlan.count,
+      answered: instalmentPlan.firstEntryId,
     })
     .from(entry)
     .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
     .innerJoin(account, eq(account.id, statementLine.accountId))
+    .leftJoin(instalmentPlan, eq(instalmentPlan.firstEntryId, entry.id))
     .where(
       and(
         eq(entry.kind, "expense"),
         gte(entry.happenedOn, range.from),
         lte(entry.happenedOn, range.to),
       ),
-    );
+    )
+    .orderBy(entry.id, entryPart.id);
 
-  if (parts.length === 0) {
+  if (rows.length === 0) {
     return [];
   }
+
+  const parts = rows.map(({ answered, ...part }) => ({
+    ...part,
+    refused: answered !== null && part.marked === null,
+  }));
 
   const aliases = await transaction
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })

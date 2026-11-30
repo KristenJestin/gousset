@@ -8,6 +8,7 @@ import type {
   LineStore,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -32,7 +33,7 @@ import { subjectsTool } from "./tools/subjects";
  * The services Gousset's tools need (the user's accounts, the imports and their profiles, the
  * export, every line searched across accounts, the transfers between accounts, the merchants, the
  * categories, the rules' database and job, the expenses made of several lines, the charges
- * subscriptions are detected from, and the rows of a month).
+ * subscriptions are detected from, the rows of a month, and the receipts' files).
  */
 export type GoussetServices =
   | AccountStore
@@ -47,7 +48,8 @@ export type GoussetServices =
   | RuleJobs
   | Expenses
   | Subscriptions
-  | MonthFacts;
+  | MonthFacts
+  | ReceiptStorage;
 
 /**
  * Gousset's tools, in the order `tools/list` gives them: one family per concept

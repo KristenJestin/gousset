@@ -48,8 +48,12 @@ function PickerWithChart(props: ColorSchemePickerProps) {
  * One choice drives ui-sdk's parts (through `color-scheme`) and Bklit's charts (through the same
  * variables and `.dark`) together, without a reload.
  *
+ * Saved beyond this browser by the page, it is `pending` until the save ends (`aria-busy`): a save
+ * that lasts shows the loader beside it.
+ *
  * Motion: the colours change at once; only the picker's own items fade their colours (200 ms,
- * ease-out), and that is cut under reduced motion.
+ * ease-out), and that is cut under reduced motion. The loader shows after 300 ms, stays at least
+ * 500 ms, and only pulses under reduced motion (`Loader`).
  *
  * Don't: read the scheme to choose a colour in a component. Use the theme's tokens; they follow
  * the scheme by themselves.
@@ -78,6 +82,9 @@ export const DisabledOnDark: Story = {
     </div>
   ),
 };
+
+/** The choice just made, its save still running: the loader beside it. */
+export const Pending: Story = { args: { pending: true } };
 
 /** On a phone: the picker keeps its own width; the chart fills the screen. */
 export const Phone: Story = {

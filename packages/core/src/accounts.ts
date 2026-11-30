@@ -691,6 +691,19 @@ export const noteBalance = (owner: string, accountId: string, day: string, balan
   });
 
 /**
+ * The day of the balance noted on an account before `day`, null for none: where the movement of
+ * the balance noted on `day` counts from (#270), its opening balance otherwise.
+ */
+export const notedBefore = (owner: string, accountId: string, day: string) =>
+  Effect.gen(function* () {
+    const store = yield* AccountStore;
+    const facts = yield* store.facts(owner, day);
+    const noted = facts.find((each) => each.account.id === accountId)?.noted ?? [];
+
+    return noted.findLast((each) => each.day < day)?.day ?? null;
+  });
+
+/**
  * Sets the day a credit of a benefit account expires, or takes it away with `null`. Fails with
  * `LineNotFound` (no line of the user's), `NotACredit` (not a counted positive line of a benefit
  * account) or `ExpiryBeforeCredit` (a day before the one credited). It moves no money: what

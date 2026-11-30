@@ -717,6 +717,51 @@ test("a double click on a line's detail's backdrop closes it and opens nothing u
   await expect(page).not.toHaveURL(/[?&]line=/);
 });
 
+for (const reduced of [false, true]) {
+  const how = reduced ? "the sheet gone at once, under reduced motion" : "once its exit ended";
+
+  // Issue #259, its second press late: a person's double click comes up to half a second apart,
+  // after the sheet slid out (or, under reduced motion, left at once); it still opens nothing.
+  test(`a double click on a line's detail's backdrop opens nothing under it, ${how}`, async ({
+    page,
+  }) => {
+    if (reduced) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
+
+    await signedInAs(page, oriane);
+    await visit(page, "/operations");
+    await hydrated(page);
+
+    await row(page, GREENMARKET).getByRole("button").click();
+
+    const panel = detail(page, GREENMARKET);
+
+    await expect(panel).toBeFocused();
+    await animationsDone(page);
+
+    const point = await besideSheet(row(page, STREAMLY).getByRole("button"), panel);
+    const first = Date.now();
+
+    await page.mouse.click(point.x, point.y);
+    // The second press once the sheet is gone, checked at each frame.
+    await page.waitForFunction(
+      () => document.querySelector('[role="dialog"]') === null,
+      undefined,
+      {
+        polling: "raf",
+      },
+    );
+    await page.mouse.click(point.x, point.y);
+
+    // Within a double click's interval of the first, or the test proves nothing.
+    expect(Date.now() - first).toBeLessThan(500);
+    await animationsDone(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]line=/);
+  });
+}
+
 test("a line opened from its address leaves the list whole under its sheet, which does not slide in", async ({
   browser,
   page,

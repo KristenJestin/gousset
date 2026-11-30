@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createRule, createSubject } from "@gousset/core";
-import { category, statementLine } from "@gousset/db/schema/ledger";
+import { category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { exampleStatement } from "@gousset/fixture";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -104,6 +104,20 @@ async function expenseCategory(owner: string, name: string): Promise<string> {
   return found.id;
 }
 
+/** The name of the category of the line `lineId`'s entry. */
+async function categoryOfLine(owner: string, lineId: string): Promise<string | undefined> {
+  const [found] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ name: category.name })
+      .from(entryPart)
+      .innerJoin(entry, eq(entry.id, entryPart.entryId))
+      .innerJoin(category, eq(category.id, entry.categoryId))
+      .where(eq(entryPart.lineId, lineId)),
+  );
+
+  return found?.name;
+}
+
 /** A rule "label contains `text`" into the category of that name, made as the app makes one. */
 async function labelRule(owner: string, text: string, categoryName: string) {
   await Effect.runPromise(
@@ -135,6 +149,16 @@ const linePicker = (page: Page) =>
 
 const operationRow = (page: Page, label: string) =>
   page.locator('[data-slot="operation-row"]').filter({ hasText: label });
+
+/**
+ * The row whose label is `label`, word for word: every row of an account `expenseLines` made also
+ * holds its first label, in the account's name.
+ */
+function rowLabelled(page: Page, label: string) {
+  const exactLabel = page.getByText(label, { exact: true });
+
+  return page.locator('[data-slot="operation-row"]').filter({ has: exactLabel });
+}
 
 test("creating a rule from its screen", async ({ page, app, user }) => {
   const { person, owner } = await personFor(app, user, "rules-create");
@@ -238,6 +262,56 @@ test("dismissing the proposal changes nothing", async ({ page, app, user }) => {
 
   await visit(page, "/settings/rules");
   await expect(page.getByText("No rule yet")).toBeVisible();
+});
+
+// #272: a rule applied to the past takes only the lines where it is the first rule to apply, as an
+// import would decide today; the preview counts the same lines the apply changes.
+test("a broad rule applied to the past keeps the lines of earlier rules, as its preview says", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person, owner } = await personFor(app, user, "rules-order");
+
+  await labelRule(owner, "E2E BURGER HUT", "Eating out");
+  await labelRule(owner, "E2E FRIED CO", "Eating out");
+
+  // Imported after the two rules: each of theirs is classified by its rule.
+  const [burger = "", fried = "", noodle = ""] = await expenseLines(owner, [
+    "CB E2E BURGER HUT MEALCARD 01/10",
+    "CB E2E FRIED CO MEALCARD 02/10",
+    "CB E2E NOODLE BAR MEALCARD 03/10",
+  ]);
+
+  await as(page, person, "/settings/rules");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "New rule" });
+
+  await sheet.getByRole("textbox", { name: "Value of condition 1" }).fill("MEALCARD");
+  await sheet
+    .getByRole("combobox", { name: "Category", exact: true })
+    .pressSequentially("Groceries");
+  await page.getByRole("option", { name: "Groceries", exact: true }).click();
+
+  // Last in the order, it is the first to apply to the noodle bar's line alone.
+  await expect(sheet.locator('[data-slot="rule-reach"]')).toHaveText("Applies to 1 existing line.");
+
+  const apply = sheet.getByRole("checkbox", { name: "Also apply to the 1 line already there" });
+
+  await expect(apply).toBeChecked();
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(notifications(page).getByText("1 line changed")).toBeVisible();
+
+  // The noodle bar's line is the rule's; the others kept theirs, on the page and in the database.
+  await visit(page, `/operations?line=${noodle}`);
+  await expect(rowLabelled(page, "CB E2E NOODLE BAR MEALCARD 03/10")).toContainText("Groceries");
+  await expect(rowLabelled(page, "CB E2E BURGER HUT MEALCARD 01/10")).toContainText("Eating out");
+  await expect(rowLabelled(page, "CB E2E FRIED CO MEALCARD 02/10")).toContainText("Eating out");
+  expect(await categoryOfLine(owner, noodle)).toBe("Groceries");
+  expect(await categoryOfLine(owner, burger)).toBe("Eating out");
+  expect(await categoryOfLine(owner, fried)).toBe("Eating out");
 });
 
 test("editing, turning off, reordering and deleting rules", async ({ page, app, user }) => {

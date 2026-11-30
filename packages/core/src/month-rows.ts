@@ -8,6 +8,8 @@ import {
   merchantAlias,
   statementImport,
   statementLine,
+  subject,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
@@ -18,12 +20,18 @@ import { readAll } from "./category-store-database";
 import { maybeRefundsAmong } from "./expenses/expenses";
 import { lookOf } from "./look";
 import { logoShaOf } from "./merchants/look-columns";
-import type { MonthRows, MonthScope, StatementReach } from "./month";
+import type { MonthRows, MonthScope, MonthValueLine, StatementReach } from "./month";
+import { paidBackSubjectsIn } from "./subjects/payback";
 import { subjectNodesIn } from "./subjects/subjects";
 import { chargesIn } from "./subscriptions/charges";
+import { notAValueEntry } from "./value-entries";
 
 // The raw rows of a month (#32), read in one transaction of the user's (`MonthFacts`): what the
 // month's figures are computed from in `./month`. Every value goes in as a parameter.
+
+/** The later of a day and a noted balance's. */
+const laterDay = (latest: string | null, noted: { readonly day: string }) =>
+  latest === null || noted.day > latest ? noted.day : latest;
 
 const outLine = alias(statementLine, "out_line");
 const inLine = alias(statementLine, "in_line");
@@ -109,7 +117,12 @@ export async function monthRowsIn(
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })
     .from(merchantAlias);
 
-  const [first] = await transaction.select({ day: min(entry.happenedOn) }).from(entry);
+  // A change in value is no entry of the month's (#270): the user's data starts with their first
+  // entry that is none, or a month of noted investment balances alone would count in averages.
+  const [first] = await transaction
+    .select({ day: min(entry.happenedOn) })
+    .from(entry)
+    .where(notAValueEntry(transaction));
 
   // A benefit account's credits are replayed from its counted lines, oldest first.
   const benefitLines = await transaction
@@ -178,6 +191,71 @@ export async function monthRowsIn(
     .innerJoin(entry, eq(entry.id, entrySubject.entryId))
     .where(and(gte(entry.happenedOn, scope.entries.from), lte(entry.happenedOn, scope.entries.to)));
 
+  // The subjects paid back by someone else (#217): what each cost and got back all time, as of
+  // today, and the payback lines booked in the month, which are its movements apart.
+  const { paidBack } = await paidBackSubjectsIn(transaction, scope.statementsTo);
+
+  const paybacks = await transaction
+    .select({
+      lineId: statementLine.id,
+      bookedOn: statementLine.bookedOn,
+      amountMinor: statementLine.amountMinor,
+      accountId: statementLine.accountId,
+      subjectId: subject.id,
+      subject: subject.name,
+      from: sql<string>`coalesce(${subject.paybackFrom}, '')`,
+    })
+    .from(subjectPayback)
+    .innerJoin(statementLine, eq(statementLine.id, subjectPayback.lineId))
+    .innerJoin(subject, eq(subject.id, subjectPayback.subjectId))
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        gte(statementLine.bookedOn, scope.transfers.from),
+        lte(statementLine.bookedOn, scope.transfers.to),
+      ),
+    );
+
+  // A balance noted on an investment account is a change in value, neither income nor expense
+  // (#270): its movement, over the entries' range, and the balances noted before, for its start.
+  const valueRows = await transaction
+    .select({
+      lineId: statementLine.id,
+      accountId: statementLine.accountId,
+      day: statementLine.bookedOn,
+      amountMinor: statementLine.amountMinor,
+    })
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        eq(statementLine.source, "balance"),
+        eq(account.kind, "investment"),
+        gte(statementLine.bookedOn, scope.entries.from),
+        lte(statementLine.bookedOn, scope.entries.to),
+      ),
+    );
+
+  const notedDays = await transaction
+    .select({ accountId: accountBalance.accountId, day: accountBalance.day })
+    .from(accountBalance)
+    .innerJoin(account, eq(account.id, accountBalance.accountId))
+    .where(
+      and(
+        eq(accountBalance.source, "noted"),
+        eq(account.kind, "investment"),
+        lte(accountBalance.day, scope.entries.to),
+      ),
+    );
+
+  const valueLines = valueRows.map((row): MonthValueLine => {
+    const before = notedDays.filter(
+      (noted) => noted.accountId === row.accountId && noted.day < row.day,
+    );
+
+    return { ...row, since: before.reduce<string | null>(laterDay, null) };
+  });
+
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const statementOf = new Map(statements.map((row) => [row.accountId, row.to]));
   const byHand = new Set(manual.map((row) => row.accountId));
@@ -202,6 +280,9 @@ export async function monthRowsIn(
     subjects,
     entrySubjects,
     charges: scope.charges === null ? [] : await chargesIn(transaction, scope.charges),
+    paidBack,
+    paybacks,
     maybeRefunds: [...maybeRefunds],
+    valueLines,
   };
 }

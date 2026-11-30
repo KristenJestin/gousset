@@ -346,6 +346,90 @@ test("applying to the past changes exactly the lines that match", async ({
   expect(listed.text).toContain("Classified 3 lines.");
 });
 
+test("a broad rule applied to the past keeps the lines of earlier rules and of the user", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}, testInfo) => {
+  test.setTimeout(150_000);
+
+  const { call, upload, rowOf } = await rulesUser(
+    { app, user, page, mcpClientId, repeat: testInfo.repeatEachIndex },
+    "Jordan",
+  );
+
+  const burger = "CB BURGER HUT MEALCARD 0310";
+  const fried = "CB FRIED CO MEALCARD 0710";
+  const noodle = "CB NOODLE BAR MEALCARD 1210";
+  const byHand = "CB TEA HOUSE MEALCARD 1510";
+
+  // Two specific rules first in the order; the lines imported after them are theirs.
+  for (const words of ["burger hut", "fried co"]) {
+    const made = await call("rules", {
+      action: "create",
+      conditions: [{ field: "label", operator: "contains", value: words }],
+      category: "Eating out > Takeaway",
+    });
+
+    expect(made.isError, made.text).toBe(false);
+  }
+
+  await upload([
+    line("2026-10-03", -1290, burger, "MC0310"),
+    line("2026-10-07", -1140, fried, "MC0710"),
+    line("2026-10-12", -1675, noodle, "MC1210"),
+    line("2026-10-15", -890, byHand, "MC1510"),
+  ]);
+
+  expect((await rowOf(burger)).category).toBe("Eating out > Takeaway");
+  expect((await rowOf(fried)).category).toBe("Eating out > Takeaway");
+
+  const corrected = await call("lines", {
+    action: "classify",
+    line: (await rowOf(byHand)).handle,
+    category: "Eating out > Cafés and bars",
+  });
+
+  expect(corrected.isError, corrected.text).toBe(false);
+
+  // A broad rule, last in the order: the first to apply to the noodle bar's line and the user's.
+  const created = await call("rules", {
+    action: "create",
+    conditions: [{ field: "account", operator: "eq", value: "everyday account" }],
+    category: "Eating out > Restaurants",
+  });
+
+  expect(created.isError, created.text).toBe(false);
+  expect(created.text).toContain(
+    "It applies to 2 lines already there; 1 would change; 1 were classified otherwise by hand",
+  );
+
+  const [rule = ""] = idsOf(created.text);
+  const applied = await call("rules", { action: "apply_to_past", rule });
+
+  expect(applied.isError, applied.text).toBe(false);
+  expect(applied.text).toContain(
+    "Applied rule 3 to the lines already there: 1 line changed, each now classified by the rule. 1 line the user classified otherwise by hand was left alone;",
+  );
+
+  expect((await rowOf(noodle)).category).toBe("Eating out > Restaurants");
+  expect((await rowOf(burger)).category).toBe("Eating out > Takeaway");
+  expect((await rowOf(fried)).category).toBe("Eating out > Takeaway");
+  expect((await rowOf(byHand)).category).toBe("Eating out > Cafés and bars");
+
+  // Moved first, it is the first to apply to every line: the earlier rules' lines would change.
+  const moved = await call("rules", { action: "edit", rule, place: 1 });
+
+  expect(moved.isError, moved.text).toBe(false);
+
+  const shown = await call("rules", { action: "show", rule });
+
+  expect(shown.text).toContain(
+    "It applies to 4 lines already there; 2 would change; 1 were classified otherwise by hand",
+  );
+});
+
 test("an MCP client lists, shows, edits, moves and turns off rules, and is told what to do when refused", async ({
   app,
   user,

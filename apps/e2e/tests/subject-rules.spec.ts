@@ -12,6 +12,7 @@ import {
   classifyLine,
   createRule,
   createSubject,
+  editRule,
   editSubject,
   listRules,
   merchantKey,
@@ -304,6 +305,64 @@ test("a subject rule on a merchant sees the merchant a rule set at import", asyn
     lines: 2,
     toChange: 1,
     byHand: 0,
+  });
+});
+
+// #272: an earlier rule takes a line from the rule applied to the past only as an import would, so
+// it reads the merchant the line names, not one a rule wrote on its entry.
+test("an earlier merchant rule does not take a line by the merchant a later rule set", async ({
+  app,
+  user,
+}) => {
+  const owner = await ownerFor(app, user, "rule-past-set-merchant");
+
+  await importLines(owner, [{ day: "2026-10-01", minor: 5000, label: "CB FUELSTOP 0110" }]);
+
+  const fuelstop = await merchantOf(owner, "CB FUELSTOP 0110");
+
+  // First, Fuelstop's lines; then a label naming a merchant of its own, said to be Fuelstop.
+  await rule(owner, {
+    conditions: merchantIs(fuelstop),
+    categoryId: await expenseCategory(owner, "Fuel", "Transport"),
+  });
+
+  const roadsideRule = await rule(owner, {
+    conditions: {
+      kind: "group",
+      combinator: "and",
+      children: [{ kind: "rule", field: "label", operator: "contains", value: "ROADSIDE" }],
+    },
+    merchantId: fuelstop,
+    categoryId: await expenseCategory(owner, "Restaurants", "Eating out"),
+  });
+
+  const lines = await importLines(owner, [
+    { day: "2026-10-12", minor: 4800, label: "CB ROADSIDE 1210" },
+  ]);
+
+  const roadside = entryOf(lines, "CB ROADSIDE 1210");
+
+  expect((await classificationOf(owner, roadside.entryId))?.ruleId).toBe(roadsideRule.id);
+
+  // The second rule changes its category: an import would still give it the line, and so does
+  // applying it to the past, its preview first.
+  const takeaway = await expenseCategory(owner, "Takeaway", "Eating out");
+
+  await run(editRule(owner, roadsideRule.id, { categoryId: takeaway }));
+
+  expect((await run(showRule(owner, roadsideRule.id))).reach).toEqual({
+    lines: 1,
+    toChange: 1,
+    byHand: 0,
+  });
+  expect(await run(applyRuleToPast(owner, roadsideRule.id, false))).toEqual({
+    changed: 1,
+    byHand: 0,
+  });
+  expect(await classificationOf(owner, roadside.entryId)).toEqual({
+    categoryId: takeaway,
+    classifiedBy: "rule",
+    ruleId: roadsideRule.id,
   });
 });
 

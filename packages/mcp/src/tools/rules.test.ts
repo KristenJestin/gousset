@@ -5,6 +5,7 @@ import {
   Imports,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -83,6 +84,7 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
     TestClock.layer(),
   );
@@ -389,7 +391,7 @@ describe("a rule in words", () => {
 
   test("says what it would do to the lines already there", () => {
     expect(reachText({ lines: 5, toChange: 3, byHand: 1 })).toBe(
-      "It applies to 5 lines already there; 3 would change; 1 were classified otherwise by hand, which apply_to_past leaves alone unless include_by_hand is true.",
+      "It applies to 5 lines already there; 3 would change; 1 were classified otherwise by hand, which apply_to_past leaves alone unless include_by_hand is true. Lines an earlier rule applies to are not counted: they stay that rule's.",
     );
   });
 });
