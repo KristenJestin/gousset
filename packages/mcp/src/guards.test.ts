@@ -21,11 +21,11 @@ import { goussetServer } from "./gousset";
 import { connectInProcess } from "./test-client";
 
 // The budget of docs/mcp.md ("The budget"). When a guard fails, nobody trims a description to make
-// room: the maintainer decides. The tool listing stays under 56,000 characters (Kris, 2026-11-26),
-// to fit subjects and investments. The server instructions: Under 750 words (Kris, 2026-11-26), to
+// room: the maintainer decides. The tool listing stays under 60,000 characters (Kris, 2026-11-30),
+// so that v0.6 joins dev; per-tool guards replace it later (#260). The server instructions: Under 750 words (Kris, 2026-11-26), to
 // fit subjects and investments.
 const MAX_TOOLS = 15;
-const MAX_LISTING_CHARACTERS = 56_000;
+const MAX_LISTING_CHARACTERS = 60_000;
 const MAX_DESCRIPTION_CHARACTERS = 4000;
 const MAX_INSTRUCTION_WORDS = 750;
 
