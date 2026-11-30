@@ -301,9 +301,7 @@ function timeLeftText(left: TimeLeft): string {
     [left.days, "day"],
   ] as const;
 
-  return parts
-    .flatMap(([count, unit]) => (count === 0 ? [] : [unitText(count, unit)]))
-    .join(" ");
+  return parts.flatMap(([count, unit]) => (count === 0 ? [] : [unitText(count, unit)])).join(" ");
 }
 
 /** An account's tax envelope (#253): its cap and the room left, its key date and how far off. */
@@ -481,6 +479,11 @@ function showText(detail: AccountDetail, linesCount: number): string {
 
   const credits = creditsText(detail);
 
+  const envelope =
+    account.envelopeFigures === null
+      ? []
+      : [envelopeText(account.envelopeFigures, account.currency)];
+
   const lines =
     detail.lines.length === 0
       ? ["No line yet."]
@@ -523,6 +526,7 @@ function showText(detail: AccountDetail, linesCount: number): string {
       `Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`,
       ...settles,
       ...movements,
+      ...envelope,
     ].join("\n"),
     checkText(detail),
     ...(credits === null ? [] : [credits]),
