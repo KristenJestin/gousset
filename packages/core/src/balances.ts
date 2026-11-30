@@ -59,7 +59,7 @@ export function balanceAt(
 }
 
 /**
- * The balance after each line, for lines given newest first (booked on, then id): `before` is the
+ * The balance after each line, for lines given newest first (`./line-order`): `before` is the
  * balance before the oldest of them. The newest line's balance is that balance plus every line.
  */
 export function balancesAfter(

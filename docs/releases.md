@@ -5,7 +5,7 @@ whoever installs it. Two branches publish, each with a version that says where i
 
 | Branch | Image tags (example)           | Made by                                                    |
 | ------ | ------------------------------ | ---------------------------------------------------------- |
-| `dev`  | `0.1.3-beta.12`, `sha-<commit>`, `beta` | each push, once its `verify` passed (`ci.yml`, `beta`) |
+| `dev`  | `0.1.3-beta.12`, `sha-<commit>`, `beta` | each push, once its `verify` and `upgrade` passed (`ci.yml`, `beta`) |
 | `main` | `0.1.3`, `latest`, tag `v0.1.3` | a release pull request `dev → main`, then the `Release` workflow (`release.yml`) |
 
 The image is `ghcr.io/kristenjestin/gousset`. A published version is never replaced: a run again
@@ -318,7 +318,92 @@ v0.1 carries `Release-As: 0.1.0`.
 - **`next/x.y` carries the next minor's milestone**, `next/0.2` today: its pull requests target it
   (by squash, as into `dev`), and its CI runs on each push as `dev`'s does, the `upgrade` job
   included. It has no beta and no release of its own: its versions come once it is in `dev`, where a
-  `Release-As: 0.2.0` footer moves the minor (above).
+  `Release-As: 0.2.0` footer moves the minor (above). It lands in `dev` in one pull request
+  ([Landing `next/x.y`](#landing-nextxy)).
+
+### Landing `next/x.y`
+
+A milestone reaches `dev` in **one pull request**, not `dev → next/x.y` then `next/x.y → dev`:
+`dev` is merged in once, on the branch that lands, whose tree is tested once with every browser
+and width (`docs/ci-strategy.md`, "How changes reach `dev`"). Once every pull request of the
+milestone is merged into `next/x.y` (v0.6 as the example):
+
+1. **A branch cut from `next/x.y`**: `git switch -c chore/<n>-0.6-into-dev origin/next/0.6`, #n
+   the issue that lands the milestone.
+2. **`dev` merged into it**: `git merge origin/dev`, its conflicts resolved, the merge committed
+   (`chore(repo): merge dev into next/0.6`). Migrations do not conflict: each is a folder of its
+   own.
+3. **The milestone's migrations dated again after `dev`'s**: `tools/migrations-after.sh origin/dev`
+   (below), then `vp check` and `vp test`, and a commit of its own,
+   `chore(db): date v0.6's migrations after dev's`.
+4. **Its tree tested once, in full**: `ci` run by hand on the branch (Actions, "Run workflow", the
+   branch chosen), every browser and width, which records its tree. Then its pull request into
+   `dev`: while the branch holds `dev`'s head, the pull request's tree is the branch's, and its run
+   reuses that run for `verify`, `ui` and `e2e` (`docs/ci-strategy.md`, "One full run per tree");
+   it runs `image` and `upgrade` (it touches `packages/db`) and `react-doctor` as any pull request.
+   The trailer `E2E-Matrix: full` on its last commit would run every browser in the pull request's
+   own run instead, which records nothing: the push of the squash would then run Chromium again.
+5. **Squashed into `dev`** as the milestone's squash: the subject says the milestone
+   (`feat(core): v0.6, investments (#n)`), the body what it brings, its `Closes #…`, and the footer
+   `Release-As: 0.6.0`. The push of the squash has the same tree: it reuses the same run, and builds
+   the image, checks it as an update and publishes its beta, `0.6.0-beta.N`.
+
+When `dev` moves before the merge (the ruleset asks for the branch up to date), merge
+`origin/dev` in again and run `tools/migrations-after.sh origin/dev` again: when `dev` brought a
+migration, it dates the milestone's again after it, and otherwise says their names stay. A pull
+request merged into `next/x.y` after the cut is brought the same way, `git merge origin/next/0.6`
+then the script. Each new tree is run by hand again.
+
+**Why the migrations may be renamed.** Forward only means that a migration an installation may
+have run is never changed (`docs/data-model.md`, "Migrations"). `next/x.y` has no beta and no
+release: none of its migrations has run on an installation, and its tests made their databases
+anew. Once landed they are `dev`'s, and never change again. A development database that ran them
+under their old names runs them again, and fails: it is made anew from an empty volume.
+
+**What generating again means for a milestone's migrations**, written by `drizzle-kit generate`
+or by hand with their snapshots (roles, policies, keys Drizzle cannot write), as `next/0.6`'s for
+#250, #251 and #253:
+
+- **the name**: the timestamp, its first 14 digits, comes after every migration of `dev`, the
+  milestone's in their order, one second apart, from now; what follows the timestamp stays
+  (`20261126105409_investments` becomes `20261201090000_investments`). Drizzle's migrator applies
+  the folders in the order of their names, so a fresh installation and an updated one apply
+  `dev`'s first, then the milestone's, in the same order;
+- **the SQL is not touched**: it is the SQL the milestone's pull requests reviewed and tested; a
+  hand-written migration could not be generated again from the schema anyway;
+- **the snapshot's `prevIds`**: a snapshot names the snapshots it builds on (`drizzle-kit` keeps
+  them as a graph, and builds the next migration on its leaves). The milestone's migrations become
+  one line after `dev`'s: the first, which built on a migration `dev` had when `next/x.y` was cut,
+  builds on `dev`'s last instead, and each next one on the one before it, two made side by side on
+  one parent included. Its `id`, its other fields and its deltas stay;
+- **what names a folder**: a declaration of `tools/check-upgrade.changes.json`, or a test that
+  reads a migration by its path, names the new folder. Markdown keeps the old names: a document's
+  example, or the history it tells.
+
+`tools/migrations-after.sh <base>` does all four, with `git mv`, and commits nothing. It refuses a
+tree with uncommitted changes, a base not merged in, and a branch that changed a migration of the
+base; it ends by checking that every snapshot builds on migrations named before it, and that one
+migration alone, the last, is no one's parent. `tools/migrations-after.sh --check` checks the first
+alone, on any tree, and `vp test` runs it on the repository (`tools/migrations-after.test.ts`).
+Then, where Node is installed, `pnpm --filter @gousset/db db:generate` must find nothing to
+generate: the snapshots, chained again, still describe the schema the code declares.
+
+**What `upgrade` checks then**, on the pull request and again on the push of its squash: the last
+release, filled with invented data, updates to the branch's image; `migrate` applies every
+migration the release does not have, `dev`'s since it and the milestone's, in their new order, and
+ends; each column and table they add is named in them, and no row changes but those
+`tools/check-upgrade.changes.json` declares; the schema it leaves is the one a fresh installation
+migrated with the same image gets, which a milestone's migration dated before one of `dev`'s could
+break ([Every release is an upgrade](#every-release-is-an-upgrade), steps 4 to 10).
+
+**`upgrade` on `next/x.y` until it lands.** A release of `dev` while `next/x.y` is open carries
+migrations `next/x.y` does not have, and `upgrade` fails on `next/x.y`'s pull requests for that
+reason alone (`migrate applied 54 migrations, the tree has 41`). The maintainer may lift it, in
+writing (`AGENTS.md`, "Git and pull requests": his words quoted on each pull request merged past
+it, with the cause and the other checks passed), for the pull requests into `next/x.y` until the
+landing; for v0.6: « Je lève upgrade pour les PR vers next/0.6 jusqu'à la réunion avec dev »
+(#334). Such a lifting ends with the landing: its pull request into `dev` passes `upgrade`, as
+every pull request and push after it does.
 
 ## Betas
 
@@ -329,13 +414,20 @@ beta), runs `tools/check-image.sh` on it and saves it as the run's `image` artif
 `upgrade` tests too: the image of a commit is built once. Once `verify` passed as well, `beta`
 checks the artifact is the one `image` saved (its SHA-256, passed as a job output, which no other
 job can replace), signs in to the registry and pushes it as
-`sha-<commit>` and `X.Y.Z-beta.N`; if `verify` failed, nothing is published. `image` runs the
+`sha-<commit>` and `X.Y.Z-beta.N`, once `upgrade` passed too: the last release updates to that
+image keeping every row ([Every release is an upgrade](#every-release-is-an-upgrade)). If `verify`
+or `upgrade` failed, nothing is published: an installation that follows `beta` never takes a commit
+that breaks its update. `image` runs the
 branch's code (the version, the build, the check) with a token that can only read; `beta` holds
 the token that writes images, checks nothing out and runs no code of the branch: it loads the saved
 image and pushes it. A version already published is reused only when it is that commit's image
 (`sha-<commit>`, same digest); another commit's under that name fails the job. `beta` moves only
 while the commit is still `dev`'s head: a push made since publishes its own. Each push's run has a
-concurrency group of its own, so that none waiting is cancelled: every push gets its beta.
+concurrency group of its own, so that none waiting is cancelled: every push gets its beta. When
+a push, a nightly run or a run by hand passed the pushed tree already (the squash of the pull request
+that lands `next/x.y`, whose tree a run by hand on its branch passed), `verify`, `ui` and `e2e` reuse that run
+(`docs/ci-strategy.md`, "One full run per tree"); `image`, `upgrade` and `beta` run on every push
+all the same.
 
 ## Releasing
 
@@ -366,15 +458,19 @@ and a squash add a commit `dev` does not have; GitHub's rebase always writes new
   given, it is of `dev` into `main` in this repository, open (or merged already, `main` at its head:
   a run again), and its head is a commit of `dev` that `main` is an ancestor of; something was
   committed since the last release. **Its checks passed**: the whole `ci` run of the commit's push
-  to `dev` (every job, where the beta needs only `verify`), with **its `upgrade` job**
+  to `dev` (every job, where the beta needs `verify` and `upgrade` alone), with **its `upgrade` job**
   ([Every release is an upgrade](#every-release-is-an-upgrade)); the pull request's own `ci` run
-  on that commit, which **runs `ui` and `e2e` with every browser and width** (`ci.yml` does on a
-  pull request into `main`; the release finds their shards, `ui full i/n` and `e2e full i/n`, each
-  passed); and its `pull-request` run (`react-doctor`, `privacy`, the commit messages). Each
-  workflow's last run counts, at its last attempt, and one not finished is refused like one that
-  failed. The first release, with no pull request, needs its push's run to be a full one
-  (`E2E-Matrix: full`). The `quarantine` workflow of that push (`quarantine.yml`, the tests in
-  quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a release.
+  on that commit, which **passes `ui` and `e2e` with every browser and width** (`ci.yml` asks for
+  them on a pull request into `main`): the release finds their shards, `ui full i/n` and
+  `e2e full i/n`, each passed, in that run, or, when it reused a run that passed them on the same
+  tree (one full run per tree, `docs/ci-strategy.md`), in that run, which `tools/tested-run.sh`
+  counts only when it is a push, a nightly run or a run by hand of this repository, on a commit of
+  that tree, a success at its last attempt; and its `pull-request` run (`privacy`, the commit
+  messages). Each workflow's last run counts, at its last attempt, and one not finished is refused
+  like one that failed. The first release, with no pull request, needs a full run of its tree that
+  counts: its push's, with `E2E-Matrix: full`, or one by hand. The `quarantine` workflow of that push (`quarantine.yml`,
+  the tests in quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a
+  release.
   Then, before writing anything,
   that **the beta of that commit was published** (`sha-<commit>`): a release is never built again.
   Any of these refused, nothing moves and the run fails, saying why.
@@ -523,3 +619,29 @@ In the repository's settings, never in the repository:
 3. The release reads the runs of `ci.yml` and `pull-request.yml`, the `upgrade` job and the
    shards' names (`ui full i/n`, `e2e full i/n`): renaming one means changing `release.yml` with
    it.
+4. **`dev`'s ruleset lets the repository's administrator bypass it, for pull requests only.**
+   Without it, a pull request into `dev` whose required check fails cannot be merged at all, even
+   on the maintainer's written words (`AGENTS.md`, "Git and pull requests"). To set it:
+   1. the repository's **Settings**, then **Rules** › **Rulesets** in the left sidebar (under "Code,
+      planning, and automation", or "Code and automation", as GitHub's pages name it), and the name
+      of `dev`'s ruleset;
+   2. in its **Bypass list**, **Add bypass**: search for the administrator role (GitHub lists it as
+      "Repository admins"), select it under "Suggestions", then **Add Selected**;
+   3. to the right of "Always allow", open the menu beside it and choose **For pull requests
+      only**: the administrator still cannot push to `dev` past the rules, only merge a pull
+      request past them;
+   4. at the bottom of the page, **Save changes**.
+
+   Then, on a pull request into `dev` whose requirements are not met, the merge box offers the
+   administrator a checkbox, **Merge without waiting for requirements to be met** (GitHub's page
+   on the merge queue, the one that names it, ends it with "(bypass branch protections)"). **It
+   lifts every unmet requirement at once**, the branch being up to date with `dev` among them: the
+   rule uses it only for the failing check the maintainer's words name, on a branch up to date,
+   every other check finished and passed, and never when no check fails. GitHub records each
+   bypass: **Settings**, **Rules** › **Insights**, the "Rule Insights" page, where it is marked
+   "Bypass" and can be filtered by ruleset, branch, actor and period. **The agents act through the
+   maintainer's account, so the checkbox and the API that merges past the rules are theirs too**:
+   the rule of written words is the only safeguard. Sources, GitHub's documentation read on
+   2026-11-30: [creating rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#granting-bypass-permissions-for-your-branch-or-tag-ruleset),
+   [managing them and their insights](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository),
+   [the bypass checkbox, on the merge queue's page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).

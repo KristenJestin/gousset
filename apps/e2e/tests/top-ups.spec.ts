@@ -249,6 +249,29 @@ test("not matched when the moments disagree", async () => {
   expect(await oneExpense(purchase, await lineOf(current, -420))).toBe(false);
 });
 
+// #212: a statement with no time lists the purchase before the credit of its day that funded it.
+// A day's credits come first: the purchase left money on the card, so the issuer charged nothing.
+test("not matched when a credit of the purchase's day, listed after it, funded it", async () => {
+  const card = await newAccount({
+    name: "Snackora card",
+    kind: "benefit",
+    institution: "Snackora",
+  });
+
+  await importInto(card, "snackora-card", [
+    { bookedOn: "2026-10-10", amountMinor: -1500, label: "CB GREENMARKET RIVERTON" },
+    { bookedOn: "2026-10-10", amountMinor: 1800, label: "SNACKORA CREDIT" },
+  ]);
+
+  const current = await newAccount({ name: "Snackora current", kind: "current" });
+
+  await importInto(current, "snackora-current", [
+    { bookedOn: "2026-10-11", amountMinor: -700, label: "CB SNACKORA*TOPUP" },
+  ]);
+
+  expect(await oneExpense(await lineOf(card, -1500), await lineOf(current, -700))).toBe(false);
+});
+
 test("two candidate top-ups go to the review, never guessed", async () => {
   const { purchase } = await cardWithPurchase("Brunchly", 2222, 2222, "2026-10-10");
   const current = await newAccount({ name: "Brunchly current", kind: "current" });
