@@ -39,7 +39,7 @@ import { readAmount } from "@gousset/import";
 import { Effect, Result, Schema } from "effect";
 
 import { ToolRefusal, defineTool } from "../tool";
-import { CHOICE_NAMES, amount, named } from "./accounts";
+import { CHOICE_NAMES, amount, envelopeText, named } from "./accounts";
 
 // The investments family (#250; docs/mcp.md, "Tools"): an investment account's positions and
 // operations, read and written through `@gousset/core` as the investments page does; each
@@ -142,7 +142,7 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. No gain or return yet. \`list\`: every investment account with its envelope and cash, its open positions (security, ISIN, units, average cost, cost, value; incomplete when more was sold than held), and its total when every position is valued in its currency. \`show\` with \`account\`: its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position and its operations.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. No gain or return yet. \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value; incomplete when more was sold than held), and its total when every position is valued in its currency. \`show\` with \`account\`: its envelope, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position and its operations.
 
 Use it for "what do I hold, what did it cost, what is it worth?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
@@ -308,8 +308,14 @@ function accountText(account: InvestmentAccount): string {
       ? ["No open position."]
       : [...account.positions.map(positionLine), totalText(account)];
 
+  const envelope =
+    account.envelopeFigures === null
+      ? []
+      : [envelopeText(account.envelopeFigures, account.currency)];
+
   return [
     `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}${kept}${closed}: cash ${amount(account.cash)}.`,
+    ...envelope,
     ...positions,
     `Its operations: ${showCall(account)}`,
   ].join("\n");
@@ -522,7 +528,15 @@ const show = (owner: string, input: InvestmentsInput) =>
       limit,
     }).pipe(Effect.catchTags({ AccountNotFound: () => gone(name), QueryFailed: Effect.die }));
 
-    return pageText(found, page, input, limit);
+    // Its tax envelope (#253) heads its operations: its cap, the room left, its key date.
+    const accounts = yield* investmentAccounts(owner).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
+    const figures = accounts.find((each) => each.id === found.id)?.envelopeFigures ?? null;
+    const envelope = figures === null ? [] : [envelopeText(figures, found.currency)];
+
+    return [...envelope, pageText(found, page, input, limit)].join("\n");
   });
 
 /** The kinds that take money out of the account; the others bring it in. */

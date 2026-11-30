@@ -71,6 +71,8 @@ export type InvestmentAccount = {
   readonly cash: Money;
   /** Its open positions, by security name, at cost and at their value (#251). */
   readonly positions: ReadonlyArray<PositionRead>;
+  /** Under a tax envelope (#253): its cap, the room left, its key date; null under none. */
+  readonly envelopeFigures: AccountSummary["envelopeFigures"];
 };
 
 /** A page of an account's operations, newest first (booked on, then their line's id). */
@@ -793,6 +795,7 @@ export const investmentAccounts = (owner: string) =>
       positions: held.flatMap((one) =>
         one.accountId === each.id && one.position.open ? [one.position] : [],
       ),
+      envelopeFigures: each.envelopeFigures,
     }));
   });
 

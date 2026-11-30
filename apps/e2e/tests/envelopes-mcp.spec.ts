@@ -148,6 +148,17 @@ test("a PEA near its ceiling shows the room left", async ({ app, user, page, mcp
   const listed = await call("accounts", { action: "list" });
 
   expect(listed.text).toContain("8,000.00 EUR left under its cap of 150,000.00 EUR");
+
+  // The investments tool gives it too: the cap, the room left, the key date, the age.
+  for (const args of [{ action: "show", account: "Ceiling PEA" }, { action: "list" }] as const) {
+    const read = await call("investments", args);
+
+    expect(read.isError, read.text).toBe(false);
+    expect(read.text).toContain(
+      "Envelope: PEA; 8,000.00 EUR left under its cap of 150,000.00 EUR (paid in 142,000.00 EUR); key date 2031-02-03, in ",
+    );
+    expect(read.text).toMatch(/% of the way from its opening\)\./);
+  }
 });
 
 test("an assurance-vie with a euro fund entered by hand and one ISIN", async ({
@@ -216,6 +227,9 @@ test("an assurance-vie with a euro fund entered by hand and one ISIN", async ({
 
   expect(held.isError, held.text).toBe(false);
   expect(held.text).toContain(`Harbour World Fund (${FUND})`);
+  expect(held.text).toContain(
+    "Envelope: life insurance; no cap (paid in 1,000.00 EUR); key date 2027-06-30, in ",
+  );
 });
 
 test("a Livret A", async ({ app, user, page, mcpClientId }) => {

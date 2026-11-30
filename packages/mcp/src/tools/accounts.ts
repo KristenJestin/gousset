@@ -305,7 +305,7 @@ function timeLeftText(left: TimeLeft): string {
 }
 
 /** An account's tax envelope (#253): its cap and the room left, its key date and how far off. */
-function envelopeText(figures: EnvelopeFigures, currency: string): string {
+export function envelopeText(figures: EnvelopeFigures, currency: string): string {
   const name =
     figures.envelope === "other"
       ? `"${figures.name ?? ""}", the user's own`
