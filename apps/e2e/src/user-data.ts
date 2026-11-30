@@ -519,7 +519,7 @@ export function openUserData(database: string) {
       keysFromCatalog(sql`
         select p as key
         from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
-        where has_table_privilege(${role}, format('public.%I', ${table})::regclass, p)
+        where has_table_privilege(${role}, format('public.%I', ${table}::text)::regclass, p)
         order by 1`),
 
     /**

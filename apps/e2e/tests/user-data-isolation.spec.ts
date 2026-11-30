@@ -431,7 +431,8 @@ test("a user never attaches a row to another user's row", async () => {
     ),
   ).toBe("23503");
 
-  // A price entered by hand for the other user's security (#251).
+  // A price entered by hand for the other user's security (#251), on a day none of theirs has: on
+  // the seeded day, the unique (security, day) would answer before the foreign key.
   const [samsSecurity] = await data.asUser(sam, (transaction) =>
     transaction.select({ id: security.id }).from(security).limit(1),
   );
@@ -443,7 +444,7 @@ test("a user never attaches a row to another user's row", async () => {
       transaction.insert(securityManualPrice).values({
         userId: alex,
         securityId: samsSecurity?.id ?? "",
-        day: "2026-10-30",
+        day: "2000-01-03",
         price: "1",
       }),
     ),
