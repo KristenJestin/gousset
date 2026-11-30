@@ -203,21 +203,83 @@ test("deleting an account turns off the rules that name it, and the answer says 
 
   expect(shown.isError, shown.text).toBe(false);
   expect(shown.text).toContain("Deleting it: it holds nothing");
-  expect(shown.text).toContain("Its deletion would turn off 1 rule that names it:");
-  expect(shown.text).toContain(`Id: ${named.id}`);
+  expect(shown.text).toContain("Its deletion would change 1 rule that names it:");
+  expect(shown.text).toContain(
+    `turned off, as it keeps to ${name}'s lines and would match none. Id: ${named.id}`,
+  );
   expect(shown.text).toContain(`{"action":"delete","name":"${name}"}`);
 
   const deleted = await callAccounts(client, { action: "delete", name });
 
   expect(deleted.isError, deleted.text).toBe(false);
-  expect(deleted.text).toContain("Turned off");
-  expect(deleted.text).toContain(`Id: ${named.id}`);
+  expect(deleted.text).toContain("Changed 1 rule that named it");
+  expect(deleted.text).toContain(
+    `turned off, as it keeps to ${name}'s lines and would match none. Id: ${named.id}`,
+  );
 
   const [after] = await data.asUser(owner, (transaction) =>
     transaction.select({ enabled: rule.enabled }).from(rule).where(eq(rule.id, named.id)),
   );
 
   expect(after?.enabled).toBe(false);
+});
+
+test("a rule that leaves the deleted account out loses that condition, and still classifies the salaries", async ({
+  page,
+  baseURL,
+  mcpClientId,
+}) => {
+  const oldName = unique("Old savings");
+  const oldId = await emptySavings(oldName);
+
+  const [named] = await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(rule)
+      .values({
+        userId: owner,
+        createdFrom: "user",
+        conditions: {
+          kind: "group",
+          combinator: "and",
+          children: [
+            { kind: "rule", field: "label", operator: "contains", value: "SALAIRE" },
+            { kind: "rule", field: "account", operator: "neq", value: oldId },
+          ],
+        },
+      })
+      .returning({ id: rule.id }),
+  );
+
+  if (named === undefined) {
+    throw new Error("The insert returned no row.");
+  }
+
+  const client = await orenClient(page, baseURL, mcpClientId, allowReadAndWrite);
+  const dropped = `its condition "account is not ${oldName}" dropped`;
+  const shown = await callAccounts(client, { action: "show", name: oldName });
+
+  expect(shown.text).toContain(dropped);
+
+  const deleted = await callAccounts(client, { action: "delete", name: oldName });
+
+  expect(deleted.isError, deleted.text).toBe(false);
+  expect(deleted.text).toContain(`${dropped}, which every line meets once the account is gone`);
+  expect(deleted.text).toContain(`it stays on, matching the same lines. Id: ${named.id}`);
+
+  // On, with "label contains SALAIRE" alone: the next salaries are still classified.
+  const [after] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ enabled: rule.enabled, conditions: rule.conditions })
+      .from(rule)
+      .where(eq(rule.id, named.id)),
+  );
+
+  expect(after?.enabled).toBe(true);
+  expect(after?.conditions).toEqual({
+    kind: "group",
+    combinator: "and",
+    children: [{ kind: "rule", field: "label", operator: "contains", value: "SALAIRE" }],
+  });
 });
 
 test("a token that reads only is refused a deletion, and told how to allow writes", async ({
