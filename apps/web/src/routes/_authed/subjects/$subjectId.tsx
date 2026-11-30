@@ -5,6 +5,7 @@ import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Amount } from "@gousset/ui/components/amount";
 import { Breakdown, BreakdownSkeleton } from "@gousset/ui/components/breakdown";
 import { Button } from "@gousset/ui/components/button";
+import { AlertDialog } from "@gousset/ui/components/dialog";
 import {
   FigureList,
   FigureListSkeleton,
@@ -12,6 +13,7 @@ import {
   FigureRow,
 } from "@gousset/ui/components/data-block";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { FormMessage } from "@gousset/ui/components/form-message";
 import { Select } from "@gousset/ui/components/select";
 import { SubjectFigures, SubjectFiguresSkeleton } from "@gousset/ui/components/subject-figures";
 import { SubjectMerchants } from "@gousset/ui/components/subject-merchants";
@@ -28,8 +30,10 @@ import {
 } from "@gousset/ui/components/subject-proposals";
 import { SubjectHeading } from "@gousset/ui/components/subject-tree";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
+import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
+import { conditionsSentence } from "@gousset/ui/lib/rule-sentence";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
@@ -42,13 +46,19 @@ import {
   SubjectPeriod,
   attachSubjectExpenses,
   declineSubjectProposals,
+  deleteSubject,
+  getSubjectDeletion,
   setSubjectPayback,
 } from "@/functions/subjects";
 import { paybackRefusalMessage, subjectRefusalMessage } from "@/i18n/messages";
+import { subjectDeletionDescription, subjectNotDeletableMessage } from "@/i18n/subject-deletion";
 import { dayRange, shortDay, shortDays } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { receiptPath, subjectReceiptsPath } from "@/lib/receipts";
+import { drawnConditions } from "@/lib/rule-conditions";
+import { whileBusy } from "@/lib/while-busy";
 import { receiptQueries } from "@/queries/receipts";
+import { subjectKeys } from "@/queries/subject-keys";
 import { invalidatePaybacks, invalidateSubjects, subjectQueries } from "@/queries/subjects";
 
 /**
@@ -162,6 +172,11 @@ function yearsOf(
  * merchants that attach it, its accounts, what is inside it, and its latest expenses, leading to
  * the operations. "Edit" opens its sheet. Changing the period keeps the page on screen until the
  * next one has its data; then the bars and amounts move to their new values.
+ *
+ * "Delete" (#301) reads first what keeps it (the subjects within it, the lines paying it back),
+ * said under the heading; with no expense and no rule it goes in one click; otherwise a question
+ * says what goes with it, growing in 200 ms (rising in 300 ms on a phone), cut under reduced
+ * motion.
  */
 function SubjectPage() {
   const { subjectId } = Route.useParams();
@@ -175,6 +190,12 @@ function SubjectPage() {
   const allTime = useQuery(subjectQueries.detail(subjectId, "all")).data;
   // A new sheet each time it opens; the last one stays drawn while it closes.
   const [sheet, setSheet] = useState({ key: 0, open: false });
+  const queryClient = useQueryClient();
+  const ui = useUiMessages();
+  const [question, setQuestion] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string>();
   const resetKey = `${subjectId}-${String(period)}`;
   const hasValue = subject.value !== null || subject.loan !== null;
   const dates = datesOf(subject, locale);
@@ -187,6 +208,67 @@ function SubjectPage() {
   ];
 
   const years = yearsOf(subject, allTime?.ok === true ? allTime.subject : undefined, period);
+
+  async function handleDelete() {
+    const result = await deleteSubject({ data: { subjectId } });
+
+    if (result.ok) {
+      await navigate({ to: "/subjects" });
+      // Gone: its page is never read again, and what named it is.
+      queryClient.removeQueries({ queryKey: [...subjectKeys.all, "detail", subjectId] });
+      await invalidateSubjects(queryClient);
+
+      return;
+    }
+
+    setDeleteError(
+      result.code === "SUBJECT_NOT_DELETABLE"
+        ? subjectNotDeletableMessage(subject.name, result, locale)
+        : subjectRefusalMessage(result.code),
+    );
+  }
+
+  // What keeps it is read first, and refused here, saying what; one that takes nothing with it goes
+  // in one click, and otherwise the question says what goes, each rule in the rules page's words.
+  async function handleAskDelete() {
+    const result = await whileBusy(setDeleteBusy, () =>
+      getSubjectDeletion({ data: { subjectId } }),
+    );
+
+    if (!result.ok) {
+      setDeleteError(subjectRefusalMessage(result.code));
+
+      return;
+    }
+
+    const { deletion } = result;
+
+    if (deletion.children.length > 0 || deletion.paybackLines > 0) {
+      setDeleteError(subjectNotDeletableMessage(deletion.name, deletion, locale));
+
+      return;
+    }
+
+    setDeleteError(undefined);
+
+    if (deletion.expenses === 0 && deletion.rules.length === 0) {
+      await whileBusy(setDeleteBusy, handleDelete);
+
+      return;
+    }
+
+    const names = { accounts: deletion.accounts, merchants: deletion.merchants };
+
+    setQuestion(
+      subjectDeletionDescription(
+        deletion,
+        (rule) => conditionsSentence(ui.rules, drawnConditions(rule.conditions), names, locale),
+        locale,
+      ),
+    );
+
+    setDeleteOpen(true);
+  }
 
   return (
     <>
@@ -223,9 +305,18 @@ function SubjectPage() {
             >
               {m.subjectsEdit()}
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={deleteBusy}
+              onClick={() => void handleAskDelete()}
+            >
+              {m.subjectsDelete()}
+            </Button>
           </>
         }
       />
+      <FormMessage message={deleteError} />
       <DataBlock
         title={m.subjectsBlockFigures()}
         skeleton={<SubjectFiguresSkeleton asset={hasValue} />}
@@ -305,6 +396,15 @@ function SubjectPage() {
         subject={subject}
         subjects={list.subjects}
         currency={user.currency}
+      />
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={m.subjectsDeleteTitle({ name: subject.name })}
+        description={question}
+        confirmLabel={m.subjectsDeleteSubmit()}
+        destructive
+        onConfirm={handleDelete}
       />
     </>
   );

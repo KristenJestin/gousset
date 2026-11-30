@@ -131,10 +131,12 @@ export {
   SUBJECT_PROPOSALS_SHOWN,
   attachSubject,
   createSubject,
+  deleteSubject,
   editSubject,
   listSubjects,
   refuseProposals,
   showSubject,
+  subjectDeletion,
   subjectMerchantsPreview,
   subjectNamed,
 } from "./subjects/subjects";
@@ -142,6 +144,9 @@ export {
 export type {
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDeleted,
+  SubjectDeletion,
+  SubjectDeletionRule,
   SubjectDetail,
   SubjectEdit,
   SubjectExpense,
@@ -153,6 +158,7 @@ export type {
   SubjectMerchantsPreview,
   SubjectPeriod,
   SubjectRecord,
+  SubjectRuleFate,
   SubjectSaved,
 } from "./subjects/subjects";
 
@@ -175,6 +181,7 @@ export {
   SubjectNameAmbiguous,
   SubjectNameTaken,
   SubjectNameUnknown,
+  SubjectNotDeletable,
   SubjectNotFound,
   SubjectRefused,
 } from "./subjects/errors";
