@@ -66,7 +66,27 @@ async function listing() {
   return (await client.listTools()).tools;
 }
 
+/** The words of the instructions, as their guard counts them. */
+const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
 describe("the budget", () => {
+  // Printed at each run, so that CI's log says how much room is left: the guards are rarely run by
+  // hand where the tools change, and a failure alone says nothing of the room before it.
+  test("prints its figures", async () => {
+    const tools = await listing();
+
+    const descriptions = tools.map(
+      (tool) => `${tool.name} ${tool.description?.length ?? 0}/${MAX_DESCRIPTION_CHARACTERS}`,
+    );
+
+    // oxlint-disable-next-line no-console -- the figures are meant for CI's log, read when a tool grows.
+    console.log(
+      `MCP budget: listing ${JSON.stringify(tools).length}/${MAX_LISTING_CHARACTERS}, instructions ${wordsOf(goussetServer.instructions)}/${MAX_INSTRUCTION_WORDS} words, ${tools.length}/${MAX_TOOLS} tools, ${descriptions.join(", ")}`,
+    );
+
+    expect(tools.length).toBeGreaterThan(0);
+  });
+
   test(`at most ${MAX_TOOLS} tools`, async () => {
     expect((await listing()).length).toBeLessThanOrEqual(MAX_TOOLS);
   });
@@ -99,7 +119,7 @@ describe("the instructions", () => {
   const { instructions } = goussetServer;
 
   test(`are under ${MAX_INSTRUCTION_WORDS} words`, () => {
-    expect(instructions.split(/\s+/).filter(Boolean).length).toBeLessThan(MAX_INSTRUCTION_WORDS);
+    expect(wordsOf(instructions)).toBeLessThan(MAX_INSTRUCTION_WORDS);
   });
 
   test("name only tools that exist, and every tool", async () => {
