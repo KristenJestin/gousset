@@ -177,11 +177,26 @@ export const account = pgTable.withRLS(
     // the rest of a purchase to a linked bank card, and the most the card pays a day, when known.
     topUpDays: integer("top_up_days").default(3).notNull(),
     topUpCapMinor: minor("top_up_cap_minor"),
+    // Added by v0.6 (#253): the envelope's own values, filled from its rules when it is chosen and
+    // changed by the user when the law changes; the name of an envelope of the user's (`other`).
+    contributionCapMinor: minor("contribution_cap_minor"),
+    envelopeKeyDate: day("envelope_key_date"),
+    envelopeName: text("envelope_name"),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),
     check("account_top_up_days_range", sql`${table.topUpDays} between 0 and 7`),
     check("account_top_up_cap_positive", sql`${table.topUpCapMinor} > 0`),
+    check("account_contribution_cap_positive", sql`${table.contributionCapMinor} > 0`),
+    check(
+      "account_envelope_values_need_one",
+      sql`${table.envelope} is not null
+        or (${table.contributionCapMinor} is null and ${table.envelopeKeyDate} is null)`,
+    ),
+    check(
+      "account_envelope_name_of_other",
+      sql`${table.envelopeName} is null or ${table.envelope} = 'other'`,
+    ),
     // A merge of categories moves it, and a deleted category clears it.
     index("account_balance_category_id_idx").on(table.balanceCategoryId),
     unique("account_user_id_iban_key").on(table.userId, table.iban),
@@ -346,6 +361,9 @@ export const accountBalance = pgTable.withRLS(
     source: balanceSource("source").notNull(),
     // The import it was read from, for a statement's balance.
     importId: uuid("import_id"),
+    // Added by v0.6 (#253): a noted value of the account's cash alone (a life insurance's euro
+    // fund), on an investment account kept by its lines; what is noted otherwise is the balance.
+    cashOnly: boolean("cash_only").default(false).notNull(),
   },
   (table) => [
     // What a line made from a noted balance points to (v0.3, #31).
@@ -363,13 +381,19 @@ export const accountBalance = pgTable.withRLS(
     index("account_balance_account_id_day_idx").on(table.accountId, table.day),
     index("account_balance_import_id_idx").on(table.importId),
     // One noted balance a day: balance mode makes one line from each noted balance and the one
-    // before it, which two on a day would leave ambiguous.
+    // before it, which two on a day would leave ambiguous. A value of the cash alone (#253) is of
+    // another sort, read in the other mode only: one of each a day (the custom migration
+    // `*_envelopes_noted_a_day` changed the index).
     uniqueIndex("account_balance_one_noted_a_day")
-      .on(table.accountId, table.day)
+      .on(table.accountId, table.day, table.cashOnly)
       .where(sql`${table.source} = 'noted'`),
     check(
       "account_balance_statement_has_import",
       sql`(${table.source} = 'statement') = (${table.importId} is not null)`,
+    ),
+    check(
+      "account_balance_cash_only_noted",
+      sql`not ${table.cashOnly} or ${table.source} = 'noted'`,
     ),
     ownRowsOnly("account_balance"),
   ],

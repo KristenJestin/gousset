@@ -214,6 +214,15 @@ export class SettlementRefused extends Schema.TaggedError<SettlementRefused>()(
   { reason: Schema.Literals(["required", "only_a_card", "not_open_current"]) },
 ) {}
 
+/**
+ * An envelope's values are wrong (#253): an envelope of the user's (`other`) goes on a savings or
+ * securities account only (`own_needs_savings_or_securities`), and a cap or a key date needs an
+ * envelope (`no_envelope`).
+ */
+export class EnvelopeRefused extends Schema.TaggedError<EnvelopeRefused>()("EnvelopeRefused", {
+  reason: Schema.Literals(["own_needs_savings_or_securities", "no_envelope"]),
+}) {}
+
 /** The account is closed already. */
 export class AccountAlreadyClosed extends Schema.TaggedError<AccountAlreadyClosed>()(
   "AccountAlreadyClosed",
@@ -225,7 +234,10 @@ export class AccountNotClosed extends Schema.TaggedError<AccountNotClosed>()("Ac
   accountId: Schema.String,
 }) {}
 
-/** A balance is noted on an account kept by its balance only; this one is kept by its lines. */
+/**
+ * A balance is noted on an account kept by its balance, or as its cash's value on an investment
+ * account kept by its lines (#253); this one is another kept by its lines.
+ */
 export class AccountKeptByLines extends Schema.TaggedError<AccountKeptByLines>()(
   "AccountKeptByLines",
   { accountId: Schema.String },

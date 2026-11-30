@@ -1,3 +1,4 @@
+import { investmentOperation } from "@gousset/db/schema/investments";
 import {
   account,
   accountBalance,
@@ -7,7 +8,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, desc, eq, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, ne, notExists, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -53,6 +54,9 @@ const record = (row: AccountRow): AccountRecord => ({
   balanceCategoryId: row.balanceCategoryId,
   topUpDays: row.topUpDays,
   topUpCapMinor: row.topUpCapMinor,
+  contributionCapMinor: row.contributionCapMinor,
+  envelopeKeyDate: row.envelopeKeyDate,
+  envelopeName: row.envelopeName,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
@@ -125,12 +129,39 @@ async function readFacts(transaction: UserTransaction, day: string) {
     .where(and(eq(statementLine.state, "counted"), lte(statementLine.bookedOn, day)))
     .groupBy(statementLine.accountId);
 
+  // What was paid in (#253): money coming in that is neither a noted balance's movement nor the
+  // cash of a trade, a dividend or a fee, which move money inside an investment account.
+  const depositSums = await transaction
+    .select({ accountId: statementLine.accountId, minor: summed() })
+    .from(statementLine)
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        lte(statementLine.bookedOn, day),
+        gt(statementLine.amountMinor, 0),
+        ne(statementLine.source, "balance"),
+        notExists(
+          transaction
+            .select({ one: sql`1` })
+            .from(investmentOperation)
+            .where(
+              and(
+                eq(investmentOperation.lineId, statementLine.id),
+                inArray(investmentOperation.kind, ["purchase", "sale", "dividend", "fee"]),
+              ),
+            ),
+        ),
+      ),
+    )
+    .groupBy(statementLine.accountId);
+
   const balances = await transaction
     .select({
       accountId: accountBalance.accountId,
       day: accountBalance.day,
       minor: accountBalance.balanceMinor,
       source: accountBalance.source,
+      cashOnly: accountBalance.cashOnly,
     })
     .from(accountBalance)
     .where(lte(accountBalance.day, day))
@@ -172,6 +203,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
     : new Map<string, BalanceCategory>();
 
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
+  const depositsOf = new Map(depositSums.map((row) => [row.accountId, row.minor]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const notedOf = new Map<string, Array<DayBalance>>();
   // Per account, per day: of two statement balances on one day, the latest import's (`balances` is
@@ -184,7 +216,9 @@ async function readFacts(transaction: UserTransaction, day: string) {
 
       byDay.set(balance.day, balance.minor);
       statementMinorOf.set(balance.accountId, byDay);
-    } else {
+    } else if (!balance.cashOnly) {
+      // The value of an investment account's cash alone (#253) is no balance of the account: it
+      // makes its movement line (`./balance-lines`), which the balance counts.
       const noted = notedOf.get(balance.accountId) ?? [];
 
       noted.push({ day: balance.day, minor: balance.minor });
@@ -224,6 +258,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
     balanceCategory:
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
+    depositsMinor: depositsOf.get(row.id) ?? 0,
     noted: notedOf.get(row.id) ?? [],
     statements: statementsOf(row.id),
     importedTo: importedOf.get(row.id) ?? null,
@@ -501,6 +536,8 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const noted = decided.success;
+              // On an account kept by its lines, what is noted is its cash's value alone (#253).
+              const cashOnly = found.mode === "lines";
 
               const [taken] = await transaction
                 .select({ id: accountBalance.id })
@@ -510,6 +547,7 @@ export const DatabaseAccountStore = Layer.effect(
                     eq(accountBalance.accountId, accountId),
                     eq(accountBalance.source, "noted"),
                     eq(accountBalance.day, noted.day),
+                    eq(accountBalance.cashOnly, cashOnly),
                   ),
                 )
                 .limit(1);
@@ -524,6 +562,7 @@ export const DatabaseAccountStore = Layer.effect(
                 day: noted.day,
                 balanceMinor: noted.minor,
                 source: "noted",
+                cashOnly,
               });
 
               await remakeBalanceLines(transaction, owner);

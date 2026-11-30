@@ -142,6 +142,12 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
         account,
         balanceCategory: null,
         countedMinor: sum(lines.filter((line) => line.bookedOn <= day)),
+        // The memory store holds no operation: every positive line but a movement is paid in.
+        depositsMinor: sum(
+          lines.filter(
+            (line) => line.bookedOn <= day && line.amountMinor > 0 && line.source !== "balance",
+          ),
+        ),
         noted: balances
           .filter((balance) => balance.source === "noted")
           .sort((a, b) => a.day.localeCompare(b.day))

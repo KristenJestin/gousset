@@ -7,6 +7,7 @@ import { Context, Effect, Layer, Result } from "effect";
 
 import { listAccounts } from "../accounts";
 import type { AccountSummary } from "../accounts";
+import { remakeIfCashValued } from "../cash-value-remake";
 import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines, paymentsOfLines, settleEntries } from "../entries";
 import { AccountNotFound } from "../errors";
@@ -70,6 +71,8 @@ export type InvestmentAccount = {
   readonly cash: Money;
   /** Its open positions, by security name, at cost and at their value (#251). */
   readonly positions: ReadonlyArray<PositionRead>;
+  /** Under a tax envelope (#253): its cap, the room left, its key date; null under none. */
+  readonly envelopeFigures: AccountSummary["envelopeFigures"];
 };
 
 /** A page of an account's operations, newest first (booked on, then their line's id). */
@@ -310,6 +313,7 @@ async function enterIn(
   // A purchase's, a sale's, a dividend's and a fee's have none (`entriesForLines` leaves them).
   await entriesForLines(transaction, owner, [line.id]);
   await pairCash(transaction, owner, line.id, target.account.id, checked);
+  await remakeIfCashValued(transaction, owner, target.account.id);
 
   return written(transaction, made.id);
 }
@@ -400,6 +404,7 @@ async function correctIn(
   // A deposit or a withdrawal now, with no entry: its default one, as any line's.
   await entriesForLines(transaction, owner, [current.lineId]);
   await pairCash(transaction, owner, current.lineId, target.account.id, checked);
+  await remakeIfCashValued(transaction, owner, target.account.id);
 
   return written(transaction, current.id);
 }
@@ -428,6 +433,7 @@ async function removeIn(
   // The operation and the line's parts go with it, by their foreign keys.
   await transaction.delete(statementLine).where(eq(statementLine.id, current.lineId));
   await settleEntries(transaction, owner, gone);
+  await remakeIfCashValued(transaction, owner, current.accountId);
 
   return { done: current };
 }
@@ -789,6 +795,7 @@ export const investmentAccounts = (owner: string) =>
       positions: held.flatMap((one) =>
         one.accountId === each.id && one.position.open ? [one.position] : [],
       ),
+      envelopeFigures: each.envelopeFigures,
     }));
   });
 

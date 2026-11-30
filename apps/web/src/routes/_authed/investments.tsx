@@ -5,6 +5,7 @@ import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
 import { AlertDialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { EnvelopeRules, EnvelopeRulesSkeleton } from "@gousset/ui/components/envelope-rules";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import {
   HandPriceForm,
@@ -46,8 +47,8 @@ import {
 } from "@/functions/investments";
 import type { PriceRefusalCode, ShownInvestmentAccount } from "@/functions/investments";
 import { operationRefusalMessage, priceRefusalMessage } from "@/i18n/messages";
-import { shortDay } from "@/lib/account-day";
-import { accountEnvelopeLabel } from "@/lib/account-labels";
+import { longDay, shortDay } from "@/lib/account-day";
+import { accountChoiceLabel, accountEnvelopeLabel } from "@/lib/account-labels";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
 import { accountValueOf, positionRowOf } from "@/lib/position-prices";
@@ -453,6 +454,15 @@ function AccountInvestments({
           value={accountValueOf(account.total, account.currency, locale)}
         />
       </DataBlock>
+      {account.envelopeFigures === null ? null : (
+        <DataBlock
+          title={m.accountBlockEnvelope()}
+          skeleton={<EnvelopeRulesSkeleton />}
+          resetKey={account.id}
+        >
+          <Envelope account={account} locale={locale} />
+        </DataBlock>
+      )}
       <DataBlock
         title={m.investmentsBlockPositions()}
         skeleton={<PositionsTableSkeleton rows={account.positions.length} />}
@@ -568,6 +578,32 @@ function AccountInvestments({
 
 /** An account gone meanwhile: no operation, one value for every render. */
 const NO_PAGE = { operations: [], next: null, total: 0 } as const;
+
+/** An investment account's tax envelope (#253), as the account's page draws it. */
+function Envelope({ account, locale }: { account: ShownInvestmentAccount; locale: string }) {
+  const figures = account.envelopeFigures;
+
+  if (figures === null) {
+    return null;
+  }
+
+  const inCurrency = (minor: number | null) =>
+    minor === null ? null : { minor, currency: account.currency };
+
+  return (
+    <EnvelopeRules
+      name={figures.name ?? accountChoiceLabel(account.choice)}
+      envelope={figures.envelope}
+      measure={figures.measure}
+      counted={inCurrency(figures.countedMinor)}
+      cap={inCurrency(figures.capMinor)}
+      keyDate={figures.keyDate === null ? null : longDay(figures.keyDate, locale)}
+      openedOn={figures.openedOn === null ? null : longDay(figures.openedOn, locale)}
+      untilKey={figures.untilKey}
+      ageShare={figures.ageShare}
+    />
+  );
+}
 
 function rowOf(operation: OperationRead, locale: string): InvestmentOperationRow {
   return {

@@ -187,6 +187,17 @@ export const TopUpCap = Schema.Int.check(
   Schema.isGreaterThan(0, { message: "A daily cap is more than nothing." }),
 );
 
+/** An envelope's cap on what may be paid in, in minor units: more than nothing. */
+export const ContributionCap = Schema.Int.check(
+  Schema.isGreaterThan(0, { message: "A cap is more than nothing." }),
+);
+
+/** The name of an envelope of the user's (`other`), as a savings or securities account names it. */
+export const OwnEnvelopeName = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "An envelope of your own needs a name." }),
+  Schema.isMaxLength(100, { message: "An envelope's name is 100 characters at most." }),
+);
+
 /**
  * An account's settings, as the create and edit forms send them. `settlesIntoAccountId` is a card's
  * only, and a card needs it: the current account the card is debited from each month.
@@ -218,6 +229,22 @@ export const AccountInput = Schema.Struct({
    * unknown. Left out: none on create, unchanged on edit.
    */
   topUpCapMinor: Schema.optional(Schema.NullOr(TopUpCap)),
+  /**
+   * A savings or securities account under an envelope of the user's (#253, `other`): its name;
+   * `null` for none. Left out: none on create, unchanged on edit while the choice allows one.
+   */
+  ownEnvelope: Schema.optional(Schema.NullOr(OwnEnvelopeName)),
+  /**
+   * Under an envelope: the most that may be paid in, in minor units; `null` for none. Left out:
+   * the envelope's rule when the envelope is chosen (`./envelopes`), unchanged otherwise.
+   */
+  contributionCapMinor: Schema.optional(Schema.NullOr(ContributionCap)),
+  /**
+   * Under an envelope: its key date; `null` for none. Left out: the rule's years after the opening
+   * when the envelope is chosen, or while the date kept is the rule's (it follows a new opening
+   * day), unchanged otherwise.
+   */
+  envelopeKeyDate: Schema.optional(Schema.NullOr(Day)),
 });
 
 export type AccountInput = typeof AccountInput.Type;

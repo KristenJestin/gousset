@@ -164,6 +164,51 @@ function uiMessages(locale: Locale) {
       creditsUncovered: (amount: string) => m.uiAccountsCreditsUncovered({ amount }, options),
       creditsEmpty: m.uiAccountsCreditsEmpty({}, options),
     },
+    /** `EnvelopeRules` and `EnvelopeFields`: an account's tax envelope, on its page and form. */
+    envelopes: {
+      /** What counts against the cap: the money paid in, or the balance. */
+      paidIn: m.uiEnvelopePaidIn({}, options),
+      balance: m.uiEnvelopeBalance({}, options),
+      countedOfCap: (counted: string, cap: string) =>
+        m.uiEnvelopeCountedOfCap({ counted, cap }, options),
+      capOf: (cap: string) => m.uiEnvelopeCapOf({ cap }, options),
+      left: (amount: string) => m.uiEnvelopeLeft({ amount }, options),
+      overCap: (amount: string) => m.uiEnvelopeOverCap({ amount }, options),
+      noCap: m.uiEnvelopeNoCap({}, options),
+      roomUnknown: m.uiEnvelopeRoomUnknown({}, options),
+      keyDate: m.uiEnvelopeKeyDate({}, options),
+      /** How long until the key date, its parts already written: "In 4 years and 3 months". */
+      until: (time: string) => m.uiEnvelopeUntil({ time }, options),
+      reached: m.uiEnvelopeReached({}, options),
+      openedOn: (day: string) => m.uiEnvelopeOpenedOn({ day }, options),
+      years: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeYearsOne({ count }, options)
+          : m.uiEnvelopeYearsOther({ count }, options),
+      months: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeMonthsOne({ count }, options)
+          : m.uiEnvelopeMonthsOther({ count }, options),
+      days: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeDaysOne({ count }, options)
+          : m.uiEnvelopeDaysOther({ count }, options),
+      twoParts: (first: string, second: string) => m.uiEnvelopeTwoParts({ first, second }, options),
+      /** What each envelope implies, under its figures. */
+      implies: {
+        pea: m.uiEnvelopeImpliesPea({}, options),
+        life_insurance: m.uiEnvelopeImpliesLifeInsurance({}, options),
+        livret_a: m.uiEnvelopeImpliesLivretA({}, options),
+        other: m.uiEnvelopeImpliesOther({}, options),
+      },
+      /** The form's section, and where its values come from. */
+      title: m.uiEnvelopeTitle({}, options),
+      aboutLaw: m.uiEnvelopeAboutLaw({}, options),
+      aboutOwn: m.uiEnvelopeAboutOwn({}, options),
+      backToRule: m.uiEnvelopeBackToRule({}, options),
+      /** The button's name, unique in the form: "Back to the rule (Cap)". */
+      backToRuleFor: (field: string) => m.uiEnvelopeBackToRuleFor({ field }, options),
+    },
     /** `RecurringCalendar`: what recurs this month, and the marks it draws. */
     recurring: {
       views: m.uiRecurringViews({}, options),
