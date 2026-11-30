@@ -2,6 +2,8 @@ import {
   AccountNotFound,
   DataExport,
   Expenses,
+  HandPriceNotFound,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -14,6 +16,7 @@ import {
   SecurityNotOnAccount,
   Subscriptions,
   Transfers,
+  checkHandPrice,
   checkOperation,
   memoryAccountStore,
   memoryCategoryStore,
@@ -23,10 +26,12 @@ import {
 import type {
   AccountRecord,
   CheckedOperation,
+  HandPrice,
   MemoryRows,
   OperationRead,
   PositionDetail,
   PositionRead,
+  PositionValue,
   SecurityRead,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
@@ -41,7 +46,9 @@ import type { Caller } from "../tool";
 
 // Issue #250: the investments tool through the official client, on an in-memory store of made-up
 // accounts and a fake `Investments` that checks each operation as the core does (`checkOperation`)
-// and keeps what each call writes. Every ISIN is invented (country code XX).
+// and keeps what each call writes. Every ISIN is invented (country code XX). Issue #251: each
+// position's value as the core gives it, and a fake `HandPrices` that checks each price entered by
+// hand as the core does (`checkHandPrice`).
 
 const TODAY = "2026-11-23";
 const writer: Caller = { userId: "ines", canWrite: true, currency: "EUR" };
@@ -120,6 +127,15 @@ const SOLD: SecurityRead = {
 
 const euros = (minor: number) => ({ minor, currency: "EUR" });
 
+/** The World Index ETF's value at a price fetched three days before today: 3.9791 × 116.4. */
+const FETCHED = {
+  value: euros(46_317),
+  price: { value: "116.4", currency: "EUR" },
+  day: "2026-11-20",
+  origin: "fetched",
+  stale: false,
+} satisfies PositionValue;
+
 const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: PositionRead }> = [
   {
     accountId: pea.id,
@@ -130,6 +146,7 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       cost: euros(0),
       incomplete: true,
       open: true,
+      value: { none: "noSymbol" },
     },
   },
   {
@@ -141,9 +158,18 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       cost: euros(44_599),
       incomplete: false,
       open: true,
+      value: FETCHED,
     },
   },
 ];
+
+/** The World Index ETF's position alone on the PEA, at `value`. */
+const worldAt = (value: PositionValue) =>
+  POSITIONS.flatMap((each) =>
+    each.position.security.id === WORLD.id
+      ? [{ ...each, position: { ...each.position, value } }]
+      : [],
+  );
 
 let made = 0;
 
@@ -215,6 +241,8 @@ type Fake = {
     readonly accountId: string;
     readonly position: PositionRead;
   }>;
+  /** The prices entered by hand. */
+  readonly prices: Array<HandPrice>;
 };
 
 const newest = (a: OperationRead, b: OperationRead) =>
@@ -428,6 +456,52 @@ function investmentsOf(state: Fake) {
   });
 }
 
+/** The fake's security of an id, or the core's refusal. */
+function securityOf(securityId: string) {
+  const found = [WORLD, EMERGING, SOLD].find((each) => each.id === securityId);
+
+  return found === undefined
+    ? Effect.fail(new SecurityNotFound({ securityId }))
+    : Effect.succeed(found);
+}
+
+/** `HandPrices` over the fake's list: each price checked as the core checks it, on `TODAY`. */
+function handPricesOf(state: Fake) {
+  return Layer.succeed(HandPrices, {
+    enter: (_owner, securityId, input) =>
+      Effect.gen(function* () {
+        const found = yield* securityOf(securityId);
+        const checked = checkHandPrice(input, TODAY);
+
+        if (Result.isFailure(checked)) {
+          return yield* checked.failure;
+        }
+
+        const entered: HandPrice = {
+          securityId: found.id,
+          day: checked.success.day,
+          price: { value: checked.success.price, currency: found.currency },
+        };
+
+        state.prices.push(entered);
+
+        return entered;
+      }),
+    remove: (_owner, securityId, day) =>
+      Effect.gen(function* () {
+        yield* securityOf(securityId);
+
+        const index = state.prices.findIndex(
+          (each) => each.securityId === securityId && each.day === day,
+        );
+
+        const [removed] = index === -1 ? [] : state.prices.splice(index, 1);
+
+        return removed ?? (yield* new HandPriceNotFound({ securityId, day }));
+      }),
+  });
+}
+
 const runtimes: Array<{ readonly dispose: () => Promise<void> }> = [];
 
 afterEach(async () => {
@@ -439,6 +513,7 @@ function fake(change: Partial<Fake> = {}): Fake {
   return {
     operations: [deposit, purchase, dividend, soldOut],
     positions: POSITIONS,
+    prices: [],
     ...change,
   };
 }
@@ -449,7 +524,8 @@ async function connect(state: Fake = fake(), caller: Caller = writer, rows: Memo
     Layer.mergeAll(
       memoryAccountStore(new Map([[caller.userId, rows]])),
       investmentsOf(state),
-      // investments reads the accounts by name and the investments alone.
+      handPricesOf(state),
+      // investments reads the accounts by name, the investments and the prices entered by hand alone.
       memoryLineStore(),
       memoryCategoryStore(),
       Layer.mock(Imports, {}),
@@ -535,7 +611,7 @@ describe("investments list", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain("at cost");
-    expect(text).toContain("no value, gain or return");
+    expect(text).toContain("No gain or return yet");
     expect(text).toContain("Northbank PEA (Northbank), PEA in EUR: cash 1,000.00 EUR.");
     expect(text).toContain(
       "- World Index ETF (XX0000000002): 3.9791 units, average cost 112.0857 EUR, cost 445.99 EUR.",
@@ -677,6 +753,159 @@ describe("investments show", () => {
   });
 });
 
+/** What `list` says of a position with no price, and the way to one. */
+const NO_VALUE = [
+  [{ none: "fetchingOff" }, "No value: prices are not fetched on this installation"],
+  [{ none: "noSymbol" }, "No value: the price source has no symbol for its ISIN"],
+  [{ none: "otherCurrency", currency: "USD" }, "No value: the source quotes it in USD, not EUR"],
+  [{ none: "fetchFailed" }, "No value: its last price fetch failed"],
+  [{ none: "noPriceYet" }, "No value: no price fetched yet"],
+] as const satisfies ReadonlyArray<readonly [PositionValue, string]>;
+
+describe("investments values (#251)", () => {
+  test("a position shows its value and the date of its price", async () => {
+    const call = await connect();
+    const listed = await call({ action: "list" });
+
+    expect(listed.isError, listed.text).toBe(false);
+    expect(listed.text).toContain(
+      "- World Index ETF (XX0000000002): 3.9791 units, average cost 112.0857 EUR, cost 445.99 EUR. Value 463.17 EUR at 116.4 EUR on 2026-11-20, fetched.",
+    );
+    expect(listed.text).toContain(
+      "- Emerging Markets ETF (XX0000000010): -1 units, cost 0.00 EUR; incomplete: more was sold than held, earlier operations are missing. No value: the price source has no symbol for its ISIN; a price entered by hand (enter_price) values it.",
+    );
+    expect(listed.text).toContain("No total value: no price for Emerging Markets ETF.");
+
+    const shown = await call({ action: "show", isin: "XX0000000002" });
+
+    expect(shown.isError, shown.text).toBe(false);
+    expect(shown.text).toContain(
+      "At cost: 3.9791 units, average cost 112.0857 EUR, cost 445.99 EUR.\nValue 463.17 EUR at 116.4 EUR on 2026-11-20, fetched.\n",
+    );
+  });
+
+  test("says why a position has no value, and that a price entered by hand values it", async () => {
+    for (const [value, says] of NO_VALUE) {
+      const call = await connect(fake({ positions: worldAt(value) }));
+      const { text, isError } = await call({ action: "list" });
+
+      expect(isError, text).toBe(false);
+      expect(text).toContain(`${says}; a price entered by hand (enter_price) values it.`);
+      expect(text).toContain("No total value: no price for World Index ETF.");
+    }
+  });
+
+  test("says a price entered by hand, a stale one, and the account's total", async () => {
+    const byHand = worldAt({ ...FETCHED, day: "2026-11-02", origin: "entered", stale: true });
+    const entered = await (await connect(fake({ positions: byHand })))({ action: "list" });
+
+    expect(entered.text).toContain(
+      "Value 463.17 EUR at 116.4 EUR on 2026-11-02, entered by hand, stale: over 5 days old.",
+    );
+    // Every position valued in the account's currency: the positions' value, then with the cash.
+    expect(entered.text).toContain("Positions' value 463.17 EUR; with cash, 1,463.17 EUR.");
+
+    const inDollars = worldAt({
+      ...FETCHED,
+      value: { minor: 50_000, currency: "USD" },
+      price: { value: "125.6567", currency: "USD" },
+    });
+
+    const dollars = await (await connect(fake({ positions: inDollars })))({ action: "list" });
+
+    expect(dollars.text).toContain("No total value: World Index ETF valued in USD.");
+  });
+});
+
+const ENTER_PRICE = {
+  action: "enter_price",
+  isin: "xx0000000010",
+  day: "2026-11-23",
+  unit_price: "48.20",
+};
+
+describe("investments prices entered by hand (#251)", () => {
+  test("enters a price by hand and says the positions it values", async () => {
+    const state = fake();
+    const { text, isError } = await (await connect(state))(ENTER_PRICE);
+
+    expect(isError, text).toBe(false);
+    expect(state.prices).toEqual([
+      { securityId: EMERGING.id, day: "2026-11-23", price: { value: "48.2", currency: "EUR" } },
+    ]);
+    expect(text).toContain(
+      "Entered by hand: Emerging Markets ETF (XX0000000010) at 48.2 EUR on 2026-11-23.",
+    );
+    expect(text).toContain("- Northbank PEA (Northbank): -1 units, cost 0.00 EUR");
+  });
+
+  test("enters a price of a sold-out security named with its account", async () => {
+    const state = fake();
+    const call = await connect(state);
+
+    const { text, isError } = await call({
+      ...ENTER_PRICE,
+      account: "Northbank PEA",
+      isin: "XX0000000028",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(state.prices.map((each) => each.securityId)).toEqual([SOLD.id]);
+    expect(text).toContain("Nothing held now: it values no open position.");
+  });
+
+  test("deletes a price entered by hand, and refuses one that is not there", async () => {
+    const state = fake({
+      prices: [
+        { securityId: WORLD.id, day: "2026-11-20", price: { value: "116.4", currency: "EUR" } },
+      ],
+    });
+
+    const call = await connect(state);
+    const removal = { action: "delete_price", isin: "XX0000000002", day: "2026-11-20" };
+    const { text, isError } = await call(removal);
+
+    expect(isError, text).toBe(false);
+    expect(state.prices).toEqual([]);
+    expect(text).toContain(
+      "Deleted the price entered by hand of World Index ETF (XX0000000002) on 2026-11-20: 116.4 EUR.",
+    );
+
+    expectRefusal(
+      await call(removal),
+      "No price of World Index ETF (XX0000000002) was entered by hand on 2026-11-20",
+    );
+  });
+
+  test("refuses a price it cannot keep, saying what to do", async () => {
+    const state = fake();
+    const call = await connect(state);
+    const future = await call({ ...ENTER_PRICE, day: "2026-11-24" });
+
+    expectRefusal(future, "2026-11-24 is after today");
+    expect(callAfter(future.text, "A valid call: investments ")).toMatchObject({
+      day: TODAY,
+    });
+    expectRefusal(
+      await call({ ...ENTER_PRICE, unit_price: "0" }),
+      '"0" is no price Gousset keeps: a decimal above zero',
+    );
+    expectRefusal(
+      await call({ ...ENTER_PRICE, isin: "XX0000000028" }),
+      "No open position of the user's has the ISIN XX0000000028",
+    );
+    expectRefusal(
+      await call({ ...ENTER_PRICE, isin: "XX0000000003" }),
+      '"XX0000000003" is not an ISIN',
+    );
+    expectRefusal(
+      await call({ action: "enter_price", isin: "XX0000000002", day: "2026-11-23" }),
+      "enter_price needs isin, day and unit_price",
+    );
+    expect(state.prices).toEqual([]);
+  });
+});
+
 describe("investments writes", () => {
   test("adds a purchase and says the position it makes", async () => {
     const state = fake();
@@ -751,11 +980,15 @@ describe("investments writes", () => {
     const state = fake();
     const call = await connect(state, reader);
 
-    for (const args of [
+    const writes: ReadonlyArray<Arguments> = [
       PURCHASE,
       { ...PURCHASE, action: "edit_operation", operation: purchase.id },
       { action: "delete_operation", operation: purchase.id },
-    ]) {
+      ENTER_PRICE,
+      { action: "delete_price", isin: "XX0000000002", day: "2026-11-20" },
+    ];
+
+    for (const args of writes) {
       const { text, isError } = await call(args);
 
       expect(isError).toBe(true);
@@ -763,6 +996,7 @@ describe("investments writes", () => {
     }
 
     expect(state.operations).toEqual(fake().operations);
+    expect(state.prices).toEqual([]);
   });
 
   test("refuses a purchase of the wrong sign, with the call that fixes it", async () => {

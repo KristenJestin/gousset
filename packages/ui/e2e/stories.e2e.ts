@@ -24,6 +24,8 @@ type Shot = {
   name?: string;
   /** A phone's width, for a story whose layout is the phone's (its `Phone` story). */
   width?: number;
+  /** The whole page, for a story taller than the viewport (a phone's cards one under another). */
+  fullPage?: boolean;
 };
 
 const SHOTS: ReadonlyArray<Shot> = [
@@ -87,7 +89,21 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--positions-incomplete" },
   { id: "investments-investmentfigures--operations" },
   { id: "investments-investmentfigures--form-amount-differs" },
-  { id: "investments-investmentfigures--positions-phone", width: 390 },
+  { id: "investments-investmentfigures--positions-phone", width: 390, fullPage: true },
+  // Its value at the latest prices (#251): the account's value told or not, the positions with a
+  // fresh price, a stale one, one entered by hand and one with no price, every reason for none,
+  // each position a card on a phone; the sheet that enters a price, from the right and from the
+  // bottom; the installation's price settings, failed, off and read only.
+  { id: "investments-investmentfigures--figures-value-missing" },
+  { id: "investments-investmentfigures--positions-prices" },
+  { id: "investments-investmentfigures--positions-prices-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--positions-no-price-reasons" },
+  { id: "investments-investmentfigures--hand-price" },
+  { id: "investments-investmentfigures--hand-price-phone", width: 390 },
+  { id: "settings-pricesettings--failed" },
+  { id: "settings-pricesettings--off" },
+  { id: "settings-pricesettings--read-only" },
+  { id: "settings-pricesettings--phone", width: 390 },
   { id: "states-emptystate--in-a-block" },
   { id: "states-errorstate--beside-a-working-block" },
   // The review of a user with no line yet (#32): links to the first import and the accounts.
@@ -270,7 +286,9 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
 
-      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`);
+      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
+        fullPage: shot.fullPage === true,
+      });
     });
   }
 }

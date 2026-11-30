@@ -30,6 +30,12 @@ export const ALLOWED_SPAN_ATTRIBUTES = [
   "gousset.job.id",
   "gousset.job.attempt",
   "gousset.job.outcome",
+  // One call of the price job to its source (`price call` spans, #251): the source's id, which call
+  // (`symbol` or `price`) and how it ended (succeeded, noSymbol, failed); the span's duration is the
+  // call's. Never the ISIN, the symbol or the price.
+  "gousset.price.source",
+  "gousset.price.call",
+  "gousset.price.outcome",
   // Added by Effect's OTLP exporter to a span whose fiber was interrupted.
   "effect.fiber.interrupted",
 ] as const;
@@ -71,6 +77,8 @@ export const SPAN_NAMES = [
   "mcp tool call",
   // One attempt of a background job, its job and outcome in attributes.
   "job",
+  // One call of the price job to its source, its source, call and outcome in attributes.
+  "price call",
 ] as const;
 
 export type SpanName = (typeof SPAN_NAMES)[number];

@@ -3,6 +3,7 @@ import type {
   CategoryStore,
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -33,7 +34,8 @@ import { rulesTool } from "./tools/rules";
  * The services Gousset's tools need (the user's accounts, the imports and their profiles, the
  * export, every line searched across accounts, the transfers between accounts, the merchants, the
  * categories, the rules' database and job, the expenses made of several lines, the charges
- * subscriptions are detected from, the rows of a month, and the investments).
+ * subscriptions are detected from, the rows of a month, the investments, and the prices entered
+ * by hand).
  */
 export type GoussetServices =
   | AccountStore
@@ -49,7 +51,8 @@ export type GoussetServices =
   | Expenses
   | Subscriptions
   | MonthFacts
-  | Investments;
+  | Investments
+  | HandPrices;
 
 /**
  * Gousset's tools, in the order `tools/list` gives them: one family per concept

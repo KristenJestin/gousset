@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -111,6 +112,7 @@ function onToday(rows: Map<string, MemoryCategoryRows>): Runner<GoussetServices>
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(Merchants, {}),
     TestClock.layer(),
   );

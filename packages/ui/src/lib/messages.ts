@@ -564,6 +564,38 @@ function uiMessages(locale: Locale) {
       /** Under a trade's amount typed otherwise: what its quantity, price and fees give. */
       computedPurchase: (amount: string) => m.uiInvestmentsComputedPurchase({ amount }, options),
       computedSale: (amount: string) => m.uiInvestmentsComputedSale({ amount }, options),
+      /** A position's value at its latest price (#251), and the account's with its cash. */
+      value: m.uiInvestmentsValue({}, options),
+      valueNote: m.uiInvestmentsValueNote({}, options),
+      price: m.uiInvestmentsPrice({}, options),
+      asOf: m.uiInvestmentsAsOf({}, options),
+      /** Under the cost a position with no price is shown at, in its value's place. */
+      atCost: m.uiInvestmentsAtCost({}, options),
+      enteredByHand: m.uiInvestmentsEnteredByHand({}, options),
+      /** A price older than the days it stays fresh; always more than one day. */
+      stale: (days: number) => m.uiInvestmentsStale({ days }, options),
+      enterPrice: m.uiInvestmentsEnterPrice({}, options),
+      /** The button that opens a priced position's menu: its price's actions. */
+      priceActions: (name: string) => m.uiInvestmentsPriceActions({ name }, options),
+      deletePrice: m.uiInvestmentsDeletePrice({}, options),
+      savePrice: m.uiInvestmentsSavePrice({}, options),
+      priceDay: m.uiInvestmentsPriceDay({}, options),
+      priceDayHelp: m.uiInvestmentsPriceDayHelp({}, options),
+      priceUnit: m.uiInvestmentsPriceUnit({}, options),
+      priceUnitHelp: (currency: string) => m.uiInvestmentsPriceUnitHelp({ currency }, options),
+    },
+    /** The installation's price settings (#251), the administrator's to change. */
+    prices: {
+      fetch: m.uiPricesFetch({}, options),
+      fetchHelp: m.uiPricesFetchHelp({}, options),
+      source: m.uiPricesSource({}, options),
+      sourceHelp: m.uiPricesSourceHelp({}, options),
+      lastWorked: m.uiPricesLastWorked({}, options),
+      lastFailed: m.uiPricesLastFailed({}, options),
+      never: m.uiPricesNever({}, options),
+      failedNote: m.uiPricesFailedNote({}, options),
+      offNote: (days: number) => m.uiPricesOffNote({ days }, options),
+      readOnly: m.uiPricesReadOnly({}, options),
     },
   };
 }

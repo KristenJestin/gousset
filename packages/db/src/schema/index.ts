@@ -28,6 +28,7 @@ import {
   statementLine,
 } from "./ledger";
 import { investmentOperation, security } from "./investments";
+import { securityManualPrice, securityPrice, securitySymbol } from "./prices";
 import { installationSettings } from "./settings";
 import { transfer } from "./transfers";
 
@@ -61,6 +62,9 @@ export const tables = {
   merchantAlias,
   security,
   investmentOperation,
+  securityPrice,
+  securitySymbol,
+  securityManualPrice,
 };
 
 export { authRelations };

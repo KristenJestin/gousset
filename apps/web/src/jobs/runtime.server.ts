@@ -8,6 +8,7 @@ import { telemetry } from "../telemetry.server";
 import { balancesJob } from "./balances-job.server";
 import { importJob } from "./import-job.server";
 import { merchantsJob } from "./merchants-job.server";
+import { pricesJob } from "./prices-job.server";
 import { JobQueue, register } from "./queue.server";
 import { ruleJob } from "./rule-job.server";
 import { E2E_JOBS_VARIABLE, testJob } from "./test-job";
@@ -17,7 +18,11 @@ import { uploadSweepJob } from "./upload-sweep.server";
 /** Present only when the harness started the app; any value but `on` fails loudly. */
 export const e2eJobs = Config.option(Config.Literal("on", E2E_JOBS_VARIABLE));
 
-/** Every job of the app; the harness's test job only when it started the app. */
+/**
+ * Every job of the app; the harness's test job only when it started the app, and the daily prices
+ * only when it did not: no test ever calls a real price source (#251), and an end-to-end test runs
+ * the fetch itself, on a fake one.
+ */
 const queue = Layer.unwrap(
   Effect.gen(function* () {
     const testing = Option.isSome(yield* e2eJobs);
@@ -34,7 +39,7 @@ const queue = Layer.unwrap(
     // As the app's role, which owns pg-boss's schema (#66), never as the tables' owner.
     return JobQueue.layer(
       appConnection(ENV.DATABASE_URL),
-      testing ? [...jobs, register(testJob)] : jobs,
+      testing ? [...jobs, register(testJob)] : [...jobs, register(pricesJob)],
     );
   }).pipe(Effect.orDie),
 );

@@ -327,5 +327,23 @@ export function operationRefusalMessage(code: string, isPrice = false): string {
   }
 }
 
+/** A price entered by hand or deleted, refused (`PriceRefusalCode`), by its code. */
+export function priceRefusalMessage(code: string): string {
+  switch (code) {
+    case "SECURITY_NOT_FOUND":
+      return m.investmentsPriceRefusalSecurity();
+    case "DAY":
+      return m.investmentsRefusalDay();
+    case "FUTURE":
+      return m.investmentsPriceRefusalFuture();
+    case "INVALID_PRICE":
+      return m.investmentsPriceRefusalPrice();
+    case "PRICE_NOT_FOUND":
+      return m.investmentsPriceRefusalNotFound();
+    default:
+      return m.errorUnknown();
+  }
+}
+
 /** What a field that chooses a password says before a submit. */
 export const passwordRules = () => m.passwordRules(PASSWORD_LENGTH);

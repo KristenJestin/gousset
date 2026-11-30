@@ -3,14 +3,18 @@ import {
   DatabaseAccountStore,
   DatabaseCategoryStore,
   DatabaseLineStore,
+  PriceFetching,
   Today,
   dataExportLayer,
+  databasePriceStore,
   expensesLayer,
+  handPricesLayer,
   importProfilesLayer,
   importsLayer,
   investmentsLayer,
   merchantsLayer,
   monthFactsLayer,
+  priceFetchingOf,
   subscriptionsLayer,
   transfersLayer,
 } from "@gousset/core";
@@ -19,6 +23,7 @@ import type {
   CategoryStore,
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -48,8 +53,8 @@ export const auth = createAuth(ENV, db);
  * profiles (#19), the export (#22), every line searched across accounts (#21), the transfers
  * between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
- * from (#34), the rows of a month (#32), and the positions and operations of the investment
- * accounts (#250).
+ * from (#34), the rows of a month (#32), the positions and operations of the investment
+ * accounts (#250), and the prices entered by hand (#251).
  */
 export type CoreServices =
   | AccountStore
@@ -65,7 +70,8 @@ export type CoreServices =
   | Expenses
   | Subscriptions
   | MonthFacts
-  | Investments;
+  | Investments
+  | HandPrices;
 
 /**
  * Gousset's logic (`@gousset/core`) runs on one runtime for the whole process, so that the server
@@ -88,8 +94,15 @@ const core = ManagedRuntime.make(
     subscriptionsLayer.pipe(Layer.provide(userData)),
     monthFactsLayer.pipe(Layer.provide(userData)),
     investmentsLayer.pipe(Layer.provide(userData)),
+    handPricesLayer.pipe(Layer.provide(userData)),
   ),
 );
+
+/**
+ * Whether prices are fetched, and from which source, read from the installation's settings as the
+ * app's role when a position is read: why a position has no price (#251).
+ */
+const fetching = priceFetchingOf(databasePriceStore(db));
 
 /**
  * Runs core logic for the current request. Core reads today from the server's own `today`, which
@@ -98,5 +111,7 @@ const core = ManagedRuntime.make(
 export function runCore<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
   const day = today(getCookie(E2E_DAY_COOKIE)).pipe(Effect.orDie);
 
-  return core.runPromise(Effect.provideService(effect, Today, { day }));
+  const dated = Effect.provideService(effect, Today, { day });
+
+  return core.runPromise(Effect.provideService(dated, PriceFetching, fetching));
 }

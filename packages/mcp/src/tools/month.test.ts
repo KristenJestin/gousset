@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -159,6 +160,7 @@ function connect(given: Connection = {}) {
                   }),
               }),
               Layer.mock(Investments, {}),
+              Layer.mock(HandPrices, {}),
               Layer.succeed(Today, { day: Effect.succeed(TODAY) }),
             ),
           ),
