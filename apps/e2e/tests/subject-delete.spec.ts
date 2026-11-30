@@ -50,8 +50,36 @@ const SPRING_TRIP = { name: "Spring trip 2024", startsOn: "2024-04-01", endsOn: 
 /** A name no other test gives. */
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 6)}`;
 
+/** TEMPORARY (#301): what each page did and said, to tell why one stays on a deleted subject. */
+const seen = new WeakMap<Page, Array<string>>();
+
+function watch(page: Page): void {
+  const events: Array<string> = [];
+
+  seen.set(page, events);
+
+  page.on("pageerror", (error) => {
+    events.push(`page error: ${error.message}`);
+  });
+
+  page.on("console", (message) => {
+    events.push(`console ${message.type()}: ${message.text().slice(0, 300)}`);
+  });
+
+  page.on("framenavigated", (frame) => {
+    events.push(`at: ${frame.url()}`);
+  });
+
+  page.on("response", (response) => {
+    if (response.url().includes("_serverFn")) {
+      events.push(`server fn: ${String(response.status())} ${response.url().slice(-80)}`);
+    }
+  });
+}
+
 /** The page, signed in as Rosalind, on the fixed day, once its buttons work (#97). */
 async function asRosalind(page: Page, path: string) {
+  watch(page);
   await page.context().addCookies([...rosalind.cookies]);
   await fixDay(page, TODAY);
   await visit(page, path);
@@ -175,10 +203,26 @@ const tree = (page: Page) => page.getByRole("navigation", { name: "Your subjects
 
 const deleteButton = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
 
+/** Whether the page leaves an address within 5 s. */
+async function leaves(page: Page, gone: RegExp): Promise<boolean> {
+  try {
+    await page.waitForURL((url) => !gone.test(url.href), { timeout: 5000 });
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Deleted, and gone from its page: the screen opens on another subject, or says there is none. */
 async function leftPageOf(page: Page, subjectId: string): Promise<void> {
   await expect.poll(() => stillThere(subjectId)).toBe(false);
-  await expect(page).not.toHaveURL(new RegExp(`/subjects/${subjectId}`));
+
+  const left = await leaves(page, new RegExp(`/subjects/${subjectId}`));
+  const alerts = await page.getByRole("alert").allInnerTexts();
+  const events = (seen.get(page) ?? []).join("\n");
+
+  expect(left, `Alerts: ${alerts.join(" | ")}\nEvents:\n${events}`).toBe(true);
 }
 
 test('"Spring trip 2024", with no expense, is deleted in one click and its name can be used again', async ({

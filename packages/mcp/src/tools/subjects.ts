@@ -1150,10 +1150,12 @@ function keptText(kept: Pick<SubjectNotDeletable, "children" | "paybackLines">):
 
   const paying = `${counted(paybackLines, "line")} pay${paybackLines === 1 ? "s" : ""} it back: show lists ${them(paybackLines)}; detach ${them(paybackLines)} first with attach_payback and remove: true.`;
 
-  return [
+  const sentences = [
     ...(children.length === 0 ? [] : [within]),
     ...(paybackLines === 0 ? [] : [paying]),
-  ].join(" ");
+  ];
+
+  return sentences.join(" ");
 }
 
 /**
