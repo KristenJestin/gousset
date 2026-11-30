@@ -1,6 +1,7 @@
 import {
   MATCH_DAYS,
   MAX_SCHEDULE_ROWS,
+  MAX_SCHEDULE_TEXT,
   accountNamed,
   closeAccount,
   createAccount,
@@ -69,6 +70,9 @@ const MAX_LINES = 100;
 /** The credits of a benefit account `show` lists before saying how many more remain. */
 const MAX_CREDITS = 30;
 
+/** The instalments of a loan's schedule `show` gives at a time with `instalments_from` (#286). */
+const INSTALMENTS_PAGE = 24;
+
 const AccountsInput = Schema.Struct({
   action: Schema.Literals([
     "list",
@@ -105,6 +109,11 @@ const AccountsInput = Schema.Struct({
     Schema.String.annotate({
       description:
         "show: an opaque handle to read lines older than the last page, exactly as the result gives it. Never made up.",
+    }),
+  ),
+  instalments_from: Schema.optional(
+    Day.annotate({
+      description: `show, a loan with a schedule: its instalments due on or after this day, YYYY-MM-DD, oldest first, ${INSTALMENTS_PAGE} at a time, each with its capital left and the line that paid it, in place of the account's lines; the result writes the call that reads the next ones. Left out, show gives the instalments around today and the call that reads them all from the first.`,
     }),
   ),
   kind: Schema.optional(
@@ -206,8 +215,8 @@ const AccountsInput = Schema.Struct({
     }),
   ),
   schedule: Schema.optional(
-    Schema.String.annotate({
-      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+    Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT)).annotate({
+      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
     }),
   ),
 });
@@ -516,19 +525,68 @@ export function scheduleText(schedule: LoanSchedule): string {
   ].join("\n");
 }
 
+/** The call that reads a loan's instalments due on or after `day`. */
+const instalmentsCall = (loan: Named, day: string) =>
+  call({ action: "show", ...namedBy(loan), instalments_from: day });
+
 /** The instalments around the schedule's day: the last `INSTALMENTS_AROUND` due, the next ones. */
 export function aroundText(schedule: LoanSchedule): string {
   const due = schedule.paid.count;
   const from = Math.max(0, due - INSTALMENTS_AROUND);
   const shown = schedule.instalments.slice(from, due + INSTALMENTS_AROUND);
   const rest = schedule.instalments.length - shown.length;
+  const [first] = schedule.instalments;
 
   return [
     `Instalments around ${schedule.day}, the last due then the next, oldest first (day: instalment, interest, insurance, capital, capital left; the line that paid it):`,
     ...shown.map((each) => `- ${instalmentText(each)}${paidByText(each, schedule.day)}`),
-    ...(rest === 0
+    ...(rest === 0 || first === undefined
       ? []
-      : [`The other ${rest} instalment(s) are on the account's page in Gousset.`]),
+      : [
+          `The other ${rest} instalment(s): read every one, ${INSTALMENTS_PAGE} at a time from the first, with ${instalmentsCall(schedule.account, first.dueOn)}`,
+        ]),
+  ].join("\n");
+}
+
+/**
+ * A page of a loan's instalments (#286): those due on or after `from`, oldest first, at most
+ * `INSTALMENTS_PAGE`, with the call that reads the next page, so that every instalment is read
+ * through MCP, never only on a page of Gousset's.
+ */
+export function instalmentsText(schedule: LoanSchedule, from: string): string {
+  const { instalments } = schedule;
+  const start = instalments.findIndex((each) => each.dueOn >= from);
+  const shown = start === -1 ? [] : instalments.slice(start, start + INSTALMENTS_PAGE);
+  const [first] = instalments;
+
+  if (shown.length === 0) {
+    const fromFirst =
+      first === undefined
+        ? ""
+        : ` Its ${instalments.length} instalment(s) are due from ${first.dueOn} to ${instalments.at(-1)?.dueOn ?? first.dueOn}: read them from the first with ${instalmentsCall(schedule.account, first.dueOn)}`;
+
+    return `No instalment of ${named(schedule.account)} is due on or after ${from}.${fromFirst}`;
+  }
+
+  const following = instalments[start + shown.length];
+
+  const next =
+    following === undefined
+      ? "That is the schedule's last instalment."
+      : `${instalments.length - start - shown.length} more instalment(s). Read the next ones with: ${instalmentsCall(schedule.account, following.dueOn)}`;
+
+  const earlier =
+    start === 0 || first === undefined
+      ? []
+      : [
+          `${start} earlier instalment(s), read from the first with: ${instalmentsCall(schedule.account, first.dueOn)}`,
+        ];
+
+  return [
+    `Instalments of ${named(schedule.account)} due on or after ${from}, oldest first, ${shown.length} of ${instalments.length} (day: instalment, interest, insurance, capital, capital left; the line that paid it):`,
+    ...shown.map((each) => `- ${instalmentText(each)}${paidByText(each, schedule.day)}`),
+    next,
+    ...earlier,
   ].join("\n");
 }
 
@@ -980,6 +1038,31 @@ const writtenText = (owner: string, accountId: string, done: string) =>
     }),
   );
 
+/**
+ * A page of a loan's instalments (`show` with `instalments_from`, #286), after its schedule's
+ * figures; refused for an account that is no loan, or a loan with no schedule yet.
+ */
+const instalmentsShown = (owner: string, found: AccountRecord, from: string) =>
+  Effect.gen(function* () {
+    if (found.kind !== "loan") {
+      return yield* refuse(
+        `${named(found)} is no loan: only a loan's schedule has instalments. Read its lines with show, without instalments_from.`,
+        { action: "show", ...namedBy(found) },
+      );
+    }
+
+    const schedule = yield* loanSchedule(owner, found.id);
+
+    if (schedule === null) {
+      return yield* refuse(
+        `${named(found)} has no amortization schedule yet, so no instalment to read: give it the bank's table first.`,
+        { action: "schedule", ...namedBy(found), schedule: SCHEDULE_EXAMPLE },
+      );
+    }
+
+    return [scheduleText(schedule), instalmentsText(schedule, from)].join("\n\n");
+  });
+
 const show = (owner: string, input: AccountsInput) => {
   const { name } = input;
 
@@ -997,6 +1080,10 @@ const show = (owner: string, input: AccountsInput) => {
       action: "show",
       ...namedBy(account),
     }));
+
+    if (input.instalments_from !== undefined) {
+      return yield* instalmentsShown(owner, found, input.instalments_from);
+    }
 
     const shown = yield* showAccount(owner, found.id, { limit: linesCount, before: input.before });
     // Only a loan has a schedule (#286): no other account's page reads one.
@@ -1570,7 +1657,7 @@ export function scheduleRefusedText(refused: ScheduleRefused, loan: AccountRecor
 }
 
 /** The lines a schedule set again freed (#286): each a whole expense again. */
-function freedText(freed: ReadonlyArray<FreedLine>): ReadonlyArray<string> {
+export function freedText(freed: ReadonlyArray<FreedLine>): ReadonlyArray<string> {
   if (freed.length === 0) {
     return [];
   }

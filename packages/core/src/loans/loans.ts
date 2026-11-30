@@ -167,7 +167,8 @@ async function lockLines(transaction: UserTransaction, lineIds: ReadonlyArray<st
 
 /**
  * Each line among `lineIds` is its expense's whole again: its one part takes the line's amount. The
- * entry stays, so its category, its classification and its subjects stay too.
+ * entry stays, so its category, its classification and its subjects stay too. The line is to
+ * review again: the schedule no longer classifies it.
  */
 async function wholeAgain(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
   if (lineIds.length > 0) {
@@ -175,6 +176,11 @@ async function wholeAgain(transaction: UserTransaction, lineIds: ReadonlyArray<s
       update entry_part p set amount_minor = abs(l.amount_minor)
       from statement_line l
       where l.id = p.line_id and p.line_id = any(${idArray(lineIds)})`);
+
+    await transaction
+      .update(statementLine)
+      .set({ reviewState: "to_review" })
+      .where(inArray(statementLine.id, [...lineIds]));
   }
 }
 
