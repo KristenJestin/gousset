@@ -127,6 +127,7 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       cost: euros(0),
       incomplete: true,
       open: true,
+      value: { none: "noPriceYet" },
     },
   },
   {
@@ -138,6 +139,7 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       cost: euros(44_599),
       incomplete: false,
       open: true,
+      value: { none: "noPriceYet" },
     },
   },
 ];
