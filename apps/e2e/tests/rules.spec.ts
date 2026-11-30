@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createRule, createSubject } from "@gousset/core";
-import { category, statementLine } from "@gousset/db/schema/ledger";
+import { category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { exampleStatement } from "@gousset/fixture";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -102,6 +102,20 @@ async function expenseCategory(owner: string, name: string): Promise<string> {
   }
 
   return found.id;
+}
+
+/** The name of the category of the line `lineId`'s entry. */
+async function categoryOfLine(owner: string, lineId: string): Promise<string | undefined> {
+  const [found] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ name: category.name })
+      .from(entryPart)
+      .innerJoin(entry, eq(entry.id, entryPart.entryId))
+      .innerJoin(category, eq(category.id, entry.categoryId))
+      .where(eq(entryPart.lineId, lineId)),
+  );
+
+  return found?.name;
 }
 
 /** A rule "label contains `text`" into the category of that name, made as the app makes one. */
@@ -253,7 +267,7 @@ test("a broad rule applied to the past keeps the lines of earlier rules, as its 
   await labelRule(owner, "E2E FRIED CO", "Eating out");
 
   // Imported after the two rules: each of theirs is classified by its rule.
-  const [, , noodle] = await expenseLines(owner, [
+  const [burger = "", fried = "", noodle = ""] = await expenseLines(owner, [
     "CB E2E BURGER HUT MEALCARD 01/10",
     "CB E2E FRIED CO MEALCARD 02/10",
     "CB E2E NOODLE BAR MEALCARD 03/10",
@@ -280,10 +294,10 @@ test("a broad rule applied to the past keeps the lines of earlier rules, as its 
   await expect(sheet).toBeHidden();
   await expect(notifications(page).getByText("1 line changed")).toBeVisible();
 
-  await visit(page, `/operations?line=${noodle}`);
-  await expect(operationRow(page, "CB E2E NOODLE BAR MEALCARD 03/10")).toContainText("Groceries");
-  await expect(operationRow(page, "CB E2E BURGER HUT MEALCARD 01/10")).toContainText("Eating out");
-  await expect(operationRow(page, "CB E2E FRIED CO MEALCARD 02/10")).toContainText("Eating out");
+  // The job is done once it says so: the noodle bar's line is the rule's, the others kept theirs.
+  expect(await categoryOfLine(owner, noodle)).toBe("Groceries");
+  expect(await categoryOfLine(owner, burger)).toBe("Eating out");
+  expect(await categoryOfLine(owner, fried)).toBe("Eating out");
 });
 
 test("editing, turning off, reordering and deleting rules", async ({ page, app, user }) => {
