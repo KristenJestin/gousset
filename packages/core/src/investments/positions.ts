@@ -68,7 +68,7 @@ function next(position: Position, operation: PositionOperation): Position {
           quantity: subtract(position.quantity, quantity),
           costMinor: 0,
           incomplete: true,
-          realisedMinor: position.realisedMinor,
+          realisedMinor: position.realisedMinor + operation.amountMinor - position.costMinor,
         };
       }
 
@@ -78,14 +78,18 @@ function next(position: Position, operation: PositionOperation): Position {
         quantity: subtract(position.quantity, quantity),
         costMinor: position.costMinor - share,
         incomplete: position.incomplete,
-        realisedMinor: position.realisedMinor,
+        realisedMinor: position.realisedMinor + operation.amountMinor - share,
       };
     }
 
-    case "deposit":
-    case "withdrawal":
+    // A dividend and a fee leave the units and their cost alone: the investment earns or costs.
     case "dividend":
     case "fee": {
+      return { ...position, realisedMinor: position.realisedMinor + operation.amountMinor };
+    }
+
+    case "deposit":
+    case "withdrawal": {
       return position;
     }
   }
