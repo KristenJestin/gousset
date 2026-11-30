@@ -281,7 +281,7 @@ function useCalendar(month: string): SubscriptionCalendar {
 /** The state line: how far the statements go, and the link down to the lines to review. */
 function ImportStatus({ month }: { month: string }) {
   const locale = getLocale();
-  const { importState, linesToReview } = useMonthReview(month);
+  const { importState, linesToReview, today } = useMonthReview(month);
   const number = numbers[locale];
 
   const counts = {
@@ -305,7 +305,7 @@ function ImportStatus({ month }: { month: string }) {
           <StatusPiece key={partial.accountId}>
             {m.reviewImportedUpTo({
               account: partial.account,
-              day: shortDay(partial.reached, locale),
+              day: shortDay(partial.reached, locale, today),
             })}
           </StatusPiece>
         ),
@@ -684,10 +684,10 @@ function movementNote(movement: Movement): string | undefined {
 }
 
 /** A flag as the page says it: its key, its icon and its sentence. */
-function flagRow(flag: MonthFlag, locale: Locale) {
+function flagRow(flag: MonthFlag, locale: Locale, today: string) {
   const exact = (value: Money) => formatMoney(value, { locale });
   const whole = (value: Money) => formatMoney(value, { locale, whole: true });
-  const day = (value: string) => shortDay(value, locale);
+  const day = (value: string) => shortDay(value, locale, today);
 
   switch (flag.kind) {
     case "drift": {
@@ -756,7 +756,7 @@ function flagRow(flag: MonthFlag, locale: Locale) {
 
 function Flags({ month }: { month: string }) {
   const locale = getLocale();
-  const { flags } = useMonthReview(month);
+  const { flags, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -764,7 +764,7 @@ function Flags({ month }: { month: string }) {
       summary={<Count value={flags.flags.length} locale={locale} />}
     >
       <FlagList
-        flags={flags.flags.map((flag) => flagRow(flag, locale))}
+        flags={flags.flags.map((flag) => flagRow(flag, locale, today))}
         label={m.reviewFlagsTitle()}
         emptyText={m.reviewFlagsEmpty()}
       />
@@ -820,7 +820,7 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
 
 function ToReview({ month }: { month: string }) {
   const locale = getLocale();
-  const { linesToReview } = useMonthReview(month);
+  const { linesToReview, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -834,7 +834,7 @@ function ToReview({ month }: { month: string }) {
           // Maybe a refund (#208) is no income of its category until answered.
           title:
             line.category === null || line.maybeRefund ? line.label : categoryPath(line.category),
-          tags: [line.account.name, shortDay(line.day, locale)],
+          tags: [line.account.name, shortDay(line.day, locale, today)],
           amount: line.amount,
           maybeRefund: line.maybeRefund,
         }))}

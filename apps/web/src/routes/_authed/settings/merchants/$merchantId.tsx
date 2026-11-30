@@ -22,7 +22,7 @@ import { MerchantForm } from "@/components/merchant-form";
 import { mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
 import type { MerchantRefusalCode } from "@/functions/merchants";
 import { merchantRefusalMessage } from "@/i18n/messages";
-import { shortDays } from "@/lib/account-day";
+import { otherYear, shortDays } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import { labelsCount } from "@/lib/merchant-words";
@@ -94,6 +94,7 @@ function MerchantPage() {
   const { merchantId } = Route.useParams();
   const merchant = useMerchantDetail(merchantId);
   const locale = usePageLanguage();
+  const { currentMonth } = Route.useRouteContext();
   const [dialog, setDialog] = useState<OpenDialog>();
   const [open, setOpen] = useState(false);
 
@@ -103,11 +104,12 @@ function MerchantPage() {
   };
 
   const opened = (dialog?.opened ?? 0) + 1;
-  const dayOf = shortDays(locale);
+  const dayOf = shortDays(locale, currentMonth);
 
   const rows = merchant.lines.map((line): AccountLineRow => ({
     id: line.id,
     day: dayOf(line.bookedOn),
+    year: otherYear(line.bookedOn, currentMonth),
     label: line.label,
     tag: line.account.name,
     amount: line.amount,

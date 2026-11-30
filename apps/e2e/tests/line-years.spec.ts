@@ -1,0 +1,173 @@
+import { LANGUAGE_COOKIE } from "@gousset/core";
+import { account, statementLine } from "@gousset/db/schema/ledger";
+import type { Locator, Page } from "@playwright/test";
+
+import type { TestUser } from "../src/auth";
+import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { openUserData } from "../src/user-data";
+
+// Issue #288, "How to verify": a line's date shows its year when it is not the current one, so that
+// lines of different years do not look alike on a list over several years. Isaure has one old
+// savings account, its lines over 2024 and 2026, seen on 2026-11-27. Every name and amount is
+// invented; no label holds a year, so that a year in a row is the date's.
+
+const TODAY = "2026-11-27";
+
+const ACCOUNT = "Old savings book";
+
+/** Newest first, as the lists order them. */
+const LINES = [
+  { bookedOn: "2026-11-08", amountMinor: 5000, label: "SAVINGS DEPOSIT AUTUMN" },
+  { bookedOn: "2026-01-23", amountMinor: 5000, label: "SAVINGS DEPOSIT WINTER" },
+  { bookedOn: "2024-12-31", amountMinor: 1234, label: "SAVINGS INTEREST YEAR END" },
+  { bookedOn: "2024-01-23", amountMinor: 5000, label: "SAVINGS DEPOSIT FIRST" },
+] as const;
+
+let data: ReturnType<typeof openUserData>;
+let isaure: TestUser;
+let accountId = "";
+
+test.beforeAll(async ({ app, user }) => {
+  data = openUserData(app.database);
+  isaure = await addUser(app.baseURL, user, personOfItsOwn("isaure"));
+
+  const owner = await data.ownerOf(isaure.email);
+
+  accountId = await data.asUser(owner, async (each) => {
+    const [created] = await each
+      .insert(account)
+      .values({
+        userId: owner,
+        name: ACCOUNT,
+        institution: "Riverside Bank",
+        kind: "savings",
+        currency: "EUR",
+      })
+      .returning({ id: account.id });
+
+    if (created === undefined) {
+      throw new Error("The account was not created.");
+    }
+
+    await each.insert(statementLine).values(
+      LINES.map((line) => ({
+        userId: owner,
+        accountId: created.id,
+        source: "manual" as const,
+        bookedOn: line.bookedOn,
+        amountMinor: line.amountMinor,
+        label: line.label,
+      })),
+    );
+
+    return created.id;
+  });
+});
+
+test.afterAll(async () => {
+  await data.close();
+});
+
+/** The page, signed in as Isaure, on the fixed day, in `language`. */
+async function signedIn(page: Page, baseURL: string, language: "en" | "fr"): Promise<void> {
+  await page.context().addCookies([
+    ...isaure.cookies,
+    { name: LANGUAGE_COOKIE, value: language, url: baseURL },
+  ]);
+  await fixDay(page, TODAY);
+}
+
+/** A year's separator as the server writes it, over the first line of 2024. */
+const SEPARATOR_MARKUP = /data-slot="year-separator"[^>]*>2024</g;
+
+const operationRow = (page: Page, label: string) =>
+  page.locator('[data-slot="operation-row"]').filter({ hasText: label });
+
+const accountLine = (page: Page, label: string) =>
+  page.locator('[data-slot="account-lines"] li').filter({ hasText: label });
+
+/** The date of a row: on one line, never cut, whatever the width. */
+async function expectDay(day: Locator, text: string): Promise<void> {
+  await expect(day).toHaveText(text);
+
+  const fits = await day.evaluate((element) => {
+    const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+
+    return (
+      element.scrollWidth <= element.clientWidth &&
+      element.getBoundingClientRect().height <= lineHeight
+    );
+  });
+
+  expect(fits, `"${text}" holds in its column, on one line`).toBe(true);
+}
+
+test("lines of 2026 and 2024 in one list on 2026-11-27: the 2024 ones show 2024, the 2026 ones do not", async ({
+  page,
+  app,
+}) => {
+  await signedIn(page, app.baseURL, "en");
+  await visit(page, "/operations");
+
+  const day = (label: string) => operationRow(page, label).locator('[data-slot="operation-day"]');
+
+  await expectDay(day("SAVINGS DEPOSIT AUTUMN"), "Nov 8");
+  await expectDay(day("SAVINGS DEPOSIT WINTER"), "Jan 23");
+  await expectDay(day("SAVINGS INTEREST YEAR END"), "Dec 31, 2024");
+  await expectDay(day("SAVINGS DEPOSIT FIRST"), "Jan 23, 2024");
+  await expect(operationRow(page, "SAVINGS DEPOSIT WINTER")).not.toContainText("2026");
+  await expect(operationRow(page, "SAVINGS DEPOSIT FIRST")).toContainText("2024");
+
+  // An account's lines, the same.
+  await visit(page, `/accounts/${accountId}`);
+
+  const lineDay = (label: string) =>
+    accountLine(page, label).locator('[data-slot="account-line-day"]');
+
+  await expectDay(lineDay("SAVINGS DEPOSIT AUTUMN"), "Nov 8");
+  await expectDay(lineDay("SAVINGS DEPOSIT WINTER"), "Jan 23");
+  await expectDay(lineDay("SAVINGS DEPOSIT FIRST"), "Jan 23, 2024");
+  await expect(accountLine(page, "SAVINGS DEPOSIT WINTER")).not.toContainText("2026");
+});
+
+test("where a list crosses into another year, a separator drawn by the server says which", async ({
+  page,
+  app,
+}) => {
+  await signedIn(page, app.baseURL, "en");
+
+  // In the server's markup, before any script: over the first line of 2024, and none for 2026.
+  const markup = await (await page.request.get("/operations")).text();
+
+  expect(markup.match(SEPARATOR_MARKUP)?.length).toBe(1);
+
+  await visit(page, "/operations");
+
+  const separators = page.locator('[data-slot="year-separator"]');
+
+  await expect(separators).toHaveText(["2024"]);
+  await expect(
+    operationRow(page, "SAVINGS INTEREST YEAR END").locator('[data-slot="year-separator"]'),
+  ).toHaveText("2024");
+  await expect(page.locator('[data-slot="operation-row"]')).toHaveCount(LINES.length);
+
+  await visit(page, `/accounts/${accountId}`);
+  await expect(separators).toHaveText(["2024"]);
+  await expect(
+    accountLine(page, "SAVINGS INTEREST YEAR END").locator('[data-slot="year-separator"]'),
+  ).toHaveText("2024");
+});
+
+test("in French, a line of another year shows its year, one of this year does not", async ({
+  page,
+  app,
+}) => {
+  await signedIn(page, app.baseURL, "fr");
+  await visit(page, "/operations");
+
+  const day = (label: string) => operationRow(page, label).locator('[data-slot="operation-day"]');
+
+  await expectDay(day("SAVINGS DEPOSIT WINTER"), "23 janv.");
+  await expectDay(day("SAVINGS DEPOSIT FIRST"), "23 janv. 2024");
+  await expectDay(day("SAVINGS INTEREST YEAR END"), "31 déc. 2024");
+});

@@ -25,11 +25,17 @@ import { Loader } from "./loader";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
+import { YearSeparator } from "./year-separator";
 
 export type OperationRow = {
   id: string;
-  /** Already worded ("21 Oct."). */
+  /** Already worded ("Oct 21", or "Oct 21, 2024" in another year than the current one). */
   day: string;
+  /**
+   * Its year when it is not the current one ("2024", #288): where the rows cross into another
+   * year, a `YearSeparator` says it over the first of them.
+   */
+  year?: string;
   /** The statement line's raw label, as imported. */
   label: string;
   /** The account's name, already worded. */
@@ -91,6 +97,16 @@ export type OperationsListProps = {
 /** Every row's height, in pixels: `h-12`. The virtualiser places rows by it. */
 const ROW_HEIGHT = 48;
 
+/** The height a `YearSeparator` adds over the first row of a year, in pixels: `h-8`. */
+const YEAR_HEIGHT = 32;
+
+/** The year a row starts, when it is the first of a year other than the current one. */
+function yearStartedBy(rows: ReadonlyArray<OperationRow>, index: number): string | undefined {
+  const year = rows[index]?.year;
+
+  return year === rows[index - 1]?.year ? undefined : year;
+}
+
 /** How many subject chips a row draws before "+N": its column is 160 px wide. */
 const ROW_SUBJECTS = 2;
 
@@ -141,10 +157,17 @@ function rowWindow(first: Followed) {
   // Not the virtualiser's `onEnd`, which asks once per row count for good: the list's rows are
   // replaced, not only lengthened, and a new search with as many rows must ask again
   // (`asksNextPage`). The list stays mounted across searches so that its rows slide.
+  // A row that starts a year is taller by its separator; its key says so, so that a row that gains
+  // or loses one (another page, another search) is sized again.
   const virtual = createVirtualizer({
     count: () => props.rows.length,
-    estimate: () => ROW_HEIGHT,
-    key: (index) => props.rows[index]?.id ?? String(index),
+    estimate: (index) =>
+      yearStartedBy(props.rows, index) === undefined ? ROW_HEIGHT : ROW_HEIGHT + YEAR_HEIGHT,
+    key: (index) => {
+      const id = props.rows[index]?.id ?? String(index);
+
+      return yearStartedBy(props.rows, index) === undefined ? id : `${id}:year`;
+    },
     keep: kept,
   });
 
@@ -187,7 +210,8 @@ function rowWindow(first: Followed) {
 }
 
 const COLUMN = {
-  day: "w-16 shrink-0",
+  // Wide enough for a day of another year, "Sep 30, 2024" or "30 sept. 2024" (#288).
+  day: "w-24 shrink-0",
   line: "flex min-w-0 flex-1 items-center gap-2",
   // Shown while the list has room for them: a narrow list (a phone, a small window) gives them up,
   // the subjects first, then the category, never the amounts.
@@ -227,6 +251,12 @@ const COLUMN = {
  * (container queries): a narrower list gives them up, never the amounts. A row's subjects are
  * chips, two at most and "+N" for the others. An open line's detail is a sheet over the list
  * (#182), which keeps its width.
+ *
+ * Years (#288): a line of another year than the current one says its year in its day ("Jan 23,
+ * 2024"), the day column 96 px wide to hold it. Where the rows cross into another year, a
+ * `YearSeparator` over the first of them says which (that row 80 px tall): drawn by the server,
+ * never focused, out of the rows' count (`aria-setsize`), and with no motion of its own: it comes
+ * and goes with its row.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -347,6 +377,7 @@ export function OperationsList({
                       <PlacedRow
                         key={row.id}
                         id={row.id}
+                        year={yearStartedBy(rows, item.index)}
                         start={item.start}
                         leaving={leaving}
                         fadesIn={change.before !== null && !change.before.has(row.id)}
@@ -364,8 +395,12 @@ export function OperationsList({
                       aria-setsize={total}
                       aria-posinset={index + 1}
                       data-slot="operation-row"
-                      className="h-12 border-b bg-card"
+                      className={cn(
+                        "flex flex-col border-b bg-card",
+                        yearStartedBy(rows, index) === undefined ? "h-12" : "h-20",
+                      )}
                     >
+                      <RowYear year={yearStartedBy(rows, index)} />
                       {rowButton(row)}
                     </li>
                   ))}
@@ -400,6 +435,7 @@ export function OperationsList({
  */
 function PlacedRow({
   id,
+  year,
   start,
   leaving,
   fadesIn,
@@ -408,6 +444,8 @@ function PlacedRow({
   children,
 }: {
   id: string;
+  /** The year the row starts, drawn over it: the row is taller by its separator. */
+  year: string | undefined;
   start: number;
   leaving: Leaving;
   /** Came with a change of the rows, not by scrolling. */
@@ -438,11 +476,20 @@ function PlacedRow({
       aria-posinset={position}
       data-slot="operation-row"
       // Hidden overflow: a row folding away takes its content with it.
-      className="absolute inset-x-0 h-12 overflow-hidden border-b bg-card"
+      className={cn(
+        "absolute inset-x-0 flex flex-col overflow-hidden border-b bg-card",
+        year === undefined ? "h-12" : "h-20",
+      )}
     >
+      <RowYear year={year} />
       {children}
     </m.li>
   );
+}
+
+/** The year a row starts, over it; nothing for a row of the same year as the one above. */
+function RowYear({ year }: { year: string | undefined }) {
+  return year === undefined ? null : <YearSeparator year={year} inset />;
 }
 
 /** The columns' names over the rows; the rows say their own text, so it is only drawn. */
@@ -500,7 +547,7 @@ function RowButton({
       aria-current={open ? "true" : undefined}
       data-open={open ? "" : undefined}
       className={cn(
-        "relative flex h-full w-full cursor-pointer items-center gap-3 px-3 text-left text-sm outline-none",
+        "relative flex min-h-0 w-full flex-1 cursor-pointer items-center gap-3 px-3 text-left text-sm outline-none",
         "transition-colors duration-150 ease-out hover:bg-muted data-open:bg-muted",
         "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
       )}
@@ -508,7 +555,12 @@ function RowButton({
       onFocus={() => onFocusChange(true)}
       onBlur={() => onFocusChange(false)}
     >
-      <span className={cn(COLUMN.day, "text-muted-foreground tabular-nums")}>{row.day}</span>
+      <span
+        data-slot="operation-day"
+        className={cn(COLUMN.day, "text-muted-foreground tabular-nums")}
+      >
+        {row.day}
+      </span>
       <span className={COLUMN.line}>
         {withAvatars ? (
           <span className="flex size-6 shrink-0" data-slot="operation-avatar">
