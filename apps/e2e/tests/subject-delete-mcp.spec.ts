@@ -44,6 +44,9 @@ test.afterAll(async () => {
   await data.close();
 });
 
+/** The issue's example: a dated subject tried, then given up, with nothing attached. */
+const SPRING_TRIP = { name: "Spring trip 2024", startsOn: "2024-04-01", endsOn: "2024-04-15" };
+
 /** A name no other test gives. */
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 6)}`;
 
@@ -118,14 +121,7 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
       throw new Error("The account was not made.");
     }
 
-    const groceries = await expenseCategory(transaction, "Groceries");
-    const other = await expenseCategory(transaction, "Other");
-    const made: Array<string> = [];
-
-    for (const [categoryId, minor, label] of [
-      [groceries, 4200, "CAMPSITE STORE"],
-      [other, 6800, "FERRY CROSSING"],
-    ] as const) {
+    const expense = async (categoryId: string, minor: number, label: string) => {
       const [line] = await transaction
         .insert(statementLine)
         .values({
@@ -138,7 +134,7 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
         })
         .returning({ id: statementLine.id });
 
-      const [expense] = await transaction
+      const [made] = await transaction
         .insert(entry)
         .values({
           userId: owner,
@@ -149,26 +145,34 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
         })
         .returning({ id: entry.id });
 
-      if (line === undefined || expense === undefined) {
+      if (line === undefined || made === undefined) {
         throw new Error("The expense was not made.");
       }
 
       await transaction.insert(entryPart).values({
         userId: owner,
-        entryId: expense.id,
+        entryId: made.id,
         lineId: line.id,
         role: "payment",
         amountMinor: minor,
       });
 
-      await transaction
-        .insert(entrySubject)
-        .values({ userId: owner, entryId: expense.id, subjectId });
+      await transaction.insert(entrySubject).values({
+        userId: owner,
+        entryId: made.id,
+        subjectId,
+      });
 
-      made.push(expense.id);
-    }
+      return made.id;
+    };
 
-    return made;
+    const groceries = await expenseCategory(transaction, "Groceries");
+    const other = await expenseCategory(transaction, "Other");
+
+    return [
+      await expense(groceries, 4200, "CAMPSITE STORE"),
+      await expense(other, 6800, "FERRY CROSSING"),
+    ];
   });
 }
 
@@ -198,21 +202,17 @@ test('an MCP client deletes "Spring trip 2024", with no expense, and its name ca
   mcpClientId,
 }) => {
   const made = await Effect.runPromise(
-    createSubject(owner, {
-      name: "Spring trip 2024",
-      startsOn: "2024-04-01",
-      endsOn: "2024-04-15",
-    }).pipe(Effect.provide(data.layer)),
+    createSubject(owner, SPRING_TRIP).pipe(Effect.provide(data.layer)),
   );
 
   const client = await thaddeusClient(page, baseURL, mcpClientId, allowReadAndWrite);
 
-  // A write that deletes: the tool says so to the client before any call.
+  // The client reads delete among the actions, and what it does, before any call.
   const { tools } = await client.listTools();
-  const subjects = tools.find((tool) => tool.name === "subjects");
+  const schema = JSON.stringify(tools.find((tool) => tool.name === "subjects")?.inputSchema);
 
-  expect(subjects?.annotations?.destructiveHint).toBe(true);
-  expect(JSON.stringify(subjects?.inputSchema)).toContain("delete");
+  expect(schema).toContain('"delete"');
+  expect(schema).toContain("delete (a write): deletes a subject for good");
 
   // Asked first, show says it may go, with the call that deletes it.
   const shown = await callSubjects(client, { action: "show", subject: "Spring trip 2024" });
@@ -308,9 +308,7 @@ test("show and the deletion name the rule deleted with the subject and the rule 
         conditions: {
           kind: "group",
           combinator: "and",
-          children: [
-            { kind: "rule", field: "label", operator: "contains", value: "MOORING FEE" },
-          ],
+          children: [{ kind: "rule", field: "label", operator: "contains", value: "MOORING FEE" }],
         },
       })
       .returning({ id: rule.id });

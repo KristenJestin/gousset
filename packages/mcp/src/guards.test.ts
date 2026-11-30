@@ -94,6 +94,19 @@ describe("the budget", () => {
       expect(tool.annotations?.destructiveHint, tool.name).toBe(!tool.annotations?.readOnlyHint);
     }
   });
+
+  // Temporary (#301): the figures of the listing, read in CI's log, removed before the merge.
+  test("measures the listing for #301", async () => {
+    const tools = await listing();
+    const subjects = tools.find((tool) => tool.name === "subjects");
+
+    expect({
+      listing: JSON.stringify(tools).length,
+      subjects: JSON.stringify(subjects).length,
+      description: subjects?.description?.length,
+      input: JSON.stringify(subjects?.inputSchema).length,
+    }).toStrictEqual({});
+  });
 });
 
 describe("the instructions", () => {

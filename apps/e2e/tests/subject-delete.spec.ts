@@ -44,6 +44,9 @@ test.afterAll(async () => {
   await data.close();
 });
 
+/** The issue's example: a dated subject tried, then given up, with nothing attached. */
+const SPRING_TRIP = { name: "Spring trip 2024", startsOn: "2024-04-01", endsOn: "2024-04-15" };
+
 /** A name no other test gives. */
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 6)}`;
 
@@ -93,14 +96,7 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
       throw new Error("The account was not made.");
     }
 
-    const groceries = await expenseCategory(transaction, "Groceries");
-    const other = await expenseCategory(transaction, "Other");
-    const made: Array<string> = [];
-
-    for (const [categoryId, minor, label] of [
-      [groceries, 4200, "CAMPSITE STORE"],
-      [other, 6800, "FERRY CROSSING"],
-    ] as const) {
+    const expense = async (categoryId: string, minor: number, label: string) => {
       const [line] = await transaction
         .insert(statementLine)
         .values({
@@ -113,7 +109,7 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
         })
         .returning({ id: statementLine.id });
 
-      const [expense] = await transaction
+      const [made] = await transaction
         .insert(entry)
         .values({
           userId: owner,
@@ -124,26 +120,34 @@ function twoExpensesOn(subjectId: string): Promise<ReadonlyArray<string>> {
         })
         .returning({ id: entry.id });
 
-      if (line === undefined || expense === undefined) {
+      if (line === undefined || made === undefined) {
         throw new Error("The expense was not made.");
       }
 
       await transaction.insert(entryPart).values({
         userId: owner,
-        entryId: expense.id,
+        entryId: made.id,
         lineId: line.id,
         role: "payment",
         amountMinor: minor,
       });
 
-      await transaction
-        .insert(entrySubject)
-        .values({ userId: owner, entryId: expense.id, subjectId });
+      await transaction.insert(entrySubject).values({
+        userId: owner,
+        entryId: made.id,
+        subjectId,
+      });
 
-      made.push(expense.id);
-    }
+      return made.id;
+    };
 
-    return made;
+    const groceries = await expenseCategory(transaction, "Groceries");
+    const other = await expenseCategory(transaction, "Other");
+
+    return [
+      await expense(groceries, 4200, "CAMPSITE STORE"),
+      await expense(other, 6800, "FERRY CROSSING"),
+    ];
   });
 }
 
@@ -171,30 +175,45 @@ const tree = (page: Page) => page.getByRole("navigation", { name: "Your subjects
 
 const deleteButton = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
 
+/** Gone from its page: the subjects screen opens on another subject, or says there is none. */
+const leftPageOf = (page: Page, subjectId: string) =>
+  expect(page).not.toHaveURL(new RegExp(`/subjects/${subjectId}`));
+
 test('"Spring trip 2024", with no expense, is deleted in one click and its name can be used again', async ({
   page,
 }) => {
   const made = await Effect.runPromise(
-    createSubject(owner, {
-      name: "Spring trip 2024",
-      startsOn: "2024-04-01",
-      endsOn: "2024-04-15",
-    }).pipe(Effect.provide(data.layer)),
+    createSubject(owner, SPRING_TRIP).pipe(Effect.provide(data.layer)),
   );
 
   await asRosalind(page, `/subjects/${made.id}`);
   await deleteButton(page).click();
 
-  // Nothing goes with it: no question, the subjects page, where it is listed nowhere.
-  await expect(page).toHaveURL(/\/subjects$/);
+  // Nothing goes with it: no question, the subjects screen, where it is listed nowhere.
+  await leftPageOf(page, made.id);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(tree(page).getByText("Spring trip 2024", { exact: true })).toHaveCount(0);
   expect(await stillThere(made.id)).toBe(false);
 
-  // Its name is free: a new subject takes it.
-  const again = await subjectOf("Spring trip 2024");
+  // Its name is free: the sheet makes a new subject of it.
+  await page.getByRole("button", { name: "New", exact: true }).first().click();
 
-  expect(await stillThere(again)).toBe(true);
+  const sheet = page.getByRole("dialog", { name: "New subject" });
+
+  await sheetAtRest(sheet);
+  await sheet.getByRole("textbox", { name: "Name" }).fill("Spring trip 2024");
+  await sheet.getByRole("button", { name: "Create the subject" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(tree(page).getByText("Spring trip 2024", { exact: true })).toBeVisible();
+
+  const named = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ id: subject.id })
+      .from(subject)
+      .where(eq(subject.name, "Spring trip 2024")),
+  );
+
+  expect(named).toHaveLength(1);
 });
 
 test("a subject with two expenses is deleted after the confirmation names them, and both expenses keep their category", async ({
@@ -220,7 +239,7 @@ test("a subject with two expenses is deleted after the confirmation names them, 
   await question.getByRole("button", { name: "Delete the subject" }).click();
   await expect(question).toBeHidden();
 
-  await expect(page).toHaveURL(/\/subjects$/);
+  await leftPageOf(page, subjectId);
   await expect(tree(page).getByText(name, { exact: true })).toHaveCount(0);
   expect(await stillThere(subjectId)).toBe(false);
 
@@ -282,9 +301,7 @@ test("the confirmation names the rule deleted with the subject and the rule that
         conditions: {
           kind: "group",
           combinator: "and",
-          children: [
-            { kind: "rule", field: "label", operator: "contains", value: "MOORING FEE" },
-          ],
+          children: [{ kind: "rule", field: "label", operator: "contains", value: "MOORING FEE" }],
         },
       })
       .returning({ id: rule.id });
@@ -310,7 +327,7 @@ test("the confirmation names the rule deleted with the subject and the rule that
   await expect(question).toContainText("Archive it instead to keep its expenses and rules.");
   await sheetAtRest(question);
   await question.getByRole("button", { name: "Delete the subject" }).click();
-  await expect(page).toHaveURL(/\/subjects$/);
+  await leftPageOf(page, subjectId);
 
   const left = await data.asUser(owner, (transaction) =>
     transaction
