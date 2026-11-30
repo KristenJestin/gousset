@@ -630,7 +630,6 @@
   "merchantsLabelsOther": "{count} libellés",
   "merchantsShowMore": "Afficher plus de commerçants",
   "merchantsMoreFailed": "La suite des commerçants n'a pas pu être chargée. Réessayez.",
-  "merchantsAll": "Tous les commerçants",
   "merchantNotFoundTitle": "Ce commerçant n'existe pas",
   "merchantNotFoundDescription": "Il a peut-être été fusionné avec un autre, ou l'adresse est erronée.",
   "merchantLabelsTitle": "Libellés",

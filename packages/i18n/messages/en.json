@@ -630,7 +630,6 @@
   "merchantsLabelsOther": "{count} labels",
   "merchantsShowMore": "Show more merchants",
   "merchantsMoreFailed": "More merchants could not be loaded. Try again.",
-  "merchantsAll": "All merchants",
   "merchantNotFoundTitle": "This merchant does not exist",
   "merchantNotFoundDescription": "It may have been merged into another one, or the address is wrong.",
   "merchantLabelsTitle": "Labels",

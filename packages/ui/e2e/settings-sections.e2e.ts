@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * The general and account sections of the settings (issue #105), as the app composes them, and the
- * dialog that changes the password: reference screenshots on a desktop and on a phone, light and
+ * The general and account sections of the settings (issue #105), as the app composes them, the
+ * dialog that changes the password, and a merchant's page (#297): reference screenshots on a desktop and on a phone, light and
  * dark. Firefox draws the same components in its own checks. Reduced motion: caught in their final
  * state.
  *
@@ -55,6 +55,87 @@ for (const scheme of ["light", "dark"] as const) {
       );
 
       await expect(page).toHaveScreenshot(`settings-account-dialog-${scheme}.png`);
+    });
+
+    test(`a merchant's page: its actions alone in its header, the section its way back, ${scheme}`, async ({
+      page,
+    }) => {
+      await page.goto(story("merchant-section"));
+
+      const merchants = page
+        .getByRole("navigation", { name: "Settings" })
+        .getByRole("link", { name: "Merchants" });
+
+      const header = page
+        .locator("section")
+        .filter({ has: page.getByRole("heading", { level: 2, name: "Example Shop" }) });
+
+      await expect(merchants).toHaveAttribute("aria-current", "page");
+      await expect(merchants).toBeInViewport({ ratio: 1 });
+      await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…"]);
+      await expect(header.getByRole("link")).toHaveCount(0);
+      await expect(
+        page.getByRole("list", { name: "Labels" }).getByRole("listitem"),
+      ).toHaveCount(17);
+
+      // Nothing wider than the screen: on a phone the actions wrap, the sections scroll in their row.
+      const fits = await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      );
+
+      expect(fits).toBe(true);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+
+      await expect(page).toHaveScreenshot(`settings-merchant-${scheme}.png`, { fullPage: true });
+    });
+
+    test(`at the narrowest phone, the sections' row shows the current one whole, at once, ${scheme}`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== "chromium", "One width, set here");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto(story("merchant-section-on-phone"));
+
+      const row = page.getByRole("navigation", { name: "Settings" });
+      const link = (name: string) => row.getByRole("link", { name, exact: true });
+
+      // An administrator's seven sections do not fit: the row is scrolled to Merchants, instantly,
+      // and the page itself did not move.
+      await expect(link("Merchants")).toBeInViewport({ ratio: 1 });
+      await expect(row).toHaveCSS("scroll-behavior", "auto");
+      expect(await row.evaluate((nav) => nav.scrollLeft)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+
+      await expect(page).toHaveScreenshot(`settings-merchant-narrow-phone-${scheme}.png`, {
+        fullPage: true,
+      });
+
+      // Another section become current is shown whole too.
+      await row.evaluate((nav) => {
+        nav.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
+        nav.querySelector('a[href="#data"]')?.setAttribute("aria-current", "page");
+      });
+      await expect(link("Data")).toBeInViewport({ ratio: 1 });
+
+      // One already shown whole: the row stays where it is.
+      const moved = await row.evaluate(async (nav) => {
+        const before = nav.scrollLeft;
+
+        nav.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
+        nav.querySelector('a[href="#rules"]')?.setAttribute("aria-current", "page");
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+
+        return nav.scrollLeft - before;
+      });
+
+      expect(moved).toBe(0);
     });
   });
 }
