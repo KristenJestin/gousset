@@ -19,7 +19,7 @@ import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { AccountForm, accountFormInput } from "@/components/account-form";
 import type { AccountFormResult, AccountFormValues } from "@/components/account-form";
@@ -685,7 +685,8 @@ function NoteBalanceDialog({
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [noteDay, setNoteDay] = useState(day);
-  const [balanceMinor, setBalanceMinor] = useState(notedMinorOn(noted, day));
+  // Read when the form is sent, never shown: the field shows what is typed.
+  const balanceMinor = useRef(notedMinorOn(noted, day));
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const already = notedMinorOn(noted, noteDay);
@@ -693,7 +694,7 @@ function NoteBalanceDialog({
   function chooseDay(chosen: string) {
     setNoteDay(chosen);
     // The field starts again from the day's noted balance, or empty (its `key` below).
-    setBalanceMinor(notedMinorOn(noted, chosen));
+    balanceMinor.current = notedMinorOn(noted, chosen);
   }
 
   async function remove() {
@@ -715,12 +716,14 @@ function NoteBalanceDialog({
   }
 
   async function submit() {
-    if (balanceMinor === null) {
+    const typed = balanceMinor.current;
+
+    if (typed === null) {
       return;
     }
 
     const result = await whileBusy(setBusy, () =>
-      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor } }),
+      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor: typed } }),
     );
 
     if (!result.ok) {
@@ -795,7 +798,9 @@ function NoteBalanceDialog({
                 amount: formatMoney({ minor: already, currency }, { locale }),
               })
         }
-        onValueChange={setBalanceMinor}
+        onValueChange={(minor) => {
+          balanceMinor.current = minor;
+        }}
         required
       />
       <FormMessage message={error} />
