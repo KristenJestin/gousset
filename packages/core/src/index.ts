@@ -204,6 +204,7 @@ export {
   editAccount,
   listAccounts,
   noteBalance,
+  notedBefore,
   reopenAccount,
   setCreditExpiry,
   showAccount,

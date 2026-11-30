@@ -603,6 +603,44 @@ describe("accounts note_balance", () => {
     expect(text).not.toContain(giftCard.id);
   });
 
+  test("says an investment account's movement is a change in value, not income (#270)", async () => {
+    const brokerage = account("Brokerage", {
+      kind: "investment",
+      mode: "balance",
+      institution: "Northbank",
+    });
+
+    const value: MemoryLineDetail = {
+      ...movementOf(6420),
+      accountId: brokerage.id,
+      category: {
+        id: memoryId(),
+        name: "Investment income",
+        parentName: null,
+        kind: "income",
+        icon: null,
+        color: null,
+      },
+    };
+
+    const { text, isError } = await noting(
+      { action: "note_balance", name: "Brokerage", day: "2026-10-31", balance: "1064.20" },
+      {
+        accounts: [current, brokerage],
+        balances: [
+          { accountId: brokerage.id, day: "2026-09-30", minor: 100_000, source: "noted" },
+        ],
+        lines: [value],
+      },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Its movement, the line Gousset made of it: +64.20 EUR, a change in value of Brokerage (Northbank) since 2026-09-30, not income: the month gives it apart, never received nor spent.",
+    );
+    expect(text).not.toContain("an income in");
+  });
+
   test("says when the balance makes no movement", async () => {
     // A movement of zero is a line of no amount, in no category.
     const { text, isError } = await noting(NOTE, { ...NOTED, lines: [movementOf(0)] });

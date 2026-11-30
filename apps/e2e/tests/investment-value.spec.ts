@@ -138,6 +138,9 @@ test("through MCP, a noted investment balance is a change in value, not received
   });
 
   expect(noted.isError, noted.text).toBe(false);
+  expect(noted.text).toContain(
+    `Its movement, the line Gousset made of it: +64.20 EUR, a change in value of ${ACCOUNT} (Riverside Bank) since 2026-03-02, not income`,
+  );
 
   const summary = await callTool(client, "month", { action: "summary", month: "2026-11" });
 
