@@ -29,13 +29,7 @@
   "deltas": [
     {
       "op": "drop",
-      "row": {
-        "schema": "public",
-        "table": "entry_part",
-        "name": "entry_part_amount_positive",
-        "value": "\"amount_minor\" > 0",
-        "entityType": "checks"
-      }
+      "key": "checks\u0000[\"public\",\"entry_part\",\"entry_part_amount_positive\"]"
     },
     {
       "op": "create",
