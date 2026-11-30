@@ -40,9 +40,11 @@ async function expectNoRows(page: Page) {
   }
 }
 
-test.describe("OperationsList over several years", () => {
-  const rows = (page: Page) => page.getByRole("list", { name: "Operations" }).getByRole("listitem");
+const rows = (page: Page) => page.getByRole("list", { name: "Operations" }).getByRole("listitem");
 
+const lines = (page: Page) => page.locator('[data-slot="account-lines"] > li');
+
+test.describe("OperationsList over several years", () => {
   test("says where each other year starts, over its first line", async ({ page }) => {
     await page.goto(story("operations-operationslist--over-several-years"));
 
@@ -85,20 +87,23 @@ type FoldFrame = { bands: number; overlap: number; folding: boolean };
 /** Samples every frame for 600 ms from the press on "Accept the first line of 2025". */
 async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
   const frames = page.evaluate(
-    ({ year, duration }) =>
-      new Promise<Array<FoldFrame>>((resolve) => {
-        // Runs in the page: everything it needs is in its arguments.
-        const drawn = (band: Element) =>
-          band.textContent === year &&
-          getComputedStyle(band).visibility === "visible" &&
-          band.getBoundingClientRect().height > 0;
+    ({ year, duration }) => {
+      // Runs in the page: everything it needs is in its arguments.
+      const drawn = (band: Element) =>
+        band.textContent === year &&
+        getComputedStyle(band).visibility === "visible" &&
+        band.getBoundingClientRect().height > 0;
 
+      return new Promise<Array<FoldFrame>>((resolve) => {
         const read = () => {
           const bands = [...document.querySelectorAll('[data-slot="year-separator"]')];
 
           const boxes = [...document.querySelectorAll('[data-slot="operation-row"]')]
-            .map((row) => row.getBoundingClientRect())
-            .filter((box) => box.height > 0)
+            .flatMap((row) => {
+              const box = row.getBoundingClientRect();
+
+              return box.height > 0 ? [box] : [];
+            })
             .toSorted((a, b) => a.top - b.top);
 
           const overlap = Math.max(
@@ -131,7 +136,8 @@ async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
           },
           { once: true, capture: true },
         );
-      }),
+      });
+    },
     { year: "2025", duration: 600 },
   );
 
@@ -177,8 +183,6 @@ test.describe("OperationsList, reviewing over several years", () => {
 });
 
 test.describe("AccountLines over several years", () => {
-  const lines = (page: Page) => page.locator('[data-slot="account-lines"] > li');
-
   test("says where each other year starts, over its first line", async ({ page }) => {
     await page.goto(story("accounts-accountlines--over-several-years"));
 
