@@ -1,6 +1,7 @@
 import {
   STALE_AFTER_DAYS,
   accountNamed,
+  accountTotal,
   correctInvestmentOperation,
   deleteHandPrice,
   deleteInvestmentOperation,
@@ -232,26 +233,19 @@ const positionLine = (position: PositionRead) =>
  * currency; otherwise what keeps it from a total.
  */
 function totalText(account: InvestmentAccount): string {
-  const missing = account.positions.flatMap(({ security, value }) => {
-    if ("none" in value) {
-      return [`no price for ${security.name}`];
-    }
+  const total = accountTotal(account);
 
-    return value.value.currency === account.currency
-      ? []
-      : [`${security.name} valued in ${value.value.currency}`];
-  });
+  if ("missing" in total) {
+    const missing = total.missing.map((each) =>
+      each.reason === "noPrice"
+        ? `no price for ${each.position.security.name}`
+        : `${each.position.security.name} valued in ${each.currency}`,
+    );
 
-  if (missing.length > 0) {
     return `No total value: ${missing.join("; ")}.`;
   }
 
-  const minor = account.positions.reduce(
-    (sum, { value }) => sum + ("none" in value ? 0 : value.value.minor),
-    0,
-  );
-
-  return `Positions' value ${amount({ minor, currency: account.currency })}; with cash, ${amount({ minor: minor + account.cash.minor, currency: account.currency })}.`;
+  return `Positions' value ${amount(total.positions)}; with cash, ${amount(total.withCash)}.`;
 }
 
 /** What an operation was, in Gousset's words. */

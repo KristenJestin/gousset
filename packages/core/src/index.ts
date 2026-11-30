@@ -516,6 +516,10 @@ export type {
   ValueFacts,
 } from "./investments/value";
 
+export { accountTotal } from "./investments/total";
+
+export type { AccountTotal, TotalFacts, TotalMissing } from "./investments/total";
+
 export {
   HandPriceNotFound,
   HandPriceRefused,
