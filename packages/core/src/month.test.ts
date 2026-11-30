@@ -1416,3 +1416,123 @@ describe("a noted investment balance is a change in value (#270)", () => {
     expect(november.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
   });
 });
+
+/**
+ * A home loan kept by its balance (#285), opened on 2026-01-10 at -100,000.00. On 2026-02-10 the
+ * current account pays its instalment, 520.00 in Housing > Mortgage (230.00 of interest and
+ * insurance, 290.00 of capital), and the loan's balance is noted at -99,710.00: its movement,
+ * +290.00, went to the fallback income category.
+ */
+function homeLoan() {
+  const { rows, current } = household();
+  const housing = category(rows, "expense", "Housing");
+  const mortgage = category(rows, "expense", "Mortgage", { parentId: housing.id });
+  const otherIncome = category(rows, "income", "Other income");
+
+  const loan = account(rows, "Home loan", "loan", {
+    mode: "balance",
+    openingBalanceMinor: -10_000_000,
+    openedOn: "2026-01-10",
+  });
+
+  entry(rows, {
+    category: mortgage,
+    account: current,
+    day: "2026-02-10",
+    minor: 52_000,
+    label: "ECH PRET 0001234",
+  });
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: otherIncome,
+    account: loan,
+    day: "2026-02-10",
+    minor: 29_000,
+    label: "",
+  });
+
+  rows.valueLines.push({
+    lineId,
+    accountId: loan.id,
+    day: "2026-02-10",
+    amountMinor: 29_000,
+    since: null,
+  });
+
+  return { rows, loan, lineId };
+}
+
+describe("a noted loan balance is the debt changing (#285)", () => {
+  test("the invented loan gives a review of 2026-02 with Received 0.00 EUR, Spent 520.00 EUR, and the loan's debt down 290.00 EUR", async () => {
+    const { rows, loan, lineId } = homeLoan();
+    const review = await run(monthReview("ada", "2026-02", "EUR"), rows, "2026-11-30");
+
+    expect(review.summary).toMatchObject({
+      received: eur(0),
+      receivedFrom: [],
+      spent: eur(52_000),
+      setAside: eur(0),
+      left: eur(-52_000),
+      valueChanges: [],
+      debtChanges: [
+        {
+          accountId: loan.id,
+          account: "Home loan",
+          since: "2026-01-10",
+          notedOn: "2026-02-10",
+          amount: eur(29_000),
+        },
+      ],
+    });
+
+    expect(review.movements.movements).toEqual([
+      {
+        kind: "debt",
+        day: "2026-02-10",
+        from: "Home loan",
+        to: "Home loan",
+        note: null,
+        lineId,
+        amount: eur(29_000),
+        since: "2026-01-10",
+      },
+    ]);
+  });
+
+  test("a debt that rose is no expense, in the month nor in its averages", async () => {
+    const { rows, loan } = homeLoan();
+    const fees = category(rows, "expense", "Bank fees");
+
+    const { lineId } = entry(rows, {
+      category: fees,
+      account: loan,
+      day: "2026-03-10",
+      minor: 1500,
+      label: "",
+    });
+
+    rows.valueLines.push({
+      lineId,
+      accountId: loan.id,
+      day: "2026-03-10",
+      amountMinor: -1500,
+      since: "2026-02-10",
+    });
+
+    const march = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    const following = await run(
+      monthSpending("ada", "2026-04", "EUR", "category"),
+      rows,
+      "2026-11-30",
+    );
+
+    expect(march).toMatchObject({
+      spent: eur(0),
+      left: eur(0),
+      debtChanges: [{ amount: eur(-1500), since: "2026-02-10", notedOn: "2026-03-10" }],
+    });
+    expect(following.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
+  });
+});

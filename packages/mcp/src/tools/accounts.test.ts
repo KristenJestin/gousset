@@ -639,6 +639,36 @@ describe("accounts note_balance", () => {
     expect(text).not.toContain("an income in");
   });
 
+  test("says a loan's movement is the debt going down, not income (#285)", async () => {
+    const debt: MemoryLineDetail = {
+      ...movementOf(29_000),
+      accountId: loan.id,
+      category: {
+        id: memoryId(),
+        name: "Other income",
+        parentName: null,
+        kind: "income",
+        icon: null,
+        color: null,
+      },
+    };
+
+    const { text, isError } = await noting(
+      { action: "note_balance", name: "Mortgage", day: "2026-10-31", balance: "-149,500.00" },
+      {
+        accounts: [current, loan],
+        balances: [{ accountId: loan.id, day: "2026-09-30", minor: -14_979_000, source: "noted" }],
+        lines: [debt],
+      },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Its movement, the line Gousset made of it: +290.00 EUR, the debt of Mortgage (Riverside Bank) down 290.00 EUR since 2026-09-30, not income: the month gives it apart, never received nor spent.",
+    );
+    expect(text).not.toContain("an income in");
+  });
+
   test("says when the balance makes no movement", async () => {
     // A movement of zero is a line of no amount, in no category.
     const { text, isError } = await noting(NOTE, { ...NOTED, lines: [movementOf(0)] });
