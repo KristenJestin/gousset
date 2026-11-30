@@ -319,6 +319,43 @@ describe("PayPal's activity", () => {
     }
   });
 
+  // Issue #290: the French export's own name of its reference column, with its article, and the item
+  // a payment in dollars bought. The issue's invented file, with the transaction id it leaves out.
+  test("on the invented file: one line -9.31 EUR labelled Streamio, memo its item title; the deposit line names no one", () => {
+    const subscription = utf8.encode(
+      [
+        `"Date","Nom","Type","État","Devise","Net","Numéro de transaction","Titre de l'objet","Numéro de la transaction de référence","Impact sur le solde"`,
+        `"01/03/2026","Streamio","Paiement d'abonnement","Terminé","USD","-9,99","9X0001","Streamio Plus - Monthly","I-AB12CD","Débit"`,
+        `"01/03/2026","","Dépôt sur carte standard","Terminé","EUR","9,31","9X0002","","9X0001","Crédit"`,
+        `"01/03/2026","","Conversion de devise standard","Terminé","EUR","-9,31","9X0003","","9X0001","Débit"`,
+        `"01/03/2026","","Conversion de devise standard","Terminé","USD","9,99","9X0004","","9X0001","Crédit"`,
+      ].join("\n"),
+    );
+
+    expect(read(subscription)).toEqual([
+      {
+        ...line({
+          bookedOn: "2026-03-01",
+          amountMinor: 931,
+          label: "Dépôt sur carte standard",
+          memo: null,
+          bankId: "9X0002",
+        }),
+        namesNoOne: true,
+      },
+      {
+        ...line({
+          bookedOn: "2026-03-01",
+          amountMinor: -931,
+          label: "Streamio",
+          memo: "Streamio Plus - Monthly",
+          bankId: "9X0003",
+        }),
+        original: { amountMinor: -999, currency: "USD" },
+      },
+    ]);
+  });
+
   test("into an account in dollars, reads the dollar rows: the purchase and its conversion", () => {
     expect(
       read(paypalActivity.english.bytes, "USD").map(({ amountMinor, label }) => ({
