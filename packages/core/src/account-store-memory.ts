@@ -1,9 +1,16 @@
 import { Effect, Layer } from "effect";
 
 import { AccountStore } from "./account-store";
-import type { AccountFacts, AccountRecord, StatementBalanceAt, StoredLine } from "./account-store";
+import type {
+  AccountFacts,
+  AccountRecord,
+  DeletionFacts,
+  StatementBalanceAt,
+  StoredLine,
+} from "./account-store";
 import type { DayBalance } from "./balances";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
+import { byLineOrder } from "./line-order";
 
 // An in-memory `AccountStore`, for tests: the same reads and writes as the database's, on arrays,
 // one user's rows apart from another's. A restart forgets them.
@@ -65,9 +72,6 @@ export function memoryId(): string {
   return `00000000-0000-7000-8000-${String(made).padStart(12, "0")}`;
 }
 
-const byOrder = (a: StoredLine, b: StoredLine) =>
-  a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id);
-
 const sum = (lines: ReadonlyArray<HeldLine>) =>
   lines.reduce((total, line) => total + line.amountMinor, 0);
 
@@ -106,7 +110,7 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
     const counted = (owner: string, accountId: string) =>
       of(owner)
         .lines.filter((line) => line.accountId === accountId && line.state === "counted")
-        .sort(byOrder);
+        .sort(byLineOrder);
 
     const factsOf = (owner: string, account: AccountRecord, day: string): AccountFacts => {
       const own = of(owner);
@@ -159,6 +163,40 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
 
     const find = (owner: string, accountId: string) =>
       of(owner).accounts.find((account) => account.id === accountId);
+
+    // The memory store holds no subject nor rule: none names an account.
+    const deletionOf = (owner: string, account: AccountRecord): DeletionFacts => {
+      const own = of(owner);
+      const holds = (row: { readonly accountId: string }) => row.accountId === account.id;
+
+      const linesFrom = (source: HeldLine["source"]) =>
+        own.lines.filter((line) => holds(line) && line.source === source).length;
+
+      const cards: Array<string> = [];
+
+      for (const each of own.accounts) {
+        if (each.settlesIntoAccountId === account.id) {
+          cards.push(each.name);
+        }
+      }
+
+      return {
+        account,
+        contents: {
+          lines: {
+            import: linesFrom("import"),
+            manual: linesFrom("manual"),
+            balance: linesFrom("balance"),
+            counterpart: linesFrom("counterpart"),
+          },
+          balances: own.balances.filter(holds).length,
+          imports: own.imports.filter((each) => holds(each) && each.status === "done").length,
+          cards,
+          subjects: [],
+        },
+        rules: [],
+      };
+    };
 
     return {
       facts: (owner, day) =>
@@ -332,6 +370,39 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
           own.lines = own.lines.map((line) => (line.id === lineId ? { ...line, expiresOn } : line));
 
           return { lineId, accountId: account.id, expiresOn };
+        }),
+
+      deletion: (owner, accountId) =>
+        Effect.gen(function* () {
+          const account = find(owner, accountId);
+
+          if (account === undefined) {
+            return yield* new AccountNotFound({ accountId });
+          }
+
+          return deletionOf(owner, account);
+        }),
+
+      remove: (owner, accountId, decide) =>
+        Effect.gen(function* () {
+          const own = of(owner);
+          const account = find(owner, accountId);
+
+          if (account === undefined) {
+            return yield* new AccountNotFound({ accountId });
+          }
+
+          const facts = deletionOf(owner, account);
+
+          yield* Effect.fromResult(decide(facts));
+
+          // What refers to it goes with it, as the database's foreign keys say.
+          own.accounts = own.accounts.filter((each) => each.id !== accountId);
+          own.lines = own.lines.filter((line) => line.accountId !== accountId);
+          own.balances = own.balances.filter((balance) => balance.accountId !== accountId);
+          own.imports = own.imports.filter((each) => each.accountId !== accountId);
+
+          return facts;
         }),
     };
   });

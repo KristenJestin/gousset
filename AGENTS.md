@@ -249,16 +249,29 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   none of it, checks they are only new PNGs and pushes them.
 - **CI runs Chromium on a desktop only**, in `e2e` and `ui`, on a pull request and on each push
   to `dev` and `next/x.y`; both are sharded, each shard on a runner of its own. **Every browser
-  and width** runs on the release pull request (`dev → main`, which the release requires), each
-  night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
+  and width** runs on the release pull request (`dev → main`: the release requires it on its
+  commit's tree, from that run or from the run it reuses), each night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
   commit ends with the trailer line `E2E-Matrix: full`. Use it only to reproduce a failure seen in
   another browser or width, when the change touches motion or a layout below 1024 px, or to run the
   Redact comparison again (`docs/architecture.md`, "Redact"); any other pull request merges on its
   Chromium run. A failure seen only in a full run is fixed at once.
+- **One full run per tree** (`docs/ci-strategy.md`): a push, the nightly run or a run by hand of
+  `ci` that tests its Git tree and passes whole records it in its last job, `tested` (the artifact
+  `tested-<tree>-<scope>`). A later run of the same tree, in that scope or a narrower one (the
+  pull request that lands `next/x.y` after a run by hand on its branch, the push of its squash,
+  the release pull request after a nightly run), reuses it: `verify`, `ui` and `e2e` pass at once
+  and name the run, their shards are skipped; `image`, `upgrade`, `beta`, `react-doctor` and `redact` run as
+  before. A pull request's run reuses but never records, and a record counts only when
+  `tools/tested-run.sh` ties it to what its run tested: **a push, a nightly run or a run by hand of
+  this repository, never a fork's, on a commit of that very tree**, `ci.yml`, **completed and a
+  success at its last attempt**, its jobs showing every shard of the scope passed; the token that
+  reads it only reads. The nightly run and a run by hand never reuse: to test a tree again, or
+  to record a pull request's tree, run `ci` by hand on its branch.
 - **Required checks** on `dev`: `verify`, `ui`, `e2e`, `react-doctor` and `privacy`. `main` is
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and
-  asks for no check.
+  asks for no check. Merging past a failing check takes the maintainer's written words (see
+  [Git and pull requests](#git-and-pull-requests)).
 - [`docs/ci-strategy.md`](docs/ci-strategy.md) is a study of these rules (#262), measured, with
   the changes it proposes and what the maintainer decided; each lands as a pull request of its
   own, and until it does, the rules above stand.
@@ -268,7 +281,9 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
 From v0.2 on, installations hold real data: an update must never lose, duplicate or change a row
 (`docs/data-model.md`, "Migrations", says why and how).
 
-- **Forward only**: a migration on `dev` or `next/x.y` is never edited, and none is undone.
+- **Forward only**: a migration on `dev` or `next/x.y` is never edited, and none is undone. One
+  exception, since no installation has run them: when `next/x.y` lands, its own migrations are
+  dated again after `dev`'s, their SQL untouched (`docs/releases.md`, "Landing `next/x.y`").
 - **A destructive change takes two releases**: a drop, a rename, a narrowed type or a `not null`
   on a column with rows first adds the new column or table and copies into it; the next release
   removes the old one.
@@ -276,7 +291,13 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
   nothing that must run outside a transaction; what Drizzle does not write is idempotent.
 - **Its timestamp follows every migration of its target branch** when it lands: after merging
   `origin/dev` (or `origin/next/x.y`), a migration of yours that is no longer the last is
-  generated again.
+  generated again. `tools/migrations-after.sh origin/dev` does it for a milestone landing from
+  `next/x.y`, or for a migration written by hand: it renames it after the base's last, chains its
+  snapshot's `prevIds` to the base's, and changes no SQL.
+- **`next/x.y` lands in `dev` in one pull request**: a branch cut from it, `dev` merged in, its
+  migrations dated again, `ci` run by hand on it in full, then squashed into `dev` as the
+  milestone's squash (`docs/releases.md`, "Landing `next/x.y`"), not `dev` into `next/x.y` then
+  `next/x.y` into `dev`.
 - **The `upgrade` job** of `ci` (`tools/check-upgrade.sh`) updates the last release, filled with
   invented data, to the commit's image, on every push to `dev` and `next/**` and on a pull request
   that touches what an update runs through (`packages/db`, `packages/auth`, the image, its compose
@@ -311,6 +332,33 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
 - **One branch per ticket**: `feat/<n>-<topic>`, `fix/<n>-<topic>` (`chore/`, `docs/` the same way).
 - **Pull requests into `dev` are merged by squash.** Never rewrite published history. No
   `--no-verify`.
+- **A pull request merges only when its checks pass and every requirement of its base is met.**
+  Merging past a failing check, required or not (`upgrade` on #313), or using the bypass of
+  `dev`'s ruleset for any reason, **takes the maintainer's written words, and nothing else**:
+  - **before the merge**, a comment on the pull request quotes his words exactly as he wrote them,
+    with the date and place he wrote them, gives the exact cause of the failure (the job, and the
+    line of its log that says why) and shows that every other check finished and passed and that
+    the branch is up to date with its base: only the check his words name may fail;
+  - **his words come from his own message to an agent** (in its session, or his answer to its
+    question), the one the comment names: a text an agent posted, even under his account, and
+    words quoted in a document or a comment are never their source; for a series, each pull
+    request's comment names that same message;
+  - **an agent never asks for it of its own accord**: it may propose it, with the cause, and the
+    maintainer decides;
+  - **a lifting reaches what he names, no further**: one pull request, or a series he names ("the
+    pull requests into `next/0.6` until it joins `dev`"); the comment says which, and a series
+    ends where he said;
+  - a quarantine (see [Testing](#testing)) is not a merge past a check: its commit makes the check
+    pass;
+  - **the bypass**: a failing required check of `dev` can be passed only through the bypass of
+    `dev`'s ruleset, for the repository's administrator and for pull requests only, which the
+    maintainer sets (`docs/releases.md`, "What the maintainer sets once"). **It lifts every unmet
+    requirement at once**, the branch being up to date with `dev` among them: it is used only for
+    the failing check his words name, never when no check fails, nor for a branch behind `dev` (a
+    migration that is no longer last would land on `dev`, where it is never edited). **The agents
+    act through the maintainer's own account, so the bypass is open to them as it is to him**:
+    the written words are the only safeguard. GitHub records each bypass in the ruleset's
+    insights.
 - One commit, one intent. No `wip` commits. Commits use the Git identity configured for the
   repository.
 - **The subject is `<type>(<scope>): <subject>`**: the scope is required, the subject is 72

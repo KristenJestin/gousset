@@ -6,6 +6,7 @@ export {
   AccountNameAmbiguous,
   AccountNameUnknown,
   AccountNotClosed,
+  AccountNotEmpty,
   AccountNotFound,
   BalanceCategoryRefused,
   BalanceNotNoted,
@@ -130,10 +131,12 @@ export {
   SUBJECT_PROPOSALS_SHOWN,
   attachSubject,
   createSubject,
+  deleteSubject,
   editSubject,
   listSubjects,
   refuseProposals,
   showSubject,
+  subjectDeletion,
   subjectMerchantsPreview,
   subjectNamed,
 } from "./subjects/subjects";
@@ -141,6 +144,9 @@ export {
 export type {
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDeleted,
+  SubjectDeletion,
+  SubjectDeletionRule,
   SubjectDetail,
   SubjectEdit,
   SubjectExpense,
@@ -152,6 +158,7 @@ export type {
   SubjectMerchantsPreview,
   SubjectPeriod,
   SubjectRecord,
+  SubjectRuleFate,
   SubjectSaved,
 } from "./subjects/subjects";
 
@@ -174,6 +181,7 @@ export {
   SubjectNameAmbiguous,
   SubjectNameTaken,
   SubjectNameUnknown,
+  SubjectNotDeletable,
   SubjectNotFound,
   SubjectRefused,
 } from "./subjects/errors";
@@ -199,10 +207,13 @@ export { leftToUserOf, paybackStateOf, shareLeft } from "./subjects/payback-shar
 export type { PaidBackSubject, PaybackState } from "./subjects/payback-share";
 
 export {
+  accountDeletion,
   accountNamed,
   closeAccount,
   createAccount,
+  deleteAccount,
   editAccount,
+  holdingsOf,
   listAccounts,
   noteBalance,
   notedBefore,
@@ -215,6 +226,7 @@ export {
 export type {
   AccountCredit,
   AccountCredits,
+  AccountDeletion,
   AccountDetail,
   AccountGroupList,
   AccountLine,
@@ -228,7 +240,13 @@ export type {
 
 export { AccountStore } from "./account-store";
 
-export type { AccountRecord, BalanceCategory, LineExpiry, NotedBalance } from "./account-store";
+export type {
+  AccountRecord,
+  BalanceCategory,
+  LineExpiry,
+  NamingRule,
+  NotedBalance,
+} from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 

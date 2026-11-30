@@ -6,6 +6,7 @@ import {
   Conditions,
   MAX_CONDITIONS,
   MAX_LABEL_TEXT,
+  afterAccountGone,
   conditionRow,
   conditionsProblem,
   conditionsQuery,
@@ -373,5 +374,46 @@ describe("a merge of merchants", () => {
     );
     expect(mergedMerchant(conditions, CURRENT, FUELSTOP)).toEqual(conditions);
     expect(merchantsNamed(conditions)).toEqual([TYREHOUSE]);
+  });
+});
+
+describe("an account deleted (#287)", () => {
+  const salary: Condition = {
+    kind: "rule",
+    field: "label",
+    operator: "contains",
+    value: "SALAIRE",
+  };
+
+  const onSavings: Condition = { kind: "rule", field: "account", operator: "eq", value: SAVINGS };
+  const offSavings: Condition = { kind: "rule", field: "account", operator: "neq", value: SAVINGS };
+
+  test("turns off a rule kept to its lines, which would match none", () => {
+    expect(afterAccountGone(all(salary, onSavings), SAVINGS)).toEqual({
+      fate: "turned_off",
+      conditions: all(salary, onSavings),
+    });
+  });
+
+  test("drops the condition that leaves its lines out, and the rule matches the same lines", () => {
+    const after = afterAccountGone(all(salary, offSavings), SAVINGS);
+
+    expect(after).toEqual({ fate: "condition_dropped", conditions: all(salary) });
+
+    const matches = matcherOf(after?.conditions ?? all());
+
+    expect(matches(line({ label: "VIR SALAIRE OCTOBRE" }))).toBe(true);
+    expect(matches(line({ label: "CB GREENMARKET 0412" }))).toBe(false);
+  });
+
+  test("turns off a rule whose only condition left it out, which would take every line", () => {
+    expect(afterAccountGone(all(offSavings), SAVINGS)).toEqual({
+      fate: "turned_off",
+      conditions: all(offSavings),
+    });
+  });
+
+  test("leaves a rule that names another account alone", () => {
+    expect(afterAccountGone(all(salary, onSavings), CURRENT)).toBeNull();
   });
 });
