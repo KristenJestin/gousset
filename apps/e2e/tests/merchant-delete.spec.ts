@@ -185,7 +185,7 @@ test("motion: the confirmation dialog's (200 ms, cut under reduced motion)", asy
 /** A direct debit to an invented stream, as an ordinary bank labels it. */
 const STREAM_LABEL = "PRLV SEPA EXAMPLE STREAM";
 
-/** A month of an ordinary bank's statement, in CSV. */
+/** A month of an ordinary bank's statement, in CSV: a day after the 12th says which comes first. */
 function streamMonth(from: string, to: string, lines: Statement["lines"]) {
   return statementFile("csv", { ...exampleStatement, from, to, lines }, `everyday-${from}.csv`);
 }
@@ -258,7 +258,7 @@ test("a merchant deleted, a new line of its label from an ordinary bank makes no
     owner,
     everyday,
     streamMonth("2026-11-01", "2026-11-30", [
-      { bookedOn: "2026-11-05", amountMinor: -1299, label: STREAM_LABEL, reference: "ES1105" },
+      { bookedOn: "2026-11-25", amountMinor: -1299, label: STREAM_LABEL, reference: "ES1125" },
     ]),
   );
 
