@@ -34,7 +34,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
-import { aroundText, scheduleText } from "./accounts";
+import { aroundText, instalmentsText, scheduleText } from "./accounts";
 
 // The accounts tool through the official client, on an in-memory store of made-up accounts.
 
@@ -907,7 +907,10 @@ describe("a loan's schedule, in words", () => {
     expect(text).toContain("capital left 117,552.00 EUR\n- 2026-07-10:");
     expect(text).toContain("\n- 2026-08-10:");
     expect(text).not.toContain("- 2026-02-10:");
-    expect(text).toContain("The other 2 instalment(s) are on the account's page in Gousset.");
+    expect(text).toContain(
+      'The other 2 instalment(s): read every one, 24 at a time from the first, with accounts {"action":"show","name":"Home loan","institution":"Riverside Bank","instalments_from":"2026-01-10"}',
+    );
+    expect(text).not.toContain("page in Gousset");
   });
 
   test("says an instalment due that no line paid", () => {
@@ -919,6 +922,147 @@ describe("a loan's schedule, in words", () => {
 
     expect(text).toContain("capital left 119,184.00 EUR; no line found\n");
     expect(text).not.toContain("- 2026-06-10:");
+  });
+});
+
+/** Five years of monthly instalments, 2026-01-10 to 2030-12-10, none paid by a line found. */
+const LONG: LoanSchedule = {
+  ...SCHEDULE,
+  instalments: Array.from({ length: 60 }, (_, index): ScheduledInstalment => {
+    const year = 2026 + Math.floor(index / 12);
+    const month = String((index % 12) + 1).padStart(2, "0");
+
+    return {
+      dueOn: `${year}-${month}-10`,
+      instalment: EUR(64_000),
+      interest: EUR(20_700),
+      insurance: EUR(2500),
+      capital: EUR(40_800),
+      capitalLeft: EUR(12_000_000 - 40_800 * (index + 1)),
+      line: null,
+    };
+  }),
+};
+
+/** The days of the instalments a page gives, in its order. */
+const daysOf = (text: string) =>
+  [...text.matchAll(/^- (\d{4}-\d{2}-\d{2}): /gm)].map(([, day]) => day ?? "");
+
+/** The day the next call a page writes starts from. */
+const nextFrom = (text: string) =>
+  /Read the next ones with: accounts \{.*"instalments_from":"(\d{4}-\d{2}-\d{2})"\}/.exec(text)?.[1];
+
+/** Every page of `LONG` from `from`, following the next call each page writes. */
+function pagesFrom(from: string): Array<string> {
+  const text = instalmentsText(LONG, from);
+  const next = nextFrom(text);
+
+  return next === undefined ? [text] : [text, ...pagesFrom(next)];
+}
+
+// Issue #286: every instalment is read through MCP, a page at a time, each page writing the next call.
+describe("a loan's instalments, page by page", () => {
+  test("gives 24 instalments from a day, oldest first, and the call that reads the next ones", () => {
+    const text = instalmentsText(LONG, "2026-01-01");
+
+    expect(text).toContain(
+      "Instalments of Home loan (Riverside Bank) due on or after 2026-01-01, oldest first, 24 of 60",
+    );
+    expect(daysOf(text).at(0)).toBe("2026-01-10");
+    expect(daysOf(text).at(-1)).toBe("2027-12-10");
+    expect(text).toContain(
+      '36 more instalment(s). Read the next ones with: accounts {"action":"show","name":"Home loan","institution":"Riverside Bank","instalments_from":"2028-01-10"}',
+    );
+    expect(text).not.toContain("earlier instalment");
+  });
+
+  test("following each next call reads every instalment once, in order, each page within a result", () => {
+    const pages = pagesFrom("2026-01-01");
+
+    expect(pages).toHaveLength(3);
+
+    for (const page of pages) {
+      expect(page.length).toBeLessThan(RESULT_LIMIT);
+    }
+
+    expect(pages.flatMap((page) => daysOf(page))).toEqual(
+      LONG.instalments.map((each) => each.dueOn),
+    );
+  });
+
+  test("a later page says how many come before, and the last says it is the last", () => {
+    const second = instalmentsText(LONG, "2028-01-10");
+
+    expect(second).toContain("due on or after 2028-01-10, oldest first, 24 of 60");
+    expect(second).toContain(
+      '24 earlier instalment(s), read from the first with: accounts {"action":"show","name":"Home loan","institution":"Riverside Bank","instalments_from":"2026-01-10"}',
+    );
+
+    const last = instalmentsText(LONG, "2030-01-10");
+
+    expect(daysOf(last)).toHaveLength(12);
+    expect(last).toContain("That is the schedule's last instalment.");
+    expect(last).not.toContain("Read the next ones");
+  });
+
+  test("a day between two instalments starts at the next, with its capital left and the line that paid it", () => {
+    expect(daysOf(instalmentsText(LONG, "2026-02-11")).at(0)).toBe("2026-03-10");
+
+    const paid = instalmentsText(SCHEDULE, "2026-03-01");
+
+    expect(paid).toContain(
+      '- 2026-03-10: 640.00 EUR, interest 207.00 EUR, insurance 25.00 EUR, capital 408.00 EUR, capital left 118,776.00 EUR; paid by the line of 2026-03-10 on Current account (Riverside Bank), "ECH PRET 0001234"; line: line-3',
+    );
+    expect(paid).toContain("That is the schedule's last instalment.");
+  });
+
+  test("past the last instalment, says when they are due and how to read them from the first", () => {
+    const text = instalmentsText(LONG, "2031-01-01");
+
+    expect(text).toBe(
+      'No instalment of Home loan (Riverside Bank) is due on or after 2031-01-01. Its 60 instalment(s) are due from 2026-01-10 to 2030-12-10: read them from the first with accounts {"action":"show","name":"Home loan","institution":"Riverside Bank","instalments_from":"2026-01-10"}',
+    );
+  });
+});
+
+describe("accounts show, instalments_from", () => {
+  test("is refused for an account that is no loan, with the call that reads its lines", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Current account",
+      instalments_from: "2026-01-01",
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain(
+      "Current account (Riverside Bank) is no loan: only a loan's schedule has instalments.",
+    );
+    expect(text).toContain(
+      'A valid call: accounts {"action":"show","name":"Current account","institution":"Riverside Bank"}',
+    );
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+  });
+
+  test("refuses a day that is not one, before reading anything", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Mortgage",
+      instalments_from: "2026-02-30",
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("The arguments of accounts are not valid");
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+  });
+
+  test("is listed with what it reads, in its own description", async () => {
+    const { tools } = await (await client()).listTools();
+    const schema = JSON.stringify(tools.find((each) => each.name === "accounts")?.inputSchema);
+
+    expect(schema).toContain('"instalments_from"');
+    expect(schema).toContain(
+      "its instalments due on or after this day, YYYY-MM-DD, oldest first, 24 at a time",
+    );
   });
 });
 

@@ -1607,7 +1607,7 @@ export function scheduleRefusedText(refused: ScheduleRefused, loan: AccountRecor
     }
 
     case "too_many": {
-      return `The schedule has more than ${MAX_SCHEDULE_ROWS} instalments, fifty years of monthly ones: give this loan's table alone, one line per instalment.`;
+      return `The schedule has more than ${MAX_SCHEDULE_ROWS} instalments, fifty years of monthly ones, or more than ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters: give this loan's table alone, one line per instalment.`;
     }
 
     case "columns": {

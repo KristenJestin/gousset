@@ -3,6 +3,7 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  MAX_SCHEDULE_TEXT,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -24,7 +25,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { goussetServer } from "../gousset";
 import { connectInProcess } from "../test-client";
 import type { Caller } from "../tool";
-import { SCHEDULE_EXAMPLE, accountsTool, scheduleRefusedText } from "./accounts";
+import { SCHEDULE_EXAMPLE, accountsTool, freedText, scheduleRefusedText } from "./accounts";
 
 // Issue #124: the accounts tool's writes through the official client, on an in-memory store of
 // made-up accounts that keeps what each call writes for the next one.
@@ -784,6 +785,20 @@ describe("accounts schedule", () => {
     expect(refused.text).toContain("Mortgage (Riverside Bank)");
     expect(suggestedSchedule(refused.text).schedule).toBe(SCHEDULE_EXAMPLE);
   });
+
+  test("refuses a table past its characters before reading it, within an error's size", async () => {
+    const call = await connect();
+
+    const refused = await call({
+      action: "schedule",
+      name: "Mortgage",
+      schedule: "9".repeat(MAX_SCHEDULE_TEXT + 1),
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("The arguments of accounts are not valid");
+    expect(refused.text.length).toBeLessThanOrEqual(2000);
+  });
 });
 
 /** Each reason a schedule is refused for (`ScheduleRefused`), with what its refusal says. */
@@ -822,7 +837,26 @@ const REASONS = [
     refused: new ScheduleRefused({ reason: "not_a_loan" }),
     said: "Current account (Riverside Bank) is no loan: a schedule goes to an account of kind loan.",
   },
+  {
+    refused: new ScheduleRefused({ reason: "changed" }),
+    said: "Current account (Riverside Bank) changed while its schedule was read (its kind or its currency): nothing was kept. Send the schedule again.",
+  },
 ];
+
+/** Every reason `ScheduleRefused` has: a new one fails to compile here until it has its words. */
+const EVERY_REASON = {
+  empty: true,
+  too_many: true,
+  columns: true,
+  day: true,
+  amount: true,
+  order: true,
+  sum: true,
+  capital_left: true,
+  over_borrowed: true,
+  not_a_loan: true,
+  changed: true,
+} as const satisfies { readonly [Reason in ScheduleRefused["reason"]]: true };
 
 describe("a schedule's refusals, in words", () => {
   test.each(REASONS)("says what is wrong: $refused.reason", ({ refused, said }) => {
@@ -831,6 +865,44 @@ describe("a schedule's refusals, in words", () => {
     expect(text).toContain(said);
     // With its example call, it stays within an error's size.
     expect(text.length + JSON.stringify(SCHEDULE_EXAMPLE).length).toBeLessThan(1700);
+  });
+
+  test("has words for each of the 11 reasons", () => {
+    expect(REASONS.map(({ refused }) => refused.reason).toSorted()).toEqual(
+      Object.keys(EVERY_REASON).toSorted(),
+    );
+    expect(REASONS).toHaveLength(11);
+  });
+});
+
+describe("the lines a schedule set again freed, in words", () => {
+  test("names each freed line: its day, amount, label and handle, a whole expense again", () => {
+    const text = freedText([
+      {
+        id: "line-3",
+        bookedOn: "2026-03-10",
+        label: "ECH PRET 0001234",
+        amount: { minor: -64_000, currency: "EUR" },
+      },
+      {
+        id: "line-4",
+        bookedOn: "2026-04-10",
+        label: "",
+        amount: { minor: -64_000, currency: "EUR" },
+      },
+    ]).join("\n");
+
+    expect(text).toBe(
+      [
+        "Freed, each a whole expense again (no instalment of this schedule has its day and amount):",
+        '- 2026-03-10: -640.00 EUR, "ECH PRET 0001234"; line: line-3',
+        '- 2026-04-10: -640.00 EUR, ""; line: line-4',
+      ].join("\n"),
+    );
+  });
+
+  test("says nothing when every line kept its instalment", () => {
+    expect(freedText([])).toEqual([]);
   });
 });
 
@@ -853,5 +925,20 @@ describe("the accounts tool, writing", () => {
     expect(schema).toContain("schedule (a loan's amortization schedule, the bank's table");
     expect(schema).toContain("capital left (capital restant dû)");
     expect(schema).toContain("At most 600 rows.");
+  });
+
+  test("says in the schedule field what setting one does and what refuses it, and its size", () => {
+    const schema = JSON.stringify(accountsTool.inputSchema);
+
+    expect(schema).toContain("The text holds at most 200,000 characters.");
+    expect(schema).toContain(
+      "It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it.",
+    );
+    expect(schema).toContain(
+      "its interest and insurance stay its expense, its capital is the debt going down, set aside.",
+    );
+    expect(schema).toContain(
+      "Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile",
+    );
   });
 });
