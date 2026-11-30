@@ -150,9 +150,10 @@ test("a PEA near its ceiling shows the room left", async ({ app, user, page, mcp
   expect(listed.text).toContain("8,000.00 EUR left under its cap of 150,000.00 EUR");
 
   // The investments tool gives it too: the cap, the room left, the key date, the age.
-  for (const args of [{ action: "show", account: "Ceiling PEA" }, { action: "list" }] as const) {
-    const read = await call("investments", args);
+  const shownBy = await call("investments", { action: "show", account: "Ceiling PEA" });
+  const listedBy = await call("investments", { action: "list" });
 
+  for (const read of [shownBy, listedBy]) {
     expect(read.isError, read.text).toBe(false);
     expect(read.text).toContain(
       "Envelope: PEA; 8,000.00 EUR left under its cap of 150,000.00 EUR (paid in 142,000.00 EUR); key date 2031-02-03, in ",
