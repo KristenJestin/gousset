@@ -648,7 +648,7 @@ function RowChart({
 
 function Movements({ month }: { month: string }) {
   const locale = getLocale();
-  const { movements } = useMonthReview(month);
+  const { movements, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -661,7 +661,7 @@ function Movements({ month }: { month: string }) {
           // A balance noted on an investment account says what it is (#270): no one paid it.
           from:
             movement.kind === "value"
-              ? m.reviewMovementValueNoted({ day: shortDay(movement.day, locale) })
+              ? m.reviewMovementValueNoted({ day: shortDay(movement.day, locale, today) })
               : movement.from,
           to: movement.to,
           note: movementNote(movement),
