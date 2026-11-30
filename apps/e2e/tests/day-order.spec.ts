@@ -1,6 +1,8 @@
 import type { Client } from "@modelcontextprotocol/client";
 import type { Page } from "@playwright/test";
+import { statementLine } from "@gousset/db/schema/ledger";
 import { encodeWindows1252 } from "@gousset/fixture";
+import { Schema } from "effect";
 
 import { importsOn } from "../src/imports";
 import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
@@ -9,7 +11,9 @@ import { openUserData } from "../src/user-data";
 // Issue #212, "How to verify": a current account opened that day, whose statement gives no time
 // and lists a debit before the credit that funded it. A day's credits come before its debits, so
 // no line shows a balance below zero, on the account's page and through the MCP door alike. The
-// statement is invented, in the French style shipped with Gousset. Each test has a user of its own.
+// statement is invented, in the French style shipped with Gousset. And a day split between two
+// pages, on the account's page and through MCP's `accounts` `show` and `lines` `search`: no line
+// skipped nor repeated, each balance right. Each test has a user of its own.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
@@ -46,6 +50,7 @@ test("import the invented CSV; no line shows a negative balance after it", async
   const person = await addUser(app.baseURL, user, personOfItsOwn("octavie.day-order"));
   const owner = await data.ownerOf(person.email);
   const accountId = await imports.createAccount(owner, "Current account");
+
   const done = await imports.importFile(owner, accountId, {
     fileName: FILE_NAME,
     bytes: statement,
@@ -71,8 +76,10 @@ test("import the invented CSV; no line shows a negative balance after it", async
 const allowReadAndWrite = (page: Page) =>
   page.getByRole("button", { name: "Allow read and write" }).click();
 
+type Arguments = { readonly [key: string]: string | number | boolean };
+
 /** The text of a tool's answer, and whether it is an error. */
-async function callText(client: Client, name: string, args: { [key: string]: string }) {
+async function callText(client: Client, name: string, args: Arguments) {
   const result = await client.callTool({ name, arguments: args });
   const [first] = result.content ?? [];
 
@@ -135,4 +142,167 @@ test("import the invented CSV through the MCP door; no line shows a negative bal
   expect(found.text.indexOf("PLAN TRANSFER")).toBeLessThan(
     found.text.indexOf("INSTANT TRANSFER FROM MY BANK"),
   );
+});
+
+/**
+ * Saved in this order: on 12 March, three debits each before a credit, then one credit a day for
+ * the 46 days after it. Newest first, the account's first page of 50 ends inside 12 March, among
+ * its credits.
+ */
+const SPLIT_LINES = [
+  ...[1, 2, 3].flatMap((index) => [
+    { bookedOn: "2026-03-12", amountMinor: -500, label: `E2E DEBIT ${index}` },
+    { bookedOn: "2026-03-12", amountMinor: 1000, label: `E2E CREDIT ${index}` },
+  ]),
+  ...Array.from({ length: 46 }, (_, index) => ({
+    bookedOn: new Date(Date.UTC(2026, 2, 13 + index)).toISOString().slice(0, 10),
+    amountMinor: 100,
+    label: `E2E LATER ${index + 1}`,
+  })),
+];
+
+/** Newest first, each with the balance after it: 12 March's credits counted before its debits. */
+const SPLIT_SHOWN = (() => {
+  const oldestFirst = [
+    ...SPLIT_LINES.filter((line) => line.amountMinor >= 0 && line.bookedOn === "2026-03-12"),
+    ...SPLIT_LINES.filter((line) => line.amountMinor < 0),
+    ...SPLIT_LINES.filter((line) => line.bookedOn !== "2026-03-12"),
+  ];
+
+  let balance = 0;
+
+  const shown = oldestFirst.map((line) => {
+    balance += line.amountMinor;
+
+    return { label: line.label, afterMinor: balance };
+  });
+
+  return shown.toReversed();
+})();
+
+const decimal = (minor: number) => (minor / 100).toFixed(2);
+
+/** A current account of the owner's, holding `SPLIT_LINES`. */
+async function splitDayAccount(owner: string, name: string): Promise<string> {
+  const accountId = await imports.createAccount(owner, name);
+
+  const rows = SPLIT_LINES.map((line) => ({
+    ...line,
+    userId: owner,
+    accountId,
+    source: "manual" as const,
+  }));
+
+  await data.asUser(owner, (transaction) => transaction.insert(statementLine).values(rows));
+
+  return accountId;
+}
+
+test("a day split between two pages of the account's lines: each line once, its balance right", async ({
+  page,
+  app,
+  user,
+}) => {
+  const person = await addUser(app.baseURL, user, personOfItsOwn("philippine.day-split"));
+  const owner = await data.ownerOf(person.email);
+  const accountId = await splitDayAccount(owner, "Split day account");
+
+  await page.context().addCookies([...person.cookies]);
+  await fixDay(page, "2026-04-30");
+  await visit(page, `/accounts/${accountId}`);
+
+  const lines = page.locator('[data-slot="account-lines"] li');
+
+  await expect(lines).toHaveCount(50);
+  await page.getByRole("button", { name: "Show older lines" }).click();
+  await expect(lines).toHaveCount(SPLIT_LINES.length);
+  await expect(lines.locator(":scope > span:nth-child(2)")).toHaveText(
+    SPLIT_SHOWN.map((line) => line.label),
+  );
+  await expect(lines.locator(":scope > span:last-child")).toHaveText(
+    SPLIT_SHOWN.map((line) => `€${decimal(line.afterMinor)}`),
+  );
+});
+
+const Written = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+);
+
+/** The next call a result writes after `before` (`accounts {…}`), read back; undefined on the last. */
+function nextCall(text: string, before: string): Arguments | undefined {
+  const at = text.indexOf(before);
+
+  if (at === -1) {
+    return undefined;
+  }
+
+  const json = text.slice(at + before.length).split("\n")[0] ?? "";
+
+  return Schema.decodeUnknownSync(Written)(JSON.parse(json));
+}
+
+const allowReadOnly = (page: Page) => page.getByRole("button", { name: "Allow read only" }).click();
+
+test("a day split between two pages through the MCP door: each line once, its balance right", async ({
+  page,
+  app,
+  user,
+  baseURL,
+  mcpClientId,
+}) => {
+  const person = await addUser(app.baseURL, user, personOfItsOwn("anatole.day-split-mcp"));
+  const owner = await data.ownerOf(person.email);
+
+  await splitDayAccount(owner, "Split day account");
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  // Four lines a page: 12 March's six are split between two pages.
+  const shown: Array<string> = [];
+  let next: Arguments | undefined = { action: "show", name: "Split day account", lines: 4 };
+
+  while (next !== undefined) {
+    const { text, isError } = await callText(session.client, "accounts", next);
+
+    expect(isError, text).toBe(false);
+
+    const rows = [...text.matchAll(/^- \S+: \S+ EUR, balance (\S+) EUR, (.+)$/gm)];
+
+    shown.push(...rows.map(([, after, label]) => `${label ?? ""} ${after ?? ""}`));
+    next = nextCall(text, "Older lines remain. Read them with: accounts ");
+
+    expect(shown.length).toBeLessThanOrEqual(SPLIT_LINES.length);
+  }
+
+  expect(shown).toEqual(SPLIT_SHOWN.map((line) => `${line.label} ${decimal(line.afterMinor)}`));
+
+  const found: Array<string> = [];
+  let search: Arguments | undefined = {
+    action: "search",
+    account: "Split day account",
+    limit: 4,
+  };
+
+  while (search !== undefined) {
+    const { text, isError } = await callText(session.client, "lines", search);
+
+    expect(isError, text).toBe(false);
+
+    const rows = [...text.matchAll(/: \S+ EUR, "([^"]+)"/g)];
+
+    found.push(...rows.map(([, label]) => label ?? ""));
+    search = nextCall(text, "More lines remain. Read them with: lines ");
+
+    expect(found.length).toBeLessThanOrEqual(SPLIT_LINES.length);
+  }
+
+  expect(found).toEqual(SPLIT_SHOWN.map((line) => line.label));
 });
