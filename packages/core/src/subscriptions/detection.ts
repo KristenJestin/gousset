@@ -254,6 +254,14 @@ function sameYearlyAmount(earlierMinor: number, laterMinor: number): boolean {
   return Math.abs(laterMinor - earlierMinor) * 100 <= earlierMinor * YEARLY_STEP_PERCENT;
 }
 
+/** One price for a series of `cadence`: `sameAmount`, or for a yearly one `sameYearlyAmount`. */
+function onePrice(cadence: Cadence, earlierMinor: number, laterMinor: number): boolean {
+  return (
+    sameAmount(earlierMinor, laterMinor) ||
+    (cadence === "yearly" && sameYearlyAmount(earlierMinor, laterMinor))
+  );
+}
+
 /** A charge of a group with its day as a number and the day each cadence leads to after it. */
 type Slot = {
   readonly charge: Charge;
@@ -267,12 +275,13 @@ type Plateau = { readonly amountMinor: number; count: number };
 /**
  * Whether `earlier`, the charge before `later` in a series of `cadence`, keeps `plateau`'s price:
  * within 2 % of its newest amount, so that a price cannot drift by small steps; for a yearly
- * series, within `YEARLY_STEP_PERCENT` of `later`, step by step.
+ * series, also `later` within `YEARLY_STEP_PERCENT` of `earlier`, step by step.
  */
 function keepsPrice(cadence: Cadence, earlier: Charge, later: Charge, plateau: Plateau): boolean {
-  return cadence === "yearly"
-    ? sameYearlyAmount(earlier.amountMinor, later.amountMinor)
-    : sameAmount(earlier.amountMinor, plateau.amountMinor);
+  return (
+    sameAmount(earlier.amountMinor, plateau.amountMinor) ||
+    (cadence === "yearly" && sameYearlyAmount(earlier.amountMinor, later.amountMinor))
+  );
 }
 
 /** A series found in a group: its slots and its plateaus, both newest first. */
@@ -401,6 +410,18 @@ function seriesEndingAt(
     return null;
   }
 
+  const older = slots[indexes[1] ?? -1];
+
+  // Two yearly charges alone are one price within 2 %: a step of up to 5 % needs a third.
+  if (
+    cadence === "yearly" &&
+    indexes.length === 2 &&
+    older !== undefined &&
+    !sameAmount(older.charge.amountMinor, last.charge.amountMinor)
+  ) {
+    return null;
+  }
+
   const [newest, previous] = plateaus;
 
   // A newest price far from the previous one is a one-off: the series ending before it is tried.
@@ -451,8 +472,8 @@ function crowded(slots: ReadonlyArray<Slot>, found: Found): boolean {
       const amount = between.charge.amountMinor;
 
       if (
-        sameAmount(older.charge.amountMinor, amount) ||
-        sameAmount(amount, newer.charge.amountMinor)
+        onePrice(cadence, older.charge.amountMinor, amount) ||
+        onePrice(cadence, amount, newer.charge.amountMinor)
       ) {
         return true;
       }
@@ -490,7 +511,7 @@ function beside(slots: ReadonlyArray<Slot>, used: ReadonlyArray<boolean>, found:
       index !== end &&
       used[index] !== true &&
       slot.at > before.at &&
-      sameAmount(before.charge.amountMinor, slot.charge.amountMinor)
+      onePrice(found.cadence, before.charge.amountMinor, slot.charge.amountMinor)
     ) {
       return true;
     }
@@ -626,8 +647,9 @@ function bySubscription(a: Subscription, b: Subscription): number {
  * - Its amounts form plateaus of one price (within 2 % of the earlier amount, against the
  *   plateau's newest one so that a price cannot drift by small steps); every plateau but the
  *   newest has two charges at least, so that a bill that varies is never a subscription. A yearly
- *   series' price may drift: each charge within `YEARLY_STEP_PERCENT` of the one before it is one
- *   price, a plan that rises a little each year.
+ *   series' price may also drift: each charge within `YEARLY_STEP_PERCENT` of the one before it is
+ *   one price, a plan that rises a little each year; two yearly charges alone keep the 2 % rule.
+ *   Whether another charge is of the series' price (`crowded`, `beside`) follows the same rule.
  * - Each charge, newest first, is tried as a series' end, each cadence shortest first; the series
  *   is built backwards, taking at each step the charge closest in amount. It is refused when a
  *   charge of the same price falls between two of its charges (a price often paid), or when its
