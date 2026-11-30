@@ -17,8 +17,12 @@ function firstShown(subjects: ReadonlyArray<SubjectListed>): SubjectListed | und
 export const Route = createFileRoute("/_authed/subjects/")({
   loader: async ({ context: { queryClient } }) => {
     // Asked again rather than read from what the app kept: subjects made elsewhere since (an agent
-    // over MCP, another tab) would leave the screen with no subject's page (#298).
-    const list = await queryClient.fetchQuery({ ...subjectQueries.list(), staleTime: 0 });
+    // over MCP, another tab) would leave the screen with no subject's page (#298). When it cannot
+    // be asked, what the app kept still opens a subject.
+    const list = await queryClient
+      .fetchQuery({ ...subjectQueries.list(), staleTime: 0 })
+      .catch(() => queryClient.ensureQueryData(subjectQueries.list()));
+
     const first = firstShown(list.subjects);
 
     if (first !== undefined) {

@@ -60,7 +60,7 @@ Without the `oxlint` add-on: it installs Oxlint and Oxfmt on their own, while vi
 
 ## Data loading and skeletons
 
-- **The first paint comes with its data.** A route loads its queries in its `loader` (`queryClient.ensureQueryData`) and the server renders the page filled in: no skeleton on a first visit.
+- **The first paint comes with its data.** A route loads its queries in its `loader` (`queryClient.ensureQueryData`) and the server renders the page filled in: no skeleton on a first visit. One exception, a loader that decides where to go rather than what to show: the subjects' screen asks for the list again (`fetchQuery`, falling back to what the app kept) before it opens the first subject, since subjects made elsewhere would otherwise leave it with no subject's page (#298).
 - **Load before the click.** TanStack Router preloads a route on hover or focus of a link (`defaultPreload: "intent"`).
 - **Each block has its skeleton, shaped exactly like the loaded block** (same heights, same lines), so that nothing jumps when data arrives. Blocks load separately (`useSuspenseQuery` inside one `Suspense` boundary per block). A skeleton appears only after a short delay (about 150 ms), so it does not flash on a fast answer, and gives way to the content with a fade.
 - **Changing month does not go through skeletons**: the displayed month's data stays on screen (`placeholderData`) while loading, then bars and amounts move to their new values.

@@ -205,6 +205,44 @@ test.describe("the subjects' screen on a wide screen", () => {
     await expectShown(page, flat, "Flat");
   });
 
+  test("the subjects not read again (the server unreachable): the sidebar's Subjects shows the first one it knew", async ({
+    page,
+    app,
+    user,
+  }) => {
+    const { person, flat, moving } = await withThreeSubjects(app, user, "subjects-in-offline");
+
+    await as(page, person, "/accounts");
+
+    // The list's server function, told apart by its answer: the only one naming both subjects.
+    const listAnswer = page.waitForResponse(async (response) => {
+      if (!response.url().includes("/_serverFn/")) {
+        return false;
+      }
+
+      const text = await response.text();
+
+      return text.includes('"Flat"') && text.includes('"Moving house"');
+    });
+
+    // Both pages seen once: the app keeps them.
+    await sidebarLink(page, "Subjects").click();
+    await expectShown(page, flat, "Flat");
+
+    const listPath = new URL((await listAnswer).url()).pathname;
+
+    await treeRow(page, "Moving house").click();
+    await expectShown(page, moving, "Moving house");
+
+    // Then the list cannot be read again.
+    const unreachable = (url: URL) => url.pathname === listPath;
+
+    await page.route(unreachable, (route) => route.abort());
+    await sidebarLink(page, "Subjects").click();
+    await expectShown(page, flat, "Flat");
+    await page.unroute(unreachable);
+  });
+
   test("the tree shows a dated subject's whole name beside its dates", async ({
     page,
     app,
