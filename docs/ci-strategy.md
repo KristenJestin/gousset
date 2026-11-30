@@ -286,7 +286,7 @@ order:
 4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
    requirement on `dev` stays until then.
 
-Landed so far: proposals 1, 2 and 3.
+Landed so far: proposals 1, 2, 3 and 4, and `beta` waiting for `upgrade`.
 
 - **Proposal 1**: `ci.yml` already ran Chromium alone on a pull request and on a push to `dev` or
   `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.
@@ -363,10 +363,21 @@ Landed so far: proposals 1, 2 and 3.
   - **What a pull request no longer gains.** Since a pull request's run never counts: running a
     pull request again on the same tree (an empty commit, a trailer) runs again; the push of its
     squash to `dev` runs its Chromium shards again (about 7 min of runners; the beta waits for
-    `verify`, as before); and the release pull request runs every browser and width (about 15 to
+    `verify`, and now for `upgrade` too); and the release pull request runs every browser and width (about 15 to
     20 min) unless a night or a run by hand passed them on `dev`'s head. What it gains: a pull
     request whose tree a push already passed (`next/x.y` into `dev`, as #291 was, and the push of
     its squash) reuses it, and so does the release pull request after a nightly run on the same
     tree. On 0.5.0 that is #291 and the push to `dev` (about 14 min), not #293.
   - **Proved on its own pull request**: the runs that show a tree reused, a changed tree run
     whole and a forged record refused are named in it.
+- **Proposal 4**: `next/x.y` lands in one pull request (`releases.md`, "Landing `next/x.y`"): a
+  branch cut from it, `dev` merged in, the milestone's migrations dated again after `dev`'s by
+  `tools/migrations-after.sh` (renamed after `dev`'s last, their snapshots' `prevIds` chained to
+  `dev`'s, their SQL untouched; `vp test` checks the chain of the repository's), `ci` run by hand
+  on the branch with every browser and width, which records its tree; its pull request into `dev`
+  and the push of its squash reuse that run, and run `image` and `upgrade`. The maintainer's
+  written lifting of `upgrade` for the pull requests into `next/0.6` ends with its landing.
+- **`beta` waits for `upgrade`** as well as `verify` (`ci.yml`): a push to `dev` whose update of
+  the last release fails publishes no beta. `release.yml` is unchanged: it already required the
+  push's `upgrade` and its beta. A push whose tree is reused still runs `image`, `upgrade` and
+  `beta`, so the reuse is unchanged too.
