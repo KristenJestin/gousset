@@ -17,7 +17,15 @@ import type { TestUser } from "../src/auth";
 import { exampleDeposits } from "../src/example-deposit";
 import { onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { addUser, animationsDone, expect, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  animationsDone,
+  expect,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #333, "How to verify", in the browser: "Example Deposit", a merchant an import made before
@@ -165,6 +173,8 @@ test("motion: the confirmation dialog's (200 ms, cut under reduced motion)", asy
 }) => {
   const leopold = await deposits.depositor(app.baseURL, user, "leopold");
 
+  // The projects run under reduced motion (#305): this test's subject is motion.
+  await fullMotion(page);
   await openMerchant(page, leopold.person, leopold.merchantId);
   await deleteButton(page).click();
   await expect(asked(page)).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
