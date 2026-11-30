@@ -213,6 +213,8 @@ function SubjectPage() {
     const result = await deleteSubject({ data: { subjectId } });
 
     if (result.ok) {
+      // A read of the list begun before the deletion would open it again: the screen reads anew.
+      await queryClient.cancelQueries({ queryKey: subjectKeys.all });
       await navigate({ to: "/subjects" });
       // Gone: its page is never read again, and what named it is.
       queryClient.removeQueries({ queryKey: [...subjectKeys.all, "detail", subjectId] });
