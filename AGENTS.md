@@ -349,16 +349,16 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
     pull requests into `next/0.6` until it joins `dev`"); the comment says which, and a series
     ends where he said;
   - a quarantine (see [Testing](#testing)) is not a merge past a check: its commit makes the check
-    pass.
-
-  A failing required check of `dev` can be passed only through the bypass of `dev`'s ruleset, for
-  the repository's administrator and for pull requests only, which the maintainer sets
-  (`docs/releases.md`, "What the maintainer sets once"). **That bypass lifts every unmet
-  requirement at once**, the branch being up to date with `dev` among them: it is used only for the
-  failing check his words name, never when no check fails, nor for a branch behind `dev` (a
-  migration that is no longer last would land on `dev`, where it is never edited). **The agents act through the maintainer's
-  own account, so that bypass is open to them as it is to him**: the written words are the only
-  safeguard. GitHub records each bypass in the ruleset's insights.
+    pass;
+  - **the bypass**: a failing required check of `dev` can be passed only through the bypass of
+    `dev`'s ruleset, for the repository's administrator and for pull requests only, which the
+    maintainer sets (`docs/releases.md`, "What the maintainer sets once"). **It lifts every unmet
+    requirement at once**, the branch being up to date with `dev` among them: it is used only for
+    the failing check his words name, never when no check fails, nor for a branch behind `dev` (a
+    migration that is no longer last would land on `dev`, where it is never edited). **The agents
+    act through the maintainer's own account, so the bypass is open to them as it is to him**:
+    the written words are the only safeguard. GitHub records each bypass in the ruleset's
+    insights.
 - One commit, one intent. No `wip` commits. Commits use the Git identity configured for the
   repository.
 - **The subject is `<type>(<scope>): <subject>`**: the scope is required, the subject is 72
