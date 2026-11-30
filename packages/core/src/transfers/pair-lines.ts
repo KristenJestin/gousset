@@ -468,23 +468,22 @@ export async function linesWithSeveralCandidates(
 }
 
 /**
- * Among `lineIds`, the lines whose other side may be on another of the user's accounts (#273):
- * pairable as the automatic pairing reads them, so not said by the user to be no transfer, with at
- * least one candidate. Money that comes back from one of the user's own accounts is a transfer, never
- * a refund.
+ * The lines that may be the other side of each line among `lineIds`, on another of the user's
+ * accounts (#273), as the automatic pairing reads them: none for a line the user said is no
+ * transfer, or one paired already. A line with none is left out.
  */
-export async function linesWithACandidate(
+export async function transferCandidatesOf(
   transaction: UserTransaction,
   lineIds: ReadonlyArray<string>,
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlyMap<string, ReadonlyArray<PoolLine>>> {
   if (lineIds.length === 0) {
-    return new Set();
+    return new Map();
   }
 
   const lines = await pairableLines(transaction, inArray(statementLine.id, [...lineIds]));
 
   if (lines.length === 0) {
-    return new Set();
+    return new Map();
   }
 
   const pool = await pairableLines(
@@ -501,7 +500,13 @@ export async function linesWithACandidate(
 
   const candidates = candidateFinder(pool);
 
-  return new Set(lines.flatMap((line) => (candidates(line).length > 0 ? [line.id] : [])));
+  return new Map(
+    lines.flatMap((line) => {
+      const found = candidates(line);
+
+      return found.length === 0 ? [] : [[line.id, found] as const];
+    }),
+  );
 }
 
 /**

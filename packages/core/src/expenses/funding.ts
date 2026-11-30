@@ -66,17 +66,18 @@ const inDayOrder = (a: CardMove, b: CardMove) =>
  * card are left out: they spend what it holds, whoever put it there.
  */
 export function takesBackOwnMoney(moves: ReadonlyArray<CardMove>, lineId: string): boolean {
-  let own = 0;
+  let left = 0;
 
   for (const move of moves.toSorted(inDayOrder)) {
-    const covered = !move.funds && move.amountMinor < 0 && own >= -move.amountMinor;
+    const own = move.otherKind !== "benefit";
+    const covered = own && !move.funds && move.amountMinor < 0 && left >= -move.amountMinor;
 
     if (move.lineId === lineId) {
       return covered;
     }
 
-    if (move.otherKind !== "benefit") {
-      own += move.amountMinor > 0 || covered ? move.amountMinor : 0;
+    if (covered || (own && move.amountMinor > 0)) {
+      left += move.amountMinor;
     }
   }
 

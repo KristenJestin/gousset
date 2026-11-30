@@ -16,10 +16,11 @@ import { openUserData } from "../src/user-data";
 
 // Issue #273 through the MCP door, with a real client and the real OAuth flow: money that comes
 // back from one of the user's own accounts is a transfer, never a refund nor a works council
-// refund. `lines` `show` of a meal card's top-up taken back offers nothing to fund, though it may
+// refund. `lines` `show` of a meal card's top-up taken back proposes nothing to fund, though it may
 // still fund one by hand; money beyond the top-ups is still offered expenses; a line coming back
 // whose other side is on the card, or paired with it, is no "maybe a refund" in `lines` `show`,
-// `review` `list` or `month` `summary`. Each test's user is its own. The bank's lines are imported
+// `review` `list` or `month` `summary`; a refund beside an opposite amount there by chance on another
+// account keeps its proposal. Each test's user is its own. The bank's lines are imported
 // as the import job runs them, the card's entered by hand. Every name, label and amount is invented.
 
 const TODAY = "2026-11-30";
@@ -27,6 +28,7 @@ const TODAY = "2026-11-30";
 const WITHDRAWAL = "PERKSHUB WITHDRAWAL 0002";
 const LOAN = "PRLV RIVERSIDE LOAN INSTALMENT";
 const CARD_SHOP = "PERKSHUB VOUCHER SHOP";
+const OUTFITTERS = "CARD HARBOR OUTFITTERS";
 
 /** How a line that may be a refund, not answered yet, is flagged wherever it is listed. */
 const FLAG = "maybe a refund, not counted as income until the user answers";
@@ -56,11 +58,7 @@ const allowReadAndWrite = (page: Page) =>
   page.getByRole("button", { name: "Allow read and write" }).click();
 
 /** The text of the tool's answer, and whether it is an error. */
-async function callTool(
-  client: Client,
-  name: string,
-  args: { readonly [key: string]: string },
-) {
+async function callTool(client: Client, name: string, args: { readonly [key: string]: string }) {
   const result = await client.callTool({ name, arguments: args });
   const [first] = result.content ?? [];
 
@@ -220,12 +218,14 @@ test("a test with a top-up and a withdrawal of the same card", async ({
 
   const { withdrawal, loan } = await topUpAndWithdrawal(owner, bank, card, 10_000);
 
-  // The 100.00 taken back is the top-up's own money: a transfer, offered nothing to fund.
+  // The 100.00 taken back is the top-up's own money: a transfer, nothing proposed to fund.
   const shown = await callTool(client, "lines", { action: "show", line: withdrawal });
 
   expect(shown.isError, shown.text).toBe(false);
   expect(shown.text).toContain("never counted as spending");
-  expect(shown.text).not.toContain("works council refund");
+  expect(shown.text).toContain("The user's own money taken back from a benefit account");
+  expect(shown.text).toContain("no expense is proposed");
+  expect(shown.text).not.toContain("A works council refund");
   expect(shown.text).not.toContain(LOAN);
 
   // The user knows best: funding an expense with it by hand is still allowed.
@@ -262,12 +262,7 @@ test("a works council refund beyond the top-ups is still offered expenses to fun
   expect(shown.text).toContain(`"${LOAN}"; line: ${loan}`);
 });
 
-test("a line whose other side is one of the user's accounts is never a refund candidate", async ({
-  page,
-  app,
-  user,
-  mcpClientId,
-}) => {
+test("the same in the review and through MCP", async ({ page, app, user, mcpClientId }) => {
   test.setTimeout(90_000);
 
   const { owner, bank, card, client } = await withCard(
@@ -321,4 +316,49 @@ test("a line whose other side is one of the user's accounts is never a refund ca
 
   expect(paired.text).toContain("never counted as spending");
   expect(paired.text).not.toContain("Maybe a refund");
+});
+
+test("a refund keeps its proposal beside an unrelated opposite amount on another account", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { owner, bank, client } = await withCard(
+    page,
+    app,
+    user,
+    mcpClientId,
+    "ophelie.own-money-mcp",
+  );
+
+  // A purchase at Harbor Outfitters, 50.00 of it back two days later; the day before, 50.00 at a
+  // grocer from the joint account, left unpaired: an opposite amount there by chance.
+  await importInto(owner, bank, "own-money-mcp-outfitters", [
+    { bookedOn: "2026-10-01", amountMinor: -8000, label: OUTFITTERS },
+    { bookedOn: "2026-10-03", amountMinor: 5000, label: OUTFITTERS },
+  ]);
+
+  const [joint] = await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(account)
+      .values({ userId: owner, name: "Joint account", kind: "current", currency: "EUR" })
+      .returning({ id: account.id }),
+  );
+
+  if (joint === undefined) {
+    throw new Error("The joint account was not created.");
+  }
+
+  await enterLine(owner, joint.id, "2026-10-02", -5000, "CB GREEN GROCER");
+
+  const back = await lineOf(owner, bank, 5000);
+  const shown = await callTool(client, "lines", { action: "show", line: back });
+
+  expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain("Maybe a transfer");
+  expect(shown.text).toContain("Maybe a refund");
+  expect(shown.text).toContain(`"${OUTFITTERS}"; line: ${await lineOf(owner, bank, -8000)}`);
 });

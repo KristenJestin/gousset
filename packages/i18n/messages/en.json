@@ -965,6 +965,7 @@
   "uiOperationsExpenseLine": "Line of the expense",
   "uiOperationsFundsExpense": "Funds an expense",
   "uiOperationsFundsNone": "A refund from a benefit account may fund one of your expenses, which keeps its cost.",
+  "uiOperationsFundsOwnMoney": "Your own money taken back from the card, which your top-ups cover: no expense is proposed. If it was a refund, fund one yourself.",
   "uiOperationsFundsKept": "The expense keeps its cost: the money becomes available.",
   "uiOperationsFundExpense": "Fund an expense",
   "uiOperationsFundDescription": "Choose the expense this refund pays back, among those of the 90 days before it that cost at least as much.",

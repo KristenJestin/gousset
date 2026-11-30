@@ -36,7 +36,7 @@ import type { LineAccount } from "../lines";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import { today } from "../today";
-import { linesWithACandidate } from "../transfers/pair-lines";
+import { transferCandidatesOf } from "../transfers/pair-lines";
 import { shiftDay } from "../transfers/pairing";
 import {
   FUND_DAYS,
@@ -47,8 +47,16 @@ import {
 } from "./funding";
 import type { CardMove, FundingTarget, FundingTransfer } from "./funding";
 import type { SubjectName } from "../subjects/counting";
-import { REFUND_DAYS, netOf, refundProposals, roleOf, sameMerchant, sharesOf } from "./parts";
-import type { EntryKind, PartRole, ProposalLine } from "./parts";
+import {
+  REFUND_DAYS,
+  comesFromOwnAccount,
+  netOf,
+  refundProposals,
+  roleOf,
+  sameMerchant,
+  sharesOf,
+} from "./parts";
+import type { EntryKind, OtherSide, PartRole, ProposalLine } from "./parts";
 
 // Expenses paid in several parts, and refunds (#27; docs/vision.md, "An expense is not a bank
 // line"), as the operations page and the MCP door both read and change them: a line's expense with
@@ -128,6 +136,11 @@ export type FundedExpense = {
 export type TransferFunding = {
   readonly funds: FundedExpense | null;
   readonly candidates: ReadonlyArray<FundedExpense>;
+  /**
+   * Funding none, the user's own money taken back (#273, `takesBackOwnMoney`): a transfer, no works
+   * council refund, so nothing is proposed; `candidates` are only what the user may fund by hand.
+   */
+  readonly ownMoney: boolean;
 };
 
 /** An expense a line coming back may cancel: one of its lines, its category and its net cost. */
@@ -160,10 +173,7 @@ export type LineExpenses = {
    * but counts as the rule says.
    */
   readonly maybeRefund: boolean;
-  /**
-   * A side of a transfer out of a benefit account: what it funds, or may; null for any other, and
-   * for the user's own money taken back that funds nothing (#273).
-   */
+  /** A side of a transfer out of a benefit account: what it funds, or may; null for any other. */
   readonly funding: TransferFunding | null;
 };
 
@@ -547,6 +557,22 @@ async function readExpenses(
 const lineIdsOf = (expense: Expense) =>
   new Set([...expense.payments, ...expense.refunds].map((part) => part.lineId));
 
+/** The user's lines among `lineIds`, whatever their state or day. */
+async function linesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ReadLine>> {
+  if (lineIds.length === 0) {
+    return [];
+  }
+
+  return transaction
+    .select(lineColumns)
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(inArray(statementLine.id, [...lineIds]));
+}
+
 /** The merchant each cleaned label names, by its alias. */
 async function merchantsOf(
   transaction: UserTransaction,
@@ -575,12 +601,7 @@ async function proposalsOfLines(
   transaction: UserTransaction,
   lines: ReadonlyArray<ReadLine>,
 ): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
-  const incoming = lines.filter((line) => line.amountMinor > 0);
-
-  // Money coming back from another of the user's own accounts is a transfer, never a refund (#273).
-  const fromOwnAccount = await linesWithACandidate(transaction, incoming.map((line) => line.id));
-
-  const back = incoming.filter((line) => !fromOwnAccount.has(line.id));
+  const back = lines.filter((line) => line.amountMinor > 0);
 
   if (back.length === 0) {
     return new Map();
@@ -614,11 +635,23 @@ async function proposalsOfLines(
     return new Map();
   }
 
+  // Money coming back from another of the user's own accounts is a transfer, never a refund
+  // (#273): the lines that may be its other side, read with their accounts' names.
+  const candidates = await transferCandidatesOf(
+    transaction,
+    back.map((line) => line.id),
+  );
+
+  const others = await linesOf(
+    transaction,
+    [...candidates.values()].flatMap((found) => found.map((each) => each.id)),
+  );
+
   const keyOf = (each: ReadLine) => merchantKey(each.label, each.counterpartyName);
 
   const merchants = await merchantsOf(
     transaction,
-    [...back, ...pool].flatMap((each) => keyOf(each) ?? []),
+    [...back, ...pool, ...others].flatMap((each) => keyOf(each) ?? []),
   );
 
   const proposalLine = (each: ReadLine, netMinor: number): ProposalLine => {
@@ -635,7 +668,24 @@ async function proposalsOfLines(
     };
   };
 
-  const coming = back.map((line) => proposalLine(line, 0));
+  const otherOf = new Map(others.map((each) => [each.id, each]));
+
+  const otherSideOf = (each: ReadLine): OtherSide => ({
+    ...proposalLine(each, 0),
+    accountNames: [each.accountName, each.institution],
+  });
+
+  const coming = back.flatMap((line) => {
+    const own = proposalLine(line, 0);
+
+    const sides = (candidates.get(line.id) ?? []).flatMap((each) => {
+      const read = otherOf.get(each.id);
+
+      return read === undefined ? [] : [otherSideOf(read)];
+    });
+
+    return comesFromOwnAccount(own, [line.label, line.counterpartyName], sides) ? [] : [own];
+  });
 
   // A purchase of no line's merchant is proposed to none: its expense is not read.
   const named = pool.filter((each) => {
@@ -892,29 +942,20 @@ async function cardMovesOf(
     .innerJoin(inAccount, eq(inAccount.id, inLine.accountId))
     .where(or(eq(outLine.accountId, accountId), eq(inLine.accountId, accountId)));
 
-  return rows.map((row) =>
-    row.outAccountId === accountId
-      ? {
-          lineId: row.outLineId,
-          bookedOn: row.outOn,
-          amountMinor: row.outAmountMinor,
-          otherKind: row.inKind,
-          funds: row.fundsEntryId !== null,
-        }
-      : {
-          lineId: row.inLineId,
-          bookedOn: row.inOn,
-          amountMinor: row.inAmountMinor,
-          otherKind: row.outKind,
-          funds: false,
-        },
-  );
+  return rows.map((row) => {
+    const out = row.outAccountId === accountId;
+
+    return {
+      lineId: out ? row.outLineId : row.inLineId,
+      bookedOn: out ? row.outOn : row.inOn,
+      amountMinor: out ? row.outAmountMinor : row.inAmountMinor,
+      otherKind: out ? row.inKind : row.outKind,
+      funds: out && row.fundsEntryId !== null,
+    };
+  });
 }
 
-/**
- * What a side of a transfer out of a benefit account funds, or may; null for any other line, and
- * for the user's own money taken back that funds nothing (#273).
- */
+/** What a side of a transfer out of a benefit account funds, or may; null for any other line. */
 async function transferFunding(
   transaction: UserTransaction,
   lineId: string,
@@ -930,21 +971,23 @@ async function transferFunding(
   if (found.fundsEntryId !== null) {
     const [funded] = (await readExpenses(transaction, [found.fundsEntryId])).flatMap(fundedOf);
 
-    return { funds: funded ?? null, candidates: [] };
+    return { funds: funded ?? null, candidates: [], ownMoney: false };
   }
 
   const read = fundingTransferOf(found);
 
-  // The user's own money taken back from the card is a transfer, no works council refund (#273):
-  // nothing is offered for it to fund, though funding one by hand is still allowed.
-  if (
-    !fundsFromBenefit(read) ||
-    takesBackOwnMoney(await cardMovesOf(transaction, found.outAccountId), found.outLineId)
-  ) {
+  if (!fundsFromBenefit(read)) {
     return null;
   }
 
-  return { funds: null, candidates: await candidatesToFund(transaction, read) };
+  // The user's own money taken back from the card is a transfer, no works council refund (#273):
+  // nothing is proposed for it, though the user may still fund an expense by hand.
+  const ownMoney = takesBackOwnMoney(
+    await cardMovesOf(transaction, found.outAccountId),
+    found.outLineId,
+  );
+
+  return { funds: null, candidates: await candidatesToFund(transaction, read), ownMoney };
 }
 
 /** What `line` is to the expenses, read in `transaction`. */

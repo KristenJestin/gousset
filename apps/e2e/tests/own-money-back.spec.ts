@@ -17,8 +17,9 @@ import { openUserData } from "../src/user-data";
 
 // Issue #273, "To check", in the browser: money that comes back from one of the user's own
 // accounts is a transfer, never a refund nor a works council refund. A meal card's top-up taken back
-// is offered nothing to fund; money beyond the top-ups still is; a line coming back whose other side
-// is on the card is no "maybe a refund", in the operations, its detail and the lines to review. Each
+// is proposed nothing to fund, though the page still funds one by hand; money beyond the top-ups is
+// still proposed expenses; a line coming back whose other side is on the card, or paired with it, is
+// no "maybe a refund", in the operations, its detail and the lines to review. Each
 // test has a user of its own. The bank's lines are imported as the import job runs them, the card's
 // entered by hand, as an account without a file is kept. Every name, label and amount is invented.
 // The MCP half is own-money-back-mcp.spec.ts.
@@ -200,11 +201,31 @@ test("a test with a top-up and a withdrawal of the same card", async ({ page, ap
   await topUpAndWithdrawal(owner, bank, card, 10_000);
   await operations(page);
 
-  // The 100.00 taken back is the top-up's own money: a transfer, offered nothing to fund.
+  // The 100.00 taken back is the top-up's own money: a transfer, nothing proposed to fund.
   const withdrawal = await openLine(page, WITHDRAWAL, "100.00");
+  const block = withdrawal.getByRole("region", { name: "Funds an expense" });
+  const funded = block.locator('[data-slot="funded-expense"]');
 
-  await expect(withdrawal.getByRole("region", { name: "Funds an expense" })).toHaveCount(0);
+  await expect(block).toContainText("Your own money taken back from the card");
+  await expect(block).toContainText("no expense is proposed");
   await expect(withdrawal).not.toContainText(LOAN);
+
+  // Funded by hand all the same, from the page: the user knows it was a refund.
+  await block.getByRole("button", { name: "Fund an expense" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Fund an expense" });
+
+  await expect(dialog.getByRole("radio")).toHaveCount(1);
+  await expect(dialog.locator("label").first()).toContainText(LOAN);
+  await dialog.getByRole("button", { name: "Fund", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(funded).toContainText(LOAN);
+
+  // Unfunded, the block stays, to fund one again.
+  await block.getByRole("button", { name: "Unfund" }).click();
+  await expect(funded).toHaveCount(0);
+  await expect(block).toContainText("no expense is proposed");
+  await expect(block.getByRole("button", { name: "Fund an expense" })).toBeVisible();
 });
 
 test("a works council refund beyond the top-ups is still offered expenses to fund", async ({
@@ -230,7 +251,7 @@ test("a works council refund beyond the top-ups is still offered expenses to fun
   await expect(dialog.locator("label").first()).toContainText(LOAN);
 });
 
-test("a line whose other side is one of the user's accounts is never a refund candidate", async ({
+test("a line paired as a transfer, or whose other side is one of the user's accounts, is never a refund candidate", async ({
   page,
   app,
   user,
@@ -248,7 +269,8 @@ test("a line whose other side is one of the user's accounts is never a refund ca
   await expect(rows(page).filter({ has: page.locator(FLAG) })).toHaveCount(1);
 
   // The card's side of that money: taken from the card, so it is the user's own, no refund.
-  await enterLine(owner, card, "2026-10-20", -10_000, WITHDRAWAL);
+  const fromCard = await enterLine(owner, card, "2026-10-20", -10_000, WITHDRAWAL);
+
   await operations(page);
   await expect(rows(page).filter({ hasText: WITHDRAWAL })).toHaveCount(1);
   await expect(rows(page).filter({ has: page.locator(FLAG) })).toHaveCount(0);
@@ -266,4 +288,14 @@ test("a line whose other side is one of the user's accounts is never a refund ca
 
   await expect(reviewLines.filter({ hasText: CARD_SHOP }).first()).toBeVisible();
   await expect(reviewLines.filter({ has: page.locator(FLAG) })).toHaveCount(0);
+
+  // Paired with the card's side, it is a transfer's: no refund either.
+  await run(pairLines(owner, fromCard, await lineOf(owner, bank, 10_000)));
+  await operations(page);
+  await expect(rows(page).filter({ hasText: WITHDRAWAL })).toHaveCount(1);
+  await expect(rows(page).filter({ has: page.locator(FLAG) })).toHaveCount(0);
+
+  const paired = await openLine(page, CARD_SHOP, "100.00");
+
+  await expect(paired.getByRole("region", { name: "Maybe a refund" })).toHaveCount(0);
 });

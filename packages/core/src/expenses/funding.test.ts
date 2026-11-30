@@ -206,4 +206,47 @@ describe("the user's own money taken back from a benefit card (#273)", () => {
   test("money from another benefit account is not the user's own", () => {
     expect(takesBack([{ ...topUp, otherKind: "benefit" }, takenBack])).toBe(false);
   });
+
+  test("whatever the order given, never more taken back than the top-ups put on the card", () => {
+    const moves = fc.array(
+      fc.record({
+        day: fc.integer({ min: 1, max: 9 }),
+        amountMinor: fc.integer({ min: -20_000, max: 20_000 }).filter((amount) => amount !== 0),
+        otherKind: fc.constantFrom("current" as const, "benefit" as const),
+        funds: fc.boolean(),
+      }),
+      { maxLength: 20 },
+    );
+
+    fc.assert(
+      fc.property(moves, (drawn) => {
+        const all = drawn.map((each, index) => ({
+          ...move(index, `2026-10-0${String(each.day)}`, each.amountMinor),
+          otherKind: each.otherKind,
+          funds: each.amountMinor < 0 && each.funds,
+        }));
+
+        const outs = all.filter((each) => each.amountMinor < 0);
+
+        for (const each of outs) {
+          expect(takesBackOwnMoney(all.toReversed(), each.lineId)).toBe(
+            takesBackOwnMoney(all, each.lineId),
+          );
+        }
+
+        const toppedUp = all.reduce(
+          (sum, each) =>
+            sum + (each.amountMinor > 0 && each.otherKind !== "benefit" ? each.amountMinor : 0),
+          0,
+        );
+
+        const takenBack = outs.reduce(
+          (sum, each) => sum + (takesBackOwnMoney(all, each.lineId) ? -each.amountMinor : 0),
+          0,
+        );
+
+        expect(takenBack).toBeLessThanOrEqual(toppedUp);
+      }),
+    );
+  });
 });

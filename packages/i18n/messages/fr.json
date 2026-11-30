@@ -965,6 +965,7 @@
   "uiOperationsExpenseLine": "Ligne de la dépense",
   "uiOperationsFundsExpense": "Finance une dépense",
   "uiOperationsFundsNone": "Un remboursement depuis un compte avantages peut financer une de vos dépenses, qui garde son coût.",
+  "uiOperationsFundsOwnMoney": "Votre propre argent repris de la carte, que vos recharges couvrent : aucune dépense n'est proposée. Si c'était un remboursement, financez-en une vous-même.",
   "uiOperationsFundsKept": "La dépense garde son coût : l'argent devient disponible.",
   "uiOperationsFundExpense": "Financer une dépense",
   "uiOperationsFundDescription": "Choisissez la dépense que ce remboursement couvre, parmi celles des 90 jours précédents qui coûtent au moins autant.",
