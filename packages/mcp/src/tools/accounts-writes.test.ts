@@ -769,9 +769,27 @@ describe("accounts delete", () => {
     const held = await call({ action: "show", name: "Current account" });
 
     expect(held.text).toContain(
-      "Deleting it: refused, it holds 1 line and an opening balance of 1,842.50 EUR. Close it to keep its history;",
+      "Deleting it: refused, it holds 1 line and an opening balance of 1,842.50 EUR. Close it instead: it keeps its history",
     );
     expect(held.text).not.toContain('{"action":"delete"');
+  });
+
+  test("refuses a closed account without telling it to close, with the show call", async () => {
+    const old = account("Old savings", { kind: "savings", closedOn: "2026-06-30" });
+
+    const call = await connect({
+      accounts: [current, old],
+      lines: [{ ...line(old.id, "2026-05-02", 1000, "INTEREST"), source: "manual" }],
+    });
+
+    const refused = await call({ action: "delete", name: "Old savings" });
+
+    expectRefusal(refused, "It is closed already, since 2026-06-30");
+    expect(refused.text).not.toContain("Close it instead");
+    // A line entered by hand: no import to undo.
+    expect(refused.text).toContain("1 line entered by hand, which nothing removes");
+    expect(refused.text).not.toContain("import");
+    expect(refused.text).toMatch(/A valid call: accounts \{"action":"show","name":"Old savings"/);
   });
 });
 

@@ -3,11 +3,12 @@ import { m } from "@gousset/i18n/messages";
 import { formatCount } from "@gousset/ui/lib/count";
 import { formatMoney } from "@gousset/ui/lib/money";
 
-/** A rule an account's deletion turns off, as its confirmation names it: what it sets (#287). */
-export type TurnedOffRule = {
+/** A rule an account's deletion changes, as its confirmation names it: what it sets (#287). */
+export type DeletionRule = {
   readonly id: string;
   /** Its merchant, its category and its subject, those it has, as the rules page says them. */
   readonly sets: ReadonlyArray<string>;
+  readonly fate: "turned_off" | "condition_dropped";
 };
 
 /** Which plural form a count takes, per language: built once, since building one is slow. */
@@ -78,22 +79,31 @@ function holdingText(holding: AccountHolding, locale: string): string {
 
 /** Why an account cannot be deleted: what it holds, and that closing keeps its history (#287). */
 export function accountHoldingsMessage(
-  name: string,
+  account: { readonly name: string; readonly closedOn: string | null },
   holdings: ReadonlyArray<AccountHolding>,
   locale: string,
 ): string {
   const holds = listed(holdings.map((holding) => holdingText(holding, locale)), locale);
 
-  return m.accountDeleteRefused({ name, holdings: holds });
+  // A closed account keeps its history already: it is never told to close.
+  return account.closedOn === null
+    ? m.accountDeleteRefused({ name: account.name, holdings: holds })
+    : m.accountDeleteRefusedClosed({ name: account.name, holdings: holds });
 }
 
-/** A rule turned off, by what it sets, as the rules page's "then" column says it. */
-const ruleText = (rule: TurnedOffRule) =>
-  rule.sets.length === 0 ? m.accountDeleteRuleNothing() : rule.sets.join(" · ");
+/** What the deletion does to a rule, named by what it sets, as the rules page's "then" says it. */
+function ruleText(rule: DeletionRule, name: string): string {
+  const sets = rule.sets.length === 0 ? m.accountDeleteRuleNothing() : rule.sets.join(" · ");
 
-/** What the confirmation of an account's deletion says: gone for good, and the rules turned off. */
+  return rule.fate === "turned_off"
+    ? m.accountDeleteRuleTurnedOff({ rule: sets })
+    : m.accountDeleteRuleConditionDropped({ rule: sets, name });
+}
+
+/** What an account's deletion's confirmation says: gone for good, and what the rules become. */
 export function accountDeletionDescription(
-  rules: ReadonlyArray<TurnedOffRule>,
+  name: string,
+  rules: ReadonlyArray<DeletionRule>,
   locale: string,
 ): string {
   const [only] = rules;
@@ -102,12 +112,7 @@ export function accountDeletionDescription(
     return m.accountDeleteDescription();
   }
 
-  const named = listed(rules.map(ruleText), locale);
+  const changed = listed(rules.map((rule) => ruleText(rule, name)), locale);
 
-  const turnedOff =
-    rules.length === 1
-      ? m.accountDeleteRulesOne({ rules: named })
-      : m.accountDeleteRulesOther({ count: formatCount(rules.length, locale), rules: named });
-
-  return `${m.accountDeleteDescription()} ${turnedOff}`;
+  return `${m.accountDeleteDescription()} ${m.accountDeleteRules({ rules: changed })}`;
 }

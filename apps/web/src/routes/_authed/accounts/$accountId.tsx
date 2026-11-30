@@ -194,7 +194,7 @@ function AccountPage() {
     }
 
     if (result.deletion.holdings.length > 0) {
-      setDeleteError(accountHoldingsMessage(account.name, result.deletion.holdings, locale));
+      setDeleteError(accountHoldingsMessage(account, result.deletion.holdings, locale));
 
       return;
     }
@@ -218,7 +218,7 @@ function AccountPage() {
 
     setDeleteError(
       result.code === "ACCOUNT_NOT_EMPTY"
-        ? accountHoldingsMessage(account.name, result.holdings, locale)
+        ? accountHoldingsMessage(account, result.holdings, locale)
         : accountRefusalMessage(result.code),
     );
   }
@@ -354,7 +354,7 @@ function AccountPage() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={m.accountDeleteTitle({ name: account.name })}
-        description={accountDeletionDescription(deletion?.rules ?? [], locale)}
+        description={accountDeletionDescription(account.name, deletion?.rules ?? [], locale)}
         confirmLabel={m.accountDeleteSubmit()}
         destructive
         onConfirm={handleDelete}
