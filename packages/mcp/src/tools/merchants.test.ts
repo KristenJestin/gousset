@@ -1343,7 +1343,7 @@ describe("merchants delete (#333)", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toBe(
-      "Deleted the merchant Greenmarket and its 2 cleaned labels. Its 2 line(s) have no merchant now, and keep their category; no import makes it again of them. A new line of one of its labels that names a shop makes one again, as any new label does.",
+      'Deleted the merchant Greenmarket and its 2 cleaned labels. Its 2 line(s) have no merchant now, and keep their category. Its labels name no merchant from now on, new lines included: no import makes one of them again. To have it back, make it by hand with its bank labels: merchants {"action":"create","name":"Greenmarket","labels":["<bank label>"]}',
     );
 
     const listed = await merchants(state, { action: "list" });

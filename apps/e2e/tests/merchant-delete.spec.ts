@@ -1,18 +1,30 @@
 import type { Locator, Page } from "@playwright/test";
-import { rule } from "@gousset/db/schema/ledger";
-import { paypalSubscription } from "@gousset/fixture";
+import { Merchants } from "@gousset/core";
+import {
+  category,
+  entry,
+  entryPart,
+  merchant,
+  rule,
+  statementLine,
+} from "@gousset/db/schema/ledger";
+import { exampleStatement, paypalSubscription } from "@gousset/fixture";
+import type { Statement } from "@gousset/fixture";
+import { and, asc, eq } from "drizzle-orm";
+import { Effect } from "effect";
 
 import type { TestUser } from "../src/auth";
 import { exampleDeposits } from "../src/example-deposit";
 import { onPhone, sheetAtRest } from "../src/frame";
-import { importsOn } from "../src/imports";
-import { animationsDone, expect, test, visit } from "../src/test";
+import { importsOn, statementFile } from "../src/imports";
+import { addUser, animationsDone, expect, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #333, "How to verify", in the browser: "Example Deposit", a merchant an import made before
 // #290 of PayPal's deposit type, is deleted from its page (`../src/example-deposit`). Its lines
 // keep their category and have no merchant; a new import of the same row type makes no merchant
-// of it again. A merchant a rule names is refused, with the rules that name it. The MCP scenarios
+// of it again, nor does an ordinary bank's new line of a deleted merchant's label (the review's
+// case). A merchant a rule names is refused, with the rules that name it. The MCP scenarios
 // are merchant-delete-mcp.spec.ts. Each test has a user of its own, of a first name of its own.
 
 let data: ReturnType<typeof openUserData>;
@@ -63,7 +75,7 @@ test('a merchant "Example Deposit" made from a PayPal type with 3 lines is delet
     "Its 3 lines will have no merchant and keep their category.",
   );
   await expect(asked(page)).toContainText(
-    "a new line of one of them that names a shop will make one again.",
+    "name no merchant again, new lines included, until you add one by hand with them.",
   );
 
   // Cancelled, it stays.
@@ -168,4 +180,92 @@ test("motion: the confirmation dialog's (200 ms, cut under reduced motion)", asy
   await page.keyboard.press("Escape");
   await expect(asked(page)).toBeHidden();
   await animationsDone(page);
+});
+
+/** A direct debit to an invented stream, as an ordinary bank labels it. */
+const STREAM_LABEL = "PRLV SEPA EXAMPLE STREAM";
+
+/** A month of an ordinary bank's statement, in CSV. */
+function streamMonth(from: string, to: string, lines: Statement["lines"]) {
+  return statementFile("csv", { ...exampleStatement, from, to, lines }, `everyday-${from}.csv`);
+}
+
+/** The category of each of the user's lines of the stream, by day. */
+async function streamCategories(owner: string): Promise<Array<string | null>> {
+  const rows = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ name: category.name })
+      .from(statementLine)
+      .leftJoin(entryPart, eq(entryPart.lineId, statementLine.id))
+      .leftJoin(entry, eq(entry.id, entryPart.entryId))
+      .leftJoin(category, eq(category.id, entry.categoryId))
+      .where(eq(statementLine.label, STREAM_LABEL))
+      .orderBy(asc(statementLine.bookedOn)),
+  );
+
+  return rows.map((row) => row.name);
+}
+
+test("a merchant deleted, a new line of its label from an ordinary bank makes no merchant again, and its old lines keep their category", async ({
+  app,
+  user,
+}) => {
+  const person = await addUser(app.baseURL, user, personOfItsOwn("ottoline"));
+  const owner = await data.ownerOf(person.email);
+  const everyday = await imports.createAccount(owner, "Everyday");
+
+  const october = await imports.importFile(
+    owner,
+    everyday,
+    streamMonth("2026-10-01", "2026-10-31", [
+      { bookedOn: "2026-10-05", amountMinor: -1299, label: STREAM_LABEL, reference: "ES1005" },
+      { bookedOn: "2026-10-19", amountMinor: -899, label: STREAM_LABEL, reference: "ES1019" },
+    ]),
+  );
+
+  expect(october.status).toBe("done");
+
+  // The import made one merchant of the label: "Example Stream".
+  const [made] = await data.asUser(owner, (transaction) =>
+    transaction.select({ id: merchant.id }).from(merchant),
+  );
+
+  const [bakery] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.name, "Bakery"), eq(category.kind, "expense"))),
+  );
+
+  const merchantId = made?.id ?? "";
+  const categoryId = bakery?.id ?? "";
+
+  // Its lines go in its default category, Bakery; then the user deletes it.
+  await deposits.run(
+    Effect.gen(function* () {
+      const merchants = yield* Merchants;
+
+      yield* merchants.edit(owner, merchantId, { defaultCategoryId: categoryId });
+      yield* merchants.delete(owner, merchantId);
+    }),
+  );
+
+  expect(await deposits.merchantsOf(owner)).toEqual([]);
+  expect(await streamCategories(owner)).toEqual(["Bakery", "Bakery"]);
+
+  // A new line of its label, read as naming someone, makes no merchant again, at import or boot.
+  const november = await imports.importFile(
+    owner,
+    everyday,
+    streamMonth("2026-11-01", "2026-11-30", [
+      { bookedOn: "2026-11-05", amountMinor: -1299, label: STREAM_LABEL, reference: "ES1105" },
+    ]),
+  );
+
+  expect(november.status).toBe("done");
+  await deposits.reboot(owner);
+  expect(await deposits.merchantsOf(owner)).toEqual([]);
+
+  // The old lines keep their category; the new one is in its kind's fallback.
+  expect(await streamCategories(owner)).toEqual(["Bakery", "Bakery", "Other"]);
 });

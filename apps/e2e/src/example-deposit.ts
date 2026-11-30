@@ -152,5 +152,5 @@ export function exampleDeposits(
     return { person, owner, paypal, merchantId: made.id, categoryId };
   }
 
-  return { depositor, depositsOf, merchantsOf, reboot };
+  return { depositor, depositsOf, merchantsOf, reboot, run };
 }

@@ -100,7 +100,7 @@ test("the same through a real MCP client: Example Deposit, made from a PayPal ty
   expect(deleted.text).toContain("Deleted the merchant Example Deposit and its 1 cleaned label");
   expect(deleted.text).toContain("Its 3 line(s) have no merchant now, and keep their category");
   expect(deleted.text).toContain(
-    "A new line of one of its labels that names a shop makes one again",
+    "Its labels name no merchant from now on, new lines included: no import makes one of them again.",
   );
 
   const found = await callTool(client, "merchants", { action: "search", text: "deposit" });

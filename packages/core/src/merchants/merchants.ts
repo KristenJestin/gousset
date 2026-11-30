@@ -284,7 +284,8 @@ export class Merchants extends Context.Service<
     /**
      * Deletes a merchant (#333), with its cleaned labels and its logo. Its lines keep their category
      * and have no merchant; those its labels named are marked as naming no one (`names_no_one`),
-     * so that no recognition makes it again of them. Refused while a rule names it.
+     * so that no recognition makes a merchant of those labels again, a new line of them included:
+     * the user makes one by hand. Refused while a rule names it.
      */
     readonly delete: (
       owner: string,
@@ -402,7 +403,9 @@ const summaryOf = ({ color, logoSha, ...row }: SummaryRow): MerchantSummary => (
  * merchant's default category (`./default-classification`). Safe to run at once in two
  * transactions, and again: a row the other added first is kept. It takes the user's turn first
  * (`../category-turn`), so that a default set meanwhile waits for it, or it for the default. A line
- * whose label names no one (`names_no_one`, PayPal's deposits and conversions, #290) makes none.
+ * whose label names no one (`names_no_one`, PayPal's deposits and conversions, #290) makes none, and
+ * neither does any line of the same cleaned label: once a merchant was deleted, its labels' lines
+ * are marked so (#333), and its labels name no one until the user makes a merchant of them.
  */
 export async function recogniseIn(
   transaction: UserTransaction,
@@ -410,17 +413,32 @@ export async function recogniseIn(
 ): Promise<Recognised> {
   await takeCategoryTurn(transaction, owner);
 
-  const labels = await transaction
+  const read = await transaction
     .selectDistinct({
       label: statementLine.label,
       counterpartyName: statementLine.counterpartyName,
+      namesNoOne: statementLine.namesNoOne,
+      discarded: sql<boolean>`${statementLine.state} = 'discarded'`,
     })
-    .from(statementLine)
-    .where(and(ne(statementLine.state, "discarded"), eq(statementLine.namesNoOne, false)));
+    .from(statementLine);
 
   const aliases = await transaction
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })
     .from(merchantAlias);
+
+  // The cleaned labels a line says name no one, whatever its state: no line of them makes one.
+  const silenced = new Set<string>();
+  const labels: Array<RawLabel> = [];
+
+  for (const row of read) {
+    const key = merchantKey(row.label, row.counterpartyName);
+
+    if (row.namesNoOne && key !== null) {
+      silenced.add(key);
+    } else if (!row.namesNoOne && !row.discarded) {
+      labels.push({ label: row.label, counterpartyName: row.counterpartyName });
+    }
+  }
 
   const aliased = new Set(aliases.map((row) => row.alias));
   const keys = new Set<string>();
@@ -428,7 +446,7 @@ export async function recogniseIn(
   for (const row of labels) {
     const key = merchantKey(row.label, row.counterpartyName);
 
-    if (key !== null && !aliased.has(key)) {
+    if (key !== null && !aliased.has(key) && !silenced.has(key)) {
       keys.add(key);
     }
   }
@@ -630,10 +648,16 @@ async function list(
   };
 }
 
+/** How many lines of a group are not discarded. */
+const kept = sql<number>`(count(*) filter (where ${statementLine.state} <> 'discarded'))::int`;
+
 /** A raw label and its counterparty's name, as recognition reads a line to clean it. */
 type RawLabel = { readonly label: string; readonly counterpartyName: string | null };
 
-/** A merchant's lines: the raw labels its cleaned labels name, and how many lines are its own. */
+/**
+ * A merchant's lines: the raw labels its cleaned labels name, of lines in any state, and how many
+ * lines are its own, discarded ones aside.
+ */
 type MerchantLines = { readonly labels: ReadonlyArray<RawLabel>; readonly count: number };
 
 /**
@@ -653,10 +677,9 @@ async function linesOf(
           .select({
             label: statementLine.label,
             counterpartyName: statementLine.counterpartyName,
-            lines: count(),
+            lines: kept,
           })
           .from(statementLine)
-          .where(ne(statementLine.state, "discarded"))
           .groupBy(statementLine.label, statementLine.counterpartyName);
 
   const labels: Array<RawLabel> = [];
@@ -1100,12 +1123,12 @@ const LABELS_CHUNK = 200;
 /**
  * Deletes a merchant in `owner`'s transaction (#333), after every check, so that a refusal writes
  * nothing. It takes the user's turn first (`../category-turn`): no recognition adds a cleaned label
- * to it, nor makes it again, meanwhile. The lines its cleaned labels name are marked as naming no
- * one (`names_no_one`, as PayPal's deposits are, #290), so that recognition, at the next import
- * and at every boot, never makes it again of them; a new line of the same label, read as naming
- * someone, still does. Its entries keep their category: no default classifies them again. Its
- * cleaned labels and logo go with it, and the entries a rule or the user gave it lose their
- * merchant (the keys' `on delete`).
+ * to it, nor makes it again, meanwhile. The lines its cleaned labels name, in any state, are marked
+ * as naming no one (`names_no_one`, as PayPal's deposits are, #290), so that recognition, at every
+ * import and boot, never makes a merchant of those labels again, a new line of them included
+ * (`recogniseIn`): the user makes one by hand. Its entries keep their category: no default
+ * classifies them again. Its cleaned labels and logo go with it, and the entries a rule or the user
+ * gave it lose their merchant (the keys' `on delete`).
  */
 async function deleteIn(
   transaction: UserTransaction,
@@ -1119,6 +1142,14 @@ async function deleteIn(
   if (found === undefined) {
     return Result.fail(new MerchantNotFound({ merchantId }));
   }
+
+  // A rule about to name it holds its row (`for share`, `../rules/rules`): one waits for the other,
+  // and the rules read below are those committed, or none names it afterwards.
+  await transaction
+    .select({ id: merchant.id })
+    .from(merchant)
+    .where(eq(merchant.id, found.id))
+    .for("update");
 
   const naming = await rulesNaming(transaction, found.id);
 
