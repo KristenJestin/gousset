@@ -233,9 +233,11 @@ describe("tools/tested-run.sh", () => {
 
   it("never takes a full record whose run lacks a passed full shard, or verify", () => {
     const missing = FULL_JOBS.filter((job) => job.name !== "e2e full 4/6");
+
     const failed = FULL_JOBS.map((job) =>
       job.name === "ui full 2/4" ? { name: job.name, conclusion: "failure" } : job,
     );
+
     const noVerify = FULL_JOBS.filter((job) => job.name !== "verify");
 
     for (const jobs of [CHROMIUM_JOBS, missing, failed, noVerify]) {
