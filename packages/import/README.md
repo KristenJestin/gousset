@@ -153,7 +153,10 @@ is the file a user exports to share a profile, decoded by the `CsvProfile` schem
   `{ kind: "debit-credit", debit, credit }`;
 - `layout`, left out for a plain table of one line per row: `"paypal-activity"` reads PayPal's
   activity, its columns found by their names ([PayPal's activity](#paypals-activity)). A profile
-  made from it on the import screen, or saved there, keeps it.
+  made from it on the import screen, or saved there, keeps it;
+- `reachesImportDay`, left out unless the user said so: the bank's export goes up to the day it is
+  downloaded (#264). A CSV declares no period; the import, not the reader, then makes the import
+  reach the day it was made (`docs/data-model.md`, "The period an import covers").
 
 The name, the institution and the kind (`statement`, or a broker's `operations` from v0.6) are the
 table's columns, not the definition's. `normalizeHeader` and `readCsvHeader` give the header row as

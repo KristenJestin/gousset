@@ -38,6 +38,7 @@ import { importPeriod } from "./period";
 import { StatementReader } from "./read";
 import type { ReadStatement } from "./read";
 import { matchProfile, profileCandidates } from "./profiles";
+import { localDay } from "../today";
 import { pairTransfers } from "../transfers/pair-lines";
 import { isId } from "./rows";
 import type { ImportStep } from "./summary";
@@ -188,6 +189,8 @@ async function balanceOn(
 
 type Loaded = {
   readonly status: string;
+  /** The day the import was made, in the server's time zone: its period ends on it at the latest. */
+  readonly importedOn: string;
   readonly format: ImportFormat;
   readonly account: { readonly id: string; readonly currency: string } | undefined;
   readonly bytes: Uint8Array;
@@ -197,6 +200,7 @@ async function load(transaction: UserTransaction, importId: string): Promise<Loa
   const [row] = await transaction
     .select({
       status: statementImport.status,
+      createdAt: statementImport.createdAt,
       format: statementImport.format,
       accountId: account.id,
       currency: account.currency,
@@ -213,6 +217,7 @@ async function load(transaction: UserTransaction, importId: string): Promise<Loa
 
   return {
     status: row.status,
+    importedOn: localDay(row.createdAt),
     format: row.format,
     account:
       row.accountId === null || row.currency === null
@@ -359,7 +364,10 @@ export function runImport(
     const days = statement.lines.map((line) => line.bookedOn).toSorted();
     const linesFrom = days[0] ?? statement.balance?.on ?? null;
     const linesTo = days.at(-1) ?? statement.balance?.on ?? null;
-    const period = importPeriod(statement);
+    const period = importPeriod(statement, {
+      importedOn: loaded.importedOn,
+      reachesImportDay: csvProfile?.reachesImportDay === true,
+    });
 
     yield* setStatus({
       accountId: target.id,

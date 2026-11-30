@@ -8,6 +8,7 @@ import type {
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
 import { Button } from "@gousset/ui/components/button";
+import { Checkbox } from "@gousset/ui/components/checkbox";
 import { CsvMapping } from "@gousset/ui/components/csv-mapping";
 import { CsvPreview } from "@gousset/ui/components/csv-preview";
 import { CsvSettings } from "@gousset/ui/components/csv-settings";
@@ -99,6 +100,11 @@ function dayText(day: string): string {
   days.set(locale, format);
 
   return format.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** The import's day, in the browser's time zone: the day a CSV export may reach (#264). */
+function importDayText(createdAt: string): string {
+  return new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium" }).format(new Date(createdAt));
 }
 
 /**
@@ -580,13 +586,26 @@ function ColumnsForm({
           )
         }
         settings={
-          <FileSettings
-            value={settings}
-            onChange={(value) => {
-              setSettings(withSettings(settings, value));
-              setChosen(null);
-            }}
-          />
+          <>
+            <FileSettings
+              value={settings}
+              onChange={(value) => {
+                setSettings(withSettings(settings, value));
+                setChosen(null);
+              }}
+            />
+            {/* A CSV declares no period: the user says whether it reaches the import's day, and a
+                profile saved keeps it (#264). */}
+            <Checkbox
+              label={m.importCsvGoesUpTo({ day: importDayText(summary.createdAt) })}
+              description={m.importCsvGoesUpToHint()}
+              checked={settings.reachesImportDay === true}
+              onCheckedChange={(reachesImportDay) => {
+                setSettings({ ...settings, reachesImportDay });
+                setChosen(null);
+              }}
+            />
+          </>
         }
         testReadTitle={m.importCsvTestRead()}
         testRead={<TestRead draft={draft} result={result} />}
