@@ -1,7 +1,9 @@
 import {
+  accountDeletion,
   accountNamed,
   closeAccount,
   createAccount,
+  deleteAccount,
   editAccount,
   listAccounts,
   noteBalance,
@@ -16,6 +18,7 @@ import {
 import type {
   AccountCredit,
   AccountCredits,
+  AccountDeletion,
   AccountDetail,
   AccountGroupList,
   AccountList,
@@ -29,6 +32,7 @@ import type {
   LineRow,
   LineStore,
   Money,
+  NamingRule,
   StatementCheck,
   StatementsUntil,
 } from "@gousset/core";
@@ -45,7 +49,7 @@ import {
   MAX_TOP_UP_DAYS,
   choiceOf,
 } from "@gousset/core/account-values";
-import type { AccountGroup } from "@gousset/core/account-values";
+import type { AccountGroup, AccountHolding } from "@gousset/core/account-values";
 import { minorDigits, readAmount } from "@gousset/import";
 import { Cause, Effect, Exit, Schema } from "effect";
 
@@ -69,9 +73,10 @@ const AccountsInput = Schema.Struct({
     "reopen",
     "note_balance",
     "set_expiry",
+    "delete",
   ]).annotate({
     description:
-      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry).",
+      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry), delete. delete, only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history.",
   }),
   name: Schema.optional(
     Schema.String.annotate({
@@ -372,8 +377,148 @@ function movementsText(category: BalanceCategory | null): string {
   return `${made} One that is an ${category.kind} goes to ${category.name}; one that is an ${other} goes to the ${other} fallback.`;
 }
 
-/** One account's page, in Gousset's words: balance, check, then the last lines. */
-function showText(detail: AccountDetail, linesCount: number): string {
+const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** `1 line`, `3 lines`. */
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** One thing an account holds, in words. */
+function holdingText(holding: AccountHolding): string {
+  switch (holding.kind) {
+    case "lines": {
+      return counted(holding.count, "line");
+    }
+
+    case "balances": {
+      return counted(holding.count, "balance");
+    }
+
+    case "imports": {
+      return counted(holding.count, "import");
+    }
+
+    case "opening_balance": {
+      return `an opening balance of ${amount({ minor: holding.minor, currency: holding.currency })}`;
+    }
+
+    case "cards": {
+      return `${holding.names.length === 1 ? "the card" : "the cards"} ${LISTED.format(holding.names)}, debited from it`;
+    }
+
+    case "subjects": {
+      return `${holding.names.length === 1 ? "the subject" : "the subjects"} ${LISTED.format(holding.names)}, which name it`;
+    }
+  }
+}
+
+/** How to empty an account of one thing it holds, to delete it rather than close it. */
+function emptyingText(holding: AccountHolding): string {
+  switch (holding.kind) {
+    case "lines": {
+      const ways = [
+        ...(holding.imported === 0 ? [] : ["an imported line goes with its import, undone"]),
+        ...(holding.transferSides === 0
+          ? []
+          : ["a transfer's side Gousset made goes when the lines tool unpairs the transfer"]),
+        ...(holding.balanceMovements === 0
+          ? []
+          : ["a noted balance's movement goes with its balance"]),
+        ...(holding.entered === 0
+          ? []
+          : [`${counted(holding.entered, "line")} entered by hand, which nothing removes`]),
+      ];
+
+      return ways.join("; ");
+    }
+
+    case "balances": {
+      return 'a statement\'s balance goes with its import, a noted one with note_balance and balance ""';
+    }
+
+    case "imports": {
+      return "undo its imports with the imports tool";
+    }
+
+    case "opening_balance": {
+      return 'edit its opening_balance to "0"';
+    }
+
+    case "cards": {
+      return "edit each card's settles_into to another current account";
+    }
+
+    case "subjects": {
+      return "take it off each subject with the subjects tool";
+    }
+  }
+}
+
+/** Why an account cannot be deleted: what it holds, how to keep its history, how to empty it. */
+function refusedText(account: AccountRecord, holdings: ReadonlyArray<AccountHolding>): string {
+  const emptying = [...new Set(holdings.map(emptyingText))].join("; ");
+
+  // An open account is closed; a closed one keeps its history already.
+  const instead =
+    account.closedOn === null
+      ? "Close it instead: it keeps its history and leaves the totals."
+      : `It is closed already, since ${account.closedOn}: it keeps its history out of the totals.`;
+
+  return `it holds ${LISTED.format(holdings.map(holdingText))}. ${instead} To delete it all the same, empty it first: ${emptying}.`;
+}
+
+/** What an account's deletion does to a rule that names it, said as the rules tool names it. */
+function ruleChangeText(naming: NamingRule, account: string): string {
+  const { rule } = naming;
+
+  const set = [
+    ...(rule.merchant === null ? [] : [`merchant ${rule.merchant.name}`]),
+    ...(rule.category === null ? [] : [`category ${pathText(rule.category)}`]),
+    ...(rule.subject === null ? [] : [`subject ${rule.subject.path}`]),
+  ];
+
+  const sets = set.length === 0 ? "" : `, which sets ${set.join(", ")}`;
+
+  const keptTo = rule.conditions.children.some(
+    (each) => each.field === "account" && each.operator === "eq",
+  );
+
+  const done =
+    naming.fate === "condition_dropped"
+      ? `its condition "account is not ${account}" dropped, which every line meets once the account is gone: it stays on, matching the same lines`
+      : keptTo
+        ? `turned off, as it keeps to ${account}'s lines and would match none`
+        : `turned off, as leaving ${account} out was its only condition, and a rule with none would take every line`;
+
+  return `- Rule ${rule.place}${sets}: ${done}. Id: ${rule.id}`;
+}
+
+/**
+ * What `show` says of deleting the account, before any `delete` (#287): what keeps it from being
+ * deleted, or that it holds nothing, with what its deletion would do to the rules that name it.
+ */
+function deletionText(deletion: AccountDeletion): string {
+  const { account, holdings, rules } = deletion;
+
+  if (holdings.length > 0) {
+    return `Deleting it: refused, ${refusedText(account, holdings)}`;
+  }
+
+  const naming =
+    rules.length === 0
+      ? ["No rule names it."]
+      : [
+          `Its deletion would change ${counted(rules.length, "rule")} that name${rules.length === 1 ? "s" : ""} it:`,
+          ...rules.map((each) => ruleChangeText(each, named(account))),
+        ];
+
+  return [
+    `Deleting it: it holds nothing, so it may be deleted for good, only on the user's word: ${call({ action: "delete", ...namedBy(account) })}`,
+    ...naming,
+  ].join("\n");
+}
+
+/** One account's page, in Gousset's words: balance, check, deleting it, then the last lines. */
+function showText(detail: AccountDetail, deletion: AccountDeletion, linesCount: number): string {
   const { account } = detail;
 
   const kept =
@@ -433,6 +578,7 @@ function showText(detail: AccountDetail, linesCount: number): string {
     ].join("\n"),
     checkText(detail),
     ...(credits === null ? [] : [credits]),
+    deletionText(deletion),
     [...lines, ...older].join("\n"),
   ].join("\n\n");
 }
@@ -892,6 +1038,7 @@ const show = (owner: string, input: AccountsInput) => {
 
     return showText(
       yield* showAccount(owner, found.id, { limit: linesCount, before: input.before }),
+      yield* accountDeletion(owner, found.id),
       linesCount,
     );
   }).pipe(
@@ -1082,7 +1229,7 @@ const edit = (owner: string, input: AccountsInput) =>
   });
 
 /** The account a call that needs only a name acts on. */
-const namedAccount = (owner: string, input: AccountsInput, action: "close" | "reopen") =>
+const namedAccount = (owner: string, input: AccountsInput, action: "close" | "reopen" | "delete") =>
   input.name === undefined
     ? refuse(`${action} needs the account's name, as list writes it.`, {
         action,
@@ -1378,6 +1525,41 @@ const setExpiry = (owner: string, input: AccountsInput) =>
     return yield* expirySetText(owner, set.lineId, set.accountId, set.expiresOn);
   });
 
+const remove = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const found = yield* namedAccount(owner, input, "delete");
+
+    const deleted = yield* deleteAccount(owner, found.id).pipe(
+      Effect.catchTags({
+        AccountNotFound: () => gone(found.name),
+        AccountNotEmpty: (refusal) =>
+          refuse(
+            `${named(found)} cannot be deleted: ${refusedText(found, refusal.holdings)} Delete is only for an account made by mistake that holds nothing.`,
+            found.closedOn === null
+              ? { action: "close", ...namedBy(found) }
+              : { action: "show", ...namedBy(found) },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    const { rules } = deleted;
+
+    const changed =
+      rules.length === 0
+        ? []
+        : [
+            `Changed ${counted(rules.length, "rule")} that named it, kept with the user's rules (rules tool):`,
+            ...rules.map((each) => ruleChangeText(each, named(found))),
+          ];
+
+    return [
+      `Deleted ${named(found)}: it held nothing, and is gone from the user's accounts for good.`,
+      ...changed,
+      `Read the accounts with: ${call({ action: "list" })}`,
+    ].join("\n");
+  });
+
 /** The accounts family (docs/mcp.md, "Tools"): read, created and changed as the accounts page does. */
 export const accountsTool = defineTool<
   AccountsInput,
@@ -1400,6 +1582,7 @@ export const accountsTool = defineTool<
     reopen: "write",
     note_balance: "write",
     set_expiry: "write",
+    delete: "write",
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -1437,6 +1620,10 @@ export const accountsTool = defineTool<
 
       case "set_expiry": {
         return setExpiry(caller.userId, input);
+      }
+
+      case "delete": {
+        return remove(caller.userId, input);
       }
     }
   },
