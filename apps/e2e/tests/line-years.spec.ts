@@ -70,10 +70,9 @@ test.afterAll(async () => {
 
 /** The page, signed in as Isaure, on the fixed day, in `language`. */
 async function signedIn(page: Page, baseURL: string, language: "en" | "fr"): Promise<void> {
-  await page.context().addCookies([
-    ...isaure.cookies,
-    { name: LANGUAGE_COOKIE, value: language, url: baseURL },
-  ]);
+  const chosen = { name: LANGUAGE_COOKIE, value: language, url: baseURL };
+
+  await page.context().addCookies([...isaure.cookies, chosen]);
   await fixDay(page, TODAY);
 }
 
@@ -130,10 +129,7 @@ test("lines of 2026 and 2024 in one list on 2026-11-27: the 2024 ones show 2024,
   await expect(accountLine(page, "SAVINGS DEPOSIT WINTER")).not.toContainText("2026");
 });
 
-test("where a list crosses into another year, a separator drawn by the server says which", async ({
-  page,
-  app,
-}) => {
+test("a separator drawn by the server says where a list enters 2024", async ({ page, app }) => {
   await signedIn(page, app.baseURL, "en");
 
   // In the server's markup, before any script: over the first line of 2024, and none for 2026.
@@ -145,23 +141,21 @@ test("where a list crosses into another year, a separator drawn by the server sa
 
   const separators = page.locator('[data-slot="year-separator"]');
 
+  const firstOf2024 = operationRow(page, "SAVINGS INTEREST YEAR END");
+
   await expect(separators).toHaveText(["2024"]);
-  await expect(
-    operationRow(page, "SAVINGS INTEREST YEAR END").locator('[data-slot="year-separator"]'),
-  ).toHaveText("2024");
+  await expect(firstOf2024.locator('[data-slot="year-separator"]')).toHaveText("2024");
   await expect(page.locator('[data-slot="operation-row"]')).toHaveCount(LINES.length);
 
   await visit(page, `/accounts/${accountId}`);
+
+  const firstLineOf2024 = accountLine(page, "SAVINGS INTEREST YEAR END");
+
   await expect(separators).toHaveText(["2024"]);
-  await expect(
-    accountLine(page, "SAVINGS INTEREST YEAR END").locator('[data-slot="year-separator"]'),
-  ).toHaveText("2024");
+  await expect(firstLineOf2024.locator('[data-slot="year-separator"]')).toHaveText("2024");
 });
 
-test("in French, a line of another year shows its year, one of this year does not", async ({
-  page,
-  app,
-}) => {
+test("in French, a day of another year shows its year", async ({ page, app }) => {
   await signedIn(page, app.baseURL, "fr");
   await visit(page, "/operations");
 
