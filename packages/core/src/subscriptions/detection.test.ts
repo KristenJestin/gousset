@@ -7,6 +7,7 @@ import {
   NEW_PRICE_LIMIT_PERCENT,
   TOLERANCE_DAYS,
   YEARLY_CHARGES_BETWEEN,
+  YEARLY_STEP_PERCENT,
   calendarDays,
   detectSubscriptions,
   nextDay,
@@ -37,6 +38,13 @@ function charge(day: string, amountMinor: number, merchant = "Streamly", currenc
 function series(days: ReadonlyArray<string>, amountMinor: number, merchant = "Streamly") {
   return days.map((day) => charge(day, amountMinor, merchant));
 }
+
+/** Two charges of one price at Cloudbox, on 10 March 2025 and on `day`. */
+const cloudboxPair = (day: string) => series(["2025-03-10", day], 4900, "Cloudbox");
+
+/** Three yearly charges at Cloudbox, from 10 March 2024, of `amounts` in their order. */
+const cloudboxYears = (amounts: readonly [number, number, number]) =>
+  amounts.map((amountMinor, index) => charge(`${2024 + index}-03-10`, amountMinor, "Cloudbox"));
 
 describe("nextDay", () => {
   test("a week is seven days", () => {
@@ -90,7 +98,42 @@ describe("detectSubscriptions", () => {
     const four = series(["2026-01-05", "2026-02-09", "2026-03-09"], 999);
 
     expect(detectSubscriptions(four, "2026-03-20")).toEqual([]);
-    expect(TOLERANCE_DAYS).toEqual({ weekly: 1, monthly: 3, yearly: 7 });
+    expect(TOLERANCE_DAYS).toEqual({ weekly: 1, monthly: 3, yearly: 30 });
+  });
+
+  test("a yearly charge thirty days early or late is tolerated, thirty-one are not", () => {
+    for (const day of ["2026-02-08", "2026-04-09"]) {
+      const [found] = detectSubscriptions(cloudboxPair(day), day);
+
+      expect(found?.cadence).toBe("yearly");
+      expect(found?.lastOn).toBe(day);
+    }
+
+    for (const day of ["2026-02-07", "2026-04-10"]) {
+      expect(detectSubscriptions(cloudboxPair(day), day)).toEqual([]);
+    }
+  });
+
+  // Issue #266, "How to verify": the invented history of a tax paid once a year, its price a little
+  // higher each year, its last payment three weeks before the day the one before leads to.
+  test("a yearly payment made some weeks early is no stopped plan", () => {
+    const charges = [
+      charge("2024-10-24", 61_000, "City tax office"),
+      charge("2025-10-27", 62_500, "City tax office"),
+      charge("2026-10-06", 64_000, "City tax office"),
+    ];
+
+    const found = detectSubscriptions(charges, "2026-11-20");
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.cadence).toBe("yearly");
+    expect(found[0]?.charges).toEqual(charges);
+    expect(found[0]?.lastOn).toBe("2026-10-06");
+    expect(found[0]?.lastMinor).toBe(64_000);
+    expect(found[0]?.usualMinor).toBe(64_000);
+    expect(found[0]?.nextOn).toBe("2027-10-06");
+    expect(found[0]?.priceRise).toBeNull();
+    expect(found[0]?.stoppedOn).toBeNull();
   });
 
   test("a charge on the 31st is followed by the last day of February", () => {
@@ -136,6 +179,80 @@ describe("detectSubscriptions", () => {
     ];
 
     expect(detectSubscriptions(differing, "2026-04-01")).toEqual([]);
+  });
+
+  test("a yearly price may move by 5 % at each charge, not more", () => {
+    const charges = cloudboxYears([58_100, 61_000, 64_050]);
+    const [found] = detectSubscriptions(charges, "2026-04-01");
+
+    expect(found?.cadence).toBe("yearly");
+    expect(found?.charges).toEqual(charges);
+    expect(found?.usualMinor).toBe(64_050);
+    expect(found?.priceRise).toBeNull();
+    expect(YEARLY_STEP_PERCENT).toBe(5);
+
+    const beyond = cloudboxYears([58_000, 61_000, 64_100]);
+
+    expect(detectSubscriptions(beyond, "2026-04-01")).toEqual([]);
+  });
+
+  test("a yearly price within 2 % of its plateau's is kept, though 5 % from the charge after", () => {
+    const charges = cloudboxYears([990, 1049, 1000]);
+    const [found] = detectSubscriptions(charges, "2026-04-01");
+
+    expect(found?.charges).toEqual(charges);
+    expect(found?.usualMinor).toBe(1000);
+  });
+
+  test("two yearly charges alone keep the 2 % rule: a step of 5 % needs a third", () => {
+    const pair = [
+      charge("2025-11-02", 8000, "Corner Store"),
+      charge("2026-10-10", 8300, "Corner Store"),
+    ];
+
+    expect(detectSubscriptions(pair, "2026-11-20")).toEqual([]);
+  });
+
+  test("a one-off near a yearly renewal risen within 5 % does not take its place", () => {
+    const years = cloudboxYears([40_000, 40_000, 41_200]);
+    const oneOff = charge("2026-03-25", 52_000, "Cloudbox");
+    const found = detectSubscriptions([...years, oneOff], "2026-04-01");
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.charges).toEqual(years);
+    expect(found[0]?.lastOn).toBe("2026-03-10");
+    expect(found[0]?.priceRise).toBeNull();
+  });
+
+  test("two yearly amounts without a link are no plan", () => {
+    const unrelated = [
+      charge("2024-10-24", 61_000, "City tax office"),
+      charge("2025-10-27", 90_000, "City tax office"),
+    ];
+
+    expect(detectSubscriptions(unrelated, "2025-11-20")).toEqual([]);
+  });
+
+  test("a yearly plan's price rise beyond 5 % is still flagged", () => {
+    const charges = [
+      ...series(["2024-03-10", "2025-03-10"], 4900, "Cloudbox"),
+      charge("2026-03-10", 5900, "Cloudbox"),
+    ];
+
+    const [found] = detectSubscriptions(charges, "2026-04-01");
+
+    expect(found?.charges).toEqual(charges);
+    expect(found?.priceRise).toEqual({ fromMinor: 4900, toMinor: 5900 });
+  });
+
+  test("a monthly price that moves by 3 % at each charge is no subscription", () => {
+    const charges = [
+      charge("2026-01-05", 1000),
+      charge("2026-02-05", 1030),
+      charge("2026-03-05", 1060),
+    ];
+
+    expect(detectSubscriptions(charges, "2026-03-10")).toEqual([]);
   });
 
   test("a monthly bill that varies is not yearly, though two of its charges a year apart are one price", () => {

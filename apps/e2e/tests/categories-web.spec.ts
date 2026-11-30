@@ -323,9 +323,12 @@ test("the currency chosen in Settings › General writes a fixed benchmark", asy
 
   await expect(currency).toHaveValue("EUR");
   await currency.fill("");
-  await currency.pressSequentially("USD");
+  // In lower case: the input shows the code in capitals only once it is chosen.
+  await currency.pressSequentially("usd");
   await page.getByRole("option", { name: "USD", exact: true }).click();
   await expect(currency).toHaveValue("USD");
+  // Saved once it no longer says it is being saved (#238).
+  await expect(currency).not.toHaveAttribute("aria-busy", "true");
 
   // Kept on the account: read back on the next visit.
   await page.reload();

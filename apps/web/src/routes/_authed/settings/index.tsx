@@ -22,6 +22,7 @@ import {
   revokeConnectedClient,
   setMcpDoor,
 } from "@/functions/mcp";
+import type { ColorSchemeChoice } from "@/functions/color-scheme";
 import { setUserCurrency } from "@/functions/currency";
 import { setSingleKeyShortcuts } from "@/functions/shortcuts";
 import { errorMessage } from "@/i18n/messages";
@@ -50,6 +51,16 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function GeneralSettings() {
+  // The colour scheme's saves on their way (`keepColorScheme` sends them in order): pending until
+  // the last ends (#238), since a reload before then would paint the account's previous choice.
+  const [schemeSaves, setSchemeSaves] = useState(0);
+
+  async function keepScheme(scheme: ColorSchemeChoice) {
+    setSchemeSaves((saves) => saves + 1);
+    await keepColorScheme(scheme);
+    setSchemeSaves((saves) => saves - 1);
+  }
+
   return (
     <>
       <Block title={m.settingsLanguageTitle()} description={m.settingsLanguageDescription()}>
@@ -69,7 +80,8 @@ function GeneralSettings() {
             light: m.colorSchemeLight(),
             dark: m.colorSchemeDark(),
           }}
-          onChange={(scheme) => void keepColorScheme(scheme)}
+          pending={schemeSaves > 0}
+          onChange={(scheme) => void keepScheme(scheme)}
         />
       </Block>
       <CurrencySettings />
@@ -131,8 +143,9 @@ const CURRENCY_ITEMS = CURRENCY_CODES.map((code) => ({ value: code, label: code 
 
 /**
  * The user's currency, kept on the account: the one their set benchmarks are written in. As the
- * shortcuts' switch, the choice shows at once and is saved without a button, one save at a time; a
- * refusal puts back what the account holds, and says so.
+ * shortcuts' switch, the choice shows at once and is saved without a button, one save at a time,
+ * pending until the save ends (#238): a reload before then would not find it. A refusal puts back
+ * what the account holds, and says so.
  */
 function CurrencySettings() {
   const router = useRouter();
@@ -167,6 +180,7 @@ function CurrencySettings() {
         placeholder={m.fieldCurrencyPlaceholder()}
         items={CURRENCY_ITEMS}
         value={saving ?? user.currency}
+        pending={saving !== undefined}
         onValueChange={(next) => {
           if (next !== null) {
             void choose(next);

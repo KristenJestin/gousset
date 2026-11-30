@@ -76,6 +76,14 @@ controls):
 - `balance`: `{ amountMinor, on }`, the closing balance, at the end of the day `on`, or `null`. OFX:
   the ledger balance (`LEDGERBAL`), never the available one. CAMT.053: `CLBD`. MT940: `:62F:`, never a
   page's `:62M:`. QIF: see below.
+- `period`: `{ from, to }`, the days the file says it covers, either `null` when not given; left
+  out when the file declares neither (#264). OFX: the transaction list's `DTSTART` and `DTEND`, a
+  time and a time zone read past. CAMT.053: `FrToDt`'s `FrDtTm` and `ToDtTm`, from the earliest
+  statement's start to the latest's end. QIF, MT940 and CSV declare none: MT940's days are its
+  balances'. A quiet account's statement covers days with no line, so the period may run past them.
+  A period's date that cannot be read (`T24:00:00`, a day that is none, a zone never closed) is
+  `null`, never a refusal: the period only widens how far an import reaches, and a file whose lines
+  read is never refused for it.
 
 A balance is given as the file writes it, zero included: a reader cannot tell an empty account from
 a bank that writes 0.00 for one that is not (some OFX exports do). The import decides, with the
@@ -148,7 +156,10 @@ is the file a user exports to share a profile, decoded by the `CsvProfile` schem
   `{ kind: "debit-credit", debit, credit }`;
 - `layout`, left out for a plain table of one line per row: `"paypal-activity"` reads PayPal's
   activity, its columns found by their names ([PayPal's activity](#paypals-activity)). A profile
-  made from it on the import screen, or saved there, keeps it.
+  made from it on the import screen, or saved there, keeps it;
+- `reachesImportDay`, left out unless the user said so: the bank's export goes up to the day it is
+  downloaded (#264). A CSV declares no period; the import, not the reader, then makes the import
+  reach the day it was made (`docs/data-model.md`, "The period an import covers").
 
 The name, the institution and the kind (`statement`, or a broker's `operations` from v0.6) are the
 table's columns, not the definition's. `normalizeHeader` and `readCsvHeader` give the header row as

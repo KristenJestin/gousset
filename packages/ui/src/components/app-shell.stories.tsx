@@ -22,6 +22,7 @@ import { MADE_UP_LOGO } from "../stories/made-up";
 import { List, ListItem } from "./list";
 import { MenuItem } from "./menu";
 import { MonthSwitcher } from "./month-switcher";
+import { Actions } from "./screen";
 import { SegmentedChoice } from "./segmented-choice";
 import { StatusMessage } from "./status-message";
 import { Switch } from "./switch";
@@ -309,6 +310,89 @@ export const BlockWithAvatar: Story = {
       </Block>
     </div>
   ),
+};
+
+/** The labels that name the merchant of `MerchantSection`: seventeen, all made up. */
+const EXAMPLE_SHOP_LABELS = Array.from(
+  { length: 17 },
+  (_, index) => `EXAMPLE SHOP ${String(101 + index * 7)}`,
+);
+
+/** A merchant's page in the settings, as the app composes it (#24, #204, #297). */
+function MerchantSettings() {
+  return (
+    <Page title="Settings">
+      <SectionLayout
+        label="Settings"
+        navigation={
+          <>
+            <SectionLink href="#general" label="General" />
+            <SectionLink href="#account" label="Account" />
+            <SectionLink href="#users" label="Users" />
+            <SectionLink href="#categories" label="Categories" />
+            <SectionLink href="#merchants" label="Merchants" aria-current="page" />
+            <SectionLink href="#rules" label="Rules" />
+            <SectionLink href="#data" label="Data" />
+          </>
+        }
+      >
+        <Block
+          title="Example Shop"
+          description="17 labels"
+          avatar={{ name: "Example Shop", color: "teal" }}
+        >
+          <Actions>
+            <Button variant="secondary" icon="edit">
+              Edit
+            </Button>
+            <Button variant="secondary">Merge into…</Button>
+          </Actions>
+        </Block>
+        <Block
+          title="Default category"
+          description="The category this merchant's expenses, or incomes, go in by default."
+        >
+          <List label="Default category">
+            <ListItem title="Groceries › Bakery" description="Expense" />
+          </List>
+        </Block>
+        <Block
+          title="Labels"
+          description="The bank labels that name this merchant, as Gousset cleans them. A label that belongs to another shop can be moved there."
+        >
+          <List label="Labels">
+            {EXAMPLE_SHOP_LABELS.map((label) => (
+              <ListItem
+                key={label}
+                title={label}
+                action={
+                  <Button variant="secondary" aria-label={`Move ${label} to another merchant`}>
+                    Move
+                  </Button>
+                }
+              />
+            ))}
+          </List>
+        </Block>
+      </SectionLayout>
+    </Page>
+  );
+}
+
+/**
+ * A merchant's page in the settings (#297): its header holds the merchant's actions alone, which
+ * wrap under its name on a phone. No way back of its own: the settings' Merchants section, marked
+ * current, leads back to the list (docs/design.md, "A detail's way back"). No motion of its own.
+ */
+export const MerchantSection: Story = { render: () => <MerchantSettings /> };
+
+/**
+ * The same page at the narrowest phone (320 px): an administrator's sections a row across the top,
+ * scrolled at once to show Merchants, the current one, whole; the actions wrapped.
+ */
+export const MerchantSectionOnPhone: Story = {
+  render: () => <MerchantSettings />,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
 /** Creating a user: a button beside the list's title, opening the form in a dialog. */

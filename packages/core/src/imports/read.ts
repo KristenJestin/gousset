@@ -53,6 +53,8 @@ export const ReadStatement = Schema.Struct({
   openingBalance: Balance,
   balance: Balance,
   account: Schema.NullOr(Schema.Struct({ iban: Text, number: Text })),
+  /** The days the file says it covers (#264), when it declares them. */
+  period: Schema.NullOr(Schema.Struct({ from: Text, to: Text })),
 });
 
 export type ReadStatement = typeof ReadStatement.Type;
@@ -85,6 +87,7 @@ function keep(statement: Statement): ReadStatement {
     openingBalance: statement.openingBalance,
     balance: statement.balance,
     account: statement.account,
+    period: statement.period ?? null,
   };
 }
 

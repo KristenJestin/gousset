@@ -82,6 +82,17 @@ export type StatementAccount = {
   number: string | null;
 };
 
+/**
+ * The days a statement says it covers, as the file declares them: OFX `DTSTART` and `DTEND`,
+ * CAMT.053 `FrToDt`. Either may be missing; a time and a time zone are read past, as for a line.
+ */
+export type StatementPeriod = {
+  /** `YYYY-MM-DD`. */
+  from: string | null;
+  /** `YYYY-MM-DD`. */
+  to: string | null;
+};
+
 /** One account's statement, read from one file. */
 export type Statement = {
   /**
@@ -107,4 +118,9 @@ export type Statement = {
    * README for QIF); `null` otherwise.
    */
   balance: Balance | null;
+  /**
+   * The period the file declares (OFX, CAMT.053), which may run past its lines: a quiet account's
+   * statement covers days without a line. Left out when the file declares none.
+   */
+  period?: StatementPeriod;
 };
