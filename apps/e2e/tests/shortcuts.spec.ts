@@ -5,6 +5,7 @@ import {
   addUser,
   animationsDone,
   expect,
+  fullMotion,
   personOfItsOwn,
   slowServerWrites,
   test,
@@ -243,6 +244,7 @@ test("the setting is the user's own: another user keeps single-key shortcuts on"
 // The shared `Dialog` of packages/ui (#7): it fades and grows in 200 ms; reduced motion cuts every
 // transition to 0 s.
 test("the dialog fades in over 200 ms, and not at all under reduced motion", async ({ page }) => {
+  await fullMotion(page);
   await openHome(page);
 
   await page.keyboard.press("?");

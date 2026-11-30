@@ -18,10 +18,14 @@ import { ColorSchemePicker } from "./color-scheme-picker";
 import { Dialog } from "./dialog";
 import { EmptyState } from "./empty-state";
 import type { IconName } from "./icon";
-import { MADE_UP_LOGO } from "../stories/made-up";
+import { NO_OPERATIONS_FILTERS } from "../lib/operations";
+import { ACCOUNTS, MADE_UP_LOGO, madeUpOperations } from "../stories/made-up";
 import { List, ListItem } from "./list";
 import { MenuItem } from "./menu";
 import { MonthSwitcher } from "./month-switcher";
+import { OperationsFilters } from "./operations-filters";
+import { OperationsLayout } from "./operations-layout";
+import { OperationsList } from "./operations-list";
 import { Actions } from "./screen";
 import { SegmentedChoice } from "./segmented-choice";
 import { StatusMessage } from "./status-message";
@@ -38,8 +42,41 @@ const SCREENS: ReadonlyArray<{ id: string; icon: IconName; label: string }> = [
   { id: "import", icon: "import", label: "Import" },
 ];
 
-/** The frame as the app composes it, its links switching screens in place of the router. */
-function Frame({ initial = "review" }: { initial?: string }) {
+const OPERATIONS = madeUpOperations(60);
+
+const ACCOUNT_CHOICES = ACCOUNTS.map((account) => ({ value: account.id, label: account.name }));
+
+/** A screen whose last block fills the window and scrolls in itself: the operations (#289). */
+function FilledScreen() {
+  return (
+    <Page title="Operations" fill>
+      <OperationsLayout
+        filters={
+          <OperationsFilters
+            values={NO_OPERATIONS_FILTERS}
+            onChange={() => undefined}
+            accounts={ACCOUNT_CHOICES}
+          />
+        }
+        count={OPERATIONS.length}
+        list={
+          <OperationsList
+            rows={OPERATIONS}
+            total={OPERATIONS.length}
+            onOpen={() => undefined}
+            label="Operations"
+          />
+        }
+      />
+    </Page>
+  );
+}
+
+/**
+ * The frame as the app composes it, its links switching screens in place of the router; `filled`,
+ * on the operations, whose page fills the window.
+ */
+function Frame({ initial = "review", filled = false }: { initial?: string; filled?: boolean }) {
   const [current, setCurrent] = useState(initial);
   const [month, setMonth] = useState({ year: 2026, month: 10 });
 
@@ -78,17 +115,21 @@ function Frame({ initial = "review" }: { initial?: string }) {
       }
     >
       <ScreenTransition id={current}>
-        <Page
-          title={screen.label}
-          month={<MonthSwitcher value={month} onChange={setMonth} latest={month} />}
-        >
-          <ScreenBlock>
-            <EmptyState
-              title="Nothing to show yet"
-              description="Import your bank statements: what fills this screen will show here."
-            />
-          </ScreenBlock>
-        </Page>
+        {filled ? (
+          <FilledScreen />
+        ) : (
+          <Page
+            title={screen.label}
+            month={<MonthSwitcher value={month} onChange={setMonth} latest={month} />}
+          >
+            <ScreenBlock>
+              <EmptyState
+                title="Nothing to show yet"
+                description="Import your bank statements: what fills this screen will show here."
+              />
+            </ScreenBlock>
+          </Page>
+        )}
       </ScreenTransition>
     </AppShell>
   );
@@ -99,14 +140,18 @@ function Frame({ initial = "review" }: { initial?: string }) {
  * after, with the mark (and the wordmark when wide), the screens, then the settings and the user's
  * menu at its foot; below 768 px a tab bar (Review, Operations, Accounts, More), above an installed
  * app's home indicator. A `Page` inside gives the screen its title and what sits beside it; a
- * month's screen its month switcher, across the screen under the title on a phone.
+ * month's screen its month switcher, across the screen under the title on a phone. A `Page` with
+ * `fill` (the operations, #289) takes the window's height, down to the tab bar on a phone, and its
+ * last block the height left, which scrolls in itself: the page stays put. A window too short for
+ * that block's least height scrolls the screen in itself, above the tab bar.
  *
  * Motion: the screen reached fades in (200 ms, ease-out); the current item's background slides to
  * the item reached (shared layout, 200 ms); an empty screen's block fades in. Cut under reduced
  * motion.
  *
  * Don't: put a second navigation in a page, a block inside a block, or more than four places in
- * the tab bar (the rest goes in "More").
+ * the tab bar (the rest goes in "More"), or give `fill` to a page whose last block does not scroll
+ * in itself.
  */
 const meta = {
   title: "Layout/App shell",
@@ -126,6 +171,17 @@ export const Narrow: Story = {
 };
 
 export const Phone: Story = {
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** A page with `fill`: its list takes the height left and ends at the window's bottom (#289). */
+export const FilledPage: Story = {
+  args: { initial: "operations", filled: true },
+};
+
+/** On a phone, a page with `fill` ends above the tab bar, its list scrolling in itself. */
+export const FilledPageOnPhone: Story = {
+  args: { initial: "operations", filled: true },
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 

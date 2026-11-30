@@ -35,6 +35,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -328,9 +329,6 @@ test("the link shows on both sides", async ({ page, app, user }) => {
   // which costs less than the refund, nor the dinner, after it.
   const dialog = page.getByRole("dialog", { name: "Fund an expense" });
 
-  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
-  await expect(dialog).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
-  await expect(dialog).toHaveCSS("transition-timing-function", "cubic-bezier(0, 0, 0.2, 1)");
   await expect(dialog.getByRole("radio")).toHaveCount(2);
   await expect(dialog.getByRole("radio").first()).toBeChecked();
   await expect(dialog.locator("label").first()).toContainText(SPORTS_CLUB);
@@ -375,19 +373,47 @@ test("the link shows on both sides", async ({ page, app, user }) => {
   await expect(block2.getByRole("button", { name: "Fund an expense" })).toBeVisible();
   await expect(again.locator('[data-slot="line-transfer"]')).toContainText("Everyday account");
 
-  // Under reduced motion, the dialog appears at once.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await block2.getByRole("button", { name: "Fund an expense" }).click();
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveCSS("transition-duration", "0s");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
-
   // The logic agrees: the expense is funded by nothing, and still costs 120.
   const left = await expenseOf(owner, made.sportsClub);
 
   expect(left.fundings).toEqual([]);
   expect(left.net).toEqual({ minor: 12_000, currency: "EUR" });
+});
+
+test("the fund dialog fades and grows in 200 ms, and appears at once under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, cookies } = await ownUser(app, user, "lou.works-council-motion");
+  const made = await worksCouncil(owner);
+
+  await page.context().addCookies([...cookies]);
+  await fixDay(page, TODAY);
+  await fullMotion(page);
+  await visit(page, "/operations");
+  await hydrated(page);
+
+  const block = (await openLine(page, REFUND)).getByRole("region", { name: "Funds an expense" });
+  const dialog = page.getByRole("dialog", { name: "Fund an expense" });
+
+  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
+  await block.getByRole("button", { name: "Fund an expense" }).click();
+  await expect(dialog).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
+  await expect(dialog).toHaveCSS("transition-timing-function", "cubic-bezier(0, 0, 0.2, 1)");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  // Under reduced motion, the dialog appears at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await block.getByRole("button", { name: "Fund an expense" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS("transition-duration", "0s");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  // Cancelled twice: the expense is funded by nothing.
+  expect((await expenseOf(owner, made.sportsClub)).fundings).toEqual([]);
 });
 
 test("the month's spending does not count the refund as income", async ({ app, user }) => {

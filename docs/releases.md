@@ -373,7 +373,8 @@ and a squash add a commit `dev` does not have; GitHub's rebase always writes new
   passed); and its `pull-request` run (`react-doctor`, `privacy`, the commit messages). Each
   workflow's last run counts, at its last attempt, and one not finished is refused like one that
   failed. The first release, with no pull request, needs its push's run to be a full one
-  (`E2E-Matrix: full`).
+  (`E2E-Matrix: full`). The `quarantine` workflow of that push (`quarantine.yml`, the tests in
+  quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a release.
   Then, before writing anything,
   that **the beta of that commit was published** (`sha-<commit>`): a release is never built again.
   Any of these refused, nothing moves and the run fails, saying why.

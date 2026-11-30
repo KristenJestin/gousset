@@ -498,8 +498,11 @@ export {
   MerchantNameRefused,
   MerchantNameTaken,
   MerchantNameUnknown,
+  MerchantNamedByRules,
   MerchantNotFound,
 } from "./merchants/errors";
+
+export type { RuleNamed } from "./merchants/errors";
 
 export { merchantKey, merchantName, operationOf } from "./merchants/labels";
 
@@ -531,6 +534,7 @@ export {
 export type {
   AliasMoved,
   MerchantDefaultCategory,
+  MerchantDeleted,
   MerchantDetail,
   MerchantEdit,
   MerchantInput,

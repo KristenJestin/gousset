@@ -14,8 +14,8 @@ import { openUserData } from "../src/user-data";
 // `paypalSubscription`, invented). The import job reads it, saves its lines and recognises their
 // merchants, on a real database. And a user whose earlier import made a merchant of the deposit's
 // type, which they merged into another: the new deposit line joins the merchant kept, and none is
-// made of the type again (a merchant is deleted only by a merge, #333). Each test has a user of its
-// own.
+// made of the type again (deleting such a merchant is merchant-delete.spec.ts, #333). Each test has
+// a user of its own.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
