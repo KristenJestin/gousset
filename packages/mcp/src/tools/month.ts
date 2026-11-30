@@ -101,6 +101,10 @@ const money = (minor: number, currency: string) => amount({ minor, currency });
 /** An amount with its sign, a plus on a rise: a change in value (#270). */
 const signed = (value: Money) => `${value.minor > 0 ? "+" : ""}${amount(value)}`;
 
+/** A loan's debt going down or up (#285), from its balance's signed change. */
+const debtMoved = (value: Money) =>
+  `debt ${value.minor > 0 ? "down" : "up"} ${amount({ ...value, minor: Math.abs(value.minor) })}`;
+
 /** The month's subscriptions as text: names, not ids, and how to dismiss one. */
 function subscriptionsText(read: MonthSubscriptionsRead): string {
   const header = `Subscriptions of ${read.month}, detected from the user's expenses up to ${read.asOf}.`;
@@ -385,6 +389,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: ${summary.valueChanges.map((each) => `${each.account} ${signed(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
 
+  // A balance noted on a loan is the debt changing, in no figure above (#285).
+  const debts =
+    summary.debtChanges.length === 0
+      ? ""
+      : `Not in received, spent nor left: loans kept by their balance changed in debt, beyond the transfers in and out: ${summary.debtChanges.map((each) => `${each.account} ${debtMoved(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
+
   const waiting = summary.maybeRefunds;
 
   // Lines coming back that may be refunds are no income until the user answers (#208).
@@ -400,6 +410,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts).`,
     `Left ${amount(summary.left)}${restricted}.`,
     values,
+    debts,
     elsewhere,
   ]).join("\n");
 }
@@ -428,6 +439,7 @@ function movementsOf(review: MonthReview): string {
       ? ["lines that may be refunds"]
       : []),
     ...(movements.some((each) => each.kind === "value") ? ["changes in value"] : []),
+    ...(movements.some((each) => each.kind === "debt") ? ["changes in debt"] : []),
   ];
 
   const alsoIn = apart.length === 0 ? "" : `, and ${apart.join(" and ")}`;
@@ -446,6 +458,11 @@ function movementsOf(review: MonthReview): string {
       // A balance noted on an investment account is no income: a change in value (#270).
       if (each.kind === "value") {
         return `- ${each.day}, value noted, not income: ${each.to}, ${signed(each.amount)} in value since ${each.since ?? "it was opened"}`;
+      }
+
+      // A balance noted on a loan is no income: the debt changing (#285).
+      if (each.kind === "debt") {
+        return `- ${each.day}, balance noted, not income: ${each.to}, ${debtMoved(each.amount)} since ${each.since ?? "it was opened"}`;
       }
 
       // A maybe refund is no income: flagged, with the call that shows both answers (#208).

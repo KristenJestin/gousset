@@ -99,15 +99,16 @@ export type MonthSubject = {
 export type BenefitLine = CountedLine & { readonly accountId: string };
 
 /**
- * The movement a noted balance made on an investment account kept by its balance (#270): a change
- * in value, beyond the transfers in and out, never income nor expense.
+ * The movement a noted balance made on an investment account kept by its balance (#270), a change
+ * in value, or on a loan (#285), the debt changing: beyond the transfers in and out, never income
+ * nor expense.
  */
 export type MonthValueLine = {
   readonly lineId: string;
   readonly accountId: string;
   /** The noted balance's day, which its line is booked on. */
   readonly day: string;
-  /** Signed: positive when the value rose. */
+  /** Signed: positive when the value rose, or the debt went down. */
   readonly amountMinor: number;
   /** The day of the balance noted before it; null for the first, made from the opening balance. */
   readonly since: string | null;
@@ -173,8 +174,9 @@ export type MonthRows = {
   /** The payback lines booked in the month (`transfers`'s range). None when left out. */
   readonly paybacks?: ReadonlyArray<MonthPayback>;
   /**
-   * The movements noted balances made on investment accounts, booked in `entries`'s range (#270):
-   * changes in value, which no figure counts as income or expense. None when left out.
+   * The movements noted balances made on investment accounts and loans, booked in `entries`'s range
+   * (#270, #285): changes in value or in debt, which no figure counts as income or expense. None
+   * when left out.
    */
   readonly valueLines?: ReadonlyArray<MonthValueLine>;
 };
@@ -226,8 +228,9 @@ type Against = {
 };
 
 /**
- * What an investment account kept by its balance changed in value in the month (#270): its noted
- * balances' movements, beyond the transfers in and out. Not income, not spending.
+ * What an investment account kept by its balance changed in value in the month (#270), or a loan
+ * in debt (#285): its noted balances' movements, beyond the transfers in and out. Not income, not
+ * spending.
  */
 export type ValueChange = {
   readonly accountId: string;
@@ -240,7 +243,7 @@ export type ValueChange = {
   readonly since: string | null;
   /** The day of the month's last noted balance. */
   readonly notedOn: string;
-  /** In the account's currency, signed: positive when the value rose. */
+  /** In the account's currency, signed: positive when the value rose, or the debt went down. */
   readonly amount: Money;
 };
 
@@ -280,6 +283,11 @@ export type MonthSummary = Against & {
    * apart, in no figure above.
    */
   readonly valueChanges: ReadonlyArray<ValueChange>;
+  /**
+   * The loans kept by their balance whose debt changed in the month, by name (#285): positive when
+   * it went down; apart, in no figure above.
+   */
+  readonly debtChanges: ReadonlyArray<ValueChange>;
   /** The same figures in every other currency the month holds, never converted. */
   readonly elsewhere: ReadonlyArray<{
     readonly currency: string;
@@ -391,18 +399,18 @@ export type SpendingDays = {
  * Money that came in from outside, or moved from one account of the user's to another; or a line
  * coming back that may be a refund, not answered yet (`maybe-refund`, #208): shown apart, it is no
  * income until answered; or a balance noted on an investment account (`value`, #270): a change in
- * value, no income.
+ * value, no income; or on a loan (`debt`, #285): the debt changing, no income.
  */
 export type Movement = {
-  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value";
+  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value" | "debt";
   /**
-   * An income's day, the day the side in was booked, a payback line's (#217), or the day a value was
-   * noted (#270).
+   * An income's day, the day the side in was booked, a payback line's (#217), or the day a balance
+   * was noted (#270, #285).
    */
   readonly day: string;
   /**
    * Who paid (an income, a payback: who pays the subject back), the account the money left, or the
-   * account whose value changed.
+   * account whose value or debt changed.
    */
   readonly from: string;
   /** The account it arrived on: the name, the institution too when two share a name. */
@@ -420,7 +428,7 @@ export type Movement = {
   readonly amount: Money;
   /** A payback's: the subject it pays back, never income. */
   readonly subject?: SubjectName;
-  /** A value's: the day it counts from, as `ValueChange`'s `since`. */
+  /** A value's or a debt's: the day it counts from, as `ValueChange`'s `since`. */
   readonly since?: string | null;
 };
 
@@ -638,8 +646,8 @@ function entriesOf(
 ): ReadonlyArray<EntryNet> {
   const lineMerchant = lineMerchants(rows);
   const maybeRefunds = new Set(rows.maybeRefunds);
-  // A noted balance's movement on an investment account is a change in value (#270): no entry of
-  // the month's, neither income nor expense, in any month it is read in.
+  // A noted balance's movement on an investment account is a change in value (#270), on a loan the
+  // debt changing (#285): no entry of the month's, neither income nor expense, in any month.
   const values = new Set((rows.valueLines ?? []).map((line) => line.lineId));
   const byEntry = new Map<string, Array<MonthPart>>();
   const subjectsOf = new Map<string, Array<string>>();
@@ -823,7 +831,7 @@ function setAsideOf(reading: Reading): Map<string, number> {
 /** A value line of the month, with its account and the day it counts from. */
 type MonthValue = MonthValueLine & { readonly account: MonthAccount };
 
-/** The month's value lines (#270), but those of no amount. */
+/** The month's value lines (#270, #285), but those of no amount. */
 function valueLinesOf(reading: Reading): ReadonlyArray<MonthValue> {
   return (reading.rows.valueLines ?? []).flatMap((line): ReadonlyArray<MonthValue> => {
     const owner = reading.accounts.get(line.accountId);
@@ -834,11 +842,14 @@ function valueLinesOf(reading: Reading): ReadonlyArray<MonthValue> {
   });
 }
 
-/** What each investment account kept by its balance changed in value in the month (#270). */
-function valueChangesOf(reading: Reading): ReadonlyArray<ValueChange> {
+/**
+ * What each account of `kind` kept by its balance changed in the month: an investment account in
+ * value (#270), a loan in debt (#285).
+ */
+function valueChangesOf(reading: Reading, kind: AccountKind): ReadonlyArray<ValueChange> {
   const byAccount = new Map<string, Array<MonthValue>>();
 
-  for (const line of valueLinesOf(reading)) {
+  for (const line of valueLinesOf(reading).filter((each) => each.account.kind === kind)) {
     const known = byAccount.get(line.accountId);
 
     if (known === undefined) {
@@ -965,7 +976,8 @@ function summaryOf(reading: Reading): MonthSummary {
     setAside: money(own(setAside), currency),
     left: money(left, currency),
     restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
-    valueChanges: valueChangesOf(reading),
+    valueChanges: valueChangesOf(reading, "investment"),
+    debtChanges: valueChangesOf(reading, "loan"),
     elsewhere: others.flatMap((other) => {
       const figures = [received, spent, setAside, maybeRefunds].map((sums) => sums.get(other) ?? 0);
       const [inMinor = 0, outMinor = 0, asideMinor = 0, waitingMinor = 0] = figures;
@@ -1331,9 +1343,10 @@ function movementsOf(reading: Reading): MonthMovements {
         ];
   });
 
-  // A balance noted on an investment account is a change in value (#270), never income.
+  // A balance noted on an investment account is a change in value (#270), on a loan the debt
+  // changing (#285): never income.
   const values = valueLinesOf(reading).map((line): Movement => ({
-    kind: "value",
+    kind: line.account.kind === "loan" ? "debt" : "value",
     day: line.day,
     from: accountName(reading, line.accountId),
     to: accountName(reading, line.accountId),
