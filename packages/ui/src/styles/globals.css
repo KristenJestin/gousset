@@ -374,6 +374,12 @@
   padding-bottom: calc(var(--spacing) * 16 + env(safe-area-inset-bottom, 0px));
 }
 
+/* A screen that fills a phone's window (`Page`'s `fill`, #289): its height down to the tab bar,
+   which the frame's `pb-safe-16` keeps clear below it. */
+@utility h-svh-safe-16 {
+  height: calc(100svh - var(--spacing) * 16 - env(safe-area-inset-bottom, 0px));
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;

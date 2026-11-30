@@ -265,6 +265,35 @@ export const assignLineMerchant = createServerFn({ method: "POST" })
   );
 
 /**
+ * Deletes a merchant (#333), its cleaned labels and its logo with it: its lines keep their category
+ * and have no merchant. Refused with a code: a merchant the user does not have, or one a rule names
+ * (`IN_RULES`, with those rules' places in the order rules are tried, from 1).
+ */
+export const deleteMerchant = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ merchantId: MerchantId })))
+  .handler(({ data, context }) =>
+    runCore(
+      Effect.gen(function* () {
+        const merchants = yield* Merchants;
+
+        return yield* merchants.delete(context.owner, data.merchantId);
+      }).pipe(
+        Effect.map((deleted) => ({ ok: true as const, deleted })),
+        Effect.catchTags({
+          MerchantNotFound: () => refused("MERCHANT_NOT_FOUND"),
+          MerchantNamedByRules: (refusal) =>
+            Effect.succeed({
+              ok: false as const,
+              code: "IN_RULES" as const,
+              places: refusal.rules.map((each) => each.place),
+            }),
+        }),
+      ),
+    ),
+  );
+
+/**
  * Merges a merchant into the one named `into` (any case): its cleaned labels move there, then it is
  * deleted. Refused with a code: a merchant the user does not have, a name no merchant has, or the
  * merchant itself.
