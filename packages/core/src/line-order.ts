@@ -44,18 +44,10 @@ export const byLineOrder = (a: OrderedLine, b: OrderedLine): number => byKey(key
 const outgoing = sql`(${statementLine.amountMinor} < 0)`;
 
 /** `orderBy`'s terms, oldest first. */
-export const OLDEST_FIRST = [
-  asc(statementLine.bookedOn),
-  asc(outgoing),
-  asc(statementLine.id),
-];
+export const OLDEST_FIRST = [asc(statementLine.bookedOn), asc(outgoing), asc(statementLine.id)];
 
 /** `orderBy`'s terms, newest first. */
-export const NEWEST_FIRST = [
-  desc(statementLine.bookedOn),
-  desc(outgoing),
-  desc(statementLine.id),
-];
+export const NEWEST_FIRST = [desc(statementLine.bookedOn), desc(outgoing), desc(statementLine.id)];
 
 /** The lines before `key` in the order: older ones, where a page newest first goes on. */
 export function olderThan(key: LineKey): SQL {
