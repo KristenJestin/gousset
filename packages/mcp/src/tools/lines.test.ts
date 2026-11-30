@@ -1403,16 +1403,16 @@ describe("the lines tool", () => {
 
 // A loan's schedule splits the line that pays an instalment (#286): `show` says how, from what the
 // database reads (the memory store keeps no schedule; tried end to end, loan-schedule-mcp.spec).
+const inEuros = (minor: number) => ({ minor, currency: "EUR" });
+
 describe("a line paying a loan's instalment, in words", () => {
   test("says the loan, the day due, its expense and the capital set aside", () => {
-    const EUR = (minor: number) => ({ minor, currency: "EUR" });
-
     const text = instalmentText({
       loan: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
       dueOn: "2026-03-10",
-      interest: EUR(20_700),
-      insurance: EUR(2500),
-      capital: EUR(40_800),
+      interest: inEuros(20_700),
+      insurance: inEuros(2500),
+      capital: inEuros(40_800),
     });
 
     expect(text).toEqual([

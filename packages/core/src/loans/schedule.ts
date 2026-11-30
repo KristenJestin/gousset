@@ -337,6 +337,7 @@ export function checkSchedule(
 
   for (const [index, written] of rows.entries()) {
     const row = index + 1;
+
     const amounts = [
       written.interestMinor,
       written.insuranceMinor,

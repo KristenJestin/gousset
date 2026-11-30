@@ -216,6 +216,9 @@ describe("checking a schedule", () => {
   });
 });
 
+/** An amount in cents, written in euros as a bank's table writes it. */
+const euros = (minor: number) => (minor / 100).toFixed(2);
+
 /** Any part of an instalment, in cents. */
 const anyPart = fc.integer({ min: 0, max: 500_000 });
 
@@ -282,8 +285,6 @@ describe("a schedule that adds up", () => {
   test("reads back from its own text as it was written", () => {
     fc.assert(
       fc.property(anySchedule, (rows) => {
-        const euros = (minor: number) => (minor / 100).toFixed(2);
-
         const text = [
           "date;instalment;interest;insurance;capital;capital left",
           ...rows.map((row) =>
