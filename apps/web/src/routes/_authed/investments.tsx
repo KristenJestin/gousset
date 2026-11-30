@@ -279,6 +279,7 @@ function AccountInvestments({
     }
 
     const data = { securityId: unpricing.security.id, day: value.day };
+
     const result = await deletePrice({ data }).then(
       (answer) => answer,
       () => undefined,
