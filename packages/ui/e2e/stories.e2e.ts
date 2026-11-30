@@ -221,16 +221,13 @@ const SHOTS: ReadonlyArray<Shot> = [
     trigger: "Correct CB GREENMARKET 2110 RIVERTON",
     name: "operations-reviewproposal--correcting",
   },
-  // #253's mockups: an account's tax envelope on its page (A: two bars; B: figures without bars)
-  // and in its form (A: a section; B: behind a switch), on a desktop and a phone, to pick one.
-  { id: "mockups-envelopes--panel-a" },
-  { id: "mockups-envelopes--panel-a-phone", width: 390 },
-  { id: "mockups-envelopes--panel-b" },
-  { id: "mockups-envelopes--panel-b-phone", width: 390 },
-  { id: "mockups-envelopes--form-a" },
-  { id: "mockups-envelopes--form-a-phone", width: 390 },
-  { id: "mockups-envelopes--form-b" },
-  { id: "mockups-envelopes--form-b-phone", width: 390 },
+  // An account's tax envelope (#253): a PEA near its cap, a Livret A over it, on a desktop and a
+  // phone; the form's section, its cap changed from the law's.
+  { id: "accounts-enveloperules--pea-near-its-cap" },
+  { id: "accounts-enveloperules--livret-a-over-its-cap" },
+  { id: "accounts-enveloperules--phone", width: 390 },
+  { id: "forms-envelopefields--pea-changed" },
+  { id: "forms-envelopefields--phone", width: 390 },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {
