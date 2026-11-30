@@ -131,6 +131,18 @@ describe("the annualised return", () => {
 
     expect(close).toEqual({ none: "noSingleRate" });
   });
+
+  test("is not told when two rates hide between two steps of a coarse grid", () => {
+    // Worth nothing at 0 %, about 10.99 % and about 15.01 %: the review's case.
+    const three = annualisedReturn([
+      flow("2025-01-01", -78_342),
+      flow("2026-01-01", 255_392),
+      flow("2027-01-01", -277_050),
+      flow("2028-01-01", 100_000),
+    ]);
+
+    expect(three).toEqual({ none: "noSingleRate" });
+  });
 });
 
 /** Deposits of 1.00 to 100,000.00, each on one of the 400 days after the first. */

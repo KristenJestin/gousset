@@ -370,6 +370,8 @@ describe("an account's returns", () => {
       contributed: eur(-50_000),
       figures: {
         gain: { total: eur(50_000), percent: null, realised: eur(50_000), latent: eur(0) },
+        // Emptied after 153 days and read months later: its value of nothing is no flow.
+        annualised: { none: "tooShort", from: "2025-01-01", to: "2025-06-03" },
       },
     });
   });
