@@ -3,10 +3,12 @@ import { Effect, Result } from "effect";
 import { AccountStore } from "./account-store";
 import type {
   AccountChange,
+  AccountContents,
   AccountFacts,
   AccountRecord,
   BalanceCategory,
   ChoosableCategory,
+  DeletionFacts,
   EditFacts,
   NewAccount,
 } from "./account-store";
@@ -24,6 +26,7 @@ import type {
   AccountChoice,
   AccountEnvelope,
   AccountGroup,
+  AccountHolding,
   AccountInput,
   AccountKind,
   AccountMode,
@@ -47,6 +50,7 @@ import {
   AccountNameAmbiguous,
   AccountNameUnknown,
   AccountNotClosed,
+  AccountNotEmpty,
   AccountNotFound,
   BalanceCategoryRefused,
   CurrencyLocked,
@@ -668,6 +672,98 @@ export const closeAccount = (owner: string, accountId: string, closedOn: string)
         ? Result.succeed({ closedOn })
         : Result.fail(new AccountAlreadyClosed({ accountId, closedOn: account.closedOn })),
     );
+  });
+
+/**
+ * What keeps an account from being deleted (#287), in the order the refusal says them: its lines of
+ * any source and state, its balances, its imports done or under way, an opening balance other than
+ * zero (money the totals count, and a benefit account's first credit), the cards debited from it
+ * (left with none, which a card may not be), the subjects that name it. Credits, transfers and
+ * expenses are lines. None: it holds nothing. The rules that name it keep nothing: they are turned
+ * off with it.
+ */
+export function holdingsOf(
+  account: AccountRecord,
+  contents: AccountContents,
+): ReadonlyArray<AccountHolding> {
+  const holdings: Array<AccountHolding> = [];
+
+  if (contents.lines > 0) {
+    holdings.push({ kind: "lines", count: contents.lines });
+  }
+
+  if (contents.balances > 0) {
+    holdings.push({ kind: "balances", count: contents.balances });
+  }
+
+  if (contents.imports > 0) {
+    holdings.push({ kind: "imports", count: contents.imports });
+  }
+
+  if (account.openingBalanceMinor !== 0) {
+    holdings.push({
+      kind: "opening_balance",
+      minor: account.openingBalanceMinor,
+      currency: account.currency,
+    });
+  }
+
+  if (contents.cards.length > 0) {
+    holdings.push({ kind: "cards", names: contents.cards });
+  }
+
+  if (contents.subjects.length > 0) {
+    holdings.push({ kind: "subjects", names: contents.subjects });
+  }
+
+  return holdings;
+}
+
+/** An account as its deletion is asked for: what it holds, and the rules its deletion turns off. */
+export type AccountDeletion = {
+  readonly account: AccountRecord;
+  /** None: it may be deleted. */
+  readonly holdings: ReadonlyArray<AccountHolding>;
+  /** The rules turned on that name it, with what they name, as the rules' screens name them. */
+  readonly rules: DeletionFacts["rules"];
+};
+
+const deletionOf = (facts: DeletionFacts): AccountDeletion => ({
+  account: facts.account,
+  holdings: holdingsOf(facts.account, facts.contents),
+  rules: facts.rules,
+});
+
+/**
+ * What an account holds and the rules that name it, as its page asks before deleting it (#287).
+ * Fails with `AccountNotFound`.
+ */
+export const accountDeletion = (owner: string, accountId: string) =>
+  Effect.gen(function* () {
+    const store = yield* AccountStore;
+
+    return deletionOf(yield* store.deletion(owner, accountId));
+  });
+
+/**
+ * Deletes an account that holds nothing (`holdingsOf`), in one transaction, and turns off the rules
+ * that name it, which the result gives as they were. Closing keeps an account's history; deleting is
+ * for one made by mistake (docs/data-model.md, "Nothing is soft-deleted"). Fails with
+ * `AccountNotFound` or `AccountNotEmpty`, which says what it holds.
+ */
+export const deleteAccount = (owner: string, accountId: string) =>
+  Effect.gen(function* () {
+    const store = yield* AccountStore;
+
+    const facts = yield* store.remove(owner, accountId, (read) => {
+      const [first, ...others] = holdingsOf(read.account, read.contents);
+
+      return first === undefined
+        ? Result.succeed(undefined)
+        : Result.fail(new AccountNotEmpty({ accountId, holdings: [first, ...others] }));
+    });
+
+    return deletionOf(facts);
   });
 
 /** Reopens a closed account. Fails with `AccountNotFound` or `AccountNotClosed`. */

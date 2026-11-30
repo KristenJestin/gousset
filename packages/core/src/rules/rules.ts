@@ -318,8 +318,11 @@ async function summaries(
   });
 }
 
-/** The rules with what they name: the merchants of their conditions, every account and subject. */
-async function listIn(transaction: UserTransaction): Promise<RuleList> {
+/**
+ * The rules with what they name: the merchants of their conditions, every account and subject. In
+ * the caller's transaction: an account's deletion reads those that name it (#287).
+ */
+export async function listIn(transaction: UserTransaction): Promise<RuleList> {
   const subjects = await subjectsOf(transaction);
   const rules = await summaries(transaction, subjects);
 

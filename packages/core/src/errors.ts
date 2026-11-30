@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { AccountHolding } from "./account-values";
+
 /** No line of the user's has this id. */
 export class LineNotFound extends Schema.TaggedError<LineNotFound>()("LineNotFound", {
   lineId: Schema.String,
@@ -239,6 +241,15 @@ export class AccountAlreadyClosed extends Schema.TaggedError<AccountAlreadyClose
 /** The account is open: there is nothing to reopen. */
 export class AccountNotClosed extends Schema.TaggedError<AccountNotClosed>()("AccountNotClosed", {
   accountId: Schema.String,
+}) {}
+
+/**
+ * The account holds something, each thing in `holdings`: only an account that holds nothing is
+ * deleted (#287); closing it keeps its history.
+ */
+export class AccountNotEmpty extends Schema.TaggedError<AccountNotEmpty>()("AccountNotEmpty", {
+  accountId: Schema.String,
+  holdings: Schema.NonEmptyArray(AccountHolding),
 }) {}
 
 /** A balance is noted on an account kept by its balance only; this one is kept by its lines. */

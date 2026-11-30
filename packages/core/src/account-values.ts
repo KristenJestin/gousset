@@ -250,6 +250,33 @@ export const MAX_CHART_DAYS = 366;
 /** The days a chart covers when none are asked for: the last 90, today included. */
 export const DEFAULT_CHART_DAYS = 90;
 
+const counted = <const Kind extends string>(kind: Kind) =>
+  Schema.Struct({ kind: Schema.Literal(kind), count: Schema.Int });
+
+const named = <const Kind extends string>(kind: Kind) =>
+  Schema.Struct({ kind: Schema.Literal(kind), names: Schema.Array(Schema.String) });
+
+/**
+ * One thing an account holds that keeps it from being deleted (#287): its lines of any source and
+ * state, its balances (noted or a statement's), its imports done or under way, an opening balance
+ * other than zero, the cards debited from it, the subjects that name it. A later kind of holding
+ * (v0.6's positions) is one more case here, which every reader's `switch` must then say.
+ */
+export const AccountHolding = Schema.Union([
+  counted("lines"),
+  counted("balances"),
+  counted("imports"),
+  Schema.Struct({
+    kind: Schema.Literal("opening_balance"),
+    minor: MinorAmount,
+    currency: Currency,
+  }),
+  named("cards"),
+  named("subjects"),
+]);
+
+export type AccountHolding = typeof AccountHolding.Type;
+
 /** The lines an account's page reads at once, newest first, unless asked for fewer or more. */
 export const DEFAULT_LINES = 50;
 

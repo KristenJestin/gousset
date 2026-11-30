@@ -2,21 +2,26 @@ import {
   account,
   accountBalance,
   category,
+  rule,
   statementImport,
   statementLine,
+  subject,
+  subjectAccount,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, desc, eq, lt, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
 import type {
   AccountChange,
+  AccountContents,
   AccountFacts,
   AccountRecord,
   BalanceCategory,
   ChoosableCategory,
+  DeletionFacts,
   EditFacts,
   LineExpiry,
   LineFacts,
@@ -32,6 +37,8 @@ import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
 import { subjectsOfLines } from "./line-store-database";
 import { classifyByMerchants } from "./merchants/default-classification";
+import type { Conditions } from "./rules/conditions";
+import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
 // isolation"): each call is one transaction of the user's, which row-level security keeps to their
@@ -273,6 +280,85 @@ async function notedOn(transaction: UserTransaction, accountId: string, day: str
     .limit(1);
 
   return found;
+}
+
+/** How many rows a query found, as a number. */
+const rowsOf = (found: ReadonlyArray<{ readonly rows: number }>) => found[0]?.rows ?? 0;
+
+/** What an account holds, as its deletion is decided from (#287). */
+async function contentsOf(
+  transaction: UserTransaction,
+  accountId: string,
+): Promise<AccountContents> {
+  const lines = await transaction
+    .select({ rows: count() })
+    .from(statementLine)
+    .where(eq(statementLine.accountId, accountId));
+
+  const balances = await transaction
+    .select({ rows: count() })
+    .from(accountBalance)
+    .where(eq(accountBalance.accountId, accountId));
+
+  // An undone import took its lines with it, and a failed one never added any.
+  const imports = await transaction
+    .select({ rows: count() })
+    .from(statementImport)
+    .where(
+      and(
+        eq(statementImport.accountId, accountId),
+        notInArray(statementImport.status, ["undone", "failed"]),
+      ),
+    );
+
+  const cards = await transaction
+    .select({ name: account.name })
+    .from(account)
+    .where(eq(account.settlesIntoAccountId, accountId))
+    .orderBy(asc(account.name));
+
+  const loans = await transaction
+    .select({ name: subject.name })
+    .from(subject)
+    .where(eq(subject.loanAccountId, accountId))
+    .orderBy(asc(subject.name));
+
+  const linked = await transaction
+    .select({ name: subject.name })
+    .from(subjectAccount)
+    .innerJoin(subject, eq(subject.id, subjectAccount.subjectId))
+    .where(eq(subjectAccount.accountId, accountId))
+    .orderBy(asc(subject.name));
+
+  return {
+    lines: rowsOf(lines),
+    balances: rowsOf(balances),
+    imports: rowsOf(imports),
+    cards: cards.map((each) => each.name),
+    subjects: [...new Set([...loans, ...linked].map((each) => each.name))],
+  };
+}
+
+/** Whether a rule's conditions name the account, to keep its lines or to leave them out. */
+const namesAccount = (conditions: Conditions, accountId: string) =>
+  conditions.children.some((each) => each.field === "account" && each.value === accountId);
+
+/** An account with what it holds and the rules turned on that name it in a condition. */
+async function deletionFacts(
+  transaction: UserTransaction,
+  found: AccountRecord,
+): Promise<DeletionFacts> {
+  const listed = await rulesIn(transaction);
+
+  const naming = listed.rules.filter(
+    (each) => each.enabled && namesAccount(each.conditions, found.id),
+  );
+
+  return {
+    account: found,
+    contents: await contentsOf(transaction, found.id),
+    rules: { ...listed, rules: naming },
+  };
 }
 
 /** `AccountStore` on the user's tables, through `UserData`. */
@@ -659,6 +745,71 @@ export const DatabaseAccountStore = Layer.effect(
               return changed === undefined
                 ? Result.fail(new LineNotFound({ lineId }))
                 : Result.succeed({ lineId, ...changed });
+            },
+          )
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      deletion: (owner, accountId) =>
+        userData
+          .transaction(
+            owner,
+            async (transaction): Promise<Result.Result<DeletionFacts, AccountNotFound>> => {
+              const found = await findAccount(transaction, accountId);
+
+              return found === undefined
+                ? Result.fail(new AccountNotFound({ accountId }))
+                : Result.succeed(await deletionFacts(transaction, found));
+            },
+          )
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      remove: <E>(
+        owner: string,
+        accountId: string,
+        decide: (facts: DeletionFacts) => Result.Result<void, E>,
+      ) =>
+        userData
+          .transaction(
+            owner,
+            async (transaction): Promise<Result.Result<DeletionFacts, E | AccountNotFound>> => {
+              if (!isId(accountId)) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              // Locked before it is read: a line, a balance or an import landing on it waits for
+              // this transaction, and finds it gone, rather than going with it uncounted.
+              const [row] = await transaction
+                .select()
+                .from(account)
+                .where(eq(account.id, accountId))
+                .for("update");
+
+              if (row === undefined) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              const facts = await deletionFacts(transaction, record(row));
+              const decided = decide(facts);
+
+              if (Result.isFailure(decided)) {
+                return Result.fail(decided.failure);
+              }
+
+              const naming = facts.rules.rules.map((each) => each.id);
+
+              // Turned off, never left on pointing at nothing (a condition naming no account of
+              // the user's matches no line, and the rule's editor asks for another).
+              if (naming.length > 0) {
+                await transaction
+                  .update(rule)
+                  .set({ enabled: false })
+                  .where(inArray(rule.id, naming));
+              }
+
+              // Its undone and failed imports, and an agent's upload for it, go with it.
+              await transaction.delete(account).where(eq(account.id, accountId));
+
+              return Result.succeed(facts);
             },
           )
           .pipe(Effect.flatMap(Effect.fromResult)),
