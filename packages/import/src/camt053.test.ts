@@ -193,6 +193,27 @@ describe("reading CAMT.053 files", () => {
     });
   });
 
+  test("reads a period date it cannot read as not given, and still reads the file", () => {
+    const written = writeCamt053(exampleStatement);
+
+    // The end of the day written as 24:00:00: the period's end is not given, its start is.
+    const midnight = written.replace("T23:59:59</ToDtTm>", "T24:00:00</ToDtTm>");
+    const atMidnight = read(new TextEncoder().encode(midnight));
+
+    expect(atMidnight.lines).toHaveLength(exampleStatement.lines.length);
+    expect(atMidnight.period).toEqual({ from: exampleStatement.from, to: null });
+
+    // A zone without its colon and a day that is none: neither is given.
+    const unreadable = written
+      .replace("T00:00:00</FrDtTm>", "T00:00:00+0100</FrDtTm>")
+      .replace(`${exampleStatement.to}T23:59:59</ToDtTm>`, "2026-11-31T23:59:59</ToDtTm>");
+
+    const neither = read(new TextEncoder().encode(unreadable));
+
+    expect(neither.lines).toHaveLength(exampleStatement.lines.length);
+    expect(neither.period).toBeUndefined();
+  });
+
   test("reads back any statement writeCamt053 writes, its labels holding no entity", () => {
     fc.assert(
       fc.property(madeUpStatementsWithoutEntities, (statement) => {

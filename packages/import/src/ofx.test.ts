@@ -302,6 +302,31 @@ describe("reading OFX and QFX files", () => {
     expect(read(encode(ofx([]))).period).toBeUndefined();
   });
 
+  test("reads a period date it cannot read as not given, and still reads the file", () => {
+    const deposit = [
+      "<STMTTRN>",
+      "<TRNTYPE>CREDIT",
+      "<DTPOSTED>20260402",
+      "<TRNAMT>50.00",
+      "</STMTTRN>",
+    ];
+
+    // A day that is none, an hour of 24, a zone never closed, text.
+    for (const { start, end } of [
+      { start: "20261131", end: "20261120240000" },
+      { start: "20261101120000[+1:CET", end: "NONE" },
+    ]) {
+      const statement = read(encode(ofx([`<DTSTART>${start}`, `<DTEND>${end}`], deposit)));
+
+      expect(statement.lines).toHaveLength(1);
+      expect(statement.period).toBeUndefined();
+    }
+
+    const half = read(encode(ofx(["<DTSTART>20251101", "<DTEND>20261120240000"], deposit)));
+
+    expect(half.period).toEqual({ from: "2025-11-01", to: null });
+  });
+
   test("reads back any statement writeOfx writes, its labels holding no entity", () => {
     fc.assert(
       fc.property(madeUpStatementsWithoutEntities, (statement) => {

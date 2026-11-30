@@ -93,6 +93,15 @@ describe("the period an import covers", () => {
     });
   });
 
+  test("an OFX whose DTEND cannot be read imports, covering its lines' days", () => {
+    const bytes = savingsOfx(["<DTEND>20261120240000"]);
+
+    expect(importPeriod(readOfx(bytes), NOVEMBER_20)).toEqual({
+      from: "2026-04-02",
+      to: "2026-04-02",
+    });
+  });
+
   test("a line booked after the import's day is still covered, the declared end not", () => {
     const ahead = statementOf(["2026-11-02", "2026-11-25"], {
       period: { from: "2026-11-01", to: "2026-11-30" },
