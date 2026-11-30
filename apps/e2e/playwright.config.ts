@@ -39,6 +39,9 @@ export default defineConfig({
   // Each worker runs its own app server and browser; two keep a shared machine usable.
   workers: 2,
   timeout: 30_000,
+  // TEMPORARY, removed before review: the sheet scenarios, repeated, to show they hold.
+  grep: /turning the option off while lines pay it back|the option survives an edit|choosing a merchant's default category/,
+  repeatEach: 15,
   // In CI each shard keeps its HTML report (playwright-report/) as an artifact on failure, and
   // `github` annotates the pull request.
   reporter: harness.inCi ? [["github"], ["list"], ["html", { open: "never" }]] : [["list"]],
