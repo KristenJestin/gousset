@@ -5,9 +5,9 @@ SET CONSTRAINTS ALL IMMEDIATE;--> statement-breakpoint
 CREATE TABLE "instalment_plan" (
 	"first_entry_id" uuid PRIMARY KEY,
 	"user_id" text NOT NULL,
-	"count" integer NOT NULL,
+	"count" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "instalment_plan_count" CHECK ("count" between 2 and 120)
+	CONSTRAINT "instalment_plan_count" CHECK ("count" between 2 and 36)
 );
 --> statement-breakpoint
 ALTER TABLE "instalment_plan" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

@@ -119,7 +119,7 @@
         "name": "count",
         "type": "integer",
         "typeSchema": null,
-        "notNull": true,
+        "notNull": false,
         "dimensions": 0,
         "default": null,
         "generated": null,
@@ -192,7 +192,7 @@
         "schema": "public",
         "table": "instalment_plan",
         "name": "instalment_plan_count",
-        "value": "\"count\" between 2 and 120",
+        "value": "\"count\" between 2 and 36",
         "entityType": "checks"
       }
     },

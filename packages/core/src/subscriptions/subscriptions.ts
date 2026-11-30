@@ -37,13 +37,16 @@ export class Subscriptions extends Context.Service<
       owner: string,
       range: { readonly from: string; readonly to: string },
     ) => Effect.Effect<ReadonlyArray<InstalmentCharge>, QueryFailed>;
-    /** Marks the series that starts with `firstEntryId` as a plan of `count` instalments (#269). */
+    /**
+     * Marks the series that starts with `firstEntryId` as a plan of `count` instalments (#269);
+     * with no count, as no plan.
+     */
     readonly markInstalments: (
       owner: string,
       firstEntryId: string,
-      count: number,
+      count: number | null,
     ) => Effect.Effect<void, QueryFailed>;
-    /** Takes back the mark of the plan that starts with `firstEntryId`. */
+    /** Takes back the answer on the series that starts with `firstEntryId`. */
     readonly clearInstalments: (
       owner: string,
       firstEntryId: string,
@@ -250,36 +253,48 @@ export const subscriptionCalendar = (owner: string, month: string) =>
     return calendar;
   });
 
-/** A series marked as an instalment plan, or taken back: its merchant and its first payment. */
+/**
+ * The user's answer on a series, as it was given or taken back: a plan of `count` instalments
+ * (`plan`), no plan (`none`), or neither any more (`taken_back`).
+ */
 export type InstalmentsMarked = {
   readonly merchant: string;
   readonly firstOn: string;
-  /** The instalments the user gave; null once taken back. */
+  readonly answer: "plan" | "none" | "taken_back";
   readonly count: number | null;
 };
 
-/** The newest payment of each series of `merchantId`, or of each plan the user marked. */
+/** The newest payment of each series of `merchantId`, or of each the user answered on. */
 function newestDays(
   recurring: Recurring,
   merchantId: string,
-  markedOnly: boolean,
+  answeredOnly: boolean,
 ): ReadonlyArray<string> {
-  const plans = recurring.instalments.filter((plan) => plan.confirmed || !markedOnly);
-  const subscriptions = markedOnly ? [] : recurring.subscriptions;
+  const series = [...recurring.instalments, ...recurring.subscriptions];
 
-  return [...plans, ...subscriptions].flatMap((each) =>
-    each.merchantId === merchantId ? [each.charges.at(-1)?.day ?? ""] : [],
-  );
+  return series.flatMap((each) => {
+    const answered = recurring.answered.has(each.charges[0]?.id ?? "");
+
+    return each.merchantId === merchantId && (answered || !answeredOnly)
+      ? [each.charges.at(-1)?.day ?? ""]
+      : [];
+  });
 }
 
 /**
  * Says the series of the user's merchant paid on `day` (any of its payments), a subscription or a
- * plan proposed, is a purchase paid in `count` monthly instalments (#269): it is no subscription
- * from then on, and ends after its last instalment; the merchant's other series stay as they are.
- * Marked again, the count changes. Detected as of today; refused when no series of the merchant has
- * a payment that day (`InstalmentSeriesNotFound`).
+ * plan, is a purchase paid in `count` monthly instalments (#269): it is no subscription from then
+ * on, and ends after its last instalment; the merchant's other series stay as they are. With no
+ * `count`, it is no plan, and never proposed as one again. Answered again, the answer changes.
+ * Detected as of today; refused when no series of the merchant has a payment that day
+ * (`InstalmentSeriesNotFound`).
  */
-export const markInstalmentPlan = (owner: string, merchantId: string, day: string, count: number) =>
+export const markInstalmentPlan = (
+  owner: string,
+  merchantId: string,
+  day: string,
+  count: number | null,
+) =>
   Effect.gen(function* () {
     const recurring = yield* detectedAsOf(owner, yield* today);
     const found = seriesPaidOn(recurring, merchantId, day);
@@ -300,6 +315,7 @@ export const markInstalmentPlan = (owner: string, merchantId: string, day: strin
     const marked: InstalmentsMarked = {
       merchant: found.first.merchant,
       firstOn: found.first.day,
+      answer: count === null ? "none" : "plan",
       count,
     };
 
@@ -307,16 +323,16 @@ export const markInstalmentPlan = (owner: string, merchantId: string, day: strin
   });
 
 /**
- * Takes back the user's mark of the plan of their merchant paid on `day` (#269): its series is read
- * again as any other, a subscription when it recurs. Refused when no plan the user marked has a
- * payment that day (`InstalmentSeriesNotFound`).
+ * Takes back the user's answer on the series of their merchant paid on `day` (#269), a plan marked
+ * or one said to be none: it is read again as any other. Refused when no series the user answered
+ * on has a payment that day (`InstalmentSeriesNotFound`).
  */
 export const clearInstalmentPlan = (owner: string, merchantId: string, day: string) =>
   Effect.gen(function* () {
     const recurring = yield* detectedAsOf(owner, yield* today);
     const found = seriesPaidOn(recurring, merchantId, day);
 
-    if (found === null || found.plan?.confirmed !== true) {
+    if (found === null || !recurring.answered.has(found.first.id)) {
       return yield* new InstalmentSeriesNotFound({
         merchantId,
         day,
@@ -332,6 +348,7 @@ export const clearInstalmentPlan = (owner: string, merchantId: string, day: stri
     const cleared: InstalmentsMarked = {
       merchant: found.first.merchant,
       firstOn: found.first.day,
+      answer: "taken_back",
       count: null,
     };
 

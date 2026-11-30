@@ -148,17 +148,27 @@ const MerchantsInput = Schema.Struct({
   paid_on: Schema.optional(
     Day.annotate({
       description:
-        "edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it.",
+        'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
     }),
   ),
   instalments: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: MAX_INSTALMENTS })).annotate({
-      description: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS}: no subscription, it ends after the last.`,
+    Schema.Union([
+      Schema.Int.check(
+        Schema.isBetween(
+          { minimum: 2, maximum: MAX_INSTALMENTS },
+          {
+            message: `instalments is 2 to ${MAX_INSTALMENTS}: a plan is read from its first payment, and detection reads three years back. A longer one cannot be marked.`,
+          },
+        ),
+      ),
+      Schema.Literal(false),
+    ]).annotate({
+      description: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.`,
     }),
   ),
   clear_instalments: Schema.optional(
     Schema.Boolean.annotate({
-      description: "edit, with paid_on: true takes back the instalments the user marked.",
+      description: "edit, with paid_on: true takes back the user's answer, a plan or none.",
     }),
   ),
 });
@@ -187,7 +197,7 @@ Writes (need a connection allowed to read and write):
 - \`merge\`: moves every cleaned label of \`merchant\` to \`into\`, then deletes \`merchant\`; \`into\` keeps its default category, or takes \`merchant\`'s when it has none.
 - \`edit\` with \`intermediary\` true/false: marks it a payment intermediary (PayPal…), whose labels hide who was paid, or not.
 - \`edit\` with \`subscription\` false: its payments are no subscription, and \`month\` subscriptions never proposes them again; true proposes them again.
-- \`edit\` with \`paid_on\` (a payment's day, as \`month\` subscriptions writes it) and \`instalments\`: that one series is a purchase in instalments, no subscription; \`clear_instalments\` takes it back.
+- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back.
 - \`assign\` with \`line\` (a \`lines\` handle) and \`merchant\`: sets who was paid on an intermediary's line, made when none has the name, as the user's choice, and proposes the \`rules\` call for the next ones. Refused: a label naming no intermediary, a line not one whole expense or income, an intermediary as \`merchant\`.
 
 Names are any case. An unknown name is refused with close names; a blank name or one over ${MAX_MERCHANT_NAME} characters, a merge into itself, or a cleaned label the merchant lacks is refused with a valid call. \`limit\` is 1 to ${MAX_MERCHANTS}, ${DEFAULT_MERCHANTS} by default; when more remain, the result writes the next call with \`after\`: copy it.
@@ -595,17 +605,32 @@ function dismiss(owner: string, merchant: string, subscription: boolean) {
   );
 }
 
-/** What a mark of instalments, or its taking back, changed (#269). */
+/** What an answer on instalments, or its taking back, changed (#269). */
 function instalmentsText(done: InstalmentsMarked): string {
   const series = `${done.merchant}'s series first paid on ${done.firstOn}`;
 
-  return done.count === null
-    ? `${series} is no longer marked as instalments: month subscriptions reads it again as any series, a subscription when it recurs.`
-    : `${series} is a purchase paid in ${done.count} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment; the merchant's other series stay as they are. edit with paid_on and clear_instalments true takes it back.`;
+  switch (done.answer) {
+    case "plan": {
+      return `${series} is a purchase paid in ${done.count ?? 0} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment; the merchant's other series stay as they are. edit with paid_on and clear_instalments true takes it back.`;
+    }
+
+    case "none": {
+      return `${series} is no instalment plan: it is never proposed as one again, and month subscriptions reads it as any series, a subscription when it recurs. edit with paid_on and clear_instalments true takes it back.`;
+    }
+
+    case "taken_back": {
+      return `${series} is no longer answered on: month subscriptions reads it again as any series, and may propose it as instalments when its labels say so.`;
+    }
+  }
 }
 
-/** A valid call that marks a series of the merchant as instalments, or takes it back. */
-function instalmentsCall(merchant: string, day: string, clearing: boolean, count = 4): Encoded {
+/** A valid call that answers on a series of the merchant, or takes the answer back. */
+function instalmentsCall(
+  merchant: string,
+  day: string,
+  clearing: boolean,
+  count: number | false = 4,
+): Encoded {
   return clearing
     ? { action: "edit", merchant, paid_on: day, clear_instalments: true }
     : { action: "edit", merchant, paid_on: day, instalments: count };
@@ -621,7 +646,7 @@ function instalments(owner: string, merchant: string, input: MerchantsInput) {
 
   if (count === undefined && !clearing) {
     return refuse(
-      "clear_instalments is true or left out: true, with paid_on, takes back the instalments the user marked.",
+      "clear_instalments is true or left out: true, with paid_on, takes back the user's answer on that series.",
       instalmentsCall(merchant, day ?? "2026-06-05", true),
     );
   }
@@ -639,7 +664,7 @@ function instalments(owner: string, merchant: string, input: MerchantsInput) {
     return instalmentsText(
       count === undefined
         ? yield* clearInstalmentPlan(owner, found.id, day)
-        : yield* markInstalmentPlan(owner, found.id, day, count),
+        : yield* markInstalmentPlan(owner, found.id, day, count === false ? null : count),
     );
   }).pipe(
     Effect.catchTags({
@@ -647,7 +672,7 @@ function instalments(owner: string, merchant: string, input: MerchantsInput) {
         const [newest] = refused.days;
 
         const which = refused.marked
-          ? "No instalment plan the user marked"
+          ? "No series the user answered on"
           : "No subscription nor instalment plan";
 
         return newest === undefined

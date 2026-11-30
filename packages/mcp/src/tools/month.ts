@@ -184,7 +184,7 @@ function instalmentText(plan: InstalmentPlan): string {
 
   const proposed = plan.confirmed
     ? ""
-    : ` Proposed from its labels; the user confirms it with merchants ${JSON.stringify(confirm)}${plan.count === null ? ", asked how many instalments in all" : ""}.`;
+    : ` Proposed from its labels; the user confirms it with merchants ${JSON.stringify(confirm)}${plan.count === null ? ", asked how many instalments in all" : ""}, or says it is none with instalments false.`;
 
   return `- ${plan.merchant}: ${price} a month, ${paid}; first paid ${plan.firstOn}, last paid ${plan.lastOn}; ${end}.${proposed}`;
 }

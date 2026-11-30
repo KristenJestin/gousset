@@ -52,9 +52,7 @@ const LAST_INSTALMENT = monthFromNow(-2);
  * instalments of 49.72, and a membership of 6.99 on the 12th of every month.
  */
 const LINES: ReadonlyArray<StatementLine> = [
-  ...[-5, -4, -3, -2].map((offset) =>
-    line(monthFromNow(offset), "05", -4972, "PRLV SEPA BIGSHOP"),
-  ),
+  ...[-5, -4, -3, -2].map((offset) => line(monthFromNow(offset), "05", -4972, "PRLV SEPA BIGSHOP")),
   ...[-5, -4, -3, -2, -1].map((offset) =>
     line(monthFromNow(offset), "12", -699, "PRLV SEPA BIGSHOP"),
   ),
@@ -185,5 +183,19 @@ test("marking the instalment series leaves the membership in subscriptions", asy
   });
 
   expect(cleared.isError, cleared.text).toBe(false);
+  expect((await subscriptions()).text).toContain("did not come");
+
+  // Said to be no plan, it stays the subscription it is read as.
+  const none = await call("merchants", {
+    action: "edit",
+    merchant: "Bigshop",
+    paid_on: `${LAST_INSTALMENT}-05`,
+    instalments: false,
+  });
+
+  expect(none.isError, none.text).toBe(false);
+  expect(none.text).toContain(
+    `Bigshop's series first paid on ${FIRST_INSTALMENT}-05 is no instalment plan`,
+  );
   expect((await subscriptions()).text).toContain("did not come");
 });

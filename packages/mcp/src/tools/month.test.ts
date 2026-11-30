@@ -210,15 +210,22 @@ describe("month subscriptions", () => {
     // A purchase in four instalments that its labels number (#269), three of them paid.
     const instalments = ["2026-09-05", "2026-10-05", "2026-11-05"].map((day, index) => ({
       ...charge("Bigshop", day, 4972),
-      instalment: { numbered: { n: index + 1, of: 4 }, viaCredit: false, marked: null },
+      instalment: {
+        numbered: { n: index + 1, of: 4 },
+        viaCredit: false,
+        marked: null,
+        refused: false,
+      },
     }));
 
-    const charges = [...CHARGES, ...instalments];
-    const { text, isError } = await month({ action: "subscriptions", month: "2026-11" }, { charges });
+    const { text, isError } = await month(
+      { action: "subscriptions", month: "2026-11" },
+      { charges: [...CHARGES, ...instalments] },
+    );
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}.',
+      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
     );
     expect(text).not.toContain("- Bigshop: monthly");
   });

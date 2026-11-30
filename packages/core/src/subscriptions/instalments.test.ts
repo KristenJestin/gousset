@@ -16,13 +16,15 @@ let made = 0;
 
 /**
  * An expense paid to Bigshop, with what its label says of instalments, as `chargesOf` reads it;
- * `marked` is the count the user gave when it is the first of a plan they marked.
+ * `marked` is the count the user gave when it is the first of a plan they marked, `refused` that
+ * the user said the series it starts is no plan.
  */
 function charge(
   day: string,
   amountMinor: number,
   label: string,
   marked: number | null = null,
+  refused = false,
 ): InstalmentCharge {
   made += 1;
 
@@ -38,9 +40,9 @@ function charge(
     amountMinor,
     currency: "EUR",
     instalment:
-      numbered === null && !viaCredit && marked === null
+      numbered === null && !viaCredit && marked === null && !refused
         ? undefined
-        : { numbered, viaCredit, marked },
+        : { numbered, viaCredit, marked, refused },
   };
 }
 
@@ -59,8 +61,10 @@ describe("instalmentNumberOf", () => {
     expect(instalmentNumberOf("BIGSHOP ECH 03 / 10")).toEqual({ n: 3, of: 10 });
   });
 
-  test("reads no full date, no number past its count, and none of one", () => {
+  test("reads no full date, no month and year, no number past its count, and none of one", () => {
     expect(instalmentNumberOf("CB BIGSHOP 12/03/26")).toBeNull();
+    expect(instalmentNumberOf("PRLV INSURER ECHEANCE 11/26")).toBeNull();
+    expect(instalmentNumberOf("PRLV INSURER ECHEANCE 01/27")).toBeNull();
     expect(instalmentNumberOf("BIGSHOP 5/4")).toBeNull();
     expect(instalmentNumberOf("BIGSHOP 1/1")).toBeNull();
     expect(instalmentNumberOf("BIGSHOP MEMBERSHIP")).toBeNull();
@@ -145,6 +149,48 @@ describe("recurringOf", () => {
 
     expect(found.instalments).toEqual([]);
     expect(found.subscriptions.map((each) => each.usualMinor)).toEqual([4972]);
+  });
+
+  test("a bill's month and year in its labels number no plan: it stays a subscription", () => {
+    const periods = [
+      ...["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"].map((month) =>
+        charge(`2026-${month}-10`, 3150, `PRLV INSURER ECHEANCE ${month}/26`),
+      ),
+      charge("2027-01-10", 3150, "PRLV INSURER ECHEANCE 01/27"),
+    ];
+
+    const found = recurringOf(periods.slice(0, 11), "2026-11-20");
+
+    expect(found.instalments).toEqual([]);
+    expect(found.subscriptions.map((each) => [each.cadence, each.usualMinor])).toEqual([
+      ["monthly", 3150],
+    ]);
+    expect(recurringOf(periods, "2027-01-20").instalments).toEqual([]);
+  });
+
+  test("a series the user said is no plan is never proposed as one", () => {
+    const numbered = MONTHS.map((month, index) =>
+      charge(`${month}-05`, 4972, `BIGSHOP INSTALMENT ${index + 1}/4`, null, index === 0),
+    );
+
+    const found = recurringOf([...numbered, ...MEMBERSHIP], "2026-09-20");
+    const subscriptions = found.subscriptions.map((each) => each.usualMinor);
+
+    expect(found.instalments).toEqual([]);
+    expect(subscriptions).toEqual([4972, 699]);
+    expect(found.answered).toEqual(new Set([numbered[0]?.id]));
+  });
+
+  test("a plan confirmed from labels numbered past its first counts them paid by their number", () => {
+    const late = ["2026-06", "2026-07", "2026-08"].map((month, index) =>
+      charge(`${month}-05`, 4972, `BIGSHOP INSTALMENT ${index + 3}/10`, index === 0 ? 10 : null),
+    );
+
+    const found = recurringOf(late, "2026-08-20");
+
+    expect(found.instalments).toMatchObject([
+      { count: 10, paid: 5, confirmed: true, nextOn: "2026-09-05", endsOn: "2027-01-05" },
+    ]);
   });
 
   test("a series the user marked is a plan of their count, the membership left a subscription", () => {

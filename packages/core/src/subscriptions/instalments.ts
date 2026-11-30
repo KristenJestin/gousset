@@ -14,15 +14,20 @@ import type { Charge, Subscription } from "./detection";
 //   payment's expense.
 // - A series whose labels number it, `n/N`, one more each month with the same N, is proposed as a
 //   plan of N, until the user confirms it. A date in a card's label (`03/12`) never numbers a
-//   series: its second number changes from one month to the next.
+//   series: its second number changes from one month to the next; nor does a period, a month and
+//   a year (`ECHEANCE 11/26`, `instalmentNumberOf`).
 // - A subscription detected among the rest whose every label names a known credit intermediary is
 //   proposed as a plan, its count unknown, until the user confirms it with its count.
+// - A series the user said is no plan is never proposed as one.
 //
 // A plan ends after its last instalment, and is never stopped; the month counts each instalment as
 // spent in its month, as any expense.
 
-/** The most instalments a plan may have: ten years of monthly payments. */
-export const MAX_INSTALMENTS = 120;
+/**
+ * The most instalments a plan may have: three years of monthly payments, as far back as detection
+ * reads (`CHARGE_YEARS`), so that a plan's first payment, which holds the user's mark, is always read.
+ */
+export const MAX_INSTALMENTS = 36;
 
 /**
  * The credit intermediaries Gousset knows, as a label's words name them: services that let a buyer
@@ -52,6 +57,8 @@ export type ChargeInstalment = {
   readonly viaCredit: boolean;
   /** The count the user gave, when its expense is the first of a plan they marked. */
   readonly marked: number | null;
+  /** The user said the series its expense starts is no instalment plan. */
+  readonly refused: boolean;
 };
 
 /** A charge with what it says of instalments; a charge without is none's. */
@@ -86,14 +93,20 @@ export type InstalmentPlan = {
 export type Recurring = {
   readonly subscriptions: ReadonlyArray<Subscription>;
   readonly instalments: ReadonlyArray<InstalmentPlan>;
+  /** The charges whose expense holds the user's answer: a plan marked, or a series said no plan. */
+  readonly answered: ReadonlySet<string>;
 };
 
-/** `n/N` written alone (never in a date such as `12/03/26`), the `n`th of 2 to 120 instalments. */
+/** `n/N` written alone (never in a date such as `12/03/26`), the `n`th of 2 to 36 instalments. */
 const NUMBERED = /(?<![\d/.])(\d{1,3}) ?\/ ?(\d{1,3})(?![\d/.])/g;
 
+/** A month and a year, `MM/YY` from `01/20` on: a period a bill covers, no instalment. */
+const PERIOD = /^(0[1-9]|1[0-2])\/([2-9]\d)$/;
+
 /**
- * The instalment a label numbers, `n/N` with `1 ≤ n ≤ N` and `2 ≤ N ≤ 120`; the last such in the
- * label when it has several; null for none.
+ * The instalment a label numbers, `n/N` with `1 ≤ n ≤ N` and `2 ≤ N ≤ 36`; the last such in the
+ * label when it has several; null for none. A month and a year written `MM/YY`, from `01/20` on
+ * (`ECHEANCE 11/26`), is a period, no instalment: a false plan is worse than a missed one.
  */
 export function instalmentNumberOf(label: string): InstalmentNumber | null {
   let found: InstalmentNumber | null = null;
@@ -101,8 +114,9 @@ export function instalmentNumberOf(label: string): InstalmentNumber | null {
   for (const match of label.matchAll(NUMBERED)) {
     const n = Number(match[1]);
     const of = Number(match[2]);
+    const period = PERIOD.test(`${match[1] ?? ""}/${match[2] ?? ""}`);
 
-    if (n >= 1 && n <= of && of >= 2 && of <= MAX_INSTALMENTS) {
+    if (!period && n >= 1 && n <= of && of >= 2 && of <= MAX_INSTALMENTS) {
       found = { n, of };
     }
   }
@@ -274,11 +288,14 @@ function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): {
 } {
   const sorted = group.toSorted((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
   const used = new Set<number>();
+  // Taken by a plan, or by a series the user said is none: no other plan takes them.
+  const blocked = new Set<number>();
   const drafts: Array<Draft> = [];
 
   const take = (chain: ReadonlyArray<number>) => {
     for (const index of chain) {
       used.add(index);
+      blocked.add(index);
     }
 
     return chain.flatMap((index) => {
@@ -292,25 +309,34 @@ function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): {
   for (const [index, charge] of sorted.entries()) {
     const count = charge.instalment?.marked ?? null;
 
-    if (count !== null && !used.has(index)) {
-      const charges = take(chainFrom(sorted, used, index, count));
+    if (count !== null && !blocked.has(index)) {
+      const chain = chainFrom(sorted, blocked, index, count);
+      const newest = sorted[chain.at(-1) ?? -1]?.instalment?.numbered ?? null;
+      const charges = take(chain);
 
-      drafts.push({ charges, count, paid: charges.length, confirmed: true });
+      // Its labels may number it from an instalment past the first (an import that starts late).
+      const paid = Math.max(charges.length, newest?.n ?? 0);
+
+      drafts.push({ charges, count, paid, confirmed: true });
     }
   }
 
-  // Then the series the labels number, two payments at least.
+  // Then the series the labels number, two payments at least, but those the user said are none.
   for (const [index, charge] of sorted.entries()) {
     const numbered = charge.instalment?.numbered ?? null;
 
-    if (numbered === null || used.has(index)) {
+    if (numbered === null || blocked.has(index)) {
       continue;
     }
 
-    const chain = chainFrom(sorted, used, index, numbered.of);
+    const chain = chainFrom(sorted, blocked, index, numbered.of);
     const newest = sorted[chain.at(-1) ?? -1]?.instalment?.numbered ?? numbered;
 
-    if (chain.length >= 2) {
+    if (charge.instalment?.refused === true) {
+      for (const each of chain) {
+        blocked.add(each);
+      }
+    } else if (chain.length >= 2) {
       drafts.push({
         charges: take(chain),
         count: numbered.of,
@@ -338,8 +364,9 @@ function byPlan(a: InstalmentPlan, b: InstalmentPlan): number {
  * The subscriptions and the instalment plans among `charges`, up to `asOf`: in each merchant's
  * charges of one currency, the plans the user marked, then those the labels number, are taken out;
  * the subscriptions are detected from the rest (`detectSubscriptions`), and one whose every label
- * names a known credit intermediary is proposed as a plan instead. The same output whatever the
- * order of `charges`.
+ * names a known credit intermediary is proposed as a plan instead. A series the user said is no plan
+ * (its first charge `refused`) is never proposed as one. The same output whatever the order of
+ * `charges`.
  */
 export function recurringOf(charges: ReadonlyArray<InstalmentCharge>, asOf: string): Recurring {
   const groups = new Map<string, Array<InstalmentCharge>>();
@@ -371,11 +398,13 @@ export function recurringOf(charges: ReadonlyArray<InstalmentCharge>, asOf: stri
   const subscriptions: Array<Subscription> = [];
 
   for (const subscription of detectSubscriptions(rest, asOf)) {
+    const first = byId.get(subscription.charges[0]?.id ?? "");
+
     const viaCredit = subscription.charges.every(
       (charge) => byId.get(charge.id)?.instalment?.viaCredit === true,
     );
 
-    if (viaCredit) {
+    if (viaCredit && first?.instalment?.refused !== true) {
       drafts.push({
         charges: subscription.charges,
         count: null,
@@ -393,7 +422,13 @@ export function recurringOf(charges: ReadonlyArray<InstalmentCharge>, asOf: stri
     return plan === null ? [] : [plan];
   });
 
-  return { subscriptions, instalments: instalments.sort(byPlan) };
+  const answers = charges.flatMap((charge) =>
+    (charge.instalment?.marked ?? null) !== null || charge.instalment?.refused === true
+      ? [charge.id]
+      : [],
+  );
+
+  return { subscriptions, instalments: instalments.sort(byPlan), answered: new Set(answers) };
 }
 
 /**
@@ -422,7 +457,7 @@ export type SeriesFound = { readonly first: Charge; readonly plan: InstalmentPla
 
 /**
  * The series of `merchantId` with a payment on `day`, a plan or a subscription, by its first
- * charge; null for none. What the user marks as a plan, or takes back.
+ * charge; null for none. What the user marks as a plan, says is none, or takes back.
  */
 export function seriesPaidOn(
   recurring: Recurring,

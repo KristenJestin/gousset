@@ -107,16 +107,22 @@ const ROWS: MemoryRows = {
   ],
 };
 
-/** The plans the user marked, by their first charge's id, as `instalment_plan` keeps them. */
-const marks = new Map<string, number>();
+/**
+ * The user's answers on series, by their first charge's id, as `instalment_plan` keeps them: a
+ * plan's count, or null for no plan.
+ */
+const marks = new Map<string, number | null>();
 
-/** A charge as `chargesOf` reads it, with the count the user marked from it. */
+/** A charge as `chargesOf` reads it, with the user's answer on the series it starts. */
 function withMark(charge: Charge): InstalmentCharge {
   const marked = marks.get(charge.id);
 
   return marked === undefined
     ? charge
-    : { ...charge, instalment: { numbered: null, viaCredit: false, marked } };
+    : {
+        ...charge,
+        instalment: { numbered: null, viaCredit: false, marked, refused: marked === null },
+      };
 }
 
 function run<A, E>(
@@ -235,6 +241,7 @@ describe("markInstalmentPlan", () => {
     expect(Exit.isSuccess(marked) && marked.value).toEqual({
       merchant: "Bigshop",
       firstOn: "2026-07-05",
+      answer: "plan",
       count: 4,
     });
     // Marked, it ended after its last instalment: nothing stopped, the membership goes on.
@@ -252,6 +259,19 @@ describe("markInstalmentPlan", () => {
 
     expect(Exit.isSuccess(cleared)).toBe(true);
     expect(await stoppedOf()).toEqual([4972]);
+  });
+
+  test("says a series is no plan, and takes that back", async () => {
+    const none = await run(markInstalmentPlan(OWNER, "Bigshop", "2026-08-05", null), BIGSHOP);
+
+    expect(Exit.isSuccess(none) && none.value).toMatchObject({ answer: "none", count: null });
+    // No plan: it stays the subscription that stopped.
+    expect(await stoppedOf()).toEqual([4972]);
+
+    const cleared = await run(clearInstalmentPlan(OWNER, "Bigshop", "2026-09-05"), BIGSHOP);
+
+    expect(Exit.isSuccess(cleared) && cleared.value).toMatchObject({ answer: "taken_back" });
+    expect(marks.size).toBe(0);
   });
 
   test("refuses a day the merchant paid no series on, and a plan the user did not mark", async () => {
