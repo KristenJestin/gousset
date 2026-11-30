@@ -29,6 +29,7 @@ import {
   MERCHANT_ALIASES,
   RULES,
   SECURITIES,
+  SECURITY_MANUAL_PRICES,
   STATEMENT_LINES,
   TRANSFERS,
 } from "./tables";
@@ -241,6 +242,19 @@ function madeUpExport(): ExportData {
     }),
   );
 
+  // A price entered by hand (#251), an exact decimal written as its text.
+  const handPrices = madeUpSecurities.slice(0, 1).map((each) =>
+    row(SECURITY_MANUAL_PRICES, {
+      id: nextId(),
+      user_id: OWNER,
+      security_id: securityIds.get(each.isin) ?? null,
+      day: "2026-10-30",
+      price: "101.2575",
+      created_at: "2026-10-30T10:00:00+00:00",
+      updated_at: "2026-10-30T10:00:00+00:00",
+    }),
+  );
+
   const operations = MONTHS.flatMap((month) =>
     madeUpMonth(month).lines.flatMap((line) =>
       line.operation === null
@@ -335,6 +349,7 @@ function madeUpExport(): ExportData {
     [RULES, rules],
     [SECURITIES, securities],
     [INVESTMENT_OPERATIONS, operations],
+    [SECURITY_MANUAL_PRICES, handPrices],
   ]);
 
   return {
