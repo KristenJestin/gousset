@@ -950,7 +950,9 @@ const daysOf = (text: string) =>
 
 /** The day the next call a page writes starts from. */
 const nextFrom = (text: string) =>
-  /Read the next ones with: accounts \{.*"instalments_from":"(\d{4}-\d{2}-\d{2})"\}/.exec(text)?.[1];
+  /Read the next ones with: accounts \{.*"instalments_from":"(\d{4}-\d{2}-\d{2})"\}/.exec(
+    text,
+  )?.[1];
 
 /** Every page of `LONG` from `from`, following the next call each page writes. */
 function pagesFrom(from: string): Array<string> {
@@ -1043,7 +1045,7 @@ describe("accounts show, instalments_from", () => {
     expect(text.length).toBeLessThan(ERROR_LIMIT);
   });
 
-  test("refuses a day that is not one, before reading anything", async () => {
+  test("refuses a day that is not one, with a valid call", async () => {
     const { text, isError } = await accounts({
       action: "show",
       name: "Mortgage",
@@ -1051,7 +1053,10 @@ describe("accounts show, instalments_from", () => {
     });
 
     expect(isError).toBe(true);
-    expect(text).toContain("The arguments of accounts are not valid");
+    expect(text).toContain(
+      "instalments_from is a day of the calendar, written YYYY-MM-DD, as 2026-03-10.",
+    );
+    expect(text).toContain('"instalments_from":"2026-03-10"');
     expect(text.length).toBeLessThan(ERROR_LIMIT);
   });
 

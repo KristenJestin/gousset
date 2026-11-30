@@ -116,8 +116,9 @@ const AccountsInput = Schema.Struct({
         "show: an opaque handle to read lines older than the last page, exactly as the result gives it. Never made up.",
     }),
   ),
+  // A string, read as a day by `show`: the listing keeps no description of a `Day` field.
   instalments_from: Schema.optional(
-    Day.annotate({
+    Schema.String.annotate({
       description: `show, a loan with a schedule: its instalments due on or after this day, YYYY-MM-DD, oldest first, ${INSTALMENTS_PAGE} at a time, each with its capital left and the line that paid it, in place of the account's lines; the result writes the call that reads the next ones. Left out, show gives the instalments around today and the call that reads them all from the first.`,
     }),
   ),
@@ -1192,6 +1193,13 @@ const writtenText = (owner: string, accountId: string, done: string) =>
  */
 const instalmentsShown = (owner: string, found: AccountRecord, from: string) =>
   Effect.gen(function* () {
+    if (!Schema.is(Day)(from)) {
+      return yield* refuse(
+        "instalments_from is a day of the calendar, written YYYY-MM-DD, as 2026-03-10.",
+        { action: "show", ...namedBy(found), instalments_from: "2026-03-10" },
+      );
+    }
+
     if (found.kind !== "loan") {
       return yield* refuse(
         `${named(found)} is no loan: only a loan's schedule has instalments. Read its lines with show, without instalments_from.`,
