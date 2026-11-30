@@ -2,7 +2,15 @@
 // makes a throwaway Git repository whose `dev` and `next` each add migrations, merges `dev` into a
 // branch cut from `next`, and reads the folders, the snapshots' parents and what the script said.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -121,6 +129,7 @@ const merged = (): Repository => {
     '{\n  "20261101100000_auth": [],\n  "20261105100005_investments_isolation": []\n}\n',
   );
   repository.write("check.ts", "// reads 20261105100000_investments/migration.sql\n");
+  repository.write("notes.md", "`20261105100000_investments` becomes another name.\n");
   repository.commit("feat(core): investments");
   repository.git("switch", "--quiet", "-c", "chore/0.6-into-dev");
   repository.git("merge", "--quiet", "--no-edit", "dev");
@@ -160,6 +169,10 @@ describe("tools/migrations-after.sh", () => {
     );
     expect(repository.read("check.ts")).toBe(
       "// reads 20261201090000_investments/migration.sql\n",
+    );
+    // A document's example keeps its name.
+    expect(repository.read("notes.md")).toBe(
+      "`20261105100000_investments` becomes another name.\n",
     );
     expect(run.out).toContain("20261105100000_investments -> 20261201090000_investments");
     expect(run.out).toContain("nothing was committed");
@@ -212,6 +225,43 @@ describe("tools/migrations-after.sh", () => {
     ]);
     expect(repository.parents("20261202090000_investments")).toBe('"prevIds": ["id-subjects"],');
     expect(repository.parents("20261202090002_envelopes")).toBe('"prevIds": ["id-isolation"],');
+  });
+
+  it("chains two migrations made side by side on one parent into one line", () => {
+    const repository = new Repository();
+
+    repository.migration("20261101100000_auth", "id-auth", [ORIGIN]);
+    repository.commit("chore(db): auth");
+    repository.git("branch", "next");
+    repository.migration("20261110100000_rules", "id-rules", ["id-auth"]);
+    repository.commit("feat(core): rules");
+    repository.git("switch", "--quiet", "next");
+    repository.migration("20261105100000_prices", "id-prices", ["id-auth"]);
+    repository.migration("20261105100005_envelopes", "id-envelopes", ["id-auth"]);
+    repository.commit("feat(core): prices and envelopes, each from its own pull request");
+    repository.git("merge", "--quiet", "--no-edit", "dev");
+
+    const run = repository.run("dev", "--at", "20261201090000");
+
+    expect(run.err).toBe("");
+    expect(run.status).toBe(0);
+    expect(repository.parents("20261201090000_prices")).toBe('"prevIds": ["id-rules"],');
+    expect(repository.parents("20261201090001_envelopes")).toBe('"prevIds": ["id-prices"],');
+  });
+
+  it("refuses a migration's folder that is a symbolic link", () => {
+    const repository = merged();
+
+    symlinkSync(
+      join(repository.work, FOLDER, "20261110100000_rules"),
+      join(repository.work, FOLDER, "20991231000000_elsewhere"),
+    );
+    repository.commit("chore(db): a link");
+
+    const run = repository.run("dev");
+
+    expect(run.status).toBe(1);
+    expect(run.err).toContain("20991231000000_elsewhere is a symbolic link");
   });
 
   it("keeps names that already come after the base's, and chains them all the same", () => {

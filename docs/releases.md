@@ -372,11 +372,13 @@ or by hand with their snapshots (roles, policies, keys Drizzle cannot write), as
 - **the SQL is not touched**: it is the SQL the milestone's pull requests reviewed and tested; a
   hand-written migration could not be generated again from the schema anyway;
 - **the snapshot's `prevIds`**: a snapshot names the snapshots it builds on (`drizzle-kit` keeps
-  them as a graph, and builds the next migration on its leaves). The milestone's first, which
-  built on a migration `dev` had when `next/x.y` was cut, builds on `dev`'s last instead; the
-  others keep their parents among the milestone's. Its `id`, its other fields and its deltas stay;
+  them as a graph, and builds the next migration on its leaves). The milestone's migrations become
+  one line after `dev`'s: the first, which built on a migration `dev` had when `next/x.y` was cut,
+  builds on `dev`'s last instead, and each next one on the one before it, two made side by side on
+  one parent included. Its `id`, its other fields and its deltas stay;
 - **what names a folder**: a declaration of `tools/check-upgrade.changes.json`, or a test that
-  reads a migration by its path, names the new folder.
+  reads a migration by its path, names the new folder. Markdown keeps the old names: a document's
+  example, or the history it tells.
 
 `tools/migrations-after.sh <base>` does all four, with `git mv`, and commits nothing. It refuses a
 tree with uncommitted changes, a base not merged in, and a branch that changed a migration of the

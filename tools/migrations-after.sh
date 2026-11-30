@@ -8,12 +8,13 @@
 # With <base> (origin/dev), run once <base> is merged into this branch and the merge committed: the
 # migrations of packages/db/src/migrations that <base> does not have are this branch's own. When
 # the first of them does not come after the last of <base>'s, each is renamed (git mv), in their
-# order (each after those it builds on, else by name), one second after the one before, from now (or --at, in UTC) and after <base>'s last; the
-# name after the timestamp stays, and its SQL is not touched. Their snapshots are chained after
-# <base>'s: one that built on none of this branch's own migrations builds on <base>'s last (the
-# snapshots no other of <base>'s builds on), one that built on some of them keeps those alone. A
-# file of the tree that named a renamed folder (tools/check-upgrade.changes.json, a test) names
-# the new one. Nothing is committed. Run again after <base> moved and was merged in again, it does
+# order (each after those it builds on, else by name), one second after the one before, from now
+# (or --at, in UTC) and after <base>'s last; the name after the timestamp stays, and its SQL is not
+# touched. Their snapshots are chained, in that order, into one line after <base>'s: the first
+# builds on <base>'s last (the snapshots no other of <base>'s builds on), each next one on the one
+# before it, two built side by side on one parent included. A file of the tree that named a renamed
+# folder (tools/check-upgrade.changes.json, a test; not Markdown, whose examples stay) names the
+# new one. Nothing is committed. Run again after <base> moved and was merged in again, it does
 # the same from <base>'s new last migration.
 #
 # --check: every snapshot of the folder has an id of its own, and every parent it names (prevIds)
@@ -48,6 +49,8 @@ graph() {
   for dir in "$folder"/*/; do
     dir=${dir%/}
     name=${dir##*/}
+    # A link would be renamed here and its snapshot rewritten wherever it leads.
+    [ ! -L "$dir" ] || fail "$name is a symbolic link, not a migration's folder."
     [ -f "$dir/migration.sql" ] || fail "$name has no migration.sql."
     [ -f "$dir/snapshot.json" ] || fail "$name has no snapshot.json."
     jq -r --arg name "$name" '[$name, .id, (.prevIds | join(","))] | @tsv' "$dir/snapshot.json" ||
@@ -207,6 +210,8 @@ else
   done
 fi
 
+# One line: the first on the base's last, each next one on the one before it.
+kept=("${leaves[@]}")
 for name in "${order[@]}"; do
   new=${renamed[$name]:-$name}
   if [ "$new" != "$name" ]; then
@@ -216,8 +221,6 @@ for name in "${order[@]}"; do
 
   snapshot=$folder/$new/snapshot.json
   mapfile -t parents < <(jq -r '.prevIds[]' "$snapshot")
-  read -r -a kept <<< "${own_parents[$name]}"
-  if [ ${#kept[@]} -eq 0 ]; then kept=("${leaves[@]}"); fi
   if [ "${kept[*]}" != "${parents[*]}" ]; then
     # prevIds is one line, as drizzle-kit and the formatter write it: only that line changes.
     [ "$(grep -c '^  "prevIds": \[.*\],$' "$snapshot")" = 1 ] ||
@@ -229,14 +232,16 @@ for name in "${order[@]}"; do
       fail "$new/snapshot.json was not chained as it should be."
     echo "migrations-after.sh: $new builds on ${kept[*]} (was ${parents[*]})"
   fi
+  kept=("${id_of[$name]}")
 done
 
-# The files that named a renamed folder name the new one; the names hold only [0-9a-z_].
+# The files that named a renamed folder name the new one; the names hold only [0-9a-z_]. Markdown is
+# left as it is: a document's example, or the history it tells, keeps its name.
 for name in "${!renamed[@]}"; do
   while IFS= read -r -d '' file; do
     sed -i "s/$name/${renamed[$name]}/g" "$file"
     echo "migrations-after.sh: $file names ${renamed[$name]}"
-  done < <(git grep -lzF "$name" -- . ":!$folder" || true)
+  done < <(git grep -lzF "$name" -- . ":!$folder" ":!*.md" || true)
 done
 
 rebased=1
