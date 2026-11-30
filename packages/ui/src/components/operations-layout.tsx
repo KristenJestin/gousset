@@ -87,9 +87,8 @@ function DetailSheet({
  * It sits in a `Page` with `fill` (#289): the whole takes the height left under the page's title,
  * down to the window's bottom (above the tab bar on a phone), and the list what is left under the
  * filters and the count, so that it alone scrolls, its column titles staying in sight. The list
- * keeps at least 192 px (its titles and three rows): a window too short for that scrolls the page,
- * which grows to hold it, its end above a phone's tab bar. The list's rows never size the page
- * (`contain-size`): only its least height counts.
+ * keeps at least 192 px (its titles and three rows): a window too short for that scrolls the screen
+ * (`Page`'s `fill`), its end above a phone's tab bar.
  *
  * Motion (#182): the sheet slides in from its edge in 300 ms (ease-out) and back out in 200 ms
  * (ease-in), its backdrop fading in and out in 200 ms; the closed detail stays drawn meanwhile, and
@@ -161,7 +160,7 @@ export function OperationsLayout({
         {/* A small button on a 20 px line: it overflows the line rather than push the list down. */}
         <div className="-my-1.5 flex shrink-0">{countAction}</div>
       </div>
-      <div className="flex min-h-48 flex-1 contain-size">
+      <div className="flex min-h-48 flex-1">
         <div className="min-w-0 flex-1 overflow-hidden rounded-lg border bg-card">{list}</div>
       </div>
       {shows(kept) ? (

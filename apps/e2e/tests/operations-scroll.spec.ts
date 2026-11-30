@@ -54,6 +54,8 @@ test.afterAll(async () => {
 type Fit = {
   /** The document is taller than the window: the page itself scrolls. */
   pageScrolls: boolean;
+  /** The page's `main` holds more than it shows: the screen scrolls in itself. */
+  screenScrolls: boolean;
   /** The list's own scroller holds more rows than it shows. */
   listScrolls: boolean;
   /** The bottom of the page's `main`. */
@@ -77,6 +79,7 @@ async function fitOf(page: Page): Promise<Fit> {
 
     return {
       pageScrolls: root.scrollHeight > root.clientHeight,
+      screenScrolls: main.scrollHeight > main.clientHeight,
       listScrolls: rows.scrollHeight > rows.clientHeight,
       pageBottom: Math.round(main.getBoundingClientRect().bottom),
       listEnd: Math.round(block.getBoundingClientRect().bottom + padding),
@@ -84,7 +87,10 @@ async function fitOf(page: Page): Promise<Fit> {
   });
 }
 
-/** Where the page's room ends: the window's bottom, or the tab bar's top on a phone. */
+/**
+ * Where the page's room ends: the window's bottom, or on a phone the top of the tab bar's content,
+ * the 64 px the frame keeps clear (its 1 px top border rises over the page's padding).
+ */
 async function roomBottom(page: Page): Promise<number> {
   const height = page.viewportSize()?.height;
 
@@ -96,13 +102,13 @@ async function roomBottom(page: Page): Promise<number> {
     return height;
   }
 
-  const tabBar = await page.getByRole("navigation", { name: "Main" }).boundingBox();
+  const tabBar = page.getByRole("navigation", { name: "Main" });
 
-  if (tabBar === null) {
-    throw new Error("The tab bar is not drawn.");
-  }
+  return tabBar.evaluate((bar) => {
+    const border = Number.parseFloat(getComputedStyle(bar).borderTopWidth);
 
-  return Math.round(tabBar.y);
+    return Math.round(bar.getBoundingClientRect().top + border);
+  });
 }
 
 const list = (page: Page) => page.getByRole("list", { name: "Operations" });
@@ -130,6 +136,7 @@ async function expectOneScroll(page: Page) {
   const bottom = await roomBottom(page);
 
   expect(fit.pageScrolls).toBe(false);
+  expect(fit.screenScrolls).toBe(false);
   expect(fit.listScrolls).toBe(true);
   expect(fit.pageBottom).toBe(bottom);
   expect(fit.listEnd).toBe(bottom);
@@ -172,9 +179,9 @@ test("on a phone, the page does not scroll and the list ends above the tab bar",
   await expectWheelScrollsTheList(page);
 });
 
-/** The page scrolled to its end, then the list to its end until its last line is loaded. */
+/** The screen scrolled to its end, then the list to its end until its last line is loaded. */
 async function toTheLastLine(page: Page) {
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.locator("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
 
   await expect
     .poll(async () => {
@@ -187,17 +194,18 @@ async function toTheLastLine(page: Page) {
     .toBe(1);
 }
 
-// A window too short for the list's least height (its titles and three rows): the page scrolls,
-// and grows to hold the list, rather than leave its end under a phone's tab bar.
+// A window too short for the list's least height (its titles and three rows): the screen scrolls
+// in itself, the document still not, rather than leave the list's end under a phone's tab bar.
 for (const size of [
   { width: 667, height: 375 },
   { width: 1280, height: 340 },
 ]) {
-  test(`${String(size.width)}×${String(size.height)}, too short for the list, the page scrolls and the last line can be reached and pressed above the tab bar`, async ({
+  test(`${String(size.width)}×${String(size.height)}, too short for the list, the screen scrolls and the last line can be reached and pressed above the tab bar`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
     await openOperations(page);
+    expect(await fitOf(page)).toMatchObject({ pageScrolls: false, screenScrolls: true });
     await toTheLastLine(page);
 
     const bottom = await roomBottom(page);

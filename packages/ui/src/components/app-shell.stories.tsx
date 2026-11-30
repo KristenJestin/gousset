@@ -142,8 +142,8 @@ function Frame({ initial = "review", filled = false }: { initial?: string; fille
  * app's home indicator. A `Page` inside gives the screen its title and what sits beside it; a
  * month's screen its month switcher, across the screen under the title on a phone. A `Page` with
  * `fill` (the operations, #289) takes the window's height, down to the tab bar on a phone, and its
- * last block the height left, which scrolls in itself: the page stays put, unless the window is
- * too short for that block's least height.
+ * last block the height left, which scrolls in itself: the page stays put. A window too short for
+ * that block's least height scrolls the screen in itself, above the tab bar.
  *
  * Motion: the screen reached fades in (200 ms, ease-out); the current item's background slides to
  * the item reached (shared layout, 200 ms); an empty screen's block fades in. Cut under reduced

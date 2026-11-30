@@ -246,7 +246,7 @@ export type PageProps = {
   /**
    * The screen takes the window's height, down to the tab bar on a phone: its last block
    * (`OperationsLayout`) takes the height left and scrolls in itself, the page staying put (#289).
-   * A window too short for that block's own least height scrolls the page, as without `fill`.
+   * A window too short for that block's least height scrolls the screen itself, above the tab bar.
    */
   fill?: boolean;
   children: ReactNode;
@@ -255,13 +255,13 @@ export type PageProps = {
 /**
  * A screen of the app: its title and the sentence under it, what sits beside them, then its
  * blocks one under the other. The page scrolls when they are taller than the window; with `fill`,
- * only when its last block, at its least height, does not fit.
+ * the screen scrolls in itself, only when its last block, at its least height, does not fit.
  */
 export function Page({ title, description, actions, month, fill = false, children }: PageProps) {
   // The frame's column keeps a phone's tab bar clear below the screen (`pb-safe-16`): a screen that
-  // fills the window ends above it there. Never shorter than its content's least height, so that a
-  // short window scrolls the page and that padding still follows its end.
-  const height = fill ? "h-svh-safe-16 min-h-fit flex-none md:h-svh" : "flex-1";
+  // fills the window ends above it there. Content past it (a window too short for it) scrolls inside
+  // the screen rather than overflow under that bar, out of reach.
+  const height = fill ? "h-svh-safe-16 flex-none overflow-y-auto md:h-svh" : "flex-1";
 
   return (
     <main className={cn("mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-8", height)}>
