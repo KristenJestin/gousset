@@ -100,6 +100,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--positions-no-price-reasons" },
   { id: "investments-investmentfigures--hand-price" },
   { id: "investments-investmentfigures--hand-price-phone", width: 390 },
+  // #252's mockups: an account's net contributions, gain and annualised return (A: the wireframe's
+  // four figures; B: a Returns block), over all accounts, and why a figure is not told, to pick one.
+  { id: "mockups-returns--a", fullPage: true },
+  { id: "mockups-returns--a-phone", width: 390, fullPage: true },
+  { id: "mockups-returns--a-reasons", fullPage: true },
+  { id: "mockups-returns--b", fullPage: true },
+  { id: "mockups-returns--b-phone", width: 390, fullPage: true },
+  { id: "mockups-returns--b-reasons", fullPage: true },
   { id: "settings-pricesettings--failed" },
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },
