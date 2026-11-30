@@ -3,7 +3,7 @@ import { exampleStatement } from "@gousset/fixture";
 import type { Statement } from "@gousset/fixture";
 
 import type { TestUser } from "../src/auth";
-import { onPhone } from "../src/frame";
+import { onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import {
   addUser,
@@ -387,7 +387,9 @@ test("choosing a merchant's default category in its sheet shows it on its page; 
   const edit = page.getByRole("button", { name: "Edit", exact: true });
   const sheet = page.getByRole("dialog", { name: "Edit Quillbrook" });
 
+  // A click while the sheet slides in would miss its field: each one waits for it to rest.
   await edit.click();
+  await sheetAtRest(sheet);
 
   // None at first, as the merchant has none; a kind, then its categories in use, found by typing.
   await expect(sheet.getByRole("radio", { name: "None" })).toBeChecked();
@@ -419,6 +421,7 @@ test("choosing a merchant's default category in its sheet shows it on its page; 
   );
 
   await edit.click();
+  await sheetAtRest(sheet);
   await expect(sheet.getByRole("radio", { name: "Expense" })).toBeChecked();
   await sheet.getByRole("radio", { name: "None" }).click();
   await expect(sheet.getByRole("combobox", { name: "Category" })).toHaveCount(0);

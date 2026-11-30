@@ -7,8 +7,8 @@ export {
   AccountNameUnknown,
   AccountNotClosed,
   AccountNotFound,
-  BalanceAlreadyNoted,
   BalanceCategoryRefused,
+  BalanceNotNoted,
   CategoryKindMismatch,
   CategoryRequired,
   CategoryNameAmbiguous,
@@ -206,6 +206,7 @@ export {
   listAccounts,
   noteBalance,
   notedBefore,
+  removeBalance,
   reopenAccount,
   setCreditExpiry,
   showAccount,
@@ -227,7 +228,7 @@ export type {
 
 export { AccountStore } from "./account-store";
 
-export type { AccountRecord, BalanceCategory, LineExpiry } from "./account-store";
+export type { AccountRecord, BalanceCategory, LineExpiry, NotedBalance } from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 

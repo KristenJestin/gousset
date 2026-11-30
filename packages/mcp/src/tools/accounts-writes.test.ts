@@ -595,19 +595,34 @@ describe("accounts note_balance", () => {
     );
   });
 
-  test("refuses an account kept by its lines, a second balance on a day, and no balance", async () => {
+  test("refuses an account kept by its lines, and no balance", async () => {
     const call = await connect();
 
     expectRefusal(
       await call({ action: "note_balance", name: "Current account", day: TODAY, balance: "10" }),
       "Current account (Riverside Bank) is kept by its lines",
     );
+    expectRefusal(await call({ action: "note_balance", name: "Mortgage" }), "note_balance needs");
+  });
 
+  test("corrects a noted balance, then removes it, and list follows (#274)", async () => {
+    const call = await connect();
     const once = { action: "note_balance", name: "Mortgage", day: "2026-10-31", balance: "-10" };
 
     expect((await call(once)).isError).toBe(false);
-    expectRefusal(await call(once), "already has a balance noted on 2026-10-31");
-    expectRefusal(await call({ action: "note_balance", name: "Mortgage" }), "note_balance needs");
+
+    const corrected = await call({ ...once, balance: "-12" });
+
+    expect(corrected.isError, corrected.text).toBe(false);
+    expect(corrected.text).toContain("in place of the -10.00 EUR noted before");
+    expect((await call({ action: "list" })).text).toContain("kept by a noted balance: -12.00 EUR;");
+
+    const removed = await call({ ...once, balance: "" });
+
+    expect(removed.isError, removed.text).toBe(false);
+    expect(removed.text).toContain("Removed: the balance of -12.00 EUR noted on 2026-10-31");
+    expect((await call({ action: "list" })).text).toContain("kept by a noted balance: 0.00 EUR;");
+    expectRefusal(await call({ ...once, balance: "" }), "has no balance noted on 2026-10-31");
   });
 
   test("refuses a balance that is no amount in the account's currency", async () => {

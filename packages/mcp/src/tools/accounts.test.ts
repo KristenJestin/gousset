@@ -639,6 +639,36 @@ describe("accounts note_balance", () => {
     expect(text).not.toContain("an income in");
   });
 
+  test("says a loan's movement is the debt going down, not income (#285)", async () => {
+    const debt: MemoryLineDetail = {
+      ...movementOf(29_000),
+      accountId: loan.id,
+      category: {
+        id: memoryId(),
+        name: "Other income",
+        parentName: null,
+        kind: "income",
+        icon: null,
+        color: null,
+      },
+    };
+
+    const { text, isError } = await noting(
+      { action: "note_balance", name: "Mortgage", day: "2026-10-31", balance: "-149,500.00" },
+      {
+        accounts: [current, loan],
+        balances: [{ accountId: loan.id, day: "2026-09-30", minor: -14_979_000, source: "noted" }],
+        lines: [debt],
+      },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Its movement, the line Gousset made of it: +290.00 EUR, the debt of Mortgage (Riverside Bank) down 290.00 EUR since 2026-09-30, not income: the month gives it apart, never received nor spent.",
+    );
+    expect(text).not.toContain("an income in");
+  });
+
   test("says when the balance makes no movement", async () => {
     // A movement of zero is a line of no amount, in no category.
     const { text, isError } = await noting(NOTE, { ...NOTED, lines: [movementOf(0)] });
@@ -666,17 +696,43 @@ describe("accounts note_balance", () => {
     );
   });
 
-  test("refuses a second balance on one day", async () => {
-    const { text, isError } = await noting({ ...NOTE, day: "2026-09-30" });
+  test("corrects a balance noted on the same day, saying what it replaced (#274)", async () => {
+    const { text, isError } = await noting({ ...NOTE, day: "2026-09-30", balance: "110" });
 
-    expect(isError).toBe(true);
+    expect(isError, text).toBe(false);
     expect(text).toContain(
-      "Gift card (Northbank) already has a balance noted on 2026-09-30: one a day.",
+      "Corrected: Gift card (Northbank) held 110.00 EUR at the end of 2026-09-30, in place of the 120.00 EUR noted before;",
     );
+    expect(text).toContain("Balance at the end of 2026-11-23: 110.00 EUR");
+  });
+
+  test('removes the balance noted on a day with balance "" (#274)', async () => {
+    const { text, isError } = await noting({ ...NOTE, day: "2026-09-30", balance: "" });
+
+    expect(isError, text).toBe(false);
     expect(text).toContain(
+      "Removed: the balance of 120.00 EUR noted on 2026-09-30 on Gift card (Northbank), with its movement line.",
+    );
+    expect(text).toContain("Balance at the end of 2026-11-23: 0.00 EUR");
+  });
+
+  test("refuses to remove a balance on a day that has none, or with no day", async () => {
+    const none = await noting({ ...NOTE, balance: "" });
+
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain(
+      "Gift card (Northbank) has no balance noted on 2026-10-31: there is nothing to remove.",
+    );
+    expect(none.text).toContain(
       'A valid call: accounts {"action":"show","name":"Gift card","institution":"Northbank"}',
     );
-    expect(text.length).toBeLessThan(ERROR_LIMIT);
+    expect(none.text.length).toBeLessThan(ERROR_LIMIT);
+
+    const noDay = await noting({ action: "note_balance", name: "Gift card", balance: "" });
+
+    expect(noDay.isError).toBe(true);
+    expect(noDay.text).toContain("Removing a noted balance needs its day");
+    expect(noDay.text).toContain('"day":"2026-10-31","balance":""');
   });
 
   test("refuses an account kept by its lines, and an unknown name, with a call that answers", async () => {
@@ -711,7 +767,7 @@ describe("accounts note_balance", () => {
     expect(day.isError).toBe(true);
     expect(day.text).toContain("day");
 
-    for (const balance of ["80.001", "12,5", "80 EUR", ""]) {
+    for (const balance of ["80.001", "12,5", "80 EUR"]) {
       const refused = await noting({ ...NOTE, balance });
 
       expect(refused.isError, balance).toBe(true);

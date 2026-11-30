@@ -579,6 +579,36 @@ describe("month summary", () => {
     expect(text).not.toContain("Investment income");
   });
 
+  // Issue #285: a balance noted on a loan is the debt changing, no income.
+  test("a balance noted on a loan is the debt going down, apart from received", async () => {
+    const { rows } = ada();
+    const loan = account(rows, "Home loan", "loan", { mode: "balance" });
+    const otherIncome = category(rows, "income", "Other income");
+
+    spend(rows, { category: otherIncome, account: loan }, "2026-10-10", 29_000, "", "income");
+    rows.valueLines.push({
+      lineId: rows.parts.at(-1)?.lineId ?? "",
+      accountId: loan.id,
+      day: "2026-10-10",
+      amountMinor: 29_000,
+      since: "2026-01-10",
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Not in received, spent nor left: loans kept by their balance changed in debt, beyond the transfers in and out: Home loan debt down 290.00 EUR since 2026-01-10 (noted 2026-10-10).",
+    );
+    expect(text).toContain("Incomes and transfers in, and changes in debt (3, oldest first):");
+    expect(text).toContain(
+      "- 2026-10-10, balance noted, not income: Home loan, debt down 290.00 EUR since 2026-01-10",
+    );
+    expect(text).not.toContain("Other income");
+  });
+
   test("a user with nothing yet reads an empty month", async () => {
     const { text, isError } = await month({ action: "summary" });
 

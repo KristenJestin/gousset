@@ -68,7 +68,7 @@ export const EDGE_MINIMUM = 1.7;
 /**
  * What a palette colour (`--palette-<key>`, a category's colour) is drawn on: the page, a block, a
  * muted band (a hovered row), a floating surface (a list, a dialog); and its own tile, the colour
- * at `PALETTE_TILE_ALPHA` over a block or a floating surface.
+ * at `PALETTE_TILE_ALPHA` over a block, a muted band or a floating surface.
  */
 export const PALETTE_SURFACES = ["--background", "--card", "--muted", "--popover"] as const;
 
@@ -267,7 +267,8 @@ export type MeasuredSwatch = {
 
 /**
  * The contrast of each palette colour `--palette-<key>` of `keys` on every surface it is drawn on,
- * and on its own tile over a block and over a floating surface, in both schemes.
+ * and on its own tile over a block, a muted band (an avatar in a hovered or open row) and a
+ * floating surface, in both schemes.
  */
 export function measurePalette(
   css: string,
@@ -288,7 +289,7 @@ export function measurePalette(
       dark: contrastRatio(rgb(color, "dark"), rgb(surface, "dark")),
     }));
 
-    const tile = (["--card", "--popover"] as const).map((surface) => {
+    const tile = (["--card", "--muted", "--popover"] as const).map((surface) => {
       const ratio = (scheme: ColorScheme) =>
         contrastRatio(
           rgb(color, scheme),

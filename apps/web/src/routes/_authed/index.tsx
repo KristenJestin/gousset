@@ -53,7 +53,7 @@ import { loadBlocks } from "@/lib/load-blocks";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import { monthSearch } from "@/lib/month";
 import { otherCurrencyNote } from "@/lib/other-currency";
-import { valueChangeNote } from "@/lib/value-change";
+import { debtChangeNote, valueChangeNote } from "@/lib/value-change";
 import { monthQueries } from "@/queries/month";
 import { reviewQueries } from "@/queries/review";
 import { subjectQueries } from "@/queries/subjects";
@@ -371,6 +371,7 @@ function Summary({ month }: { month: string }) {
       }
       notes={[
         ...summary.valueChanges.map((change) => valueChangeNote(change, locale)),
+        ...summary.debtChanges.map((change) => debtChangeNote(change, locale)),
         ...summary.elsewhere.map((other) => otherCurrencyNote(other, locale)),
       ]}
       locale={locale}
@@ -658,11 +659,7 @@ function Movements({ month }: { month: string }) {
       <MovementList
         movements={movements.movements.map((movement, index) => ({
           id: `${movement.day}-${String(index)}`,
-          // A balance noted on an investment account says what it is (#270): no one paid it.
-          from:
-            movement.kind === "value"
-              ? m.reviewMovementValueNoted({ day: shortDay(movement.day, locale) })
-              : movement.from,
+          from: movementFrom(movement, locale),
           to: movement.to,
           note: movementNote(movement),
           amount: movement.amount,
@@ -677,9 +674,27 @@ function Movements({ month }: { month: string }) {
 }
 
 /**
+ * Where a movement came from: who paid, or the account it left. A balance noted on an investment
+ * account (#270) or a loan (#285) says what it is instead: no one paid it.
+ */
+function movementFrom(movement: Movement, locale: Locale): string {
+  switch (movement.kind) {
+    case "value":
+      return m.reviewMovementValueNoted({ day: shortDay(movement.day, locale) });
+    case "debt":
+      return m.reviewMovementBalanceNoted({ day: shortDay(movement.day, locale) });
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "payback":
+      return movement.from;
+  }
+}
+
+/**
  * What a movement is, after its accounts: an income's category, the subject a payback pays back
  * (#217: "pays back Lyon trip", never income), nothing for a transfer, a maybe refund (#208) nor a
- * change in value (#270).
+ * change in value or in debt (#270, #285).
  */
 function movementNote(movement: Movement): string | undefined {
   switch (movement.kind) {
@@ -687,6 +702,7 @@ function movementNote(movement: Movement): string | undefined {
     case "maybe-refund":
     case "transfer":
     case "value":
+    case "debt":
       return movement.note ?? undefined;
     case "payback":
       return m.reviewMovementPaysBack({ subject: movement.subject?.name ?? movement.note ?? "" });

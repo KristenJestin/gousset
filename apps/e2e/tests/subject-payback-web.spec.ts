@@ -14,7 +14,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { detailAtRest, lineDetail, onPhone } from "../src/frame";
+import { detailAtRest, lineDetail, onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { openBlock } from "../src/review";
 import {
@@ -532,13 +532,17 @@ async function optionOf(owner: string, subjectId: string) {
   return row;
 }
 
-/** Opens a subject's sheet with its page's "Edit"; the sheet. */
+/**
+ * Opens a subject's sheet with its page's "Edit"; the sheet, once it rests: a click while it still
+ * slides in lands beside its target and is lost.
+ */
 async function edit(page: Page, name: string) {
   await heading(page).getByRole("button", { name: "Edit" }).click();
 
   const sheet = page.getByRole("dialog", { name: `Edit ${name}` });
 
   await expect(sheet).toBeVisible();
+  await sheetAtRest(sheet);
 
   return sheet;
 }

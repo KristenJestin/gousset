@@ -110,13 +110,16 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
 ### The budget
 
-Two guards, held by tests, say when the list grows too big to be read well:
+These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
-- the tool listing stays under 56,000 characters (Kris, 2026-11-26), to fit subjects and investments (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, and from 52,000);
-- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong.
+- the tool listing stays under 60,000 characters (Kris, 2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, and from 56,000);
+- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong;
+- the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
+
+How the surface should grow without raising them again: [§6](#6-a-surface-that-grows-without-raising-its-caps). Until its issues land, these guards hold as they are.
 
 ### Results and errors
 
@@ -127,7 +130,7 @@ They are not a number to trim to. **A tool keeps the description and the example
 
 ### Server instructions
 
-15. **Under 750 words (Kris, 2026-11-26), to fit subjects and investments**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), which tool answers what. A test checks that every tool they name exists.
+15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description: a text moves between the two, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
 
 ### Telemetry
 
@@ -153,3 +156,91 @@ The lead reviews every change to the tools against this file before merging:
 ### Measuring
 
 Once per milestone, if the tools changed, the lead runs about ten real tasks through an agent on the made-up data and reads the result: calls, tokens, errors, and the transcripts.
+
+## 6. A surface that grows without raising its caps
+
+The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
+
+### What it costs today
+
+Measured on `dev` at `6cd4b68e` by a temporary test of `packages/mcp` (pull request #315, removed before its merge): it listed the tools through the official client, as `guards.test.ts` does, and printed each tool's parts in CI's log. A figure is a length in the listing's JSON, as the guard counts it: a quote or a line break in a description costs two characters there. No tokenizer was run: tokens are not counted.
+
+| Tool | Listed | Description | Input schema | of which field descriptions | of which `action`'s | Fields | Actions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lines` | 9,141 | 4,105 | 4,868 | 3,914 | 918 | 20 | 10 |
+| `subjects` | 8,100 | 3,942 | 3,984 | 2,647 | 129 | 24 | 6 |
+| `merchants` | 7,115 | 3,862 | 3,077 | 2,219 | 415 | 20 | 7 |
+| `accounts` | 5,949 | 2,096 | 3,678 | 2,572 | 273 | 25 | 8 |
+| `imports` | 5,518 | 3,352 | 1,983 | 1,457 | 317 | 12 | 6 |
+| `categories` | 5,374 | 2,537 | 2,659 | 2,102 | 283 | 13 | 5 |
+| `month` | 4,358 | 3,437 | 691 | 397 | 36 | 5 | 5 |
+| `rules` | 4,025 | 2,102 | 1,754 | 531 | 187 | 12 | 7 |
+| `review` | 2,466 | 1,423 | 873 | 587 | 155 | 7 | 3 |
+| `data` | 1,441 | 954 | 316 | 176 | 96 | 2 | 1 |
+| **All** | **53,498** | **27,810 (52 %)** | **23,883 (45 %)** | **16,602 (31 %)** | **2,809** | | |
+
+- The name, the title and the annotations take the rest, about 180 characters a tool (1,794 in all). A field description is counted as written, `"description":"…"` included.
+- The `cursor` every tool takes carries the same 80-character description ten times: 720 characters repeat. No other field description repeats word for word from tool to tool.
+- The `action` field's description says in a line what each action does, which the description says too: 2,809 characters in all, 918 of them in `lines`.
+- No schema uses `$defs`.
+- The instructions: 3,957 characters, 688 words, of which 2,635 characters (454 words) say which tool answers what.
+
+On `next/0.6`, not run with that test: `investments` adds a tool of about 3,900 characters (its description, 1,909, from the guard's figures; its schema, about 1,750, counted by reading `investments.ts`), the imports of a broker's file lengthen `imports`' description by about 660, and #251 adds about 770. **When `next/0.6` joins `dev`, the listing comes to about 59,000 to 60,000 characters**, past the 56,000 its guard had then. **The instructions** gain `investments`' line (208 characters) and come to about 4,165 characters: past the 4,096 Claude Code keeps (§2), while the word guard (about 721 of 750) passes. Their last paragraph, how results, errors and writes work, would be cut with no guard failing.
+
+### What a client reads, and when
+
+- **An upfront client** (Claude Code with `ENABLE_TOOL_SEARCH=false`, or with `auto` while the tools stay under its threshold, and a client without tool search) reads the instructions and the whole listing, about 57,500 characters, in every request of a session, whether it calls a tool or not.
+- **Claude Code by default** (tool search, §2) reads the instructions and the tools' names (67 characters) on connecting, as its documentation describes it (not checked in a session), and a tool's whole definition when its search loads it: from 1,441 characters (`data`) to 9,141 (`lines`).
+
+The instructions are the one part every client reads on connecting; the listing's cap protects the upfront clients. Of a tool, choosing it needs what it does and when to use it rather than another, its description's first sentences; the rest (each action's arguments, the examples, the edge cases) serves only once it is called.
+
+### The leads
+
+1. **Instructions as an index.** Most of their characters (2,635 of 3,957) say again what each description's first sentence says. Kept: what Gousset is, its words, and one line per tool of about a dozen words, the concept and the question it answers. They come to about 2,900 characters for eleven tools (estimated): within the cut, with room for the 15th tool. Naming no tool at all would save about 1,300 more but leaves Claude Code's tool search with the names alone: keep the line. Cost: one change and its guard. Risk for existing clients: none; a client that ignores the instructions already routes on the descriptions.
+2. **Detail on demand, in a `help` action.** Each family tool answers `help` (`{"action":"help","about":"split"}`) with its examples, its edge cases and its fields' details, and the call to make. Not a resource nor a prompt: the application chooses which resources reach the model, the user chooses a prompt (MCP specification, "Resources" and "Prompts"), so a model cannot count on reading either, while every client calls tools. The description keeps what the tool does, when to use it, one line per action with its effect, its refusals, and one valid call where an argument is easy to get wrong. Gain: with descriptions of 1,500 characters at most and field descriptions a third of today's, about 24,000 characters (estimated), the listing from 53,498 to about 29,000 on `dev`. Cost: `help` in the framework (read-only, idempotent, no logic of its own), one text per tool, end-to-end tests, and each tool's move reviewed on its own. Risk: a model that skips `help` makes more wrong calls; the errors already answer with what to do and a valid call (rule 14), which bounds it, and the measuring (§5) says by how much. Nothing breaks: names, actions and arguments stay, and `help` is one more value of `action`. It changes the rule of [The budget](#the-budget): the detail is moved, never lost (decided, below).
+3. **Fewer, broader tools, or more, narrower ones.** Merging two tools shrinks nothing: their descriptions add up, and the merged tool's fields and actions grow (`accounts` already takes 25 fields for 8 actions, each action using some of them), where a model goes wrong. Splitting adds about 180 characters a tool, spends the cap of 15, and helps only tool search, which loads a narrower tool for less. Neither pays: one family per concept stays (rule 7); a new concept is a new tool, a new action of a concept stays in its family.
+4. **Shared definitions in the schemas.** MCP shares none between tools: each `inputSchema` stands alone (2026-07-28 adds requirements for resolving `$ref` within a schema, SEP-2106, and no definitions shared between tools). Within a tool, `$defs` would serve a shape used twice, and none is. What repeats is text: `cursor`'s description ten times and the actions in `action`'s description, about 3,500 characters (measured). Said once (the `cursor` in the instructions, a one-line description of `action` pointing to the description, after checking that the description says all it said), they come to about 3,000 fewer (estimated), and no argument changes. Cost: small. Risk: none for clients.
+5. **What the specification and other servers do.**
+   - `tools/list` is paginated, but a client reads every page before it lists the tools to the model: no context saved.
+   - Toolsets the model turns on (GitHub's MCP server: `enable_toolset`, then the list changes) need a list that varies per connection, which 2026-07-28 removed, and Gousset's server is stateless: out.
+   - Toolsets chosen in the configuration (GitHub's, by a flag) would be each user's setting, for about ten tools: not now.
+   - Tool search on the client (Anthropic's deferred tools, Claude Code's default) already spares what the listing's cap protects; on the server, it asks only names and first sentences that tell a tool apart.
+   - Code that the model writes against the tools (Cloudflare's Code Mode) needs a sandbox where the agent runs: out of Gousset's hands.
+   - Annotations are set already, and shrink nothing.
+
+### Recommendation
+
+Keep one family per concept, and make what a client reads on connecting small and bounded per tool:
+
+1. the instructions an index: Gousset, its words, one line per tool, within Claude Code's cut;
+2. what repeats in the schemas said once;
+3. a `help` action in every family tool, holding the examples, the edge cases and the fields' details, moved from the descriptions and never lost;
+4. a budget per tool in place of a total that grows with each feature: a feature fits its family's budget or goes to its `help`;
+5. each step measured with the real tasks of §5, before and after.
+
+### Decisions (Kris, 2026-11-30)
+
+1. **v0.6 first**: the listing's guard goes to 60,000 characters now, so that `next/0.6` joins `dev`; the reforms come after.
+2. **Moved, never lost**: a text of a description may move to the tool's `help` or to the instructions; it is never dropped.
+3. **The guards below are accepted**: 4,000 characters per listed tool, its schema included; 2,000 per description; 3,500 characters of instructions in place of 750 words; at most 15 tools. They replace the listing's total once the reforms are done.
+
+The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters Claude Code keeps whatever the listing's guard says. Issue 1 below lands on `dev` before `next/0.6` joins it.
+
+### The guards that follow
+
+- **At most 15 tools**, as today: the comfortable ceiling for one agent (§3).
+- **Each tool under 4,000 characters in the listing** (name, title, description, schema, annotations). With 15 tools, the listing can never pass 60,000, about what v0.6 needs today, whatever features come; a feature in a family is paid in that family's budget. The largest tool after its move, `lines`, comes to about 3,900 (estimated: a description of 1,500, field descriptions a third of today's).
+- **Each description under 2,000 characters**: the cut of Claude Code's older versions (2,048, §2), so that every version reads it whole.
+- **The instructions under 3,500 characters**, in place of 750 words: under Claude Code's cut of 4,096 characters, with room for a line per tool up to 15. In characters, because the cut is.
+- **`help` answers as any result**: under 20,000 characters, paged (rule 13).
+- The listing's 60,000 holds until every tool meets its budget, then goes: the two guards above bound it.
+
+### The issues, in order
+
+None breaks a client: tool names, actions and arguments stay, and a client that keeps the listing (`ttlMs`) reads the new texts at its next listing.
+
+1. **`fix(mcp)`: the instructions within Claude Code's cut.** An index, one line per tool; their guard in characters (3,500) in place of words; every tool still named. On `dev`, before `next/0.6` joins it: without it, v0.6's instructions lose their end in Claude Code.
+2. **`refactor(mcp)`: what repeats in the schemas said once.** The `cursor` described in the instructions, `action`'s description one line; about 3,000 characters fewer (estimated), with no instruction to the model lost. The listing of v0.6 then comes to about 56,000 to 57,000 (estimated), under the 60,000 of decision 1.
+3. **`feat(mcp)`: a `help` action in every family tool.** In `defineTool`: a help text per action, answered by the framework, read-only; the errors of wrong arguments point to it; the rule of [The budget](#the-budget) becomes "moved, never lost"; end-to-end tests through a real client. No tool's text moves yet.
+4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
+5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

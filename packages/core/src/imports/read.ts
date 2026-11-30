@@ -48,6 +48,8 @@ export const ReadStatement = Schema.Struct({
       original: Schema.NullOr(
         Schema.Struct({ amountMinor: Schema.Number, currency: Schema.String }),
       ),
+      // Its label names no one (PayPal's deposits, #290): no merchant is made of it.
+      namesNoOne: Schema.Boolean,
     }),
   ),
   openingBalance: Balance,
@@ -83,6 +85,7 @@ function keep(statement: Statement): ReadStatement {
       bankId: line.bankId,
       counterparty: line.counterparty,
       original: line.original ?? null,
+      namesNoOne: line.namesNoOne === true,
     })),
     openingBalance: statement.openingBalance,
     balance: statement.balance,

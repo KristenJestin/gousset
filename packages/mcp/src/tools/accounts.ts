@@ -6,6 +6,7 @@ import {
   listAccounts,
   noteBalance,
   notedBefore,
+  removeBalance,
   reopenAccount,
   searchLines,
   setCreditExpiry,
@@ -179,7 +180,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00").',
+        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement.',
     }),
   ),
   line: Schema.optional(
@@ -201,9 +202,9 @@ const DESCRIPTION = `The user's accounts: read them, and create and change them 
 
 Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
 
-Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day (\`""\` removes it); it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
 
-Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit.
+Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines, an expiry before its credit.
 
 Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
 
@@ -584,14 +585,19 @@ export function accountToWrite(
 const DAY_LINES = 100;
 
 /**
- * An investment account's movement (#270): a change in value of `account`, counted from `since`,
- * the balance noted before or the account's opening day (null when it has none).
+ * An investment account's movement (#270), a change in value of `account`, or a loan's (#285), its
+ * debt changing: counted from `since`, the balance noted before or the account's opening day (null
+ * when it has none).
  */
-type ValueMovement = { readonly account: string; readonly since: string | null };
+type ValueMovement = {
+  readonly kind: "investment" | "loan";
+  readonly account: string;
+  readonly since: string | null;
+};
 
 /**
  * The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. On an
- * investment account (`value`), it is a change in value, not income.
+ * investment account (`value`), it is a change in value, on a loan the debt changing, not income.
  */
 function movementText(
   movement: LineRow | undefined,
@@ -609,8 +615,15 @@ function movementText(
   if (value !== null) {
     const sign = movement.amount.minor > 0 ? "+" : "";
     const since = value.since === null ? "since it was opened" : `since ${value.since}`;
+    const moved = { ...movement.amount, minor: Math.abs(movement.amount.minor) };
+    const direction = movement.amount.minor > 0 ? "down" : "up";
 
-    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, a change in value of ${value.account} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
+    const change =
+      value.kind === "loan"
+        ? `the debt of ${value.account} ${direction} ${amount(moved)}`
+        : `a change in value of ${value.account}`;
+
+    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, ${change} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
   }
 
   const category =
@@ -1134,6 +1147,45 @@ const NOTE_EXAMPLE: Encoded = {
   balance: "-149,500.00",
 };
 
+/**
+ * Removes the balance noted on `day` (#274), with its movement: `note_balance` with `balance` "".
+ * The day is never guessed: removing today's by default would remove what the caller did not name.
+ */
+const removeNoted = (owner: string, found: AccountRecord, day: string | undefined) =>
+  Effect.gen(function* () {
+    const retry: Encoded = { ...NOTE_EXAMPLE, ...namedBy(found), balance: "" };
+
+    if (day === undefined) {
+      return yield* refuse(
+        'Removing a noted balance needs its day: balance "" removes the balance noted on day.',
+        retry,
+      );
+    }
+
+    const removed = yield* removeBalance(owner, found.id, day).pipe(
+      Effect.catchTags({
+        AccountNotFound: () => gone(found.name),
+        AccountKeptByLines: () =>
+          refuse(`${named(found)} is kept by its lines: it has no noted balance to remove.`, {
+            action: "show",
+            ...namedBy(found),
+          }),
+        BalanceNotNoted: () =>
+          refuse(
+            `${named(found)} has no balance noted on ${day}: there is nothing to remove. Its noted balances' movements are among its lines.`,
+            { action: "show", ...namedBy(found) },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return yield* writtenText(
+      owner,
+      found.id,
+      `Removed: the balance of ${amount({ minor: removed.minor, currency: found.currency })} noted on ${day} on ${named(found)}, with its movement line. The next noted balance's movement now counts from the one before it, or from the opening balance.`,
+    );
+  });
+
 const note = (owner: string, input: AccountsInput) =>
   Effect.gen(function* () {
     const { name, balance } = input;
@@ -1150,6 +1202,10 @@ const note = (owner: string, input: AccountsInput) =>
       ...namedBy(account),
     }));
 
+    if (balance.trim() === "") {
+      return yield* removeNoted(owner, found, input.day);
+    }
+
     const day = input.day ?? (yield* today);
     const retry: Encoded = { ...input, ...namedBy(found), day };
 
@@ -1158,7 +1214,7 @@ const note = (owner: string, input: AccountsInput) =>
       balance: sampleAmount(found.currency),
     });
 
-    yield* noteBalance(owner, found.id, day, minor).pipe(
+    const noted = yield* noteBalance(owner, found.id, day, minor).pipe(
       Effect.catchTags({
         AccountNotFound: () => gone(name),
         AccountKeptByLines: () =>
@@ -1166,14 +1222,16 @@ const note = (owner: string, input: AccountsInput) =>
             `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance. Import its statement instead, or edit it to mode balance.`,
             { action: "edit", ...namedBy(found), mode: "balance" },
           ),
-        BalanceAlreadyNoted: () =>
-          refuse(
-            `${named(found)} already has a balance noted on ${day}: one a day. Note another day's.`,
-            { action: "show", ...namedBy(found) },
-          ),
         QueryFailed: Effect.die,
       }),
     );
+
+    const held = amount({ minor, currency: found.currency });
+
+    const done =
+      noted.replacedMinor === null
+        ? `Noted: ${named(found)} held ${held} at the end of ${day}.`
+        : `Corrected: ${named(found)} held ${held} at the end of ${day}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
 
     // The movement line Gousset made of it (#31), among that day's lines of the account.
     const page = yield* searchLines(owner, {
@@ -1198,15 +1256,15 @@ const note = (owner: string, input: AccountsInput) =>
     );
 
     const value =
-      found.kind === "investment"
-        ? { account: named(found), since: before ?? found.openedOn }
+      found.kind === "investment" || found.kind === "loan"
+        ? { kind: found.kind, account: named(found), since: before ?? found.openedOn }
         : null;
 
     return yield* writtenText(
       owner,
       found.id,
       [
-        `Noted: ${named(found)} held ${amount({ minor, currency: found.currency })} at the end of ${day}.`,
+        done,
         movementText(
           page.lines.find((line) => line.fromBalance),
           search,

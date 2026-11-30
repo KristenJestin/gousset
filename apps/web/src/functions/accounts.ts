@@ -4,6 +4,7 @@ import {
   editAccount as editCoreAccount,
   listAccounts,
   noteBalance,
+  removeBalance,
   reopenAccount as reopenCoreAccount,
   setCreditExpiry as setCoreCreditExpiry,
   showAccount,
@@ -36,7 +37,7 @@ export type AccountRefusalCode =
   | "ACCOUNT_ALREADY_CLOSED"
   | "ACCOUNT_NOT_CLOSED"
   | "ACCOUNT_KEPT_BY_LINES"
-  | "BALANCE_ALREADY_NOTED"
+  | "BALANCE_NOT_NOTED"
   | "DAY_RANGE_INVALID"
   | "LINE_NOT_FOUND"
   | "NOT_A_CREDIT"
@@ -168,7 +169,10 @@ export const reopenAccount = createServerFn({ method: "POST" })
     ),
   );
 
-/** Notes the balance at the end of a day on an account kept by its balance: one a day. */
+/**
+ * Notes the balance at the end of a day on an account kept by its balance: one a day, so a balance
+ * already noted that day is corrected (#274).
+ */
 export const noteAccountBalance = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(NotedBalanceInput))
@@ -179,7 +183,23 @@ export const noteAccountBalance = createServerFn({ method: "POST" })
         Effect.catchTags({
           AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
           AccountKeptByLines: () => refused("ACCOUNT_KEPT_BY_LINES"),
-          BalanceAlreadyNoted: () => refused("BALANCE_ALREADY_NOTED"),
+        }),
+      ),
+    ),
+  );
+
+/** Removes the balance noted on a day, with its movement (#274). */
+export const removeAccountBalance = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ accountId: AccountId, day: Day })))
+  .handler(({ data, context }) =>
+    runCore(
+      removeBalance(context.owner, data.accountId, data.day).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
+          AccountKeptByLines: () => refused("ACCOUNT_KEPT_BY_LINES"),
+          BalanceNotNoted: () => refused("BALANCE_NOT_NOTED"),
         }),
       ),
     ),
