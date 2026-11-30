@@ -81,8 +81,11 @@ test.describe("OperationsList over several years", () => {
   });
 });
 
-/** One frame of the fold: the year's bands drawn, the most a row covers the next, a row folding. */
-type FoldFrame = { bands: number; overlap: number; folding: boolean };
+/**
+ * One frame of the fold: the year's bands drawn, the most a row covers the next, a row folding, and
+ * what was drawn where, to say why when it fails.
+ */
+type FoldFrame = { bands: number; overlap: number; folding: boolean; drawn: string };
 
 /** Samples every frame for 600 ms from the press on "Accept the first line of 2025". */
 async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
@@ -110,7 +113,10 @@ async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
           const top = Math.max(rect.top, box.top);
           const bottom = Math.min(rect.bottom, box.bottom);
 
-          return bottom - top > 0.5 ? [{ top, bottom }] : [];
+          const label = (line?.textContent ?? "").slice(0, 12);
+          const name = `${piece === line ? "line" : "band"} ${label}`;
+
+          return bottom - top > 0.5 ? [{ top, bottom, name }] : [];
         });
       };
 
@@ -129,7 +135,11 @@ async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
           return height > 1 && height < 47;
         });
 
-        return { bands: bands.filter(drawn).length, overlap, folding };
+        const where = pieces.map(
+          ({ name, top, bottom }) => `${name} ${Math.round(top)}-${Math.round(bottom)}`,
+        );
+
+        return { bands: bands.filter(drawn).length, overlap, folding, drawn: where.join("; ") };
       };
 
       return new Promise<Array<FoldFrame>>((resolve) => {
@@ -172,9 +182,11 @@ test.describe("OperationsList, reviewing over several years", () => {
 
     const frames = await foldFrames(page);
 
+    const worst = frames.toSorted((a, b) => b.overlap - a.overlap)[0];
+
     expect(frames.some((frame) => frame.folding)).toBe(true);
     expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
-    expect(Math.max(...frames.map((frame) => frame.overlap))).toBeLessThanOrEqual(1);
+    expect(worst?.overlap ?? 0, worst?.drawn).toBeLessThanOrEqual(1);
 
     const next = page.locator('[data-slot="operation-row"]', { hasText: "Dec 3, 2025" });
 

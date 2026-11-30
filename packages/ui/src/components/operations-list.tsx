@@ -124,8 +124,10 @@ type Leaving = { fading: boolean; foldingId: string | undefined };
 // reviewed folds away: its height to 0, in 200 ms, ease-out. Each row's own, to know it is that one.
 const rowMotion = (id: string) =>
   ({
-    hidden: { opacity: 0 },
-    shown: { opacity: 1 },
+    // A layout move is measured from the row's top, not its centre (Motion's default): a row that
+    // comes to start a year grows from 48 to 80 px as it moves, and must slide by its top's offset.
+    hidden: { opacity: 0, originY: 0 },
+    shown: { opacity: 1, originY: 0 },
     gone: ({ fading, foldingId }: Leaving) =>
       foldingId === id
         ? { height: 0, opacity: 0, transition: transition.base }
