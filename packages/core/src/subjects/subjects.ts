@@ -705,10 +705,12 @@ async function proposalsOf(
 ): Promise<NonNullable<SubjectDetail["proposals"]>> {
   const until = row.endsOn === null ? day : earlier(row.endsOn, day);
 
+  // An expense of nothing, a loan's instalment of capital alone (#286), is proposed for no subject.
   const where = and(
     eq(entry.kind, "expense"),
     gte(entry.happenedOn, row.startsOn),
     lte(entry.happenedOn, until),
+    sql`exists (select 1 from entry_part p where p.entry_id = ${entry.id} and p.amount_minor > 0)`,
     notExists(
       transaction
         .select({ one: sql`1` })

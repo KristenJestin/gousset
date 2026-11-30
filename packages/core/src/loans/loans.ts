@@ -115,9 +115,9 @@ const sumOf = (minors: ReadonlyArray<number>) => minors.reduce((total, minor) =>
 /** What an instalment costs: its interest and insurance, its line's expense. */
 const costOf = (row: ScheduleRow) => row.interestMinor + row.insuranceMinor;
 
-/** Whether `row` is the instalment `paid` was: its day, its amount, and something to pay. */
+/** Whether `row` is the instalment `paid` was: its day and its amount. */
 const sameInstalment = (row: ScheduleRow, paid: ScheduleRow) =>
-  row.dueOn === paid.dueOn && instalmentOf(row) === instalmentOf(paid) && costOf(row) > 0;
+  row.dueOn === paid.dueOn && instalmentOf(row) === instalmentOf(paid);
 
 /** Each account's schedule among `accountIds` (every account's when left out), oldest first. */
 export async function schedulesOf(
@@ -256,10 +256,11 @@ function payingLines(transaction: UserTransaction, where: SQL | undefined) {
  * Matches the instalments no line paid yet, of every loan's schedule (or of `accountId`'s alone),
  * to the lines that pay them (`matchInstalments`, `payingLines`), and splits each line found: its
  * expense keeps the interest and insurance, in the category marked for loans when it was still
- * classified by default (#194, #197), and the capital is the debt going down. An instalment that
- * costs nothing (capital alone) is matched to no line, which stays as it is: a line keeps an
- * expense. The lines found are locked, then read again: a change that took one meanwhile wins. How
- * many matched.
+ * classified by default (#194, #197), and the capital is the debt going down. An instalment of
+ * capital alone (a zero-rate loan's) leaves its line's expense a part of nothing, its entry kept
+ * with its category and subjects: the one part of nothing anything writes. The line is reviewed:
+ * the schedule the user gave classifies it. The lines found are locked, then read again: a change
+ * that took one meanwhile wins. How many matched.
  */
 export async function matchLoanInstalments(
   transaction: UserTransaction,
@@ -287,9 +288,8 @@ export async function matchLoanInstalments(
     )
     .orderBy(asc(loanInstalment.dueOn), asc(loanInstalment.id));
 
-  const payable = due.filter((row) => costOf(row) > 0);
-  const [first] = payable;
-  const last = payable.at(-1);
+  const [first] = due;
+  const last = due.at(-1);
 
   if (first === undefined || last === undefined) {
     return 0;
@@ -304,7 +304,7 @@ export async function matchLoanInstalments(
   );
 
   const matches = matchInstalments(
-    payable.map((row) => ({
+    due.map((row) => ({
       id: row.id,
       accountId: row.accountId,
       currency: row.currency,
@@ -339,7 +339,7 @@ export async function matchLoanInstalments(
   let matched = 0;
 
   for (const match of matches) {
-    const instalment = payable.find((row) => row.id === match.instalmentId);
+    const instalment = due.find((row) => row.id === match.instalmentId);
     const line = still.find((row) => row.id === match.lineId);
 
     if (instalment === undefined || line === undefined) {
@@ -360,6 +360,11 @@ export async function matchLoanInstalments(
       .update(entryPart)
       .set({ amountMinor: costOf(instalment) })
       .where(eq(entryPart.id, line.partId));
+
+    await transaction
+      .update(statementLine)
+      .set({ reviewState: "done" })
+      .where(eq(statementLine.id, line.id));
 
     if (loanCategory !== undefined && line.classifiedBy === "default") {
       await transaction

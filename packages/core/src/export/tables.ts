@@ -288,7 +288,8 @@ export const ENTRY_PARTS: ExportTable = {
     },
     {
       name: "amount_minor",
-      holds: "how much of the line, positive, in minor units of its account's currency",
+      holds:
+        "how much of the line, positive (0 for a loan's instalment of capital alone), in minor units of its account's currency",
     },
   ],
 };

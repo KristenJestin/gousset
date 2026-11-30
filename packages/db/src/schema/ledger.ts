@@ -670,7 +670,11 @@ export const entry = pgTable.withRLS(
   ],
 );
 
-/** A part of a line paying an entry, or refunding it; positive, the role says which way. */
+/**
+ * A part of a line paying an entry, or refunding it; positive, the role says which way. Nothing only
+ * for the expense of a loan's instalment of capital alone (#286), which packages/core alone writes:
+ * the check allows it since `*_entry_part_amount_not_negative`.
+ */
 export const entryPart = pgTable.withRLS(
   "entry_part",
   {
@@ -694,7 +698,7 @@ export const entryPart = pgTable.withRLS(
       foreignColumns: [statementLine.userId, statementLine.id],
     }).onDelete("cascade"),
     index("entry_part_line_id_idx").on(table.lineId),
-    check("entry_part_amount_positive", sql`${table.amountMinor} > 0`),
+    check("entry_part_amount_not_negative", sql`${table.amountMinor} >= 0`),
     ownRowsOnly("entry_part"),
   ],
 );
