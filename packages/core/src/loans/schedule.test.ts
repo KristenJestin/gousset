@@ -229,25 +229,23 @@ const anySchedule = fc
     maxLength: 60,
   })
   .chain((parts) =>
-    fc
-      .integer({ min: 0, max: 10_000_000 })
-      .map((extra) => {
-        const borrowed = parts.reduce((total, part) => total + part.capital, 0) + extra;
-        let left = borrowed;
+    fc.integer({ min: 0, max: 10_000_000 }).map((extra) => {
+      const borrowed = parts.reduce((total, part) => total + part.capital, 0) + extra;
+      let left = borrowed;
 
-        return parts.map((part, index): WrittenRow => {
-          left -= part.capital;
+      return parts.map((part, index): WrittenRow => {
+        left -= part.capital;
 
-          return {
-            dueOn: new Date(Date.UTC(2026, index, 10)).toISOString().slice(0, 10),
-            instalmentMinor: part.interest + part.insurance + part.capital,
-            interestMinor: part.interest,
-            insuranceMinor: part.insurance,
-            capitalMinor: part.capital,
-            capitalLeftMinor: left,
-          };
-        });
-      }),
+        return {
+          dueOn: new Date(Date.UTC(2026, index, 10)).toISOString().slice(0, 10),
+          instalmentMinor: part.interest + part.insurance + part.capital,
+          interestMinor: part.interest,
+          insuranceMinor: part.insurance,
+          capitalMinor: part.capital,
+          capitalLeftMinor: left,
+        };
+      });
+    }),
   );
 
 describe("a schedule that adds up", () => {
@@ -276,7 +274,8 @@ describe("a schedule that adds up", () => {
         for (const row of rows) {
           repaid += row.capitalMinor;
 
-          expect(-scheduledBalanceAt(rows, row.dueOn)).toBe(borrowed - repaid);
+          // Owed in full, the balance is 0, never -0.
+          expect(scheduledBalanceAt(rows, row.dueOn)).toBe(repaid - borrowed);
         }
       }),
     );

@@ -215,7 +215,10 @@ function excerpt(text: string): string {
  * bank groups them (`1 234,56`, `1,234.56`). A cell left empty is nothing.
  */
 const amountOf = (text: string, currency: string, row: number, column: string) => {
-  const written = text.replaceAll(/[€$£¥]/g, "").replaceAll(currency, "").trim();
+  const written = text
+    .replaceAll(/[€$£¥]/g, "")
+    .replaceAll(currency, "")
+    .trim();
   const detail = `${column}: ${excerpt(text)}`;
 
   if (written === "") {

@@ -438,6 +438,8 @@ describe("showLine", () => {
       },
       subjects: [],
       payback: null,
+      // It pays no loan's instalment (#286).
+      instalment: null,
     });
   });
 

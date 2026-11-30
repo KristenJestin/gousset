@@ -36,9 +36,9 @@ describe("matching a loan's instalments to the lines that pay them", () => {
     expect(matchInstalments([march], [line("less", "2026-03-10", -63_999)])).toEqual([]);
     expect(matchInstalments([march], [line("in", "2026-03-10", 64_000)])).toEqual([]);
 
-    expect(
-      matchInstalments([march], [{ ...line("usd", "2026-03-10"), currency: "USD" }]),
-    ).toEqual([]);
+    expect(matchInstalments([march], [{ ...line("usd", "2026-03-10"), currency: "USD" }])).toEqual(
+      [],
+    );
 
     expect(
       matchInstalments([march], [{ ...line("own", "2026-03-10"), accountId: "home-loan" }]),
