@@ -87,8 +87,8 @@ test.describe("OperationsList over several years", () => {
  */
 type FoldFrame = { bands: number; overlap: number; folding: boolean; drawn: string };
 
-/** Samples every frame for 600 ms from the press on "Accept the first line of 2025". */
-async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
+/** Samples every frame for 600 ms from the press on `button` ("Accept the first line of 2025"). */
+async function foldFrames(page: Page, button: string): Promise<Array<FoldFrame>> {
   const frames = page.evaluate(
     ({ year, duration }) => {
       // Runs in the page: everything it needs is in its arguments.
@@ -168,23 +168,32 @@ async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
     { year: "2025", duration: 600 },
   );
 
-  await page.getByRole("button", { name: "Accept the first line of 2025" }).click();
+  await page.getByRole("button", { name: button }).click();
 
   return frames;
 }
 
+const FIRST_OF_2025 = "Accept the first line of 2025";
+
+const SECOND_OF_2025 = "Accept the second line of 2025";
+
+/** The frame where a drawn piece covers another the most. */
+const worstOf = (frames: ReadonlyArray<FoldFrame>) =>
+  frames.toSorted((a, b) => b.overlap - a.overlap)[0];
+
 test.describe("OperationsList, reviewing over several years", () => {
-  test("the line that opened a year folds away; the next takes its year, never twice, covering none", async ({
+  // The rare case: the next line takes the year's separator over, so nothing folds or slides.
+  test("the line that opened a year goes at once; the next takes its year, never twice", async ({
     page,
   }) => {
     await page.goto(story("operations-operationslist--reviewing-over-years"));
     await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
 
-    const frames = await foldFrames(page);
+    const frames = await foldFrames(page, FIRST_OF_2025);
+    // Motion may draw a moved row where it was for the frame of the change, no more.
+    const worst = worstOf(frames.slice(2));
 
-    const worst = frames.toSorted((a, b) => b.overlap - a.overlap)[0];
-
-    expect(frames.some((frame) => frame.folding)).toBe(true);
+    expect(frames.some((frame) => frame.folding)).toBe(false);
     expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
     expect(worst?.overlap ?? 0, worst?.drawn).toBeLessThanOrEqual(1);
 
@@ -194,19 +203,28 @@ test.describe("OperationsList, reviewing over several years", () => {
     await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
   });
 
-  test("under reduced motion, the line goes and the next takes its year at once", async ({
-    page,
-  }) => {
+  test("a line that opens no year still folds away, covering none", async ({ page }) => {
+    await page.goto(story("operations-operationslist--reviewing-over-years"));
+    await expect(separators(page)).toHaveCount(3);
+
+    const frames = await foldFrames(page, SECOND_OF_2025);
+    const worst = worstOf(frames);
+
+    expect(frames.some((frame) => frame.folding)).toBe(true);
+    expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
+    expect(worst?.overlap ?? 0, worst?.drawn).toBeLessThanOrEqual(1);
+    await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
+  });
+
+  test("under reduced motion, neither line folds", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(story("operations-operationslist--reviewing-over-years"));
     await expect(separators(page)).toHaveCount(3);
 
-    const frames = await foldFrames(page);
+    const frames = await foldFrames(page, SECOND_OF_2025);
 
     expect(frames.some((frame) => frame.folding)).toBe(false);
     expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
-    // Motion may draw a moved row where it was for the frame of the change, no more.
-    expect(frames.slice(2).every((frame) => frame.overlap <= 1)).toBe(true);
     await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
   });
 });

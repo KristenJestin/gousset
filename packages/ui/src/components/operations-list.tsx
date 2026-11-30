@@ -117,20 +117,35 @@ const ROW_SUBJECTS = 2;
 const FIRST_PAINT_ROWS = 24;
 
 /** How a row leaves: with a change of the rows or not, and the row reviewed, which folds. */
-type Leaving = { fading: boolean; foldingId: string | undefined };
+type Leaving = { fading: boolean; foldingId: string | undefined; instant: boolean };
+
+/**
+ * Whether the row reviewed (`foldingId`) opened a year whose next row is of that year too: that row
+ * takes the year's separator over, and grows by it. Folding the first while the second grows would
+ * have them cover each other, or animate a height; in that rare case the change is drawn at once.
+ */
+function handsYearOver(
+  before: ReadonlyArray<OperationRow>,
+  foldingId: string | undefined,
+): boolean {
+  const index = before.findIndex((row) => row.id === foldingId);
+  const year = yearStartedBy(before, index);
+
+  return index >= 0 && year !== undefined && before[index + 1]?.year === year;
+}
 
 // A row that comes with a change of the rows fades in, one that goes fades out; a row that enters
 // or leaves the window by scrolling comes and goes at once (`custom` says which). The row just
 // reviewed folds away: its height to 0, in 200 ms, ease-out. Each row's own, to know it is that one.
 const rowMotion = (id: string) =>
   ({
-    // A layout move is measured from the row's top, not its centre (Motion's default): a row that
-    // comes to start a year grows from 48 to 80 px as it moves, and must slide by its top's offset.
-    hidden: { opacity: 0, originY: 0 },
-    shown: { opacity: 1, originY: 0 },
-    gone: ({ fading, foldingId }: Leaving) =>
+    hidden: { opacity: 0 },
+    shown: { opacity: 1 },
+    gone: ({ fading, foldingId, instant }: Leaving) =>
       foldingId === id
-        ? { height: 0, opacity: 0, transition: transition.base }
+        ? instant
+          ? { opacity: 0, transition: { duration: 0 } }
+          : { height: 0, opacity: 0, transition: transition.base }
         : fading
           ? { opacity: 0 }
           : { opacity: 0, transition: { duration: 0 } },
@@ -259,12 +274,10 @@ const COLUMN = {
  * 2024"), the day column 96 px wide to hold it. Where the rows cross into another year, a
  * `YearSeparator` over the first of them says which (that row 80 px tall): drawn by the server,
  * never focused, out of the rows' count (`aria-setsize`), and with no motion of its own: it comes
- * and goes with its row. When that row folds away (reviewed), its separator keeps its room undrawn
- * as it folds, and the next row, of the same year, takes it at once: 80 px tall from the first
- * frame, its separator unfolds from nothing (scaleY) and its line slides down into place
- * (translateY), in the fold's 200 ms (ease-out), by transforms only. A year is never said twice
- * and no line covers another; the row's bottom border slides under the next row meanwhile. Cut
- * under reduced motion.
+ * and goes with its row. When the row reviewed opened a year and the next row is of that year too,
+ * that next row takes the separator over and grows by it: the reviewed row then goes at once, and
+ * the rows under it move at once, as under reduced motion (rare: the first line of a year in the
+ * review). A year is never said twice and no row covers another. Every other reviewed row folds.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -301,14 +314,20 @@ export function OperationsList({
   const [change, setChange] = useState<{
     rows: ReadonlyArray<OperationRow>;
     before: ReadonlySet<string> | null;
-  }>({ rows, before: null });
+    /** The change hands a year's separator over (`handsYearOver`): drawn at once. */
+    instant: boolean;
+  }>({ rows, before: null, instant: false });
 
   if (change.rows !== rows) {
-    setChange({ rows, before: new Set(change.rows.map((row) => row.id)) });
+    setChange({
+      rows,
+      before: new Set(change.rows.map((row) => row.id)),
+      instant: handsYearOver(change.rows, foldingId),
+    });
   }
 
   const fading = change.before !== null;
-  const leaving: Leaving = { fading, foldingId };
+  const leaving: Leaving = { fading, foldingId, instant: change.instant };
 
   useLayoutEffect(() => {
     shown.follow({ rows, total, openId, onEnd });
@@ -369,7 +388,7 @@ export function OperationsList({
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
           onScroll={() => {
             if (change.before !== null) {
-              setChange({ rows, before: null });
+              setChange({ rows, before: null, instant: false });
             }
           }}
         >
@@ -455,6 +474,7 @@ function PlacedRow({
   /** The year the row starts, drawn over it: the row is taller by its separator. */
   year: string | undefined;
   start: number;
+  /** How rows leave; when the change hands a year's separator over, every row moves at once. */
   leaving: Leaving;
   /** Came with a change of the rows, not by scrolling. */
   fadesIn: boolean;
@@ -464,15 +484,6 @@ function PlacedRow({
 }) {
   const element = useRef<HTMLLIElement>(null);
   const present = useIsPresent();
-  // Whether the row came to start a year while on screen (the line above it, which did, was
-  // reviewed and folds away), rather than mounting with it.
-  const [seen, setSeen] = useState({ year, grew: false });
-
-  if (seen.year !== year) {
-    setSeen({ year, grew: year !== undefined && seen.year === undefined });
-  }
-
-  const grows = seen.grew && year !== undefined;
 
   useLayoutEffect(() => {
     if (element.current !== null) {
@@ -489,7 +500,7 @@ function PlacedRow({
       initial={fadesIn ? "hidden" : false}
       animate="shown"
       exit="gone"
-      transition={transition.base}
+      transition={leaving.instant ? { duration: 0 } : transition.base}
       aria-setsize={total}
       aria-posinset={position}
       data-slot="operation-row"
@@ -501,47 +512,22 @@ function PlacedRow({
     >
       {/* Leaving, its separator keeps its room but is no longer drawn: the next row, of the same
           year, has it now, and a year is never said twice. */}
-      {year === undefined ? null : <GrowingYear year={year} shown={present} grows={grows} />}
-      {/* A row that comes to start a year is 80 px at once; by transforms only, its separator grows
-          from nothing and its line slides down from where it stood, as the row above folds away, so
-          that it covers none. Its bottom border slides under the next row meanwhile. */}
-      <m.div
-        className="flex min-h-0 flex-1 flex-col"
-        initial={false}
-        animate={grows ? { y: [-YEAR_HEIGHT, 0] } : { y: 0 }}
-        transition={transition.base}
-        onAnimationComplete={() => {
-          if (seen.grew) {
-            setSeen({ year, grew: false });
-          }
-        }}
-      >
-        {children}
-      </m.div>
+      <RowYear year={year} shown={present} />
+      {children}
     </m.li>
   );
 }
 
 /**
- * The year a hydrated row starts, over it. Not `shown` (its row leaves), it keeps its room, undrawn;
- * `grows`, it unfolds from nothing (scaleY, from its top) in 200 ms, ease-out.
+ * The year a row starts, over it; nothing for a row of the year above. Not `shown` (its row
+ * leaves), it keeps its room, undrawn.
  */
-function GrowingYear({ year, shown, grows }: { year: string; shown: boolean; grows: boolean }) {
-  return (
-    <m.div
-      className={cn("flex shrink-0 origin-top flex-col", !shown && "invisible")}
-      initial={grows ? { scaleY: 0 } : false}
-      animate={{ scaleY: 1 }}
-      transition={transition.base}
-    >
+function RowYear({ year, shown = true }: { year: string | undefined; shown?: boolean }) {
+  return year === undefined ? null : (
+    <div className={cn("flex shrink-0 flex-col", !shown && "invisible")}>
       <YearSeparator year={year} inset />
-    </m.div>
+    </div>
   );
-}
-
-/** The year a row starts, over it, in the server's rows; nothing for a row of the year above. */
-function RowYear({ year }: { year: string | undefined }) {
-  return year === undefined ? null : <YearSeparator year={year} inset />;
 }
 
 /** The columns' names over the rows; the rows say their own text, so it is only drawn. */

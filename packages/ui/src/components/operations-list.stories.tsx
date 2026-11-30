@@ -132,10 +132,9 @@ function NewSearch() {
  * is coming.
  *
  * Years (#288): a day of another year carries its year, in a 96 px day column, and a
- * `YearSeparator` over the first row of each other year says which. Reviewed, the row under a
- * separator folds away with it undrawn; the next row of that year takes it at once, its separator
- * unfolding and its line sliding into place by transforms, in the same 200 ms: a year is never
- * said twice, no line covers another (only that row's bottom border slides under the next one).
+ * `YearSeparator` over the first row of each other year says which. Reviewed, a row that opened a
+ * year whose next row is of that year too goes at once, with no fold, and the next row takes the
+ * separator: a year is never said twice, no row covers another. Every other reviewed row folds.
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -324,19 +323,22 @@ export const OverSeveralYearsOnPhone: Story = {
 /** The first line of 2025 in `OVER_SEVERAL_YEARS`, whose next line is of 2025 too. */
 const FIRST_OF_2025 = "years-2";
 
-/** Reviewing over several years: the first line of 2025 accepted folds away, as the page does. */
-function AcceptingOverYears() {
-  const [accepted, setAccepted] = useState(false);
+/** The second line of 2025, which opens no year. */
+const SECOND_OF_2025 = "years-3";
 
-  const rows = accepted
-    ? OVER_SEVERAL_YEARS.filter((row) => row.id !== FIRST_OF_2025)
-    : OVER_SEVERAL_YEARS;
+/** Reviewing over several years: the line accepted leaves, as the page does. */
+function AcceptingOverYears() {
+  const [accepted, setAccepted] = useState<string>();
+  const rows = OVER_SEVERAL_YEARS.filter((row) => row.id !== accepted);
 
   return (
     <div className="flex flex-col gap-3">
-      <div>
-        <Button variant="secondary" size="sm" onClick={() => setAccepted(true)}>
+      <div className="flex gap-3">
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(FIRST_OF_2025)}>
           Accept the first line of 2025
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(SECOND_OF_2025)}>
+          Accept the second line of 2025
         </Button>
       </div>
       <Frame>
@@ -345,7 +347,7 @@ function AcceptingOverYears() {
           total={rows.length}
           onOpen={() => undefined}
           label="Operations"
-          foldingId={accepted ? FIRST_OF_2025 : undefined}
+          foldingId={accepted}
         />
       </Frame>
     </div>
@@ -353,8 +355,8 @@ function AcceptingOverYears() {
 }
 
 /**
- * Accepting the first line of a year when the next is of that year too (#288): the line folds away,
- * its separator undrawn, and the next one takes the separator, which unfolds as the line slides.
+ * Accepting the first line of a year when the next is of that year too (#288): it goes at once,
+ * and the next takes its separator. The second line of a year folds away, as any other.
  */
 export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
 
