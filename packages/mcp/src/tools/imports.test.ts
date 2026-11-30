@@ -6,6 +6,7 @@ import {
   FileUploadExpired,
   FileUploadIncomplete,
   FileUploadNotFound,
+  HandPrices,
   IMPORTS_LISTED,
   ImportBusy,
   ImportNotFound,
@@ -331,6 +332,7 @@ function runnerOf(state: Fake): Runner<GoussetServices> {
           Layer.mock(Subscriptions, {}),
           Layer.mock(MonthFacts, {}),
           Layer.mock(Investments, {}),
+          Layer.mock(HandPrices, {}),
         ),
       ),
     );
@@ -365,6 +367,7 @@ function runnerWithTime(state: Fake): Runner<GoussetServices> {
             Layer.mock(Subscriptions, {}),
             Layer.mock(MonthFacts, {}),
             Layer.mock(Investments, {}),
+            Layer.mock(HandPrices, {}),
             TestClock.layer(),
           ),
         ),

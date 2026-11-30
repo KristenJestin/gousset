@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -55,6 +56,7 @@ async function listing() {
               Layer.mock(Subscriptions, {}),
               Layer.mock(MonthFacts, {}),
               Layer.mock(Investments, {}),
+              Layer.mock(HandPrices, {}),
             ),
           ),
         ),

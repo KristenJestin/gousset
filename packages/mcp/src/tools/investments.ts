@@ -1,7 +1,10 @@
 import {
+  STALE_AFTER_DAYS,
   accountNamed,
   correctInvestmentOperation,
+  deleteHandPrice,
   deleteInvestmentOperation,
+  enterHandPrice,
   enterInvestmentOperation,
   investmentAccounts,
   investmentOperationOn,
@@ -9,14 +12,18 @@ import {
   investmentPosition,
   investmentPositionByIsin,
   parseIsin,
+  today,
 } from "@gousset/core";
 import type {
   AccountRecord,
   AccountStore,
+  HandPriceRefused,
+  HandPrices,
   InvalidIsin,
   InvalidQuantity,
   InvestmentAccount,
   Investments,
+  NoValue,
   NotAnInvestmentAccount,
   OperationInput,
   OperationPage,
@@ -34,7 +41,8 @@ import { ToolRefusal, defineTool } from "../tool";
 import { CHOICE_NAMES, amount, named } from "./accounts";
 
 // The investments family (#250; docs/mcp.md, "Tools"): an investment account's positions and
-// operations, read and written through `@gousset/core` as the investments page does.
+// operations, read and written through `@gousset/core` as the investments page does; each
+// position's value at its latest price, and the prices entered by hand (#251).
 
 /** The operations `show` gives a page when none are asked for, and the most it gives. */
 const DEFAULT_OPERATIONS = 20;
@@ -49,6 +57,8 @@ const InvestmentsInput = Schema.Struct({
     "add_operation",
     "edit_operation",
     "delete_operation",
+    "enter_price",
+    "delete_price",
   ]).annotate({
     description:
       "list: the investment accounts and their open positions. show: an account's operations, or one position. The others write.",
@@ -64,7 +74,7 @@ const InvestmentsInput = Schema.Struct({
   isin: Schema.optional(
     Schema.String.annotate({
       description:
-        "show: one position. add_operation, edit_operation: the security of a purchase, a sale, a dividend (a fee may name one).",
+        "show: one position. add_operation, edit_operation: the security of a purchase, a sale, a dividend (a fee may name one). enter_price, delete_price: the security priced.",
     }),
   ),
   limit: Schema.optional(
@@ -81,7 +91,9 @@ const InvestmentsInput = Schema.Struct({
     }),
   ),
   kind: Schema.optional(Schema.Literals(KINDS)),
-  day: Schema.optional(Day.annotate({ description: "The trade's day, YYYY-MM-DD." })),
+  day: Schema.optional(
+    Day.annotate({ description: "The trade's or the price's day, YYYY-MM-DD." }),
+  ),
   amount: Schema.optional(
     Schema.String.annotate({
       description: "The cash moved, signed, fees included, a decimal in the account's currency.",
@@ -94,7 +106,10 @@ const InvestmentsInput = Schema.Struct({
     Schema.String.annotate({ description: 'purchase, sale: units, a decimal ("2.9791").' }),
   ),
   unit_price: Schema.optional(
-    Schema.String.annotate({ description: "purchase, sale: one unit's price, a decimal." }),
+    Schema.String.annotate({
+      description:
+        "purchase, sale: one unit's price, a decimal. enter_price: in the security's currency.",
+    }),
   ),
   security_name: Schema.optional(
     Schema.String.annotate({ description: "A security not known yet: its name." }),
@@ -118,15 +133,23 @@ const PURCHASE_EXAMPLE: Encoded = {
   amount: "-335.99",
 };
 
-const DESCRIPTION = `The user's investments, at cost: each investment account (PEA, life insurance, securities account), its positions by ISIN and their operations. At cost is what was paid, fees included: Gousset has no prices yet, so no value, gain or return. \`list\`: every investment account with its envelope and cash, and its open positions (security, ISIN, units, average cost, cost; incomplete when more was sold than held). \`show\` with \`account\`: its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position and its operations.
+/** A valid price entered by hand: one unit's, in the security's currency, on a day up to today. */
+const PRICE_EXAMPLE: Encoded = {
+  action: "enter_price",
+  isin: "XX0000000002",
+  day: "2026-11-27",
+  unit_price: "116.40",
+};
 
-Use it for "what do I hold, and what did it cost?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. No gain or return yet. \`list\`: every investment account with its envelope and cash, its open positions (security, ISIN, units, average cost, cost, value; incomplete when more was sold than held), and its total when every position is valued in its currency. \`show\` with \`account\`: its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position and its operations.
 
-Writes need a connection allowed to write. \`add_operation\` enters one by hand on an investment account kept by its lines; not idempotent: a repeat adds a second. \`edit_operation\` corrects one, by its \`operation\` handle from \`show\` and its \`account\`, given whole as for add. \`delete_operation\` deletes one and its cash line. A deposit or a withdrawal is paired at once with its only transfer candidate.
+Use it for "what do I hold, what did it cost, what is it worth?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
-\`amount\` is the cash the operation moved, signed, fees included: negative for a purchase, a fee or a withdrawal, positive for a sale, a dividend or a deposit. A purchase and a sale need \`isin\`, \`quantity\` and \`unit_price\` (decimal strings, a point for decimals), a dividend \`isin\`; a dividend's \`fees\` is its tax withheld. Refused, saying what to do: a wrong sign, an ISIN whose check digit fails, a quantity of zero, an account that is no investment or is kept by a noted balance.
+Writes need a connection allowed to write. \`add_operation\` enters one by hand on an investment account kept by its lines; not idempotent: a repeat adds a second. \`edit_operation\` corrects one, by its \`operation\` handle from \`show\` and its \`account\`, given whole as for add. \`delete_operation\` deletes one and its cash line. A deposit or a withdrawal is paired at once with its only transfer candidate. \`enter_price\` enters a price by hand: \`isin\`, a \`day\` up to today, \`unit_price\` in the security's currency; it replaces that day's and values the position whatever it lacked. \`delete_price\` deletes one, by \`isin\` and \`day\`.
 
-Example, a purchase of 2.9791 units at 112.4519 with 0.99 of fees: ${JSON.stringify(PURCHASE_EXAMPLE)}`;
+\`amount\` is the cash the operation moved, signed, fees included: negative for a purchase, a fee or a withdrawal, positive for a sale, a dividend or a deposit. A purchase and a sale need \`isin\`, \`quantity\` and \`unit_price\` (decimal strings, a point for decimals), a dividend \`isin\`; a dividend's \`fees\` is its tax withheld. Refused, saying what to do: a wrong sign, an ISIN whose check digit fails, a quantity of zero, an account that is no investment or is kept by a noted balance, a price of zero or a day after today.
+
+Example, a purchase of 2.9791 units at 112.4519 with 0.99 of fees: ${JSON.stringify(PURCHASE_EXAMPLE)}; a price entered by hand: ${JSON.stringify(PRICE_EXAMPLE)}`;
 
 const call = (input: Encoded) => `investments ${JSON.stringify(input)}`;
 
@@ -159,6 +182,76 @@ function costText(position: PositionRead): string {
     : "";
 
   return `${position.quantity} units${average}, cost ${amount(position.cost)}${incomplete}`;
+}
+
+/** Why a position has no value, as the core says it (docs/data-model.md, "A position's value"). */
+function noValueText(missing: NoValue, security: SecurityRead): string {
+  switch (missing.none) {
+    case "fetchingOff": {
+      return "prices are not fetched on this installation";
+    }
+
+    case "noSymbol": {
+      return "the price source has no symbol for its ISIN";
+    }
+
+    case "otherCurrency": {
+      return `the source quotes it in ${missing.currency}, not ${security.currency}`;
+    }
+
+    case "fetchFailed": {
+      return "its last price fetch failed";
+    }
+
+    case "noPriceYet": {
+      return "no price fetched yet";
+    }
+  }
+}
+
+/** `Value 463.17 EUR at 116.4 EUR on 2026-11-20, fetched`, or why it has none and the way to one. */
+function valueText(position: PositionRead): string {
+  const { value } = position;
+
+  if ("none" in value) {
+    return `No value: ${noValueText(value, position.security)}; a price entered by hand (enter_price) values it`;
+  }
+
+  const origin = value.origin === "entered" ? "entered by hand" : "fetched";
+  const stale = value.stale ? `, stale: over ${STALE_AFTER_DAYS} days old` : "";
+
+  return `Value ${amount(value.value)} at ${value.price.value} ${value.price.currency} on ${value.day}, ${origin}${stale}`;
+}
+
+/** A position's row: its security, at cost, and at value. */
+const positionLine = (position: PositionRead) =>
+  `- ${securityText(position.security)}: ${costText(position)}. ${valueText(position)}.`;
+
+/**
+ * The account's positions at value, and with its cash, when every one is valued in the account's
+ * currency; otherwise what keeps it from a total.
+ */
+function totalText(account: InvestmentAccount): string {
+  const missing = account.positions.flatMap(({ security, value }) => {
+    if ("none" in value) {
+      return [`no price for ${security.name}`];
+    }
+
+    return value.value.currency === account.currency
+      ? []
+      : [`${security.name} valued in ${value.value.currency}`];
+  });
+
+  if (missing.length > 0) {
+    return `No total value: ${missing.join("; ")}.`;
+  }
+
+  const minor = account.positions.reduce(
+    (sum, { value }) => sum + ("none" in value ? 0 : value.value.minor),
+    0,
+  );
+
+  return `Positions' value ${amount({ minor, currency: account.currency })}; with cash, ${amount({ minor: minor + account.cash.minor, currency: account.currency })}.`;
 }
 
 /** What an operation was, in Gousset's words. */
@@ -219,9 +312,7 @@ function accountText(account: InvestmentAccount): string {
   const positions =
     account.positions.length === 0
       ? ["No open position."]
-      : account.positions.map(
-          (position) => `- ${securityText(position.security)}: ${costText(position)}.`,
-        );
+      : [...account.positions.map(positionLine), totalText(account)];
 
   return [
     `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}${kept}${closed}: cash ${amount(account.cash)}.`,
@@ -236,7 +327,7 @@ function listText(accounts: ReadonlyArray<InvestmentAccount>): string {
   }
 
   return [
-    "The user's investment accounts and their open positions, at cost: what was paid, fees included. Gousset has no prices yet, so no value, gain or return.",
+    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. No gain or return yet.",
     ...accounts.map(accountText),
   ].join("\n\n");
 }
@@ -270,12 +361,12 @@ function pageText(
 function positionText(detail: PositionDetail): string {
   const held =
     detail.position === null || !detail.position.open
-      ? "Nothing held now: its position is closed, or none of its operations is booked yet."
-      : `At cost: ${costText(detail.position)}.`;
+      ? ["Nothing held now: its position is closed, or none of its operations is booked yet."]
+      : [`At cost: ${costText(detail.position)}.`, `${valueText(detail.position)}.`];
 
   return [
     `${securityText(detail.security)} on ${named(detail.account)}, quoted in ${detail.security.currency}.`,
-    held,
+    ...held,
     "Its operations there, newest first:",
     ...detail.operations.map(operationLine),
   ].join("\n");
@@ -351,7 +442,7 @@ const gone = (name: string) =>
 const positionOnAccount = (owner: string, input: InvestmentsInput, name: string, isin: string) =>
   Effect.gen(function* () {
     const found = yield* investmentAccountOf(owner, name, input.institution, (account) => ({
-      action: "show",
+      ...input,
       ...namedBy(account),
       isin,
     }));
@@ -368,7 +459,7 @@ const positionOnAccount = (owner: string, input: InvestmentsInput, name: string,
       }),
     );
 
-    return positionText(detail);
+    return detail;
   });
 
 /** One open position named by ISIN alone: the account that holds it. */
@@ -415,7 +506,7 @@ const show = (owner: string, input: InvestmentsInput) =>
 
       return name === undefined
         ? yield* positionByIsin(owner, isin)
-        : yield* positionOnAccount(owner, input, name, isin);
+        : positionText(yield* positionOnAccount(owner, input, name, isin));
     }
 
     if (name === undefined) {
@@ -703,8 +794,133 @@ const remove = (owner: string, input: InvestmentsInput) =>
     return yield* writtenText(owner, "Deleted, with its cash line, from", deleted, account);
   });
 
-/** The investments family (docs/mcp.md, "Tools"): positions at cost and their operations. */
-export const investmentsTool = defineTool<InvestmentsInput, Encoded, AccountStore | Investments>({
+/** The user's security a price names: by ISIN among the open positions, or on the account named. */
+const pricedSecurity = (owner: string, input: InvestmentsInput, isin: string) =>
+  Effect.gen(function* () {
+    if (input.account !== undefined) {
+      return (yield* positionOnAccount(owner, input, input.account, isin)).security;
+    }
+
+    const accounts = yield* investmentAccounts(owner).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
+    const positions = accounts.flatMap((account) => account.positions);
+    const held = positions.find((position) => position.security.isin === isin);
+
+    return held === undefined
+      ? yield* refuse(
+          `No open position of the user's has the ISIN ${isin}. list gives the open ones; for a sold-out one, name its account too.`,
+          LIST,
+        )
+      : held.security;
+  });
+
+/** What a price entered or deleted values now: each open position of its security. */
+const valuedText = (owner: string, securityId: string) =>
+  Effect.gen(function* () {
+    const accounts = yield* investmentAccounts(owner).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
+    const rows = accounts.flatMap((account) =>
+      account.positions.flatMap((position) =>
+        position.security.id === securityId
+          ? [`- ${named(account)}: ${costText(position)}. ${valueText(position)}.`]
+          : [],
+      ),
+    );
+
+    return rows.length === 0 ? ["Nothing held now: it values no open position."] : rows;
+  });
+
+const securityGone = (isin: string) =>
+  refuse(`${isin} is no longer one of the user's securities. List the positions again.`, LIST);
+
+/** A price's day refused: not a day, or after today, with the call that enters it today. */
+const dayRefused = (refused: HandPriceRefused, day: string, retry: Encoded) =>
+  Effect.flatMap(today, (now) =>
+    refuse(
+      refused.reason === "future"
+        ? `${day} is after today: a price is entered for today or a day before.`
+        : "day is the price's day, YYYY-MM-DD.",
+      { ...retry, day: now },
+    ),
+  );
+
+const enterPrice = (owner: string, input: InvestmentsInput) =>
+  Effect.gen(function* () {
+    const { isin: given, day, unit_price: price } = input;
+
+    if (given === undefined || day === undefined || price === undefined) {
+      return yield* refuse(
+        "enter_price needs isin, day and unit_price: one unit's price, a decimal in the security's currency.",
+        { ...PRICE_EXAMPLE, ...input },
+      );
+    }
+
+    const isin = yield* isinOf(given, input);
+    const retry: Encoded = { ...input, isin };
+    const security = yield* pricedSecurity(owner, input, isin);
+
+    const entered = yield* enterHandPrice(owner, security.id, { day, price }).pipe(
+      Effect.catchTags({
+        HandPriceRefused: (refused) => dayRefused(refused, day, retry),
+        InvalidQuantity: (invalid) =>
+          refuse(
+            `"${invalid.text}" is no price Gousset keeps: a decimal above zero, with at most 10 decimals and no sign, a point for decimals.`,
+            { ...retry, unit_price: "116.40" },
+          ),
+        SecurityNotFound: () => securityGone(isin),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Entered by hand: ${securityText(security)} at ${entered.price.value} ${entered.price.currency} on ${entered.day}.`,
+      ...(yield* valuedText(owner, security.id)),
+    ].join("\n");
+  });
+
+const deletePrice = (owner: string, input: InvestmentsInput) =>
+  Effect.gen(function* () {
+    const { isin: given, day } = input;
+
+    if (given === undefined || day === undefined) {
+      return yield* refuse("delete_price needs isin and day, the price's, as show gives it.", {
+        action: "delete_price",
+        isin: given ?? "XX0000000002",
+        day: day ?? "2026-11-27",
+      });
+    }
+
+    const isin = yield* isinOf(given, input);
+    const security = yield* pricedSecurity(owner, input, isin);
+
+    const deleted = yield* deleteHandPrice(owner, security.id, day).pipe(
+      Effect.catchTags({
+        HandPriceNotFound: () =>
+          refuse(
+            `No price of ${securityText(security)} was entered by hand on ${day}. show gives the price its position is valued at, and whether it was entered by hand.`,
+            { action: "show", isin },
+          ),
+        SecurityNotFound: () => securityGone(isin),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Deleted the price entered by hand of ${securityText(security)} on ${deleted.day}: ${deleted.price.value} ${deleted.price.currency}.`,
+      ...(yield* valuedText(owner, security.id)),
+    ].join("\n");
+  });
+
+/** The investments family (docs/mcp.md, "Tools"): positions, operations and prices. */
+export const investmentsTool = defineTool<
+  InvestmentsInput,
+  Encoded,
+  AccountStore | Investments | HandPrices
+>({
   name: "investments",
   title: "Investments",
   description: DESCRIPTION,
@@ -718,6 +934,8 @@ export const investmentsTool = defineTool<InvestmentsInput, Encoded, AccountStor
     add_operation: "write",
     edit_operation: "write",
     delete_operation: "write",
+    enter_price: "write",
+    delete_price: "write",
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -742,6 +960,14 @@ export const investmentsTool = defineTool<InvestmentsInput, Encoded, AccountStor
 
       case "delete_operation": {
         return remove(caller.userId, input);
+      }
+
+      case "enter_price": {
+        return enterPrice(caller.userId, input);
+      }
+
+      case "delete_price": {
+        return deletePrice(caller.userId, input);
       }
     }
   },

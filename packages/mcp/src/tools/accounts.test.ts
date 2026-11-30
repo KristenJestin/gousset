@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Investments,
@@ -150,6 +151,7 @@ function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<Gousse
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     TestClock.layer(),
   );
 
