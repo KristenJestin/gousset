@@ -24,6 +24,8 @@ type Shot = {
   name?: string;
   /** A phone's width, for a story whose layout is the phone's (its `Phone` story). */
   width?: number;
+  /** The whole page, for a story taller than the viewport (a phone's cards one under another). */
+  fullPage?: boolean;
 };
 
 const SHOTS: ReadonlyArray<Shot> = [
@@ -164,6 +166,20 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-accountsettings--benefit-account" },
   { id: "accounts-benefitcredits--default" },
   { id: "accounts-benefitcredits--uncovered" },
+  // #286's mockups: a loan's schedule on its page (A: the whole table in a block; B: a summary card,
+  // the table in a sheet), the sheet that takes it, no schedule yet, and a pasted table refused.
+  { id: "mockups-loan-schedule--a", fullPage: true },
+  { id: "mockups-loan-schedule--a-phone", width: 390, fullPage: true },
+  { id: "mockups-loan-schedule--a-paste", fullPage: true },
+  { id: "mockups-loan-schedule--a-paste-phone", width: 390, fullPage: true },
+  { id: "mockups-loan-schedule--b", fullPage: true },
+  { id: "mockups-loan-schedule--b-phone", width: 390, fullPage: true },
+  { id: "mockups-loan-schedule--b-sheet", fullPage: true },
+  { id: "mockups-loan-schedule--b-sheet-phone", width: 390, fullPage: true },
+  { id: "mockups-loan-schedule--empty", fullPage: true },
+  { id: "mockups-loan-schedule--empty-phone", width: 390, fullPage: true },
+  { id: "mockups-loan-schedule--refused", fullPage: true },
+  { id: "mockups-loan-schedule--refused-phone", width: 390, fullPage: true },
   { id: "operations-operationslist--default" },
   { id: "operations-operationslist--with-avatars" },
   { id: "operations-linedetail--to-review" },
@@ -324,7 +340,9 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
 
-      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`);
+      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
+        fullPage: shot.fullPage === true,
+      });
     });
   }
 }
