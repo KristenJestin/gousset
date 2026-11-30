@@ -450,13 +450,9 @@ test("from a merchant's page, the user reaches the merchants list again", async 
   await expect(merchantsSection(page)).toHaveAttribute("aria-current", "page");
   await expect(merchantsSection(page)).toBeInViewport({ ratio: 1 });
 
-  // Back to the list: a move between screens, the list fading in (200 ms).
-  const faded = screenOpacities(page);
-
   await merchantsSection(page).click();
   await expect(page).toHaveURL(listAddress);
   await expect(merchantRow(page, "Quillbrook")).toBeVisible();
-  expect(fading(await faded).length).toBeGreaterThan(1);
 
   // The browser's back leads there too.
   const heading = page.getByRole("heading", { level: 2, name: "Quillbrook", exact: true });
@@ -466,6 +462,27 @@ test("from a merchant's page, the user reaches the merchants list again", async 
   await page.goBack();
   await expect(page).toHaveURL(listAddress);
   await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  await animationsDone(page);
+});
+
+test("motion: back to the merchants list, the list fades in; at once under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const yann = await shopper(app.baseURL, user, "yann.merchants");
+  const heading = page.getByRole("heading", { level: 2, name: "Quillbrook", exact: true });
+
+  await fullMotion(page);
+  await signedInAs(page, yann);
+  await openMerchant(page, "Quillbrook");
+
+  // A move between screens: the list fades in (200 ms).
+  const faded = screenOpacities(page);
+
+  await merchantsSection(page).click();
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  expect(fading(await faded).length).toBeGreaterThan(1);
 
   // Under reduced motion the list is there at once.
   await page.emulateMedia({ reducedMotion: "reduce" });

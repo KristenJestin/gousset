@@ -680,9 +680,7 @@ for (const reduced of [false, true]) {
     app,
     user,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(app, user, `payback-motion-${String(reduced)}`);
     const { trip } = await workTrip(owner);

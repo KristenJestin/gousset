@@ -725,9 +725,7 @@ for (const reduced of [false, true]) {
   test(`a double click on a line's detail's backdrop opens nothing under it, ${how}`, async ({
     page,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     await signedInAs(page, oriane);
     await visit(page, "/operations");
