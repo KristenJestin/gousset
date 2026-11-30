@@ -1321,6 +1321,7 @@ const note = (owner: string, input: AccountsInput) =>
     const search = `lines ${JSON.stringify({ action: "search", account: found.name, institution: found.institution ?? undefined, from: day, to: day })}`;
 
     const worth = amount({ minor, currency: found.currency });
+    const movement = page.lines.find((line) => line.fromBalance);
 
     // An investment account kept by its lines: what is noted is its cash's value alone (#253).
     const notedText =
@@ -1331,7 +1332,7 @@ const note = (owner: string, input: AccountsInput) =>
     return yield* writtenText(
       owner,
       found.id,
-      [notedText, movementText(page.lines.find((line) => line.fromBalance), search)].join("\n"),
+      [notedText, movementText(movement, search)].join("\n"),
     );
   });
 
