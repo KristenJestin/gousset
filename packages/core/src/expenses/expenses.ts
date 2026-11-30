@@ -637,14 +637,14 @@ async function proposalsOfLines(
 
   // Money coming back from another of the user's own accounts is a transfer, never a refund
   // (#273): the lines that may be its other side, read with their accounts' names.
-  const candidates = await transferCandidatesOf(
+  const otherSides = await transferCandidatesOf(
     transaction,
     back.map((line) => line.id),
   );
 
   const others = await linesOf(
     transaction,
-    [...candidates.values()].flatMap((found) => found.map((each) => each.id)),
+    [...otherSides.values()].flatMap((found) => found.map((each) => each.id)),
   );
 
   const keyOf = (each: ReadLine) => merchantKey(each.label, each.counterpartyName);
@@ -678,7 +678,7 @@ async function proposalsOfLines(
   const coming = back.flatMap((line) => {
     const own = proposalLine(line, 0);
 
-    const sides = (candidates.get(line.id) ?? []).flatMap((each) => {
+    const sides = (otherSides.get(line.id) ?? []).flatMap((each) => {
       const read = otherOf.get(each.id);
 
       return read === undefined ? [] : [otherSideOf(read)];
