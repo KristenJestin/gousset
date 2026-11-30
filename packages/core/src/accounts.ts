@@ -176,6 +176,15 @@ export type AccountDetail = {
     readonly topUpDays: number;
     /** Read for a benefit account: the most the card pays a day; null when unknown. */
     readonly topUpCap: Money | null;
+    /**
+     * Under an envelope (#253): the cap and the key date the account keeps of its own, as stored;
+     * null where it follows its envelope's rule, which `envelopeFigures` reads instead. The form
+     * reads them to tell a value of the account's from the rule's.
+     */
+    readonly envelopeOwn: {
+      readonly capMinor: number | null;
+      readonly keyDate: string | null;
+    };
   };
   readonly day: string;
   readonly balance: Money;
@@ -444,6 +453,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         topUpDays: account.topUpDays,
         topUpCap:
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
+        envelopeOwn: { capMinor: account.contributionCapMinor, keyDate: account.envelopeKeyDate },
       },
       day,
       balance: money(balanceAt(account, found.countedMinor, found.noted, day), account.currency),

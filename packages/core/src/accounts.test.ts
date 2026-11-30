@@ -614,6 +614,24 @@ describe("benefit accounts", () => {
     expect(detail.account.creditOrder).toBe("expiring_first");
   });
 
+  test("an account's page gives the envelope's values it keeps of its own, null for the rule's", async () => {
+    const pea = accountOf("Ceiling PEA", "pea", {
+      openedOn: "2026-02-03",
+      contributionCapMinor: 12_000_000,
+    });
+
+    const livret = accountOf("Livret A", "livret_a", { openedOn: "2019-01-05" });
+    const rows: MemoryRows = { accounts: [pea, livret] };
+    const own = await inOrder(rows, showAccount(ADA, pea.id));
+    const rule = await inOrder(rows, showAccount(ADA, livret.id));
+
+    expect(own.account.envelopeOwn).toEqual({ capMinor: 12_000_000, keyDate: null });
+    // The figures read the rule where nothing is kept: five years after the opening.
+    expect(own.account.envelopeFigures?.keyDate).toBe("2031-02-03");
+    expect(rule.account.envelopeOwn).toEqual({ capMinor: null, keyDate: null });
+    expect(rule.account.envelopeFigures?.capMinor).toBe(2_295_000);
+  });
+
   test("an account's credit order is oldest first unless given, and kept by an edit that leaves it out", async () => {
     const outcome = await inOrder(
       {},
