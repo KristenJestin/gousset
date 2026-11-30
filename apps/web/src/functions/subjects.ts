@@ -6,18 +6,30 @@ import {
   attachPayback,
   attachSubject,
   createSubject as createCoreSubject,
+  deleteSubject as deleteCoreSubject,
   editSubject as editCoreSubject,
   listSubjects,
   paybacksWaiting,
   refuseProposals,
   showSubject,
+  subjectDeletion,
   subjectMerchantsPreview,
 } from "@gousset/core";
-import type { PaybackRefused, SubjectRefused } from "@gousset/core";
+import type {
+  PaybackRefused,
+  RuleAccount,
+  RuleMerchant,
+  RuleSummary,
+  SubjectDeletion,
+  SubjectNotDeletable,
+  SubjectRefused,
+  SubjectRuleFate,
+} from "@gousset/core";
 import { AccountId, Day } from "@gousset/core/account-values";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
+import { categoryPath } from "@/lib/categories";
 import { runCore } from "@/services";
 
 import { signedIn, slowedInDevelopment } from "./month";
@@ -322,6 +334,94 @@ export const setSubjectPayback = createServerFn({ method: "POST" })
 export const getPaybacksWaiting = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
   .handler(({ context }) => runCore(paybacksWaiting(context.owner, context.currency)));
+
+/** A rule a subject's deletion changes, as its confirmation names it (#301). */
+export type SubjectDeletionRuleView = {
+  readonly id: string;
+  /** Its conditions, worded on the page as the rules page words them. */
+  readonly conditions: RuleSummary["conditions"];
+  /** What else it sets: its merchant and its category, those it has. */
+  readonly sets: ReadonlyArray<string>;
+  /** `deleted`: it sets nothing else; `subject_dropped`: it keeps what it sets. */
+  readonly fate: SubjectRuleFate;
+};
+
+/** What a subject's page asks before deleting it (#301): what keeps it, and what goes with it. */
+export type SubjectDeletionView = {
+  readonly name: string;
+  /** The subjects within it, by path: none, and nothing but payback lines keeps it. */
+  readonly children: ReadonlyArray<string>;
+  readonly paybackLines: number;
+  /** The expenses it detaches: they keep their category. */
+  readonly expenses: number;
+  readonly rules: ReadonlyArray<SubjectDeletionRuleView>;
+  /** What the rules' conditions name. */
+  readonly accounts: ReadonlyArray<RuleAccount>;
+  readonly merchants: ReadonlyArray<RuleMerchant>;
+};
+
+function deletionView(deletion: SubjectDeletion): SubjectDeletionView {
+  return {
+    name: deletion.name,
+    children: deletion.children,
+    paybackLines: deletion.paybackLines,
+    expenses: deletion.expenses,
+    rules: deletion.rules.map(({ rule, fate }) => ({
+      id: rule.id,
+      conditions: rule.conditions,
+      sets: [
+        ...(rule.merchant === null ? [] : [rule.merchant.name]),
+        ...(rule.category === null ? [] : [categoryPath(rule.category)]),
+      ],
+      fate,
+    })),
+    accounts: deletion.names.accounts,
+    merchants: deletion.names.merchants,
+  };
+}
+
+const SubjectOnly = Schema.Struct({ subjectId: SubjectId });
+
+/**
+ * What deleting a subject would do, which its page reads first (#301): one with a subject within or
+ * lines paying it back is refused there, saying so, before any question.
+ */
+export const getSubjectDeletion = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(SubjectOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      subjectDeletion(context.owner, data.subjectId).pipe(
+        Effect.map((deletion) => ({ ok: true as const, deletion: deletionView(deletion) })),
+        Effect.catchTags({ SubjectNotFound: REFUSALS.SubjectNotFound }),
+      ),
+    ),
+  );
+
+/**
+ * Deletes a subject for good (#301): its expenses lose it, the rules that set nothing else go, the
+ * others lose it. One with a subject within or lines paying it back comes back saying so.
+ */
+export const deleteSubject = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(SubjectOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      deleteCoreSubject(context.owner, data.subjectId).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          SubjectNotFound: REFUSALS.SubjectNotFound,
+          SubjectNotDeletable: (refusal: SubjectNotDeletable) =>
+            Effect.succeed({
+              ok: false as const,
+              code: "SUBJECT_NOT_DELETABLE" as const,
+              children: refusal.children,
+              paybackLines: refusal.paybackLines,
+            }),
+        }),
+      ),
+    ),
+  );
 
 /** Declines a dated subject's proposals ("Not for this subject"): never proposed for it again. */
 export const declineSubjectProposals = createServerFn({ method: "POST" })
