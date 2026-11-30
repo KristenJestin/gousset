@@ -180,7 +180,7 @@ test.describe("ColorSwatches (#205)", () => {
 });
 
 test.describe("CategoryIconChoice (#205)", () => {
-  test("chooses an icon by what it means, drawn in the category's colour", async ({ page }) => {
+  test("chooses an icon by what it means, with the arrow keys too", async ({ page }) => {
     await page.goto(formsStory("categoryiconchoice", "default"));
 
     const group = page.getByRole("radiogroup", { name: "Icon" });
@@ -188,9 +188,73 @@ test.describe("CategoryIconChoice (#205)", () => {
     await expect(group.getByRole("radio", { name: "Groceries" })).toBeChecked();
     await group.getByRole("radio", { name: "Bakery" }).click();
     await expect(page.getByTestId("chosen")).toHaveText("Chosen: bakery");
-    await expect(group.getByRole("radio", { name: "Bakery" })).toHaveClass(
-      /data-checked:text-palette-green/,
-    );
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("chosen")).toHaveText("Chosen: transport");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("chosen")).toHaveText("Chosen: bakery");
+  });
+
+  test("marks the chosen tile with one ring, as a chosen colour, and nothing else", async ({
+    page,
+  }) => {
+    await page.goto(formsStory("categoryiconchoice", "default"));
+
+    const chosen = page.getByRole("radio", { name: "Groceries" });
+
+    await expect(chosen).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(chosen).not.toHaveCSS("box-shadow", "none");
+    await expect(page.getByRole("radio", { name: "Bakery" })).toHaveCSS("box-shadow", "none");
+  });
+
+  test("writes the name of the icon pointed at, then of the chosen one, with no tooltip", async ({
+    page,
+  }) => {
+    await page.goto(formsStory("categoryiconchoice", "default"));
+
+    const name = page.locator('[data-slot="icon-name"]');
+    const other = page.getByRole("radio", { name: "Other", exact: true });
+
+    await expect(name).toHaveText("Groceries");
+    await expect(other).not.toHaveAttribute("title");
+    await other.hover();
+    await expect(name).toHaveText("Other");
+    await page.mouse.move(0, 0);
+    await expect(name).toHaveText("Groceries");
+  });
+
+  test("fills its rows and centres the last one", async ({ page }) => {
+    await page.goto(formsStory("categoryiconchoice", "default"));
+
+    // Each row of tiles: how many it holds, and how far its middle is from the grid's.
+    const rows = await page.getByRole("radiogroup", { name: "Icon" }).evaluate((grid) => {
+      const frame = grid.getBoundingClientRect();
+      const middle = frame.left + frame.width / 2;
+
+      const tiles = [...grid.querySelectorAll(":scope > [data-icon]")].map((tile) =>
+        tile.getBoundingClientRect(),
+      );
+
+      return [...new Set(tiles.map((tile) => tile.top))].map((top) => {
+        const row = tiles.filter((tile) => tile.top === top);
+        const start = Math.min(...row.map((tile) => tile.left));
+        const end = Math.max(...row.map((tile) => tile.right));
+
+        return { count: row.length, offset: Math.abs((start + end) / 2 - middle) };
+      });
+    });
+
+    const [first] = rows;
+    const last = rows.at(-1);
+
+    expect(rows.length).toBeGreaterThan(1);
+    // The last row is the only short one, and every row, the last too, sits in the middle.
+    expect(rows.slice(0, -1).every((row) => row.count === first?.count)).toBe(true);
+    expect(last?.count).toBeLessThanOrEqual(first?.count ?? 0);
+
+    for (const row of rows) {
+      expect(row.offset).toBeLessThan(1);
+    }
   });
 
   test("its tiles' colours change in 150 ms, and not under reduced motion", async ({ page }) => {
