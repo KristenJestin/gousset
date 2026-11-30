@@ -16,8 +16,8 @@
 #
 # The image is built once per commit, here (`image`), on each push to dev and next/x.y and on a pull
 # request that touches what it holds: checked as an installation, then tested as an update of the
-# last release (`upgrade`), then published as the beta of a push to dev (`beta`). The release takes
-# that very image by its commit.
+# last release (`upgrade`), then, once both passed with verify, published as the beta of a push to
+# dev (`beta`). The release takes that very image by its commit.
 #
 # One full run per tree (docs/ci-strategy.md, "One full run per tree"): a push, the nightly run or a
 # run by hand that tested its tree and passed whole records it (`tested`, the last job), and a later
@@ -675,12 +675,14 @@ jobs:
       - name: The last release updates to it, losing and changing nothing
         run: tools/check-upgrade.sh ci
 
-  # The beta of a push to dev (docs/releases.md, "Betas"), once verify passed and the image
-  # installs: ghcr.io/kristenjestin/gousset:X.Y.Z-beta.N, recorded as sha-<commit>, and the tag
-  # `beta` while the commit is still dev's head. Holds the token that writes the images: no
-  # checkout, no code of any branch, only `docker` and `gh` on the image `image` built.
+  # The beta of a push to dev (docs/releases.md, "Betas"), once verify passed, the image installs
+  # and the last release updates to it (`upgrade`): ghcr.io/kristenjestin/gousset:X.Y.Z-beta.N,
+  # recorded as sha-<commit>, and the tag `beta` while the commit is still dev's head. No beta of a
+  # commit that breaks the update: an installation that follows `beta` would take it. Holds the
+  # token that writes the images: no checkout, no code of any branch, only `docker` and `gh` on the
+  # image `image` built.
   beta:
-    needs: [verify, image]
+    needs: [verify, image, upgrade]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.image.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:

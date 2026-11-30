@@ -257,10 +257,10 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   Chromium run. A failure seen only in a full run is fixed at once.
 - **One full run per tree** (`docs/ci-strategy.md`): a push, the nightly run or a run by hand of
   `ci` that tests its Git tree and passes whole records it in its last job, `tested` (the artifact
-  `tested-<tree>-<scope>`). A later run of the same tree, in that scope or a narrower one (a pull
-  request of `next/x.y` into `dev` after that branch's push, the push of its squash, the release
-  pull request after a nightly run), reuses it: `verify`, `ui` and `e2e` pass at once and name the
-  run, their shards are skipped; `image`, `upgrade`, `beta`, `react-doctor` and `redact` run as
+  `tested-<tree>-<scope>`). A later run of the same tree, in that scope or a narrower one (the
+  pull request that lands `next/x.y` after a run by hand on its branch, the push of its squash,
+  the release pull request after a nightly run), reuses it: `verify`, `ui` and `e2e` pass at once
+  and name the run, their shards are skipped; `image`, `upgrade`, `beta`, `react-doctor` and `redact` run as
   before. A pull request's run reuses but never records, and a record counts only when
   `tools/tested-run.sh` ties it to what its run tested: **a push, a nightly run or a run by hand of
   this repository, never a fork's, on a commit of that very tree**, `ci.yml`, **completed and a
@@ -280,7 +280,9 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
 From v0.2 on, installations hold real data: an update must never lose, duplicate or change a row
 (`docs/data-model.md`, "Migrations", says why and how).
 
-- **Forward only**: a migration on `dev` or `next/x.y` is never edited, and none is undone.
+- **Forward only**: a migration on `dev` or `next/x.y` is never edited, and none is undone. One
+  exception, since no installation has run them: when `next/x.y` lands, its own migrations are
+  dated again after `dev`'s, their SQL untouched (`docs/releases.md`, "Landing `next/x.y`").
 - **A destructive change takes two releases**: a drop, a rename, a narrowed type or a `not null`
   on a column with rows first adds the new column or table and copies into it; the next release
   removes the old one.
@@ -288,7 +290,13 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
   nothing that must run outside a transaction; what Drizzle does not write is idempotent.
 - **Its timestamp follows every migration of its target branch** when it lands: after merging
   `origin/dev` (or `origin/next/x.y`), a migration of yours that is no longer the last is
-  generated again.
+  generated again. `tools/migrations-after.sh origin/dev` does it for a milestone landing from
+  `next/x.y`, or for a migration written by hand: it renames it after the base's last, chains its
+  snapshot's `prevIds` to the base's, and changes no SQL.
+- **`next/x.y` lands in `dev` in one pull request**: a branch cut from it, `dev` merged in, its
+  migrations dated again, `ci` run by hand on it in full, then squashed into `dev` as the
+  milestone's squash (`docs/releases.md`, "Landing `next/x.y`"), not `dev` into `next/x.y` then
+  `next/x.y` into `dev`.
 - **The `upgrade` job** of `ci` (`tools/check-upgrade.sh`) updates the last release, filled with
   invented data, to the commit's image, on every push to `dev` and `next/**` and on a pull request
   that touches what an update runs through (`packages/db`, `packages/auth`, the image, its compose
