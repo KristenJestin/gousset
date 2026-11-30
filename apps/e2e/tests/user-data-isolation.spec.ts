@@ -1,3 +1,7 @@
+import { randomInt } from "node:crypto";
+
+import { fakePriceSource, fetchPrices, isinCheckDigit } from "@gousset/core";
+import { security } from "@gousset/db/schema/investments";
 import {
   account,
   merchant,
@@ -6,12 +10,16 @@ import {
   statementImport,
   statementLine,
 } from "@gousset/db/schema/ledger";
-import { sql } from "drizzle-orm";
+import { securityManualPrice, securityPrice, securitySymbol } from "@gousset/db/schema/prices";
+import { eq, sql } from "drizzle-orm";
+import { Effect, Layer } from "effect";
 
 import { expect, test } from "../src/test";
 import {
   ACCOUNTS,
+  APP_COLUMNS,
   JOBS_SCHEMA,
+  PRICE_TABLES,
   SHARED_TABLES,
   USER_TABLES,
   keyArray,
@@ -76,18 +84,163 @@ test("the app logs in as a role that row-level security binds", async () => {
 });
 
 test("every table the app reaches is a user's, kept apart, or shared on purpose", async () => {
-  // A user's transaction reaches the users' tables, each kept apart above, and nothing else.
+  // A user's transaction reaches the users' tables, each kept apart above, and the installation's
+  // prices, kept below to the ISINs they hold; nothing else.
   expect(await data.reachableTables("gousset_user")).toEqual(
-    USER_TABLES.map((table) => `public.${table.name}`).toSorted(),
+    [...USER_TABLES.map((table) => table.name), ...PRICE_TABLES]
+      .map((table) => `public.${table}`)
+      .toSorted(),
   );
 
-  // The app's own role reaches what is no user's data, and pg-boss's schema, which it owns (its
-  // tables, made as the app starts, are pg-boss's own).
+  // The app's own role reaches what is no user's data, pg-boss's schema, which it owns (its
+  // tables, made as the app starts, are pg-boss's own), and of the users' tables, one column.
   const reached = await data.reachableTables("gousset_app");
 
   expect(reached.filter((table) => !table.startsWith(`${JOBS_SCHEMA}.`))).toEqual(
-    SHARED_TABLES.map((table) => `public.${table}`).toSorted(),
+    [...SHARED_TABLES, "security"].map((table) => `public.${table}`).toSorted(),
   );
+
+  // That column is the ISINs of the securities, read only: no right on any user's table as a
+  // whole, and no other column.
+  expect(await data.columnPrivileges("gousset_app")).toEqual(APP_COLUMNS);
+
+  for (const table of USER_TABLES) {
+    expect(await data.privilegesOn("gousset_app", table.name), table.name).toEqual([]);
+  }
+});
+
+// Issue #251: the prices are the installation's, without an owner. Row-level security is on and
+// forced; a user only reads them (one policy, for select), and only the app's role writes them.
+// A price entered by hand is one user's own, as every user's table is (above).
+test("the installation's prices are read only by users, kept to what they hold", async () => {
+  for (const table of PRICE_TABLES) {
+    expect(await data.rowSecurityOf(table), table).toEqual(["on forced"]);
+    expect(await data.privilegesOn("gousset_user", table), table).toEqual(["SELECT"]);
+    expect(await data.privilegesOn("gousset_app", table), table).toEqual([
+      "INSERT",
+      "SELECT",
+      "UPDATE",
+    ]);
+    expect(await data.policiesOf(table), table).toEqual([
+      `${table}_held_isins_only SELECT gousset_user`,
+      `${table}_written_by_app ALL gousset_app`,
+    ]);
+  }
+
+  expect(await data.policiesOf("security_manual_price")).toEqual([
+    "security_manual_price_own_rows_only ALL public",
+  ]);
+
+  // The app's own read of the ISINs, beside the users' own policy.
+  expect(await data.policiesOf("security")).toEqual([
+    "security_isins_for_prices SELECT gousset_app",
+    "security_own_rows_only ALL public",
+  ]);
+
+  // A user writes no price of the installation's, even of an ISIN they hold.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(securityPrice).values({
+        isin: "XX0000000002",
+        day: "2026-10-30",
+        price: "1",
+        currency: "EUR",
+        source: "yahoo",
+      }),
+    ),
+  ).toBe("42501");
+});
+
+/** An ISIN of this run's own, invented (country code XX), its check digit valid. */
+function inventedIsin(): string {
+  const rest = `XX${String(randomInt(1_000_000_000)).padStart(9, "0")}`;
+
+  return `${rest}${isinCheckDigit(rest)}`;
+}
+
+/** The prices and mappings of `isin` that `owner`'s transaction sees, as `<table> <day or symbol>`. */
+const seenOf = (owner: string, isin: string) =>
+  data.asUser(owner, async (transaction) => {
+    const prices = await transaction
+      .select({ day: securityPrice.day })
+      .from(securityPrice)
+      .where(eq(securityPrice.isin, isin));
+
+    const symbols = await transaction
+      .select({ symbol: securitySymbol.symbol })
+      .from(securitySymbol)
+      .where(eq(securitySymbol.isin, isin));
+
+    return [
+      ...prices.map((row) => `security_price ${row.day}`),
+      ...symbols.map((row) => `security_symbol ${row.symbol ?? "none"}`),
+    ];
+  });
+
+/** A security of `owner`'s for `isin`, as the first operation naming it makes. */
+const hold = (owner: string, isin: string) =>
+  data.asUser(owner, (transaction) =>
+    transaction
+      .insert(security)
+      .values({ userId: owner, isin, name: "Invented Fund", currency: "EUR" }),
+  );
+
+/**
+ * The price job's fetch, as the app's role, on a fake source that knows `isin` alone and is down
+ * for every other ISIN of the worker's database, so that it keeps nothing of theirs.
+ */
+const runPriceJob = (isin: string) =>
+  Effect.runPromise(
+    fetchPrices.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          data.prices,
+          fakePriceSource({
+            symbols: new Map([[isin, `${isin}.XX`]]),
+            quotes: new Map([
+              [`${isin}.XX`, { day: "2026-10-30", price: "101.5", currency: "EUR" }],
+            ]),
+            others: "down",
+          }),
+        ),
+      ),
+    ),
+  );
+
+test("a user never learns from the prices that another user holds an ISIN", async () => {
+  const isin = inventedIsin();
+  const nobodys = inventedIsin();
+
+  // Alex holds it, and the job has run: Alex sees its price and its symbol.
+  await hold(alex, isin);
+  await runPriceJob(isin);
+
+  const priced = ["security_price 2026-10-30", `security_symbol ${isin}.XX`];
+
+  expect(await seenOf(alex, isin)).toEqual(priced);
+
+  // Sam enters an operation on it after the run, and reads before the next one: no price and no
+  // symbol, exactly as for an ISIN nobody holds.
+  await hold(sam, isin);
+  await hold(sam, nobodys);
+
+  expect(await seenOf(sam, isin)).toEqual([]);
+  expect(await seenOf(sam, nobodys)).toEqual([]);
+
+  // Once the job has run again, Sam sees them too.
+  await runPriceJob(isin);
+
+  expect(await seenOf(sam, isin)).toEqual(priced);
+});
+
+test("a user never reads the prices of an ISIN they do not hold", async () => {
+  const isin = inventedIsin();
+
+  await hold(alex, isin);
+  await runPriceJob(isin);
+
+  expect(await seenOf(alex, isin)).toHaveLength(2);
+  expect(await seenOf(sam, isin)).toEqual([]);
 });
 
 test("a query outside UserData fails closed", async () => {
@@ -274,6 +427,24 @@ test("a user never attaches a row to another user's row", async () => {
         userId: alex,
         merchantId: samsMerchant?.id ?? "",
         alias: "NOT THEIR SHOP",
+      }),
+    ),
+  ).toBe("23503");
+
+  // A price entered by hand for the other user's security (#251).
+  const [samsSecurity] = await data.asUser(sam, (transaction) =>
+    transaction.select({ id: security.id }).from(security).limit(1),
+  );
+
+  expect(samsSecurity).toBeDefined();
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(securityManualPrice).values({
+        userId: alex,
+        securityId: samsSecurity?.id ?? "",
+        day: "2026-10-30",
+        price: "1",
       }),
     ),
   ).toBe("23503");

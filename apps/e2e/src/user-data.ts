@@ -4,8 +4,10 @@ import { relations } from "@gousset/db/relations";
 import { randomUUID } from "node:crypto";
 
 import { authOauthClient, authOauthConsent, authUser } from "@gousset/db/schema/auth";
+import { security } from "@gousset/db/schema/investments";
 import { importProfile, importUpload, merchant, rule } from "@gousset/db/schema/ledger";
-import { recogniseMerchants } from "@gousset/core";
+import { securityManualPrice } from "@gousset/db/schema/prices";
+import { databasePriceStore, recogniseMerchants } from "@gousset/core";
 import { seedMadeUpData } from "@gousset/db/seed";
 import type { SeedSummary } from "@gousset/db/seed";
 import { UserData, userDataLayer } from "@gousset/db/user-data";
@@ -42,7 +44,22 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "rule", key: "id", rows: "rules" },
   { name: "security", key: "id", rows: "securities" },
   { name: "investment_operation", key: "id", rows: "investment operations" },
+  { name: "security_manual_price", key: "id", rows: "prices entered by hand" },
 ];
+
+/**
+ * The installation's prices (v0.6, #251): no user's, so without a `user_id`, yet granted to
+ * `gousset_user`, who reads them (select only) for the ISINs they hold, through a policy of their
+ * own; only the app's role writes them.
+ */
+export const PRICE_TABLES: ReadonlyArray<string> = ["security_price", "security_symbol"];
+
+/**
+ * The one column of a user's table the app's own role reaches, outside a user's transaction: the
+ * ISINs of every user's securities, which the price job prices (#251). Nothing else of a user's
+ * table, nor any other right on it.
+ */
+export const APP_COLUMNS: ReadonlyArray<string> = ["security.isin SELECT"];
 
 /**
  * The user tables an export leaves out, and why: a file upload is a file on its way in, deleted
@@ -74,6 +91,7 @@ export const SHARED_TABLES: ReadonlyArray<string> = [
   "auth_user",
   "auth_verification",
   "installation_settings",
+  ...PRICE_TABLES,
 ];
 
 /** The schema pg-boss keeps its tables in (apps/web/src/jobs/queue.server.ts). */
@@ -191,6 +209,10 @@ export function openUserData(database: string) {
 
   const layer = userDataLayer(db);
 
+  /** The rows of `query` (one `key` each), read as the harness's own role. */
+  const keysFromCatalog = async (query: ReturnType<typeof sql>) =>
+    decodeKeys(await catalog.execute(query)).rows.map((row) => row.key);
+
   const transaction = <A>(owner: string, work: (transaction: UserTransaction) => Promise<A>) =>
     Effect.gen(function* () {
       const userData = yield* UserData;
@@ -201,6 +223,9 @@ export function openUserData(database: string) {
   return {
     /** `UserData` on this database, for the packages' own logic (`@gousset/core`) to run on. */
     layer,
+
+    /** `PriceStore` on the app's own handle, as the price job reaches the prices (#251). */
+    prices: databasePriceStore(db),
 
     /** Runs `work` in a transaction of `owner`'s, as every server function does. */
     asUser: <A>(owner: string, work: (transaction: UserTransaction) => Promise<A>): Promise<A> =>
@@ -305,6 +330,20 @@ export function openUserData(database: string) {
                   setMerchantId: shop?.id ?? null,
                   createdFrom: "user",
                 });
+              });
+
+              // A price entered by hand for one of their securities (#251).
+              yield* userData.transaction(owner, async (each) => {
+                const [held] = await each.select({ id: security.id }).from(security).limit(1);
+
+                if (held !== undefined) {
+                  await each.insert(securityManualPrice).values({
+                    userId: owner,
+                    securityId: held.id,
+                    day: "2026-10-30",
+                    price: "101.25",
+                  });
+                }
               });
             }),
           ),
@@ -474,6 +513,44 @@ export function openUserData(database: string) {
     async deleteUser(id: string): Promise<void> {
       await catalog.delete(authUser).where(eq(authUser.id, id));
     },
+
+    /** The rights `role` holds on a table of the public schema, of its own and not a column's. */
+    privilegesOn: (role: typeof APP_ROLE | typeof USER_ROLE, table: string) =>
+      keysFromCatalog(sql`
+        select p as key
+        from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
+        where has_table_privilege(${role}, format('public.%I', ${table})::regclass, p)
+        order by 1`),
+
+    /**
+     * The rights `role` holds on single columns of the public schema's tables, as
+     * `<table>.<column> <right>`, where it holds no right on the whole table.
+     */
+    columnPrivileges: (role: typeof APP_ROLE | typeof USER_ROLE) =>
+      keysFromCatalog(sql`
+        select format('%s.%s %s', c.relname, a.attname, p) as key
+        from pg_class c
+        join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) p
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+          and has_column_privilege(${role}, c.oid, a.attnum, p)
+          and not has_table_privilege(${role}, c.oid, p)
+        order by 1`),
+
+    /** A table's policies, as `<name> <command> <roles>`. */
+    policiesOf: (table: string) =>
+      keysFromCatalog(sql`
+        select format('%s %s %s', policyname, cmd, array_to_string(roles, ',')) as key
+        from pg_policies where schemaname = 'public' and tablename = ${table}
+        order by 1`),
+
+    /** Whether a table has row-level security on and forced, as `on forced`, `on`, or `off`. */
+    rowSecurityOf: (table: string) =>
+      keysFromCatalog(sql`
+        select case when c.relrowsecurity and c.relforcerowsecurity then 'on forced'
+          when c.relrowsecurity then 'on' else 'off' end as key
+        from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relname = ${table}`),
 
     /** What `gousset_user` may do beyond its grants: nothing, or row-level security means nothing. */
     async userRole() {
