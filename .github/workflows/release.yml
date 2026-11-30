@@ -113,11 +113,13 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       # main's ruleset asks for no check: they are enforced here. The beta needs only verify; a
-      # release needs the whole ci run of the commit's push to dev (upgrade included), and the
-      # release pull request's own runs of ci, with every browser and width (ci.yml runs them on a
-      # pull request into main), and pull-request (react-doctor, privacy, the commit messages). Each
-      # workflow's last run counts, at its last attempt.
-      - name: The checks of the commit passed, on dev and on the pull request
+      # release needs the whole ci run of the commit's push to dev (upgrade included), the release
+      # pull request's own runs of ci, with every browser and width (ci.yml runs them on a pull
+      # request into main, or reuses a push, a nightly run or a run by hand that passed them on the
+      # same tree, and then the release reads that run's: docs/ci-strategy.md, "One full run per
+      # tree"), and pull-request (privacy, the commit messages). Each workflow's last run counts, at
+      # its last attempt.
+      - name: The checks of the commit passed, on dev, on its tree and on the pull request
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -163,7 +165,7 @@ jobs:
             echo "::notice::The $1 job of $2 passed."
           }
           # The run checked every browser and width: its shards are named `ui full i/n` and
-          # `e2e full i/n` (ci.yml), and each passed.
+          # `e2e full i/n` (ci.yml), and each passed. A run that reused another has none.
           full_matrix() { # <what>
             local list check
             list=$(jobs)
@@ -181,14 +183,40 @@ jobs:
           # Every commit is tested as an update of the last release (ci.yml, `upgrade`): a release
           # never reaches an installation it was not tested to update.
           job upgrade "the push of $SHA to dev"
+          # Every browser and width on the commit's tree, from a run that recorded it
+          # (`tested-<tree>-full`): tools/tested-run.sh counts only a push, the nightly run or a run by
+          # hand of this repository, on a commit of that tree, a success at its last attempt, and
+          # full_matrix reads its shards again.
+          tree_full() {
+            local tree status=0 tested url
+            tree=$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)
+            tested=$(tools/tested-run.sh "$tree" full) || status=$?
+            if [ "$status" -eq 1 ]; then
+              echo "::error::No run of ci that counts passed with every browser and width on the tree of $SHA ($tree): nothing was released."
+              return 1
+            elif [ "$status" -ne 0 ]; then
+              echo "::error::The runs of ci that tested the tree of $SHA ($tree) could not be read: nothing was released."
+              return 1
+            fi
+            read -r run_id url <<< "$tested"
+            echo "::notice::The tree of $SHA passed with every browser and width in $url."
+            full_matrix "$url, on the tree of $SHA"
+          }
           if [ -n "$PULL_REQUEST" ]; then
             passed ci.yml pull_request "#$PULL_REQUEST at $SHA"
-            full_matrix "#$PULL_REQUEST at $SHA"
+            # The release pull request's own run asks for every browser and width (ci.yml, on a
+            # pull request into main, checked above to be dev's in this repository): it ran their
+            # shards itself, or reused a run that recorded the tree with them.
+            if jobs | awk -F '\t' '$1 ~ /^(ui|e2e) full [0-9]+\/[0-9]+$/ { found = 1 } END { exit !found }'; then
+              full_matrix "#$PULL_REQUEST at $SHA"
+            else
+              tree_full
+            fi
             passed pull-request.yml pull_request "#$PULL_REQUEST at $SHA"
           else
-            # The first release, with no pull request: its push (run_id still) asked for every
-            # browser and width (`E2E-Matrix: full`).
-            full_matrix "the push of $SHA to dev"
+            # The first release, with no pull request: its push asked for every browser and width
+            # (`E2E-Matrix: full`), or a run by hand on dev did.
+            tree_full
           fi
 
       # Computed now, from the releases the commit holds: the version its beta had without the

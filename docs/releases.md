@@ -335,7 +335,11 @@ the token that writes images, checks nothing out and runs no code of the branch:
 image and pushes it. A version already published is reused only when it is that commit's image
 (`sha-<commit>`, same digest); another commit's under that name fails the job. `beta` moves only
 while the commit is still `dev`'s head: a push made since publishes its own. Each push's run has a
-concurrency group of its own, so that none waiting is cancelled: every push gets its beta.
+concurrency group of its own, so that none waiting is cancelled: every push gets its beta. When
+a push, a nightly run or a run by hand passed the pushed tree already (the squash of a pull request
+of `next/x.y` into `dev`, whose tree that branch's push passed), `verify`, `ui` and `e2e` reuse that run
+(`docs/ci-strategy.md`, "One full run per tree"); `image`, `upgrade` and `beta` run on every push
+all the same.
 
 ## Releasing
 
@@ -368,13 +372,17 @@ and a squash add a commit `dev` does not have; GitHub's rebase always writes new
   committed since the last release. **Its checks passed**: the whole `ci` run of the commit's push
   to `dev` (every job, where the beta needs only `verify`), with **its `upgrade` job**
   ([Every release is an upgrade](#every-release-is-an-upgrade)); the pull request's own `ci` run
-  on that commit, which **runs `ui` and `e2e` with every browser and width** (`ci.yml` does on a
-  pull request into `main`; the release finds their shards, `ui full i/n` and `e2e full i/n`, each
-  passed); and its `pull-request` run (`react-doctor`, `privacy`, the commit messages). Each
-  workflow's last run counts, at its last attempt, and one not finished is refused like one that
-  failed. The first release, with no pull request, needs its push's run to be a full one
-  (`E2E-Matrix: full`). The `quarantine` workflow of that push (`quarantine.yml`, the tests in
-  quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a release.
+  on that commit, which **passes `ui` and `e2e` with every browser and width** (`ci.yml` asks for
+  them on a pull request into `main`): the release finds their shards, `ui full i/n` and
+  `e2e full i/n`, each passed, in that run, or, when it reused a run that passed them on the same
+  tree (one full run per tree, `docs/ci-strategy.md`), in that run, which `tools/tested-run.sh`
+  counts only when it is a push, a nightly run or a run by hand of this repository, on a commit of
+  that tree, a success at its last attempt; and its `pull-request` run (`privacy`, the commit
+  messages). Each workflow's last run counts, at its last attempt, and one not finished is refused
+  like one that failed. The first release, with no pull request, needs a full run of its tree that
+  counts: its push's, with `E2E-Matrix: full`, or one by hand. The `quarantine` workflow of that push (`quarantine.yml`,
+  the tests in quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a
+  release.
   Then, before writing anything,
   that **the beta of that commit was published** (`sha-<commit>`): a release is never built again.
   Any of these refused, nothing moves and the run fails, saying why.
