@@ -11,6 +11,7 @@ import {
   openBlock,
   seedReviewMonths,
   seedTwoStoppedPlans,
+  seedYearlyTax,
 } from "../src/review";
 import {
   addUser,
@@ -435,6 +436,38 @@ test("two stopped plans of one merchant are two flags", async ({ page, app, user
   await expect(again).toHaveCount(2);
   await expect(again.filter({ hasText: "last paid €9.99" })).toHaveCount(1);
   await expect(again.filter({ hasText: "last paid €4.99" })).toHaveCount(1);
+  await closeBlock(page);
+  await animationsDone(page);
+});
+
+// Issue #266, "How to verify": a tax paid once a year, three weeks early this time, is the payment
+// expected, the plan's last; no stop is flagged.
+test("a yearly payment made some weeks early is no stopped plan", async ({ page, app, user }) => {
+  const person = await addUser(app.baseURL, user, personOfItsOwn("mathis"));
+
+  await seedYearlyTax(data, await data.ownerOf(person.email));
+  await page.context().addCookies([...person.cookies]);
+  await fixDay(page, "2026-11-20");
+  await visit(page, OCTOBER);
+
+  // October's payment is the yearly plan's: paid, on the calendar; no payment missed.
+  const calendar = await openBlock(page, "Recurring payments");
+
+  const paid = calendar
+    .locator('[data-slot="recurring-agenda"] [data-slot="recurring-item"][data-kind="paid"]')
+    .filter({ hasText: "City tax office" });
+
+  await expect(paid).toHaveCount(1);
+  await expect(calendar.locator('[data-kind="stopped"]')).toHaveCount(0);
+  await closeBlock(page);
+
+  // November, today's month, flags no stop.
+  await visit(page, "/?month=2026-11");
+  await expect(monthSwitcher(page)).toContainText("November 2026");
+
+  const flagged = await openBlock(page, "Flagged");
+
+  await expect(flagged).not.toContainText("City tax office");
   await closeBlock(page);
   await animationsDone(page);
 });
