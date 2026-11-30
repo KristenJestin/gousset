@@ -172,8 +172,7 @@ export function databasePriceStore(db: Database): Layer.Layer<PriceStore> {
       query(async () => {
         const at = sql`now()`;
 
-        const change =
-          outcome === "succeeded" ? { pricesSucceededAt: at } : { pricesFailedAt: at };
+        const change = outcome === "succeeded" ? { pricesSucceededAt: at } : { pricesFailedAt: at };
 
         await db
           .insert(installationSettings)

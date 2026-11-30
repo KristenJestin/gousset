@@ -110,7 +110,9 @@ function fetchOne(
         Effect.gen(function* () {
           yield* store.keepSymbol(source.id, isin, Option.getOrNull(found));
 
-          const result = Option.isSome(found) ? yield* priceOf(isin, found.value) : "noSymbol";
+          const result = Option.isSome(found)
+            ? yield* priceOf(isin, found.value)
+            : ("noSymbol" as const);
 
           return { lookedUp: true, result };
         }),

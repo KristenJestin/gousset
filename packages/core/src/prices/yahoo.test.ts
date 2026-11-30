@@ -148,15 +148,13 @@ describe("the Yahoo source", () => {
 
   test("an answer other than 200, or one it cannot read, is the source down", async () => {
     const reasonOf = (response: PriceResponse) =>
-      withSource(
-        recording(() => response).layer,
-        (source) =>
-          source.latestPrice("XWLD.PA").pipe(
-            Effect.map(() => "answered"),
-            Effect.catchTag("PriceSourceDown", (down: PriceSourceDown) =>
-              Effect.succeed(down.reason),
-            ),
+      withSource(recording(() => response).layer, (source) =>
+        source.latestPrice("XWLD.PA").pipe(
+          Effect.map(() => "answered"),
+          Effect.catchTag("PriceSourceDown", (down: PriceSourceDown) =>
+            Effect.succeed(down.reason),
           ),
+        ),
       );
 
     expect(await reasonOf({ status: 429, body: "Too Many Requests" })).toBe("status");
@@ -182,7 +180,7 @@ describe("the Yahoo source", () => {
       expect(headers).toEqual(YAHOO_HEADERS);
 
       // The only value that is not Yahoo's own: the ISIN, in a search, or the symbol, in the path.
-      const variable = query.filter(([key]) => key === "q").map(([, value]) => value);
+      const variable = query.flatMap(([key, value]) => (key === "q" ? [value] : []));
 
       expect(variable.every((value) => value === WORLD || value === EMERGING)).toBe(true);
       expect(query.map(([key]) => key).toSorted()).toEqual(
