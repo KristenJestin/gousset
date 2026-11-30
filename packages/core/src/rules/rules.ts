@@ -231,20 +231,30 @@ async function subjectsOf(transaction: UserTransaction): Promise<ReadonlyArray<R
   }));
 }
 
-/** The merchants of the user's among `ids`, by name. */
+/**
+ * The merchants of the user's among `ids`, by name. `share` holds them until the transaction ends
+ * (`for share`), for a rule about to name them: a merchant's deletion locks its row first and
+ * refuses while a rule names it (#333), so the two wait for each other and no rule names a
+ * merchant gone.
+ */
 async function merchantsAmong(
   transaction: UserTransaction,
   ids: ReadonlyArray<string>,
+  share = false,
 ): Promise<ReadonlyArray<RuleMerchant & { readonly intermediary: boolean }>> {
   const valid = [...new Set(ids)].filter((id) => isId(id));
 
-  return valid.length === 0
-    ? []
-    : transaction
-        .select({ id: merchant.id, name: merchant.name, intermediary: merchant.isIntermediary })
-        .from(merchant)
-        .where(inArray(merchant.id, valid))
-        .orderBy(asc(merchant.name), asc(merchant.id));
+  if (valid.length === 0) {
+    return [];
+  }
+
+  const query = transaction
+    .select({ id: merchant.id, name: merchant.name, intermediary: merchant.isIntermediary })
+    .from(merchant)
+    .where(inArray(merchant.id, valid))
+    .orderBy(asc(merchant.name), asc(merchant.id));
+
+  return share ? query.for("share") : query;
 }
 
 /** The user's rules in the order they are tried, with their merchant, category and subject. */
@@ -1106,7 +1116,7 @@ async function problemOf(
   kept: Kept = KEEPS_NOTHING,
 ): Promise<RuleConditionsRefused | EffectProblem | null> {
   const accounts = await accountsOf(transaction);
-  const merchants = await merchantsAmong(transaction, merchantsNamed(conditions));
+  const merchants = await merchantsAmong(transaction, merchantsNamed(conditions), true);
 
   const wrong = conditionsProblem(
     conditions,
@@ -1128,7 +1138,7 @@ async function problemOf(
   }
 
   if (effect.merchantId !== null) {
-    const [found] = await merchantsAmong(transaction, [effect.merchantId]);
+    const [found] = await merchantsAmong(transaction, [effect.merchantId], true);
 
     if (found === undefined) {
       return new MerchantNotFound({ merchantId: effect.merchantId });
@@ -1641,7 +1651,8 @@ export async function unknownMerchantIn(
   transaction: UserTransaction,
   merchantIds: ReadonlyArray<string>,
 ): Promise<MerchantNotFound | null> {
-  const known = new Set((await merchantsAmong(transaction, merchantIds)).map((each) => each.id));
+  const held = await merchantsAmong(transaction, merchantIds, true);
+  const known = new Set(held.map((each) => each.id));
   const missing = merchantIds.find((each) => !known.has(each));
 
   return missing === undefined ? null : new MerchantNotFound({ merchantId: missing });

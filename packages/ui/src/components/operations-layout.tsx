@@ -82,8 +82,13 @@ function DetailSheet({
  * every screen (#182): from the right edge from Tailwind's `md` on, from the bottom on a phone. The
  * list keeps its width, place and scroll under it. One sheet holds the lines opened one after the
  * other (the review's next line): it stays open while the next line's content takes the last one's
- * place, so that it never comes up again over a dialog opened since (#164). The whole takes the
- * screen's height (at least 480 px), so that the list scrolls in itself.
+ * place, so that it never comes up again over a dialog opened since (#164).
+ *
+ * It sits in a `Page` with `fill` (#289): the whole takes the height left under the page's title,
+ * down to the window's bottom (above the tab bar on a phone), and the list what is left under the
+ * filters and the count, so that it alone scrolls, its column titles staying in sight. The list
+ * keeps at least 192 px (its titles and three rows): a window too short for that scrolls the screen
+ * (`Page`'s `fill`), its end above a phone's tab bar.
  *
  * Motion (#182): the sheet slides in from its edge in 300 ms (ease-out) and back out in 200 ms
  * (ease-in), its backdrop fading in and out in 200 ms; the closed detail stays drawn meanwhile, and
@@ -137,7 +142,7 @@ export function OperationsLayout({
   }, [closing]);
 
   return (
-    <div data-slot="operations-layout" className="flex h-svh min-h-120 flex-col gap-3">
+    <div data-slot="operations-layout" className="flex min-h-0 flex-1 flex-col gap-3">
       {filters}
       <div className="flex h-5 items-center justify-between gap-3">
         <p
@@ -155,7 +160,7 @@ export function OperationsLayout({
         {/* A small button on a 20 px line: it overflows the line rather than push the list down. */}
         <div className="-my-1.5 flex shrink-0">{countAction}</div>
       </div>
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-48 flex-1">
         <div className="min-w-0 flex-1 overflow-hidden rounded-lg border bg-card">{list}</div>
       </div>
       {shows(kept) ? (

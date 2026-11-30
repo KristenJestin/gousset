@@ -585,14 +585,19 @@ export function accountToWrite(
 const DAY_LINES = 100;
 
 /**
- * An investment account's movement (#270): a change in value of `account`, counted from `since`,
- * the balance noted before or the account's opening day (null when it has none).
+ * An investment account's movement (#270), a change in value of `account`, or a loan's (#285), its
+ * debt changing: counted from `since`, the balance noted before or the account's opening day (null
+ * when it has none).
  */
-type ValueMovement = { readonly account: string; readonly since: string | null };
+type ValueMovement = {
+  readonly kind: "investment" | "loan";
+  readonly account: string;
+  readonly since: string | null;
+};
 
 /**
  * The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. On an
- * investment account (`value`), it is a change in value, not income.
+ * investment account (`value`), it is a change in value, on a loan the debt changing, not income.
  */
 function movementText(
   movement: LineRow | undefined,
@@ -610,8 +615,15 @@ function movementText(
   if (value !== null) {
     const sign = movement.amount.minor > 0 ? "+" : "";
     const since = value.since === null ? "since it was opened" : `since ${value.since}`;
+    const moved = { ...movement.amount, minor: Math.abs(movement.amount.minor) };
+    const direction = movement.amount.minor > 0 ? "down" : "up";
 
-    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, a change in value of ${value.account} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
+    const change =
+      value.kind === "loan"
+        ? `the debt of ${value.account} ${direction} ${amount(moved)}`
+        : `a change in value of ${value.account}`;
+
+    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, ${change} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
   }
 
   const category =
@@ -1244,8 +1256,8 @@ const note = (owner: string, input: AccountsInput) =>
     );
 
     const value =
-      found.kind === "investment"
-        ? { account: named(found), since: before ?? found.openedOn }
+      found.kind === "investment" || found.kind === "loan"
+        ? { kind: found.kind, account: named(found), since: before ?? found.openedOn }
         : null;
 
     return yield* writtenText(

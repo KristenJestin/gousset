@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #25's screens: Settings › Rules and the rule a correction proposes on the operations page,
@@ -416,6 +416,7 @@ test("the rules move in 200 ms, and not under reduced motion", async ({ page, ap
 
   await labelRule(owner, "E2E MOVING", "Groceries");
   await labelRule(owner, "E2E STILL", "Leisure");
+  await fullMotion(page);
   await as(page, person, "/settings/rules");
 
   // A row fades in on first paint, a rule moved slides in from where it was: 200 ms each.

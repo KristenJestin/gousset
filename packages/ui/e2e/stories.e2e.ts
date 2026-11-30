@@ -143,6 +143,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "brand-brand--with-wordmark" },
   { id: "layout-app-shell--desktop" },
   { id: "layout-app-shell--block-with-avatar" },
+  // A page with `fill` on a phone: its list ends above the tab bar and scrolls in itself (#289).
+  { id: "layout-app-shell--filled-page-on-phone", width: 390 },
   // The user's menu opened over the sidebar: a floating surface stands out from it (#104).
   {
     id: "layout-app-shell--desktop",

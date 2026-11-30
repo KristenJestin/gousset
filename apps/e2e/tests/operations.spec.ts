@@ -11,6 +11,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -660,8 +661,9 @@ async function sheetLeaving(page: Page) {
 }
 
 // Issue #259: while a sheet slides out, a press where its backdrop was reaches the page, as soon as
-// Escape closed it; no wait for it to be gone.
+// Escape closed it; no wait for it to be gone. In full motion, so that it slides out.
 test("a row clicked at once after Escape closed a line's detail opens", async ({ page }) => {
+  await fullMotion(page);
   await signedInAs(page, oriane);
   await visit(page, "/operations");
   await hydrated(page);
@@ -685,10 +687,11 @@ test("a row clicked at once after Escape closed a line's detail opens", async ({
 });
 
 // Issue #259: the double click's second press, which comes while the sheet its first press closed
-// slides out, still reaches nothing under the backdrop.
+// slides out, still reaches nothing under the backdrop. In full motion, so that it slides out.
 test("a double click on a line's detail's backdrop closes it and opens nothing under it", async ({
   page,
 }) => {
+  await fullMotion(page);
   await signedInAs(page, oriane);
   await visit(page, "/operations");
   await hydrated(page);
@@ -722,9 +725,7 @@ for (const reduced of [false, true]) {
   test(`a double click on a line's detail's backdrop opens nothing under it, ${how}`, async ({
     page,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     await signedInAs(page, oriane);
     await visit(page, "/operations");
@@ -787,7 +788,9 @@ test("a line opened from its address leaves the list whole under its sheet, whic
   await expect(first.locator('[data-slot="operations-detail"]')).toHaveCount(0);
   await still.close();
 
-  // Once the page runs, the detail is the same sheet, in its place from its first frame.
+  // Once the page runs, the detail is the same sheet, in its place from its first frame, though
+  // motion is on.
+  await fullMotion(page);
   await signedInAs(page, oriane);
   await page.goto(address);
 
@@ -876,10 +879,7 @@ for (const reduced of [false, true]) {
   test(`motion: the detail is a sheet over the list, from the right edge or the bottom on a phone, the list left whole; ${how}`, async ({
     page,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
-
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     await signedInAs(page, oriane);
     await visit(page, "/operations");
     await hydrated(page);
@@ -930,10 +930,7 @@ for (const reduced of [false, true]) {
   });
 
   test(`motion: the rows slide to their new places on a new search; ${how}`, async ({ page }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
-
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     await signedInAs(page, oriane);
     await visit(page, "/operations");
     await hydrated(page);

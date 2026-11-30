@@ -219,6 +219,22 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   (parsers, money).
 - **No module mocking**, no test that only checks a mock was called.
 - **A test that passes only on retry is a bug.** No automatic retries.
+- **Functional tests run under reduced motion** (`reducedMotion: "reduce"` in their Playwright
+  projects), which the app honours everywhere: nothing moves under a click or an assertion.
+  Motion is asserted only in a test made for it (a duration, the frames of a move, or what stays
+  still or what a press does while motion is on), which asks for full motion first
+  (`fullMotion`, `apps/e2e/src/moving.ts`), and filmed in the `motion-*` projects.
+- **Quarantine**: a test that fails in a pull request whose change cannot reach it (it fails on
+  `dev` too, or the change does not touch what it covers) is quarantined in that pull request, by
+  a commit of its own, `test(e2e): quarantine <test> (#n)`, #n being the issue opened for it in
+  the Feedback milestone; the pull request then merges. A quarantined test carries the tag
+  `@quarantine` and its issue as an annotation (`{ tag: "@quarantine", annotation: { type:
+  "issue", description: "#n" } }`). Every run of `ci` leaves it out, the required `e2e` among
+  them; the `quarantine` workflow (`quarantine.yml`), apart from `ci` so that it neither blocks
+  nor delays a release, and no required check, runs it repeated on each push to `dev` and says in
+  its summary whether it passes again. It leaves quarantine with its fix; one still quarantined
+  when the next release is prepared is fixed or removed before it. Quarantine is no retry: a test
+  that passes only sometimes is still a bug, with its issue.
 - Examples and fixtures are made up (`packages/fixture`), never real data.
 - **`packages/ui`'s browser checks** run on Storybook with `pnpm test:ui` (Chromium, Firefox, a
   phone; screenshots compared). CI runs them in the official Playwright image; refresh the

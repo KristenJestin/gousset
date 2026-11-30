@@ -4,7 +4,7 @@ import { AccountLines } from "@gousset/ui/components/account-lines";
 import type { AccountLineRow } from "@gousset/ui/components/account-lines";
 import { Block, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
-import { Dialog } from "@gousset/ui/components/dialog";
+import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { List, ListItem } from "@gousset/ui/components/list";
@@ -19,13 +19,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { MerchantForm } from "@/components/merchant-form";
-import { mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
+import { deleteMerchant, mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
 import type { MerchantRefusalCode } from "@/functions/merchants";
 import { merchantRefusalMessage } from "@/i18n/messages";
 import { otherYear, shortDays } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { merchantAvatar } from "@/lib/merchant-logo";
-import { labelsCount } from "@/lib/merchant-words";
+import { deletionLines, labelsCount, rulesRefusal } from "@/lib/merchant-words";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateMerchantEntries } from "@/queries/invalidate";
 import { merchantQueries } from "@/queries/merchants";
@@ -39,13 +39,15 @@ const TYPING_WAIT_MS = 200;
  * lines, with what the user does to it: edit it (its name, default category, mark, labels added,
  * logo and colour) in the merchant's form, a side sheet (#204); merge it into another merchant, or
  * move one of its labels to another merchant (a new one when the name is new), which splits it,
- * each in a dialog. No way back of its own: the settings' Merchants section, marked current here,
- * leads back to the list (docs/design.md, "A detail's way back").
+ * each in a dialog; or delete it, asked first in a dialog that says how many lines it holds (#333).
+ * No way back of its own: the settings' Merchants section, marked current here, leads back to the
+ * list (docs/design.md, "A detail's way back").
  *
  * Motion: the form's sheet slides in from its edge in 300 ms and out in 200 ms (`Sheet`); each
- * dialog fades and grows in over 200 ms, ease-out, and leaves the same way (`Dialog`); the toast
- * that says what was done slides in (`Toaster`); the page then shows the merchant as it is now,
- * without animating the change. Cut under reduced motion.
+ * dialog fades and grows in over 200 ms, ease-out, and leaves the same way (`Dialog`, and
+ * `AlertDialog` for the deletion's question); the toast that says what was done slides in
+ * (`Toaster`); the page then shows the merchant as it is now, without animating the change. Cut
+ * under reduced motion.
  */
 export const Route = createFileRoute("/_authed/settings/merchants/$merchantId")({
   loader: async ({ context: { queryClient }, params }) => {
@@ -129,6 +131,7 @@ function MerchantPage() {
           <Button variant="secondary" onClick={() => show({ kind: "merge", opened })}>
             {m.merchantMerge()}
           </Button>
+          <DeleteMerchant merchant={merchant} locale={locale} />
         </Actions>
       </Block>
       <Block title={m.merchantDefaultTitle()} description={m.merchantDefaultDescription()}>
@@ -181,6 +184,46 @@ function MerchantPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * The merchant's deletion (#333), asked first: how many lines it holds, which will have no merchant
+ * and keep their category. Refused while a rule names it: the toast says which rules. Done, the
+ * merchants' list takes the page's place.
+ */
+function DeleteMerchant({ merchant, locale }: { merchant: MerchantDetail; locale: string }) {
+  const queryClient = useQueryClient();
+  const navigate = Route.useNavigate();
+
+  async function remove() {
+    const answer = await answerOf(deleteMerchant({ data: { merchantId: merchant.id } }));
+
+    if (!answer.ok) {
+      notify.failed({
+        description:
+          answer.code === "IN_RULES"
+            ? rulesRefusal(answer.places, locale)
+            : merchantRefusalMessage(answer.code, answer.name),
+      });
+
+      return;
+    }
+
+    await navigate({ to: "/settings/merchants" });
+    await invalidateMerchantEntries(queryClient);
+    notify.saved({ description: m.merchantDeleted({ name: answer.deleted.name }) });
+  }
+
+  return (
+    <AlertDialog
+      trigger={<Button variant="secondary">{m.merchantDelete()}</Button>}
+      title={m.merchantDeleteTitle({ name: merchant.name })}
+      description={deletionLines(merchant.lineCount, locale)}
+      confirmLabel={m.merchantDelete()}
+      destructive
+      onConfirm={remove}
+    />
   );
 }
 

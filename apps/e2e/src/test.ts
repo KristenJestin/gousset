@@ -126,7 +126,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   secondUserPage: async (
-    { browser, secondUser, app, baseURL, viewport, colorScheme, locale, timezoneId },
+    { browser, secondUser, app, baseURL, viewport, colorScheme, reducedMotion, locale, timezoneId },
     provide,
     testInfo,
   ) => {
@@ -136,6 +136,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       baseURL,
       viewport,
       colorScheme,
+      reducedMotion,
       locale,
       timezoneId,
     });
@@ -224,5 +225,7 @@ export { slowServerFunctions, slowServerWrites } from "./latency";
 export { SKELETON, animationsDone, watchLoading } from "./loading";
 
 export { connectMcp } from "./mcp";
+
+export { fullMotion } from "./moving";
 
 export type { McpSession, Revision } from "./mcp";

@@ -200,6 +200,13 @@ jobs:
       # The suite runs the built app.
       - name: Build
         run: pnpm run build
+      # What this run leaves out: the tests in quarantine (`@quarantine`, AGENTS.md, "Testing"),
+      # named once, in the first shard. quarantine.yml runs them.
+      - name: The tests in quarantine, left out of this run
+        if: matrix.shard == 1
+        env:
+          E2E_QUARANTINE: only
+        run: pnpm e2e --list --pass-with-no-tests $E2E_PROJECTS
       - name: End-to-end tests, shard ${{ matrix.shard }}
         # The configuration's two workers: four on a runner's four cores made no shard faster, and
         # broke the tests that time a motion or a scroll in Firefox and at a phone's width.
