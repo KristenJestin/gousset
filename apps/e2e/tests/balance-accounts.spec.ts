@@ -114,8 +114,8 @@ async function chooseCategory(page: Page, dialog: Locator, words: string) {
   await page.getByRole("option", { name: `${words} (expense)`, exact: true }).click();
 }
 
-/** Notes a balance from the account page, its day chosen in the calendar, which opens on today. */
-async function noteBalance(page: Page, monthsBack: number, day: RegExp, amount: string) {
+/** Opens "Note a balance" on the account page, on a day chosen in the calendar from today. */
+async function noteDialogOn(page: Page, monthsBack: number, day: RegExp): Promise<Locator> {
   await page.getByRole("button", { name: "Note a balance", exact: true }).click();
 
   const dialog = page.getByRole("dialog", { name: "Note a balance" });
@@ -128,6 +128,14 @@ async function noteBalance(page: Page, monthsBack: number, day: RegExp, amount: 
   }
 
   await calendar.getByRole("gridcell", { name: day }).click();
+
+  return dialog;
+}
+
+/** Notes a balance from the account page, its day chosen in the calendar, which opens on today. */
+async function noteBalance(page: Page, monthsBack: number, day: RegExp, amount: string) {
+  const dialog = await noteDialogOn(page, monthsBack, day);
+
   await dialog.getByRole("textbox", { name: "Amount" }).fill(amount);
   await dialog.getByRole("button", { name: "Note the balance" }).click();
   await expect(dialog).toBeHidden();
@@ -225,6 +233,90 @@ test("a balance going from 120 to 80 with a transfer of 50 in gives an expense o
   // fade can run on past it, a known bug of the detail's motion (#128). The page was checked for
   // accessibility when it loaded, and an open detail is by operations.spec.
   await expect(movement).not.toContainText("Pair with an account");
+});
+
+test("correct a note from the account's page and see the line's amount change", async ({
+  page,
+  app,
+  user,
+}, testInfo) => {
+  test.setTimeout(60_000);
+
+  const owner = await signedInAsOwnUser({ page, app, user }, "kai.balance-correct", testInfo);
+
+  const [book] = await data.asUser(owner, (each) =>
+    each
+      .insert(account)
+      .values({
+        userId: owner,
+        name: "E2E Savings Book",
+        kind: "savings",
+        institution: "Riverside Bank",
+        currency: "EUR",
+        mode: "balance",
+      })
+      .returning({ id: account.id }),
+  );
+
+  if (book === undefined) {
+    throw new Error("The insert returned no row.");
+  }
+
+  await visit(page, `/accounts/${book.id}`);
+  await noteBalance(page, 2, /September 30, 2026/, "120.00");
+  await noteBalance(page, 1, /October 31, 2026/, "80.00");
+
+  const movements = page
+    .locator('[data-slot="account-lines"] li')
+    .filter({ hasText: "Balance movement" });
+
+  await expect(movements.filter({ hasText: "−€40.00" })).toHaveCount(1);
+
+  // October's 80.00 was wrong: choosing its day again shows it, and saving corrects it.
+  const correcting = await noteDialogOn(page, 1, /October 31, 2026/);
+  const amount = correcting.getByRole("textbox", { name: "Amount" });
+
+  await expect(amount).toHaveValue("80.00");
+  await expect(correcting).toContainText("€80.00 is noted for this day: saving corrects it.");
+
+  // Another day of that month, noted on no day, empties the field; October 31st fills it again. The
+  // calendar opens on the month of the day chosen.
+  const calendar = page.locator('[data-slot="date-picker-content"]');
+
+  await correcting.getByRole("button", { name: "Choose a date" }).click();
+  await calendar.getByRole("gridcell", { name: /October 30, 2026/ }).click();
+  await expect(amount).toHaveValue("");
+  await expect(correcting).not.toContainText("is noted for this day");
+  await expect(correcting.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+  await expect(correcting.getByRole("button", { name: "Note the balance" })).toBeVisible();
+  await correcting.getByRole("button", { name: "Choose a date" }).click();
+  await calendar.getByRole("gridcell", { name: /October 31, 2026/ }).click();
+  await expect(amount).toHaveValue("80.00");
+  await amount.fill("95.00");
+  await correcting.getByRole("button", { name: "Correct the balance" }).click();
+  await expect(correcting).toBeHidden();
+  await expect(page.getByText("Balance corrected for")).toBeVisible();
+
+  // 120 → 95: the line now says 25.00 spent.
+  await expect(movements).toHaveCount(2);
+  await expect(movements.filter({ hasText: "−€25.00" })).toHaveCount(1);
+  await expect(movements.filter({ hasText: "−€40.00" })).toHaveCount(0);
+
+  // September's balance is removed, after a question: October's movement counts from nothing.
+  const removing = await noteDialogOn(page, 2, /September 30, 2026/);
+
+  await removing.getByRole("button", { name: "Remove", exact: true }).click();
+
+  const question = page.getByRole("alertdialog", { name: /^Remove the balance of / });
+
+  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
+  await expect(question).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
+  await question.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(removing).toBeHidden();
+  await expect(page.getByText("Balance removed for")).toBeVisible();
+  await expect(movements).toHaveCount(1);
+  await expect(movements.filter({ hasText: "€95.00" })).toHaveCount(1);
+  await animationsDone(page);
 });
 
 test("a category archived while the form is open is refused, and the form says why", async ({

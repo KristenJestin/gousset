@@ -5,7 +5,7 @@ import type { Effect, Result } from "effect";
 import type { AccountEnvelope, AccountKind, AccountMode, CreditOrder } from "./account-values";
 import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
-import type { AccountNotFound, BalanceAlreadyNoted, LineNotFound } from "./errors";
+import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import type { SubjectName } from "./subjects/counting";
 
 /** An account's row, as the logic reads it. */
@@ -108,6 +108,9 @@ export type LineFacts = {
   readonly account: AccountRecord;
 };
 
+/** A balance as noted, with the one it replaced that day (`replacedMinor`), null for none. */
+export type NotedBalance = DayBalance & { readonly replacedMinor: number | null };
+
 /** A line's expiry, as a write left it. */
 export type LineExpiry = {
   readonly lineId: string;
@@ -197,6 +200,14 @@ export class AccountStore extends Context.Service<
       accountId: string,
       day: string,
     ) => Effect.Effect<ReadonlyArray<CountedLine>, QueryFailed>;
+    /**
+     * Every balance noted on an account, whatever its day, oldest first: what its page corrects or
+     * removes (#274), a day after today included.
+     */
+    readonly notedBalances: (
+      owner: string,
+      accountId: string,
+    ) => Effect.Effect<ReadonlyArray<DayBalance>, QueryFailed>;
     /** Creates the account `decide` makes from the user's accounts and categories, at once. */
     readonly create: <E>(
       owner: string,
@@ -212,15 +223,25 @@ export class AccountStore extends Context.Service<
       decide: (facts: EditFacts) => Result.Result<AccountChange, E>,
     ) => Effect.Effect<AccountRecord, E | AccountNotFound | QueryFailed>;
     /**
-     * Notes the balance `decide` gives for the account, in one transaction: one a day. An account
-     * kept by its balance gets its movement line in the same transaction (`./balance-lines`); an
-     * account's update does too, since its opening balance, mode and category shape them.
+     * Notes the balance `decide` gives for the account, in one transaction: one a day, so a balance
+     * already noted that day is replaced (#274). An account kept by its balance gets its movement
+     * lines made again in the same transaction (`./balance-lines`); an account's update does too,
+     * since its opening balance, mode and category shape them.
      */
     readonly noteBalance: <E>(
       owner: string,
       accountId: string,
       decide: (account: AccountRecord) => Result.Result<DayBalance, E>,
-    ) => Effect.Effect<DayBalance, E | AccountNotFound | BalanceAlreadyNoted | QueryFailed>;
+    ) => Effect.Effect<NotedBalance, E | AccountNotFound | QueryFailed>;
+    /**
+     * Removes the balance noted on the day `decide` gives, in one transaction, with its movement
+     * line; the movements are made again (#274). Gives the balance removed.
+     */
+    readonly removeBalance: <E>(
+      owner: string,
+      accountId: string,
+      decide: (account: AccountRecord) => Result.Result<string, E>,
+    ) => Effect.Effect<DayBalance, E | AccountNotFound | BalanceNotNoted | QueryFailed>;
     /** Sets the expiry `decide` gives a line from what it read, in one transaction. */
     readonly setLineExpiry: <E>(
       owner: string,

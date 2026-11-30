@@ -358,3 +358,21 @@ export const paypalActivity = {
   english: { fileName: "Download.CSV", bytes: exported(HEADER_EN, false) },
   french: { fileName: "Download.CSV", bytes: exported(HEADER_FR, true) },
 } satisfies { [language: string]: SampleFile };
+
+/**
+ * The invented French export of #290, with the transaction id it left out: a subscription paid in
+ * dollars from an account in euros, which a card funds. Its reference column is named with its
+ * article, as an export of a French account names it; its item title is what was bought.
+ */
+export const paypalSubscription = {
+  fileName: "Download.CSV",
+  bytes: utf8.encode(
+    [
+      `"Date","Nom","Type","État","Devise","Net","Numéro de transaction","Titre de l'objet","Numéro de la transaction de référence","Impact sur le solde"`,
+      `"01/03/2026","Streamio","Paiement d'abonnement","Terminé","USD","-9,99","9X0001","Streamio Plus - Monthly","I-AB12CD","Débit"`,
+      `"01/03/2026","","Dépôt sur carte standard","Terminé","EUR","9,31","9X0002","","9X0001","Crédit"`,
+      `"01/03/2026","","Conversion de devise standard","Terminé","EUR","-9,31","9X0003","","9X0001","Débit"`,
+      `"01/03/2026","","Conversion de devise standard","Terminé","USD","9,99","9X0004","","9X0001","Crédit"`,
+    ].join("\r\n"),
+  ),
+} satisfies SampleFile;

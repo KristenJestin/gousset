@@ -1,4 +1,4 @@
-import type { AccountDetail, AccountLine } from "@gousset/core";
+import type { AccountDetail, AccountLine, DayBalance } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { AccountFigures, AccountFiguresSkeleton } from "@gousset/ui/components/account-figures";
 import { AccountLines, AccountLinesSkeleton } from "@gousset/ui/components/account-lines";
@@ -10,15 +10,16 @@ import { BalanceCheck, BalanceCheckSkeleton } from "@gousset/ui/components/balan
 import { BenefitCredits, BenefitCreditsSkeleton } from "@gousset/ui/components/benefit-credits";
 import { Button } from "@gousset/ui/components/button";
 import { DatePicker } from "@gousset/ui/components/date-picker";
-import { Dialog } from "@gousset/ui/components/dialog";
+import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
+import { formatMoney } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { AccountForm, accountFormInput } from "@/components/account-form";
 import type { AccountFormResult, AccountFormValues } from "@/components/account-form";
@@ -28,6 +29,7 @@ import {
   editAccount,
   getAccount,
   noteAccountBalance,
+  removeAccountBalance,
   reopenAccount,
   setCreditExpiry,
 } from "@/functions/accounts";
@@ -261,6 +263,7 @@ function AccountPage() {
           accountId={accountId}
           currency={account.currency}
           day={detail.day}
+          noted={detail.noted}
           onSaved={setNoteSaved}
         />
       ) : null}
@@ -651,9 +654,16 @@ function Lines({ accountId }: { accountId: string }) {
   );
 }
 
+/** The balance noted on a day, null for none. */
+function notedMinorOn(noted: ReadonlyArray<DayBalance>, day: string): number | null {
+  return noted.find((each) => each.day === day)?.minor ?? null;
+}
+
 /**
  * A balance-mode account: note its balance at the end of a day, one a day, in a dialog the page's
- * "Note a balance" button opens (an action that asks for input never sits inline in a page).
+ * "Note a balance" button opens (an action that asks for input never sits inline in a page). A day
+ * already noted shows its balance, which saving corrects, and a "Remove" button that asks first
+ * (#274).
  */
 function NoteBalanceDialog({
   open,
@@ -661,6 +671,7 @@ function NoteBalanceDialog({
   accountId,
   currency,
   day,
+  noted,
   onSaved,
 }: {
   open: boolean;
@@ -668,22 +679,28 @@ function NoteBalanceDialog({
   accountId: string;
   currency: string;
   day: string;
+  noted: ReadonlyArray<DayBalance>;
   onSaved: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [noteDay, setNoteDay] = useState(day);
-  const [balanceMinor, setBalanceMinor] = useState<number | null>(null);
+  // What was typed for the day chosen, read when the form is sent and never shown: `undefined`
+  // until the field changes, which keeps the day's noted balance, `null` while it is empty.
+  const typedMinor = useRef<number | null | undefined>(undefined);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const already = notedMinorOn(noted, noteDay);
 
-  async function submit() {
-    if (balanceMinor === null) {
-      return;
-    }
+  function chooseDay(chosen: string) {
+    setNoteDay(chosen);
+    // The field starts again from the day's noted balance, or empty (its `key` below).
+    typedMinor.current = undefined;
+  }
 
+  async function remove() {
     const result = await whileBusy(setBusy, () =>
-      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor } }),
+      removeAccountBalance({ data: { accountId, day: noteDay } }),
     );
 
     if (!result.ok) {
@@ -693,7 +710,38 @@ function NoteBalanceDialog({
     }
 
     setError(undefined);
-    onSaved(m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale) }));
+    onSaved(m.accountNoteBalanceRemoved({ day: shortDay(noteDay, locale) }));
+    // Its movement went with it, and the next one counts from the balance before.
+    await Promise.all([invalidateAccounts(queryClient), invalidateCategories(queryClient)]);
+    onOpenChange(false);
+  }
+
+  async function submit() {
+    const typed =
+      typedMinor.current === undefined ? notedMinorOn(noted, noteDay) : typedMinor.current;
+
+    if (typed === null) {
+      return;
+    }
+
+    const result = await whileBusy(setBusy, () =>
+      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor: typed } }),
+    );
+
+    if (!result.ok) {
+      setError(accountRefusalMessage(result.code));
+
+      return;
+    }
+
+    setError(undefined);
+
+    onSaved(
+      already === null
+        ? m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale) })
+        : m.accountNoteBalanceCorrected({ day: shortDay(noteDay, locale) }),
+    );
+
     // The balance made its movement, and the one after it again: the months and the categories
     // count them.
     await Promise.all([invalidateAccounts(queryClient), invalidateCategories(queryClient)]);
@@ -712,21 +760,49 @@ function NoteBalanceDialog({
         void submit();
       }}
       actions={
-        <Button type="submit" loading={busy}>
-          {m.accountNoteBalanceSubmit()}
-        </Button>
+        <>
+          {already === null ? null : (
+            <AlertDialog
+              trigger={
+                <Button type="button" variant="secondary" disabled={busy}>
+                  {m.accountNoteBalanceRemove()}
+                </Button>
+              }
+              title={m.accountNoteBalanceRemoveTitle({ day: shortDay(noteDay, locale) })}
+              description={m.accountNoteBalanceRemoveDescription()}
+              confirmLabel={m.accountNoteBalanceRemove()}
+              destructive
+              onConfirm={remove}
+            />
+          )}
+          <Button type="submit" loading={busy}>
+            {already === null ? m.accountNoteBalanceSubmit() : m.accountNoteBalanceCorrect()}
+          </Button>
+        </>
       }
     >
       <DatePicker
         label={m.fieldDay()}
         value={noteDay}
-        onValueChange={(value) => setNoteDay(value ?? noteDay)}
+        onValueChange={(value) => chooseDay(value ?? noteDay)}
         required
       />
       <MoneyField
+        // A day already noted starts from its balance, another from an empty field.
+        key={noteDay}
         label={m.fieldAmount()}
         currency={currency}
-        onValueChange={setBalanceMinor}
+        defaultValue={already}
+        description={
+          already === null
+            ? undefined
+            : m.accountNoteBalanceAlready({
+                amount: formatMoney({ minor: already, currency }, { locale }),
+              })
+        }
+        onValueChange={(minor) => {
+          typedMinor.current = minor;
+        }}
         required
       />
       <FormMessage message={error} />

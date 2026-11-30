@@ -141,6 +141,10 @@ export const STATEMENT_LINES: ExportTable = {
       holds:
         "true once you said money coming back is no refund: it is an income, never proposed again",
     },
+    {
+      name: "names_no_one",
+      holds: "true when its label names no one (a PayPal deposit): it makes no merchant",
+    },
   ],
 };
 

@@ -57,6 +57,7 @@ const statementOf = (
     bankId: null,
     counterparty: null,
     original: null,
+    namesNoOne: false,
   })),
   openingBalance: null,
   balance: null,

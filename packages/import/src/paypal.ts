@@ -18,7 +18,8 @@ import { cleanValue } from "./text";
 // the rows that moved the balance count: completed, and not a memo, which only the Balance Impact
 // column tells, so an export without it is refused. A payment in another currency
 // is taken from the balance by its conversion, which names nobody: the conversion is the line, and
-// it takes the payment's name and amount.
+// it takes the payment's name, item and amount. A line that names nobody (a deposit, a conversion
+// of nothing read) is labelled with its type and says so, so that no merchant is made of it (#290).
 
 /** What the reader needs of a row, and where some of it stands for an error to say. */
 type Column =
@@ -30,6 +31,7 @@ type Column =
   | "net"
   | "transactionId"
   | "reference"
+  | "itemTitle"
   | "balanceImpact"
   | "timeZone";
 
@@ -58,6 +60,12 @@ const NAMES: ReadonlyArray<{ column: Column; language: Language; name: string }>
   { column: "reference", language: "fr", name: "numero de transaction de reference" },
   { column: "reference", language: "fr", name: "n° de transaction de reference" },
   { column: "reference", language: "fr", name: "id de transaction de reference" },
+  // With its article, as an export of a French account names it (#290).
+  { column: "reference", language: "fr", name: "numero de la transaction de reference" },
+  { column: "reference", language: "fr", name: "n° de la transaction de reference" },
+  { column: "reference", language: "fr", name: "id de la transaction de reference" },
+  { column: "itemTitle", language: "en", name: "item title" },
+  { column: "itemTitle", language: "fr", name: "titre de l'objet" },
   { column: "balanceImpact", language: "en", name: "balance impact" },
   { column: "balanceImpact", language: "fr", name: "impact sur le solde" },
   { column: "timeZone", language: "en", name: "timezone" },
@@ -185,6 +193,7 @@ type Movement = {
   readonly net: CsvCell;
   readonly id: string;
   readonly reference: string;
+  readonly item: string;
 };
 
 /** The rows that moved the balance: completed, and not a memo. */
@@ -206,6 +215,7 @@ function movementsOf(rows: ReadonlyArray<CsvRow>, { at }: Columns): Array<Moveme
         net: cellOf(row, at.net),
         id: textOf(row, at.transactionId),
         reference: textOf(row, at.reference),
+        item: textOf(row, at.itemTitle),
       },
     ];
   });
@@ -313,10 +323,10 @@ const lineOf = (movement: Movement, at: Columns["at"], reading: Reading) =>
     const paid = reading.byId.get(movement.reference);
 
     // A conversion of the account's currency for a payment in another, moving money the same way:
-    // the payment's name and amount are what it was. The payment moves another balance, left out
-    // of this account: a Net of its that cannot be read leaves the conversion without them, rather
-    // than failing the account's lines. So does a currency that is no ISO 4217 code (`US$`, `€`,
-    // nothing), which the line could not keep.
+    // the payment's name, item and amount are what it was. The payment moves another balance, left
+    // out of this account: a Net of its that cannot be read leaves the conversion without them,
+    // rather than failing the account's lines. So does a currency that is no ISO 4217 code (`US$`,
+    // `€`, nothing), which the line could not keep.
     const foreign =
       paid !== undefined && paid.currency !== movement.currency && isKnownCurrency(paid.currency)
         ? paid
@@ -335,19 +345,24 @@ const lineOf = (movement: Movement, at: Columns["at"], reading: Reading) =>
     const name =
       movement.name === "" && original !== undefined ? (foreign?.name ?? "") : movement.name;
 
-    const label = name === "" ? movement.type : name;
+    // What the payment bought, beside who was paid; else the row's type, as for any named row.
+    const item = original === undefined ? "" : (foreign?.item ?? "");
+    const kind = item === "" ? movement.type : item;
 
     const line: StatementLine = {
       bookedOn,
       valueOn: null,
       amountMinor,
-      label,
-      memo: label === movement.type || movement.type === "" ? null : movement.type,
+      label: name === "" ? movement.type : name,
+      memo: name === "" || kind === "" || kind === name ? null : kind,
       bankId: movement.id === "" ? null : movement.id,
       counterparty: null,
     };
 
-    return original === undefined ? line : { ...line, original };
+    const converted = original === undefined ? line : { ...line, original };
+
+    // Its type, `General Card Deposit`, says what the line is: it names no one to pay.
+    return name === "" ? { ...converted, namesNoOne: true } : converted;
   });
 
 /**
