@@ -81,6 +81,9 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     ...change,
   };
 }
@@ -887,7 +890,7 @@ describe("investments returns (#252)", () => {
 
     expect(account.isError, account.text).toBe(false);
     expect(account.text).toMatch(
-      /^Net contributions 500\.00 EUR \(2025: 500\.00 EUR\); gain 17\.18 EUR .*\nOperations of /,
+      /(^|\n)Net contributions 500\.00 EUR \(2025: 500\.00 EUR\); gain 17\.18 EUR .*\nOperations of /,
     );
     expect(position.isError, position.text).toBe(false);
     expect(position.text).toContain(

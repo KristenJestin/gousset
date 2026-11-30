@@ -549,6 +549,6 @@ test("an account's gain and return match the hand-computed figures", async ({
   const shown = await call("investments", { action: "show", account: "Octave PEA" });
 
   expect(shown).toMatch(
-    /^Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year\.\n/,
+    /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year\.\nOperations of /,
   );
 });

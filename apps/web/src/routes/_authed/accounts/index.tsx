@@ -44,6 +44,9 @@ const NEW_ACCOUNT: Omit<AccountFormValues, "currency"> = {
   balanceCategoryId: null,
   topUpDays: DEFAULT_TOP_UP_DAYS,
   topUpCapMinor: null,
+  ownEnvelope: null,
+  contributionCapMinor: null,
+  envelopeKeyDate: null,
 };
 
 function AccountsPage() {

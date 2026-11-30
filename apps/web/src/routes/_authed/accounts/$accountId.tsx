@@ -12,6 +12,7 @@ import { Button } from "@gousset/ui/components/button";
 import { DatePicker } from "@gousset/ui/components/date-picker";
 import { Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { EnvelopeRules, EnvelopeRulesSkeleton } from "@gousset/ui/components/envelope-rules";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { StatusMessage } from "@gousset/ui/components/status-message";
@@ -210,6 +211,15 @@ function AccountPage() {
       >
         <Figures accountId={accountId} />
       </DataBlock>
+      {account.envelopeFigures === null ? null : (
+        <DataBlock
+          title={m.accountBlockEnvelope()}
+          skeleton={<EnvelopeRulesSkeleton />}
+          resetKey={accountId}
+        >
+          <Envelope accountId={accountId} />
+        </DataBlock>
+      )}
       <DataBlock
         title={m.accountBlockCheck()}
         skeleton={<BalanceCheckSkeleton />}
@@ -283,6 +293,10 @@ function AccountPage() {
           balanceCategoryId: account.balanceCategory?.id ?? null,
           topUpDays: account.topUpDays,
           topUpCapMinor: account.topUpCap?.minor ?? null,
+          // Only an envelope of the user's own has a name of its own.
+          ownEnvelope: account.envelopeFigures?.name ?? null,
+          contributionCapMinor: account.envelopeOwn.capMinor,
+          envelopeKeyDate: account.envelopeOwn.keyDate,
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
@@ -365,6 +379,34 @@ function Figures({ accountId }: { accountId: string }) {
       institution={account.institution ?? undefined}
       groupLabel={accountGroupLabel(account.group)}
       restricted={account.kind === "benefit"}
+    />
+  );
+}
+
+/** An account under a tax envelope: its cap and the room left, its key date, what it implies. */
+function Envelope({ accountId }: { accountId: string }) {
+  const { account } = useAccountDetail(accountId);
+  const locale = usePageLanguage();
+  const figures = account.envelopeFigures;
+
+  if (figures === null) {
+    return null;
+  }
+
+  const inCurrency = (minor: number | null) =>
+    minor === null ? null : { minor, currency: account.currency };
+
+  return (
+    <EnvelopeRules
+      name={figures.name ?? accountChoiceLabel(account.choice)}
+      envelope={figures.envelope}
+      measure={figures.measure}
+      counted={inCurrency(figures.countedMinor)}
+      cap={inCurrency(figures.capMinor)}
+      keyDate={figures.keyDate === null ? null : longDay(figures.keyDate, locale)}
+      openedOn={figures.openedOn === null ? null : longDay(figures.openedOn, locale)}
+      untilKey={figures.untilKey}
+      ageShare={figures.ageShare}
     />
   );
 }

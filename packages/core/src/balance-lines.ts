@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { balanceMovements } from "./balance-movements";
+import { remakeCashValueLines } from "./cash-value-lines";
 import { takeCategoryTurn } from "./category-turn";
 import { entriesForLines, settleEntries } from "./entries";
 
@@ -55,12 +56,18 @@ export async function remakeBalanceLines(
     .select({
       id: account.id,
       mode: account.mode,
+      kind: account.kind,
       openingBalanceMinor: account.openingBalanceMinor,
     })
     .from(account);
 
   const kept = accounts.filter((each) => each.mode === "balance");
-  const byLines = accounts.flatMap((each) => (each.mode === "lines" ? [each.id] : []));
+
+  // An investment account kept by its lines keeps the lines of its cash's values (#253), which
+  // `remakeCashValueLines` makes below.
+  const byLines = accounts.flatMap((each) =>
+    each.mode === "lines" && each.kind !== "investment" ? [each.id] : [],
+  );
 
   // A line's parts go with it (`on delete cascade`); the entries left with none go below.
   if (byLines.length > 0) {
@@ -82,7 +89,14 @@ export async function remakeBalanceLines(
         minor: accountBalance.balanceMinor,
       })
       .from(accountBalance)
-      .where(and(eq(accountBalance.source, "noted"), inArray(accountBalance.accountId, keptIds)))
+      .where(
+        and(
+          eq(accountBalance.source, "noted"),
+          // A value of an investment account's cash alone (#253) is none of its balances.
+          eq(accountBalance.cashOnly, false),
+          inArray(accountBalance.accountId, keptIds),
+        ),
+      )
       .orderBy(asc(accountBalance.day), asc(accountBalance.id));
 
     // The other counted lines, summed by account and day: only their sum between two noted
@@ -179,6 +193,8 @@ export async function remakeBalanceLines(
 
     touched.push(...changedIds, ...inserted.map((line) => line.id));
   }
+
+  touched.push(...(await remakeCashValueLines(transaction, owner)));
 
   // A movement is never part of another line's expense (#27 refuses it), so no payment that left
   // dated one: only the entries left with none go.

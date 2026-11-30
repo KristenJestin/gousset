@@ -1,0 +1,219 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3f6c2a8e-71d4-4b09-9e5a-c82d14f7b6a3",
+  "prevIds": ["e8d2b6a1-5f37-4c90-a1d4-7b63c0f29e58"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "contribution_cap_minor"],
+      "writes": [
+        "s|col|public.account.contribution_cap_minor",
+        "n|col|public.account.contribution_cap_minor",
+        "e|col|public.account.contribution_cap_minor"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "envelope_key_date"],
+      "writes": [
+        "s|col|public.account.envelope_key_date",
+        "n|col|public.account.envelope_key_date",
+        "e|col|public.account.envelope_key_date"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "envelope_name"],
+      "writes": [
+        "s|col|public.account.envelope_name",
+        "n|col|public.account.envelope_name",
+        "e|col|public.account.envelope_name"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account_balance", "cash_only"],
+      "writes": [
+        "s|col|public.account_balance.cash_only",
+        "n|col|public.account_balance.cash_only",
+        "e|col|public.account_balance.cash_only"
+      ],
+      "reads": ["n|tbl|public.account_balance", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "account"],
+      "writes": [
+        "s|ck|public.account.account_contribution_cap_positive",
+        "n|ck|public.account.account_contribution_cap_positive",
+        "e|ck|public.account.account_contribution_cap_positive",
+        "n|con|public.account.account_contribution_cap_positive"
+      ],
+      "reads": [
+        "n|tbl|public.account",
+        "n|sch|public",
+        "n|col|public.account.contribution_cap_minor"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "account"],
+      "writes": [
+        "s|ck|public.account.account_envelope_values_need_one",
+        "n|ck|public.account.account_envelope_values_need_one",
+        "e|ck|public.account.account_envelope_values_need_one",
+        "n|con|public.account.account_envelope_values_need_one"
+      ],
+      "reads": [
+        "n|tbl|public.account",
+        "n|sch|public",
+        "n|col|public.account.envelope",
+        "n|col|public.account.contribution_cap_minor",
+        "n|col|public.account.envelope_key_date"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "account"],
+      "writes": [
+        "s|ck|public.account.account_envelope_name_of_other",
+        "n|ck|public.account.account_envelope_name_of_other",
+        "e|ck|public.account.account_envelope_name_of_other",
+        "n|con|public.account.account_envelope_name_of_other"
+      ],
+      "reads": [
+        "n|tbl|public.account",
+        "n|sch|public",
+        "n|col|public.account.envelope_name",
+        "n|col|public.account.envelope"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "account_balance"],
+      "writes": [
+        "s|ck|public.account_balance.account_balance_cash_only_noted",
+        "n|ck|public.account_balance.account_balance_cash_only_noted",
+        "e|ck|public.account_balance.account_balance_cash_only_noted",
+        "n|con|public.account_balance.account_balance_cash_only_noted"
+      ],
+      "reads": [
+        "n|tbl|public.account_balance",
+        "n|sch|public",
+        "n|col|public.account_balance.cash_only",
+        "n|col|public.account_balance.source"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "contribution_cap_minor",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "envelope_key_date",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "envelope_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_balance",
+        "name": "cash_only",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "account_contribution_cap_positive",
+        "value": "\"contribution_cap_minor\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "account_envelope_values_need_one",
+        "value": "\"envelope\" is not null\n        or (\"contribution_cap_minor\" is null and \"envelope_key_date\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "account_envelope_name_of_other",
+        "value": "\"envelope_name\" is null or \"envelope\" = 'other'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_balance",
+        "name": "account_balance_cash_only_noted",
+        "value": "not \"cash_only\" or \"source\" = 'noted'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // Gousset's logic, called alike by the web app's server functions, the MCP door and the jobs. The
-// browser imports `@gousset/core/values` and `@gousset/core/account-values` only.
+// browser imports `@gousset/core/values`, `@gousset/core/account-values` and
+// `@gousset/core/envelopes` only.
 export {
   AccountAlreadyClosed,
   AccountKeptByLines,
@@ -18,6 +19,7 @@ export {
   CategoryRefused,
   CurrencyLocked,
   DayRangeRefused,
+  EnvelopeRefused,
   ExpiryBeforeCredit,
   FundRefused,
   FutureMonthRefused,
@@ -142,6 +144,8 @@ export { AccountStore } from "./account-store";
 export type { AccountRecord, BalanceCategory, LineExpiry } from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
+
+export type { EnvelopeFigures, TimeLeft } from "./envelopes";
 
 export { creditsLeft, expiringOf } from "./credits";
 
