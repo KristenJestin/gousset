@@ -213,9 +213,19 @@ function SubjectPage() {
     const result = await deleteSubject({ data: { subjectId } });
 
     if (result.ok) {
-      // A read of the list begun before the deletion would open it again: the screen reads anew.
+      // The list is asked anew, not taken from a read begun before the deletion, which would still
+      // name it; the screen opens on the first subject left, as its index does, or on none.
       await queryClient.cancelQueries({ queryKey: subjectKeys.all });
-      await navigate({ to: "/subjects" });
+
+      const left = await queryClient.fetchQuery({ ...subjectQueries.list(), staleTime: 0 });
+      const next = left.subjects.find((each) => !each.archived) ?? left.subjects[0];
+
+      if (next === undefined) {
+        await navigate({ to: "/subjects" });
+      } else {
+        await navigate({ to: "/subjects/$subjectId", params: { subjectId: next.id } });
+      }
+
       // Gone: its page is never read again, and what named it is.
       queryClient.removeQueries({ queryKey: [...subjectKeys.all, "detail", subjectId] });
       await invalidateSubjects(queryClient);

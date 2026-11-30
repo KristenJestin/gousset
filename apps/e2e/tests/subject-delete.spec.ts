@@ -175,9 +175,11 @@ const tree = (page: Page) => page.getByRole("navigation", { name: "Your subjects
 
 const deleteButton = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
 
-/** Gone from its page: the subjects screen opens on another subject, or says there is none. */
-const leftPageOf = (page: Page, subjectId: string) =>
-  expect(page).not.toHaveURL(new RegExp(`/subjects/${subjectId}`));
+/** Deleted, and gone from its page: the screen opens on another subject, or says there is none. */
+async function leftPageOf(page: Page, subjectId: string): Promise<void> {
+  await expect.poll(() => stillThere(subjectId)).toBe(false);
+  await expect(page).not.toHaveURL(new RegExp(`/subjects/${subjectId}`));
+}
 
 test('"Spring trip 2024", with no expense, is deleted in one click and its name can be used again', async ({
   page,
