@@ -8,7 +8,9 @@ import type { Decimal } from "./decimal";
 // its quantity and its cost (the money it took, fees included); a sale takes off its quantity and
 // the share of the cost it held (cost × sold / held, rounded to the nearest minor unit, half away
 // from zero), so that the average cost does not move with a sale: the weighted average cost a
-// French broker shows (prix de revient unitaire). A dividend and a fee leave both alone.
+// French broker shows (prix de revient unitaire). A dividend and a fee leave both alone. What a
+// sale received beyond the cost it took off, each dividend and each fee are its realised gain
+// (#252).
 
 /** What an operation is (`operation_kind`). */
 export type OperationKind = (typeof operationKind.enumValues)[number];
