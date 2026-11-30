@@ -5,8 +5,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -32,17 +32,22 @@ afterEach(() => {
 });
 
 /** A snapshot as drizzle-kit writes it, its parents on one line. */
-const snapshot = (id: string, parents: Array<string>): string =>
-  `{
-  "type": "diff",
-  "version": "10",
-  "dialect": "postgres",
-  "id": "${id}",
-  "prevIds": [${parents.map((parent) => `"${parent}"`).join(", ")}],
-  "footprints": [],
-  "deltas": []
-}
-`;
+const snapshot = (id: string, parents: Array<string>): string => {
+  const prevIds = parents.map((parent) => `"${parent}"`).join(", ");
+
+  return [
+    "{",
+    '  "type": "diff",',
+    '  "version": "10",',
+    '  "dialect": "postgres",',
+    `  "id": "${id}",`,
+    `  "prevIds": [${prevIds}],`,
+    '  "footprints": [],',
+    '  "deltas": []',
+    "}",
+    "",
+  ].join("\n");
+};
 
 class Repository {
   readonly folder = mkdtempSync(join(tmpdir(), "gousset-migrations-"));
@@ -138,7 +143,7 @@ const merged = (): Repository => {
 };
 
 describe("tools/migrations-after.sh", () => {
-  it("dates the branch's own migrations after the base's last, in their order, and chains them", () => {
+  it("dates the branch's migrations after the base's last, in order, and chains them", () => {
     const repository = merged();
     const run = repository.run("dev", "--at", "20261201090000");
 
@@ -167,9 +172,7 @@ describe("tools/migrations-after.sh", () => {
     expect(repository.read("tools-changes.json")).toBe(
       '{\n  "20261101100000_auth": [],\n  "20261201090001_investments_isolation": []\n}\n',
     );
-    expect(repository.read("check.ts")).toBe(
-      "// reads 20261201090000_investments/migration.sql\n",
-    );
+    expect(repository.read("check.ts")).toBe("// reads 20261201090000_investments/migration.sql\n");
     // A document's example keeps its name.
     expect(repository.read("notes.md")).toBe(
       "`20261105100000_investments` becomes another name.\n",
@@ -298,7 +301,7 @@ describe("tools/migrations-after.sh", () => {
     expect(run.out).toContain("nothing to do");
   });
 
-  it("refuses before the base is merged, with changes in the tree, or when a base migration was edited", () => {
+  it("refuses an unmerged base, a dirty tree, an edited base migration, and a misuse", () => {
     const unmerged = new Repository();
 
     unmerged.migration("20261101100000_auth", "id-auth", [ORIGIN]);
@@ -332,7 +335,7 @@ describe("tools/migrations-after.sh", () => {
     expect(merged().run().status).toBe(2);
   });
 
-  it("checks that each parent exists and comes before its child, and that each id is its own", () => {
+  it("checks that each parent exists and comes before its child, each id its own", () => {
     const repository = new Repository();
 
     repository.migration("20261101100000_auth", "id-auth", [ORIGIN]);
@@ -353,7 +356,7 @@ describe("tools/migrations-after.sh", () => {
     expect(check.err).toContain("20261105100000_envelopes has the id of 20261104100000_prices");
   });
 
-  it("finds this repository's migrations building on one another in the order of their names", () => {
+  it("finds this repository's migrations built on one another in name order", () => {
     const run = spawnSync(SCRIPT, ["--check"], {
       cwd: join(import.meta.dirname, ".."),
       encoding: "utf8",
