@@ -145,6 +145,11 @@ export async function recreateDatabase(database: string, template?: string): Pro
       `ALTER DATABASE ${quoteIdentifier(database)} SET log_lock_waits = on`,
       `ALTER DATABASE ${quoteIdentifier(database)} SET deadlock_timeout = '1s'`,
       `ALTER DATABASE ${quoteIdentifier(database)} SET log_min_duration_statement = '5s'`,
+      // TEMPORARY, removed before review: the plans of the slow statements.
+      `ALTER DATABASE ${quoteIdentifier(database)} SET session_preload_libraries = 'auto_explain'`,
+      `ALTER DATABASE ${quoteIdentifier(database)} SET auto_explain.log_min_duration = '1s'`,
+      `ALTER DATABASE ${quoteIdentifier(database)} SET auto_explain.log_analyze = on`,
+      `ALTER DATABASE ${quoteIdentifier(database)} SET auto_explain.log_timing = off`,
     ],
     template !== undefined,
   );

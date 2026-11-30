@@ -39,6 +39,9 @@ export default defineConfig({
   // Each worker runs its own app server and browser; two keep a shared machine usable.
   workers: 2,
   timeout: 30_000,
+  // TEMPORARY, removed before review: the large upload's import, repeated.
+  grep: /a large invented file is sent to it/,
+  repeatEach: 4,
   // In CI each shard keeps its HTML report (playwright-report/) as an artifact on failure, and
   // `github` annotates the pull request.
   reporter: harness.inCi ? [["github"], ["list"], ["html", { open: "never" }]] : [["list"]],
