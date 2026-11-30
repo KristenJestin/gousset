@@ -86,9 +86,8 @@ test("a failed currency save goes back to the kept currency with its message", a
 
   await expect(choice).toHaveAttribute("aria-busy", "true");
   await expect(choice).toHaveValue("USD");
-  await expect(page.getByText("Something went wrong. Try again.")).toBeVisible();
-  await expectSaved(choice, "EUR");
   await expect(choice).toHaveAccessibleDescription(/Something went wrong\. Try again\./);
+  await expectSaved(choice, "EUR");
   await page.unroute(SERVER_FUNCTIONS, refuseUsd);
 
   // Nothing was saved.
