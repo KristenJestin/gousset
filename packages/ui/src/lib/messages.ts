@@ -490,6 +490,27 @@ function uiMessages(locale: Locale) {
       /** In place of the average of a category with no line in six months. */
       noAverage: m.uiCategoriesNoAverage({}, options),
     },
+    /** `CategorySheet`: a category added or edited, its name, colour and icon together (#294). */
+    categorySheet: {
+      newTitle: m.uiCategorySheetNewTitle({}, options),
+      editTitle: (name: string) => m.uiCategorySheetEditTitle({ name }, options),
+      create: m.uiCategorySheetCreate({}, options),
+      save: m.uiCategorySheetSave({}, options),
+      name: m.uiCategorySheetName({}, options),
+      /** The preview's name while none is typed. */
+      newName: m.uiCategorySheetNewName({}, options),
+      kind: m.uiCategorySheetKind({}, options),
+      expense: m.uiCategorySheetExpense({}, options),
+      income: m.uiCategorySheetIncome({}, options),
+      parent: m.uiCategorySheetParent({}, options),
+      topLevel: m.uiCategorySheetTopLevel({}, options),
+      color: m.uiCategorySheetColor({}, options),
+      colorNone: m.uiCategorySheetColorNone({}, options),
+      colorParent: (parent: string) => m.uiCategorySheetColorParent({ parent }, options),
+      /** Under the palette of a child: the rule of its colour, said once. */
+      colorInherited: (parent: string) => m.uiCategorySheetColorInherited({ parent }, options),
+      icon: m.uiCategorySheetIcon({}, options),
+    },
     rules: {
       columns: {
         if: m.uiRulesColumnIf({}, options),

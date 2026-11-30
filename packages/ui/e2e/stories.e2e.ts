@@ -188,6 +188,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslayout--phone", width: 390 },
   { id: "categories-categorytree--default" },
   { id: "categories-categorypicker--chosen" },
+  // One sheet to add or edit a category (#294): edited, new, a child in its parent's colour, a name
+  // refused, being saved, and on a phone.
+  { id: "categories-categorysheet--default" },
+  { id: "categories-categorysheet--new" },
+  { id: "categories-categorysheet--inherited" },
+  { id: "categories-categorysheet--refused" },
+  { id: "categories-categorysheet--saving", open: "click", trigger: "Save" },
+  { id: "categories-categorysheet--phone", width: 320 },
   { id: "operations-linedetail--with-category" },
   { id: "operations-lineexpense--linked" },
   // A works council refund and the expense it funds, each on its side's detail (#29).
