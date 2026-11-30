@@ -163,17 +163,7 @@ export default defineConfig({
   },
   fmt: {
     // The product documents and the brand files are written by hand and kept as they are.
-    ignorePatterns: [
-      ...GENERATED,
-      ...VENDORED,
-      ...AGENT_TOOLING,
-      // TEMPORARY (#301): out of the formatter while packages/mcp/src/fmt-check.test.ts prints its
-      // changes; removed before the pull request is ready.
-      "packages/mcp/src/tools/subjects.ts",
-      "packages/mcp/src/fmt-check.test.ts",
-      "docs/**",
-      "brand/**",
-    ],
+    ignorePatterns: [...GENERATED, ...VENDORED, ...AGENT_TOOLING, "docs/**", "brand/**"],
     singleQuote: false,
     semi: true,
     sortPackageJson: true,
