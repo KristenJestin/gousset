@@ -1,4 +1,4 @@
-import type { InvestmentAccount, OperationRead } from "@gousset/core";
+import type { InvestmentAccount, OperationRead, PositionRead } from "@gousset/core";
 import { AccountId } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
 import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
@@ -7,6 +7,7 @@ import { AlertDialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import {
+  HandPriceForm,
   InvestmentFigures,
   InvestmentFiguresSkeleton,
   InvestmentOperations,
@@ -16,6 +17,8 @@ import {
   PositionsTableSkeleton,
 } from "@gousset/ui/components/investments";
 import type {
+  HandPriceErrors,
+  HandPriceValues,
   InvestmentOperationRow,
   OperationFormErrors,
   OperationFormValues,
@@ -24,7 +27,8 @@ import { Select } from "@gousset/ui/components/select";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
-import { formatMoney } from "@gousset/ui/lib/money";
+import { formatMoney, formatUnitAmount } from "@gousset/ui/lib/money";
+import type { UnitAmount } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
@@ -35,32 +39,41 @@ import { DataBlock } from "@/components/data-block";
 import {
   correctOperation,
   deleteOperation,
+  deletePrice,
   enterOperation,
+  enterPrice,
   getInvestmentOperations,
 } from "@/functions/investments";
-import { operationRefusalMessage } from "@/i18n/messages";
+import type { PriceRefusalCode, ShownInvestmentAccount } from "@/functions/investments";
+import { operationRefusalMessage, priceRefusalMessage } from "@/i18n/messages";
 import { shortDay } from "@/lib/account-day";
 import { accountEnvelopeLabel } from "@/lib/account-labels";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
+import { accountValueOf, positionRowOf } from "@/lib/position-prices";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
+import { invalidatePositionValues } from "@/queries/invalidate";
 import { investmentQueries } from "@/queries/investments";
 
-// The investments page (#250; docs/wireframes, screen 4), at cost until prices come (#251): one
-// investment account at a time, its figures, its positions by ISIN and its operations, entered,
-// corrected and deleted by hand. With several accounts, a select above the blocks chooses which,
-// kept in the address (`?account=`) so that a link and the back button reach the same one: a
-// select holds any number of accounts and any name on a phone, where tabs would overflow, and the
-// wireframe draws the page for one account.
+// The investments page (#250; docs/wireframes, screen 4): one investment account at a time, its
+// figures, its positions by ISIN at cost and at their latest price (#251), and its operations,
+// entered, corrected and deleted by hand. Any position's price can be entered by hand, and one
+// entered by hand deleted; the account's value is told when every position is valued in its
+// currency. With several accounts, a select above the blocks chooses which, kept in the address
+// (`?account=`) so that a link and the back button reach the same one: a select holds any number
+// of accounts and any name on a phone, where tabs would overflow, and the wireframe draws the page
+// for one account.
 //
-// Motion: the figures' amounts roll to their new value once an operation is entered, corrected or
-// deleted (200 ms, ease-out; `Amount`); the operation just entered or corrected slides in from the
-// side and fades in (200 ms, ease-out); the positions' rows fade and slide up on first paint
-// (200 ms, staggered); the form's dialog fades and grows in 200 ms, rising from the bottom on a
-// phone (300 ms); a deleted operation leaves at once, as a trade's amount prefilled and the
-// difference said under one typed otherwise appear. Everything is cut under reduced motion.
+// Motion: the figures' amounts roll to their new value once an operation or a price is entered,
+// corrected or deleted (200 ms, ease-out; `Amount`); the operation just entered or corrected slides
+// in from the side and fades in (200 ms, ease-out); the positions' rows, a card each on a phone,
+// fade and slide up on first paint (200 ms, staggered); the form's dialog fades and grows in
+// 200 ms, rising from the bottom on a phone (300 ms); the price's sheet slides in from the right,
+// from the bottom on a phone, in 300 ms and out in 200 ms (`Sheet`); a deleted operation leaves at
+// once, as a trade's amount prefilled and the difference said under one typed otherwise appear.
+// Everything is cut under reduced motion.
 
 /** The account asked for in the address; anything else is dropped, as a typed address may be. */
 const investmentsSearch = Schema.toStandardSchemaV1(
@@ -75,9 +88,9 @@ const investmentsSearch = Schema.toStandardSchemaV1(
 
 /** The account shown: the one asked for, else the first open one, else the first. */
 function shownAccount(
-  accounts: ReadonlyArray<InvestmentAccount>,
+  accounts: ReadonlyArray<ShownInvestmentAccount>,
   asked: string | undefined,
-): InvestmentAccount | undefined {
+): ShownInvestmentAccount | undefined {
   return (
     accounts.find((each) => each.id === asked) ??
     accounts.find((each) => each.closedOn === null) ??
@@ -106,6 +119,33 @@ type FormTarget = {
   /** Each opening starts anew, with no past refusal. */
   readonly opened: number;
 };
+
+/** The position a price is entered for. */
+type PriceTarget = {
+  readonly position: PositionRead;
+  readonly initial: HandPriceValues;
+  /** Each opening starts anew, with no past refusal. */
+  readonly opened: number;
+};
+
+/** The field a price's refusal is said under: the one at fault, or the form itself. */
+function priceRefusalField(code: PriceRefusalCode): keyof HandPriceErrors {
+  switch (code) {
+    case "DAY":
+    case "FUTURE": {
+      return "day";
+    }
+
+    case "INVALID_PRICE": {
+      return "price";
+    }
+
+    case "SECURITY_NOT_FOUND":
+    case "PRICE_NOT_FOUND": {
+      return "form";
+    }
+  }
+}
 
 function InvestmentsPage() {
   const { data } = useSuspenseQuery(investmentQueries.list());
@@ -146,8 +186,8 @@ function AccountInvestments({
   day,
   onChoose,
 }: {
-  account: InvestmentAccount;
-  accounts: ReadonlyArray<InvestmentAccount>;
+  account: ShownInvestmentAccount;
+  accounts: ReadonlyArray<ShownInvestmentAccount>;
   day: string;
   onChoose: (accountId: string) => void;
 }) {
@@ -163,7 +203,101 @@ function AccountInvestments({
   const [deleting, setDeleting] = useState<OperationRead>();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
+  const [priceTarget, setPriceTarget] = useState<PriceTarget>();
+  const [priceOpen, setPriceOpen] = useState(false);
+  const [priceSending, setPriceSending] = useState(false);
+  const [priceErrors, setPriceErrors] = useState<HandPriceErrors>({});
+  const [unpricing, setUnpricing] = useState<PositionRead>();
+  const [unpriceOpen, setUnpriceOpen] = useState(false);
   const byHand = account.mode === "lines";
+
+  const positionOf = (securityId: string) =>
+    account.positions.find((each) => each.security.id === securityId);
+
+  /** A price entered or deleted, as the page says it: its security, its price, its day. */
+  const priceSaid = (position: PositionRead, price: { day: string; price: UnitAmount }) => ({
+    security: position.security.name,
+    price: formatUnitAmount(price.price, locale),
+    day: shortDay(price.day, locale),
+  });
+
+  function openPrice(securityId: string) {
+    const position = positionOf(securityId);
+
+    if (position === undefined) {
+      return;
+    }
+
+    setPriceTarget({
+      position,
+      initial: { day, price: "" },
+      opened: (priceTarget?.opened ?? 0) + 1,
+    });
+    setPriceErrors({});
+    setPriceOpen(true);
+  }
+
+  async function submitPrice(values: HandPriceValues) {
+    if (priceTarget === undefined) {
+      return;
+    }
+
+    const { position } = priceTarget;
+    const data = { securityId: position.security.id, day: values.day, price: values.price.trim() };
+
+    // A failed call answers `undefined`: the React Compiler has no `try` to handle in a component.
+    const result = await whileBusy(setPriceSending, () =>
+      enterPrice({ data }).then(
+        (answer) => answer,
+        () => undefined,
+      ),
+    );
+
+    if (result === undefined) {
+      setPriceErrors({ form: m.errorUnknown() });
+
+      return;
+    }
+
+    if (!result.ok) {
+      setPriceErrors({ [priceRefusalField(result.code)]: priceRefusalMessage(result.code) });
+
+      return;
+    }
+
+    setPriceErrors({});
+    setStatus(m.investmentsPriceEntered(priceSaid(position, result.price)));
+    await invalidatePositionValues(queryClient);
+    setPriceOpen(false);
+  }
+
+  async function removePrice() {
+    const value = unpricing?.value;
+
+    if (unpricing === undefined || value === undefined || "none" in value) {
+      return;
+    }
+
+    const data = { securityId: unpricing.security.id, day: value.day };
+    const result = await deletePrice({ data }).then(
+      (answer) => answer,
+      () => undefined,
+    );
+
+    if (result === undefined || !result.ok) {
+      setDeleteError(
+        m.investmentsPriceDeleteFailed({
+          reason: result === undefined ? m.errorUnknown() : priceRefusalMessage(result.code),
+        }),
+      );
+
+      return;
+    }
+
+    setDeleteError(undefined);
+    setStatus(m.investmentsPriceDeleted(priceSaid(unpricing, result.price)));
+    await invalidatePositionValues(queryClient);
+  }
 
   function openForm(operationId: string | null, initial: OperationFormValues) {
     setTarget({ operationId, initial, opened: (target?.opened ?? 0) + 1 });
@@ -315,6 +449,7 @@ function AccountInvestments({
             minor: account.positions.reduce((sum, each) => sum + each.cost.minor, 0),
             currency: account.currency,
           }}
+          value={accountValueOf(account.total, account.currency, locale)}
         />
       </DataBlock>
       <DataBlock
@@ -325,15 +460,17 @@ function AccountInvestments({
         <PositionsTable
           label={m.investmentsPositionsCaption({ name: account.name })}
           cash={account.cash}
-          positions={account.positions.map((each) => ({
-            id: each.security.id,
-            name: each.security.name,
-            isin: each.security.isin,
-            quantity: each.quantity,
-            averageCost: each.averageCost,
-            cost: each.cost,
-            incomplete: each.incomplete,
-          }))}
+          positions={account.positions.map((each) => positionRowOf(each, day, locale))}
+          onEnterPrice={openPrice}
+          onDeletePrice={(securityId) => {
+            const position = positionOf(securityId);
+
+            if (position !== undefined) {
+              setUnpricing(position);
+              setDeleteError(undefined);
+              setUnpriceOpen(true);
+            }
+          }}
         />
       </DataBlock>
       <DataBlock
@@ -392,6 +529,37 @@ function AccountInvestments({
         confirmLabel={m.investmentsDeleteConfirm()}
         destructive
         onConfirm={remove}
+      />
+      {priceTarget === undefined ? null : (
+        <HandPriceForm
+          key={priceTarget.opened}
+          open={priceOpen}
+          onOpenChange={setPriceOpen}
+          description={m.investmentsPriceDescription({
+            security: priceTarget.position.security.name,
+            currency: priceTarget.position.security.currency,
+          })}
+          currency={priceTarget.position.security.currency}
+          today={day}
+          initial={priceTarget.initial}
+          errors={priceErrors}
+          sending={priceSending}
+          onSubmit={(values) => void submitPrice(values)}
+          onInput={() => setPriceErrors({})}
+        />
+      )}
+      <AlertDialog
+        open={unpriceOpen}
+        onOpenChange={setUnpriceOpen}
+        title={m.investmentsPriceDeleteTitle()}
+        description={
+          unpricing === undefined || "none" in unpricing.value
+            ? ""
+            : m.investmentsPriceDeleteDescription(priceSaid(unpricing, unpricing.value))
+        }
+        confirmLabel={m.investmentsPriceDeleteConfirm()}
+        destructive
+        onConfirm={removePrice}
       />
     </Page>
   );

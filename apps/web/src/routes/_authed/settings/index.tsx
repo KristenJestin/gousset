@@ -1,3 +1,4 @@
+import type { PriceSourceId } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { getLocale, locales, setLocale } from "@gousset/i18n/runtime";
 import type { Locale } from "@gousset/i18n/runtime";
@@ -7,12 +8,14 @@ import { ColorSchemePicker } from "@gousset/ui/components/color-scheme-picker";
 import { Combobox } from "@gousset/ui/components/combobox";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { List, ListItem } from "@gousset/ui/components/list";
+import { PriceSettings } from "@gousset/ui/components/price-settings";
 import { Actions } from "@gousset/ui/components/screen";
 import { SegmentedChoice } from "@gousset/ui/components/segmented-choice";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { Switch } from "@gousset/ui/components/switch";
 import { CURRENCY_CODES } from "@gousset/ui/lib/money";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -23,11 +26,13 @@ import {
   setMcpDoor,
 } from "@/functions/mcp";
 import { setUserCurrency } from "@/functions/currency";
+import { getPriceSettings, setPriceSettings } from "@/functions/prices";
 import { setSingleKeyShortcuts } from "@/functions/shortcuts";
 import { errorMessage } from "@/i18n/messages";
 import { colorSchemeKept, keepColorScheme } from "@/lib/account-color-scheme";
 import { refusalOf } from "@/lib/refusal";
 import { whileBusy } from "@/lib/while-busy";
+import { invalidatePositionValues } from "@/queries/invalidate";
 
 /** Each language, in its own words: the same in every language. */
 const LANGUAGE_NAMES = {
@@ -35,16 +40,25 @@ const LANGUAGE_NAMES = {
   fr: m.languageFrench,
 } satisfies { [locale in Locale]: () => string };
 
+/** Each price source, by its own name: the same in every language. */
+const SOURCE_NAMES = {
+  yahoo: m.settingsPricesSourceYahoo,
+} satisfies { [Source in PriceSourceId]: () => string };
+
 /**
- * The general settings: how the interface looks and speaks, the MCP clients the user allowed and,
- * for the administrator, the MCP door itself. The colour scheme is kept on the account, like the
- * single-key shortcuts.
+ * The general settings: how the interface looks and speaks, the installation's price settings
+ * (#251), the MCP clients the user allowed and, for the administrator, the MCP door itself. The
+ * colour scheme is kept on the account, like the single-key shortcuts.
  */
 export const Route = createFileRoute("/_authed/settings/")({
   loader: async () => {
-    const [clients, door] = await Promise.all([getConnectedClients(), getMcpDoor()]);
+    const [clients, door, prices] = await Promise.all([
+      getConnectedClients(),
+      getMcpDoor(),
+      getPriceSettings(),
+    ]);
 
-    return { clients, door };
+    return { clients, door, prices };
   },
   component: GeneralSettings,
 });
@@ -74,6 +88,7 @@ function GeneralSettings() {
       </Block>
       <CurrencySettings />
       <ShortcutSettings />
+      <PricesSettings />
       <McpSettings />
     </>
   );
@@ -171,6 +186,97 @@ function CurrencySettings() {
         onValueChange={(next) => {
           if (next !== null) {
             void choose(next);
+          }
+        }}
+        error={error}
+      />
+    </Block>
+  );
+}
+
+/**
+ * When the price job last worked or failed, written alike on the server and in the browser: in
+ * UTC, which it says; undefined for never.
+ */
+function momentOf(iso: string | null, locale: string): string | undefined {
+  if (iso === null) {
+    return undefined;
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(new Date(iso));
+}
+
+/** What the administrator sets: fetching on or off, and the source. */
+type PriceChoice = { readonly enabled: boolean; readonly source: PriceSourceId };
+
+/**
+ * The installation's price settings (#251; docs/data-model.md, v0.6, `installation_settings`):
+ * whether prices are fetched once a day and from which source, and when the job last worked and
+ * last failed. Every user reads them, since a position says why it has no price; the administrator
+ * alone changes them. As the shortcuts' switch, a change shows at once, pending until its save
+ * ends, one save at a time; a refusal puts back what the installation holds, and says so.
+ */
+function PricesSettings() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { prices } = Route.useLoaderData();
+  const [saving, setSaving] = useState<PriceChoice>();
+  const [error, setError] = useState<string>();
+  const locale = getLocale();
+  const shown = saving ?? { enabled: prices.enabled, source: prices.source };
+
+  // The last run failed: its failure is later than its last success, or it never worked.
+  const failing =
+    prices.failedAt !== null &&
+    (prices.succeededAt === null || prices.failedAt > prices.succeededAt);
+
+  const sources = prices.sources.map((source) => ({ value: source, label: SOURCE_NAMES[source]() }));
+
+  async function change(next: PriceChoice) {
+    if (saving !== undefined) {
+      return;
+    }
+
+    setSaving(next);
+
+    const refusal = await refusalOf(() => setPriceSettings({ data: next }));
+
+    setError(refusal === undefined ? undefined : errorMessage(refusal));
+
+    if (refusal === undefined) {
+      // The loader reads the settings again, and the positions their reason for no price.
+      await Promise.all([router.invalidate(), invalidatePositionValues(queryClient)]);
+    }
+
+    setSaving(undefined);
+  }
+
+  return (
+    <Block title={m.settingsPricesTitle()} description={m.settingsPricesDescription()}>
+      <PriceSettings
+        enabled={shown.enabled}
+        source={shown.source}
+        sources={sources}
+        succeededAt={momentOf(prices.succeededAt, locale)}
+        failedAt={momentOf(prices.failedAt, locale)}
+        failing={failing}
+        staleAfterDays={prices.staleAfterDays}
+        canManage={prices.canManage}
+        pending={saving !== undefined}
+        onEnabledChange={(enabled) => void change({ ...shown, enabled })}
+        onSourceChange={(chosen) => {
+          const source = prices.sources.find((each) => each === chosen);
+
+          if (source !== undefined && source !== shown.source) {
+            void change({ ...shown, source });
           }
         }}
         error={error}

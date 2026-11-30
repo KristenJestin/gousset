@@ -56,6 +56,14 @@ export async function invalidateAccounts(queryClient: QueryClient): Promise<void
 }
 
 /**
+ * After a price entered by hand or deleted (#251): only the positions' values and the accounts'
+ * totals change, which the investments list holds; no line, no cash, no month moves.
+ */
+export async function invalidatePositionValues(queryClient: QueryClient): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: investmentKeys.list() });
+}
+
+/**
  * After a rename: the lists (names, order) and the merchants' pages may all have changed, so every
  * merchants query is read again, and every month, which names the merchants and their
  * intermediaries. A merge, a label moved or a default category set move entries too:

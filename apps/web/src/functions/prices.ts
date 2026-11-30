@@ -1,6 +1,7 @@
 import {
   PRICE_SOURCES,
   PriceSettingsInput,
+  STALE_AFTER_DAYS,
   changePriceSettings,
   databasePriceStore,
   priceSettings,
@@ -19,7 +20,10 @@ import { db } from "@/services";
 
 const store = databasePriceStore(db);
 
-/** The settings as a page reads them: the times as ISO 8601, null for never. */
+/**
+ * The settings as a page reads them: the times as ISO 8601, null for never; and the days a price
+ * stays fresh, which the page says once fetching is off.
+ */
 function shownOf(settings: PriceSettings, canManage: boolean) {
   return {
     canManage,
@@ -28,6 +32,7 @@ function shownOf(settings: PriceSettings, canManage: boolean) {
     sources: PRICE_SOURCES,
     succeededAt: settings.succeededAt?.toISOString() ?? null,
     failedAt: settings.failedAt?.toISOString() ?? null,
+    staleAfterDays: STALE_AFTER_DAYS,
   };
 }
 
