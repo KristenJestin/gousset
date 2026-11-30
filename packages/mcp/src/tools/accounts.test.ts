@@ -627,9 +627,7 @@ describe("accounts note_balance", () => {
       { action: "note_balance", name: "Brokerage", day: "2026-10-31", balance: "1064.20" },
       {
         accounts: [current, brokerage],
-        balances: [
-          { accountId: brokerage.id, day: "2026-09-30", minor: 100_000, source: "noted" },
-        ],
+        balances: [{ accountId: brokerage.id, day: "2026-09-30", minor: 100_000, source: "noted" }],
         lines: [value],
       },
     );
