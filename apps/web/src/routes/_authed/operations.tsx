@@ -471,7 +471,7 @@ function Operations() {
   }
 
   return (
-    <Page title={m.operationsTitle()}>
+    <Page title={m.operationsTitle()} fill>
       <OperationsLayout
         filters={
           <FilterBar

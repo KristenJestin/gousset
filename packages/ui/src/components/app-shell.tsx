@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 import { transition } from "../lib/motion";
+import { cn } from "../lib/utils";
 import { Avatar } from "./avatar";
 import type { AvatarFace } from "./avatar";
 import { Brand } from "./brand";
@@ -242,16 +243,28 @@ export type PageProps = {
    * the screen under it, a line of its own (the `mobile` wireframe).
    */
   month?: ReactNode;
+  /**
+   * The screen takes the window's height, down to the tab bar on a phone: its last block
+   * (`OperationsLayout`) takes the height left and scrolls in itself, the page staying put (#289).
+   * A window too short for that block's own least height scrolls the page, as without `fill`.
+   */
+  fill?: boolean;
   children: ReactNode;
 };
 
 /**
  * A screen of the app: its title and the sentence under it, what sits beside them, then its
- * blocks one under the other.
+ * blocks one under the other. The page scrolls when they are taller than the window; with `fill`,
+ * only when its last block, at its least height, does not fit.
  */
-export function Page({ title, description, actions, month, children }: PageProps) {
+export function Page({ title, description, actions, month, fill = false, children }: PageProps) {
+  // The frame's column keeps a phone's tab bar clear below the screen (`pb-safe-16`): a screen that
+  // fills the window ends above it there. Never shorter than its content's least height, so that a
+  // short window scrolls the page and that padding still follows its end.
+  const height = fill ? "h-svh-safe-16 min-h-fit flex-none md:h-svh" : "flex-1";
+
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-8">
+    <main className={cn("mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-8", height)}>
       <header className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">{title}</h1>
