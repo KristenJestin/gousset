@@ -489,6 +489,19 @@ export const LINE_ATTACHMENTS: ExportTable = {
   ],
 };
 
+export const INSTALMENT_PLANS: ExportTable = {
+  table: "instalment_plan",
+  file: "instalment-plans",
+  holds: "the series of payments you said are a purchase paid in instalments: no subscription",
+  columns: [
+    { name: "first_entry_id", holds: "the expense of its first instalment (entries.id)" },
+    OWNER,
+    { name: "count", holds: "how many monthly instalments pay it" },
+    CREATED_AT,
+  ],
+  orderedBy: ["first_entry_id"],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -509,6 +522,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SUBJECT_ENTRIES_REFUSED,
   SUBJECT_PAYBACKS,
   LINE_ATTACHMENTS,
+  INSTALMENT_PLANS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

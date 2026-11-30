@@ -19,6 +19,7 @@ const MERCHANTS = new Map<string, ChargeMerchant>([
   ["fitclub", { name: "Fitclub", intermediary: false, dismissed: true, look: AUTOMATIC }],
   ["paypal", { name: "PayPal", intermediary: true, dismissed: false, look: AUTOMATIC }],
   ["pixelplay", { name: "Pixelplay", intermediary: false, dismissed: false, look: AUTOMATIC }],
+  ["bigshop", { name: "Bigshop", intermediary: false, dismissed: false, look: AUTOMATIC }],
 ]);
 
 const ALIASES = new Map([
@@ -38,6 +39,7 @@ function part(entryId: string, label: string, change: Partial<ChargePart> = {}):
     counterpartyName: null,
     source: "import",
     currency: "EUR",
+    marked: null,
     ...change,
   };
 }
@@ -160,6 +162,28 @@ describe("chargesOf", () => {
     expect(charges.map((each) => [each.id, each.merchant, each.day, each.amountMinor])).toEqual([
       ["early", "Streamly", "2026-11-07", 900],
       ["other", "Pixelplay", "2026-11-08", 949],
+    ]);
+  });
+
+  test("says what its label and the user say of instalments (#269)", () => {
+    const bigshop = { entryMerchantId: "bigshop" };
+
+    const charges = chargesOf(
+      [
+        part("numbered", "BIGSHOP INSTALMENT 2/4 VIA EASYCREDIT", bigshop),
+        part("credit", "KLARNA BIGSHOP", bigshop),
+        part("marked", "BIGSHOP", { ...bigshop, marked: 6 }),
+        part("plain", "CB STREAMLY"),
+      ],
+      ALIASES,
+      MERCHANTS,
+    );
+
+    expect(charges.map((each) => [each.id, each.instalment])).toEqual([
+      ["numbered", { numbered: { n: 2, of: 4 }, viaCredit: false, marked: null }],
+      ["credit", { numbered: null, viaCredit: true, marked: null }],
+      ["marked", { numbered: null, viaCredit: false, marked: 6 }],
+      ["plain", undefined],
     ]);
   });
 });

@@ -369,3 +369,18 @@ export class DayRangeRefused extends Schema.TaggedError<DayRangeRefused>()("DayR
   to: Schema.String,
   maxDays: Schema.Number,
 }) {}
+
+/**
+ * No series of the merchant, a subscription or an instalment plan, has a payment on `day` (#269);
+ * to take a plan back, no plan the user marked has one (`marked`). `days` gives the newest payment
+ * of each series that could be meant, to choose from.
+ */
+export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSeriesNotFound>()(
+  "InstalmentSeriesNotFound",
+  {
+    merchantId: Schema.String,
+    day: Schema.String,
+    marked: Schema.Boolean,
+    days: Schema.Array(Schema.String),
+  },
+) {}

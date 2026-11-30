@@ -2,6 +2,7 @@ import {
   account,
   entry,
   entrySubject,
+  instalmentPlan,
   lineAttachment,
   merchant,
   merchantAlias,
@@ -467,6 +468,13 @@ test("a user never attaches a row to another user's row", async () => {
         storedName: crypto.randomUUID(),
       }),
     ),
+  ).toBe("23503");
+
+  // An instalment plan of one's own starting on the other user's expense (#269).
+  const theirPlan = { userId: alex, firstEntryId: theirEntry, count: 4 };
+
+  expect(
+    await data.refusal(alex, (transaction) => transaction.insert(instalmentPlan).values(theirPlan)),
   ).toBe("23503");
 
   // A rule of one's own that attaches the other user's subject.

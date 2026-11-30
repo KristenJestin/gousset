@@ -1,0 +1,214 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a9c4e2d7-31b8-4f60-8d5a-2e7b9c1f4a86",
+  "prevIds": ["fc040923-f088-4330-becb-f9d29a4753ac"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "instalment_plan"],
+      "writes": [
+        "s|tbl|public.instalment_plan",
+        "n|tbl|public.instalment_plan",
+        "e|tbl|public.instalment_plan",
+        "n|rel|public.instalment_plan",
+        "n|type|public.instalment_plan",
+        "n|rel|public.instalment_plan_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "instalment_plan"],
+      "writes": [
+        "s|fk|public.instalment_plan.instalment_plan_user_id_auth_user_id_fkey",
+        "n|fk|public.instalment_plan.instalment_plan_user_id_auth_user_id_fkey",
+        "e|fk|public.instalment_plan.instalment_plan_user_id_auth_user_id_fkey",
+        "n|con|public.instalment_plan.instalment_plan_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.instalment_plan",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.instalment_plan.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "instalment_plan"],
+      "writes": [
+        "s|fk|public.instalment_plan.instalment_plan_entry_fk",
+        "n|fk|public.instalment_plan.instalment_plan_entry_fk",
+        "e|fk|public.instalment_plan.instalment_plan_entry_fk",
+        "n|con|public.instalment_plan.instalment_plan_entry_fk"
+      ],
+      "reads": [
+        "n|tbl|public.instalment_plan",
+        "n|sch|public",
+        "n|tbl|public.entry",
+        "n|sch|public",
+        "n|col|public.instalment_plan.user_id",
+        "n|col|public.instalment_plan.first_entry_id",
+        "n|col|public.entry.user_id",
+        "n|col|public.entry.id",
+        "e|uniqueness|public.entry.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "instalment_plan"],
+      "writes": [
+        "s|pol|public.instalment_plan.instalment_plan_own_rows_only",
+        "n|pol|public.instalment_plan.instalment_plan_own_rows_only",
+        "e|pol|public.instalment_plan.instalment_plan_own_rows_only"
+      ],
+      "reads": ["n|tbl|public.instalment_plan", "n|sch|public", "e|rls|public.instalment_plan"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "instalment_plan",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "first_entry_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_entry_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "first_entry_id"],
+        "schemaTo": "public",
+        "tableTo": "entry",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_pkey",
+        "columns": ["first_entry_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_count",
+        "value": "\"count\" between 2 and 120",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

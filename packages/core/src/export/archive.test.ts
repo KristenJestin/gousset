@@ -28,6 +28,7 @@ import {
   EXPORT_TABLES,
   IMPORTS,
   IMPORT_PROFILES,
+  INSTALMENT_PLANS,
   LINE_ATTACHMENTS,
   MERCHANTS,
   MERCHANT_ALIASES,
@@ -362,6 +363,16 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // A purchase paid in four instalments (#269), from the first expense.
+  const plans = [
+    row(INSTALMENT_PLANS, {
+      first_entry_id: attached?.id ?? null,
+      user_id: OWNER,
+      count: 4,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
   const byTable = new Map<ExportTable, ReadonlyArray<ExportRow>>([
     [ACCOUNTS, accounts],
     [ACCOUNT_BALANCES, balances],
@@ -381,6 +392,7 @@ function madeUpExport(): ExportData {
     [SUBJECT_ENTRIES_REFUSED, refusals],
     [SUBJECT_PAYBACKS, paybacks],
     [LINE_ATTACHMENTS, receipts],
+    [INSTALMENT_PLANS, plans],
   ]);
 
   return {
