@@ -1017,8 +1017,11 @@ const fundedFuel: Expense = {
   subjects: [],
 };
 
-/** A call on `PERKS` as a writer, the logic answering as a works council refund's side would. */
-async function refundCall(args: Arguments, funded = false) {
+/**
+ * A call on `PERKS` as a writer, the logic answering as a works council refund's side would; or,
+ * with `ownMoney`, as the user's own money taken back from the card (#273).
+ */
+async function refundCall(args: Arguments, funded = false, ownMoney = false) {
   const calls: Array<string> = [];
 
   const expenses = Layer.mock(Expenses, {
@@ -1030,7 +1033,11 @@ async function refundCall(args: Arguments, funded = false) {
         maybeRefund: false,
         funding:
           lineId === perksOut.id
-            ? { funds: funded ? fuelExpense : null, candidates: funded ? [] : [fuelExpense] }
+            ? {
+                funds: funded ? fuelExpense : null,
+                candidates: funded ? [] : [fuelExpense],
+                ownMoney,
+              }
             : null,
       }),
     link: (_owner, lineId) => Effect.fail(new LinkRefused({ reason: "transfer", lineId })),
@@ -1111,6 +1118,22 @@ describe("lines and works council refunds", () => {
     expect(unfunded.isError, unfunded.text).toBe(false);
     expect(unfunded.calls).toEqual([`unfund ${perksOut.id}`]);
     expect(unfunded.text).toContain("Unfunded: the line stays a side of its transfer");
+  });
+
+  test("show of the user's own money taken back proposes nothing, but says how to fund", async () => {
+    const { text, isError } = await refundCall({ action: "show", line: perksOut.id }, false, true);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "The user's own money taken back from a benefit account, which its top-ups cover: a transfer, no works council refund, so no expense is proposed.",
+    );
+    expect(text).not.toContain("works council refund (a transfer");
+    expect(text).not.toContain(fuel.label);
+    expect(writtenCall(text, "Should it fund one after all, the user says which: ")).toEqual({
+      action: "link",
+      line: perksOut.id,
+      into: "<a payment's handle>",
+    });
   });
 
   test("refuses a funding past the expense's cost, with a valid call", async () => {

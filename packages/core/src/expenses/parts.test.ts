@@ -6,13 +6,14 @@ import {
   MAX_SHARES,
   PROPOSALS_SHOWN,
   REFUND_DAYS,
+  comesFromOwnAccount,
   minorOfDecimal,
   netOf,
   refundProposals,
   roleOf,
   sharesOf,
 } from "./parts";
-import type { ProposalLine } from "./parts";
+import type { OtherSide, ProposalLine } from "./parts";
 
 // Every amount, label and account here is invented.
 
@@ -235,5 +236,42 @@ describe("a cancellation proposed as a refund", () => {
     expect(
       refundProposals(cancelled, [older, bigger, oldest, nearest, purchase]).map((each) => each.id),
     ).toEqual(["nearest", "purchase", "older"]);
+  });
+});
+
+describe("money coming back from one of the user's own accounts (#273)", () => {
+  const back: ProposalLine = {
+    id: "back",
+    currency: "EUR",
+    bookedOn: "2026-10-03",
+    amountMinor: 5000,
+    merchantId: null,
+    key: "SHOP X",
+    netMinor: 0,
+  };
+
+  const joint: OtherSide = {
+    ...back,
+    id: "joint",
+    bookedOn: "2026-10-02",
+    amountMinor: -5000,
+    key: "CB GREEN GROCER",
+    accountNames: ["Joint account", "Riverside Bank"],
+  };
+
+  test("an opposite amount on another account, by chance, takes no refund away", () => {
+    expect(comesFromOwnAccount(back, ["SHOP X", null], [joint])).toBe(false);
+    expect(comesFromOwnAccount(back, ["SHOP X", null], [])).toBe(false);
+  });
+
+  test("a line naming the other side's account, by institution or name, is own money", () => {
+    const fromCard = { ...joint, accountNames: ["Lunch vouchers", "PerksHub"] };
+
+    expect(comesFromOwnAccount(back, ["VIR PERKSHUB RETRAIT", null], [fromCard])).toBe(true);
+    expect(comesFromOwnAccount(back, ["VIR", "Joint account"], [joint])).toBe(true);
+  });
+
+  test("the other side of the same merchant is own money", () => {
+    expect(comesFromOwnAccount(back, ["SHOP X", null], [{ ...joint, key: "SHOP X" }])).toBe(true);
   });
 });

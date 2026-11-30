@@ -482,6 +482,13 @@ function fundingText(lineId: string, funding: LineExpenses["funding"]): Array<st
     ];
   }
 
+  // The user's own money taken back (#273): no works council refund, so nothing is proposed.
+  if (funding.ownMoney) {
+    return [
+      `The user's own money taken back from a benefit account, which its top-ups cover: a transfer, no works council refund, so no expense is proposed. Should it fund one after all, the user says which: ${call({ action: "link", line: lineId, into: "<a payment's handle>" })}`,
+    ];
+  }
+
   const [first] = funding.candidates;
 
   if (first === undefined) {
