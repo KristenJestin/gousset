@@ -6,13 +6,7 @@ import { CategoryIconChoice } from "./category-icon-choice";
 import type { CategoryIconName } from "./icons";
 
 /** The grid, with the icon chosen written under it so it can be seen to change. */
-function Choosing({
-  initial,
-  disabled,
-}: {
-  initial: CategoryIconName | null;
-  disabled?: boolean;
-}) {
+function Choosing({ initial, disabled }: { initial: CategoryIconName | null; disabled?: boolean }) {
   const [chosen, setChosen] = useState(initial);
 
   return (
