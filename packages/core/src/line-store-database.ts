@@ -14,6 +14,7 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 
+import { receiptsOfLineIn } from "./attachments/attachments";
 import { categoriesOfLines } from "./category-store-database";
 import { merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant } from "./merchants/line-merchant";
@@ -21,6 +22,7 @@ import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong } from "./expenses/expenses";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
+import { paybackSubjectsOfLines } from "./subjects/payback";
 import type { SubjectName } from "./subjects/counting";
 import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
 import { linesWithSeveralCandidates } from "./transfers/pair-lines";
@@ -189,6 +191,7 @@ function found(
   merchant: NamedMerchant | null,
   maybeRefund: boolean,
   subjects: ReadonlyArray<SubjectName>,
+  payback: SubjectName | null,
 ): FoundLine {
   return {
     id: row.id,
@@ -209,6 +212,7 @@ function found(
     merchant,
     fromBalance: row.source === "balance",
     subjects,
+    payback,
     maybeRefund,
   };
 }
@@ -281,6 +285,11 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     rows.map((row) => row.id),
   );
 
+  const paybacks = await paybackSubjectsOfLines(
+    transaction,
+    rows.map((row) => row.id),
+  );
+
   const merchants = await merchantsOfLines(transaction, rows);
 
   const maybeRefunds = await maybeRefundsAmong(
@@ -306,6 +315,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
             merchants.get(row.id) ?? null,
             maybeRefunds.has(row.id),
             subjects.get(row.id) ?? [],
+            paybacks.get(row.id) ?? null,
           ),
         ];
   });
@@ -363,6 +373,8 @@ async function show(
 
   const categories = await categoriesOfLines(transaction, [row.id]);
   const subjects = await subjectsOfLines(transaction, [row.id]);
+  const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
+  const receipts = await receiptsOfLineIn(transaction, row.id);
   const merchants = await merchantsOfLines(transaction, [row]);
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
 
@@ -373,12 +385,14 @@ async function show(
       merchants.get(row.id) ?? null,
       maybeRefunds.has(row.id),
       subjects.get(row.id) ?? [],
+      paybacks.get(row.id) ?? null,
     ),
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,
     counterpartyIban: row.counterpartyIban,
     expiresOn: row.expiresOn,
+    receipts,
     duplicateOf:
       row.duplicateId === null ||
       row.duplicateBookedOn === null ||

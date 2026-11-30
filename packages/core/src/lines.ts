@@ -1,6 +1,7 @@
 import { minorDigits } from "@gousset/import";
 import { Effect, Result } from "effect";
 
+import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
@@ -87,6 +88,11 @@ export type LineRow = {
   /** Its entries' subjects (#37), each once, by name: none for most lines. */
   readonly subjects: ReadonlyArray<SubjectName>;
   /**
+   * The subject it pays back (#217): such a line is classified by it, as a transfer's side is by its
+   * transfer, and has no category; null for most lines.
+   */
+  readonly payback: SubjectName | null;
+  /**
    * Maybe a refund (#208): a line coming back that may cancel an expense, still classified by
    * default, that the user has not answered. It counts as no income until answered: confirmed, it
    * is linked as a refund; refused, it is an ordinary income.
@@ -110,6 +116,8 @@ export type LineDetail = LineRow & {
   readonly counterpartyIban: string | null;
   /** A benefit account's credit: the day it expires. */
   readonly expiresOn: string | null;
+  /** Its receipts (#217), the first attached first: none for most lines. */
+  readonly receipts: ReadonlyArray<Receipt>;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   /** A held line: the line it looks like. */
   readonly duplicateOf: {
@@ -305,6 +313,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     merchant: line.merchant,
     fromBalance: line.fromBalance,
     subjects: line.subjects,
+    payback: line.payback,
     maybeRefund: line.maybeRefund,
   };
 }
@@ -412,6 +421,7 @@ export const showLine = (owner: string, lineId: string) =>
           : money(line.originalAmountMinor, line.originalCurrency),
       counterpartyIban: line.counterpartyIban,
       expiresOn: line.expiresOn,
+      receipts: line.receipts,
       source: line.source,
       duplicateOf:
         line.duplicateOf === null

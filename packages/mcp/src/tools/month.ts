@@ -366,19 +366,31 @@ function movementsOf(review: MonthReview): string {
         ]
       : [];
 
-  const maybe = movements.some((each) => each.kind === "maybe-refund")
-    ? ", and lines that may be refunds"
-    : "";
+  // Paybacks of subjects (#217) and lines that may be refunds (#208) are named when listed.
+  const apart = [
+    ...(movements.some((each) => each.kind === "payback") ? ["paybacks of subjects"] : []),
+    ...(movements.some((each) => each.kind === "maybe-refund")
+      ? ["lines that may be refunds"]
+      : []),
+  ];
+
+  const alsoIn = apart.length === 0 ? "" : `, and ${apart.join(" and ")}`;
 
   return [
-    `Incomes and transfers in${maybe} (${movements.length}, oldest first):`,
+    `Incomes and transfers in${alsoIn} (${movements.length}, oldest first):`,
     ...shown.map((each) => {
-      const note = each.note === null ? "" : ` (${each.note})`;
+      // A payback (#217) is no income: it pays back its subject, which it names in place of a note.
+      const kind =
+        each.kind === "payback"
+          ? `payback of ${each.subject?.name ?? each.note ?? "a subject"}, not income`
+          : each.kind;
+
+      const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
 
       // A maybe refund is no income: flagged, with the call that shows both answers (#208).
       return each.kind === "maybe-refund"
         ? `- ${each.day}, ${MAYBE_REFUND}: ${each.from} → ${each.to}, ${amount(each.amount)}; lines ${JSON.stringify({ action: "show", line: each.lineId ?? "" })}`
-        : `- ${each.day}, ${each.kind}: ${each.from} → ${each.to}, ${amount(each.amount)}${note}`;
+        : `- ${each.day}, ${kind}: ${each.from} → ${each.to}, ${amount(each.amount)}${note}`;
     }),
     ...more,
   ].join("\n");

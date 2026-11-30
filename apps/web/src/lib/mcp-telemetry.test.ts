@@ -5,6 +5,7 @@ import {
   Imports,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -67,6 +68,7 @@ describe("a call to the MCP door", () => {
                   Layer.mock(Expenses, {}),
                   Layer.mock(UserData, {}),
                   Layer.mock(RuleJobs, {}),
+                  Layer.mock(ReceiptStorage, {}),
                   Layer.mock(Subscriptions, {}),
                   // A month of nothing: the call reads it, and answers.
                   Layer.succeed(MonthFacts, {
