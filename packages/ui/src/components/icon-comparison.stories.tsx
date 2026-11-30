@@ -230,9 +230,10 @@ function ComparisonBoard() {
 /**
  * A study for #299 ("Icons look thin and blurry"), temporary: the same icons, in the places the
  * app draws them, at today's stroke and at three candidates, side by side in both schemes. The
- * maintainer picks a letter; the next change applies it in `icon.tsx`, `icons.ts` and
- * `--icon-stroke` alone, and this board goes. Its screenshots, at 1× and 2× device pixel ratio
- * and at a phone's width, are `e2e/icon-comparison.e2e.ts`'s.
+ * maintainer picks a letter; the next change sets it in `globals.css` (`--icon-stroke`, and a
+ * stroke per size for D), brings every text that says "stroke 1.5" in line (`docs/design.md`,
+ * "Icons"; `icon.tsx`; `icon.stories.tsx`), and this board goes. Its screenshots, at 1× and 2×
+ * device pixel ratio and at a phone's width, are `e2e/icon-comparison.e2e.ts`'s.
  *
  * Motion: none; nothing moves.
  *

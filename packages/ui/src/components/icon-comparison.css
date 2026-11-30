@@ -1,7 +1,7 @@
 /* The icon comparison board (#299, `icon-comparison.stories.tsx`): each candidate stroke, set on
    its own cells of the board. Temporary: it goes with the board once a candidate is chosen, and
-   the choice lands in `globals.css` (`--icon-stroke`) and `icon.tsx` alone. Variant A, today's
-   stroke, needs no rule.
+   the choice lands in `globals.css` (`--icon-stroke`, and a stroke per size for D), with every
+   text that says "stroke 1.5" brought in line. Variant A, today's stroke, needs no rule.
 
    The stroke is in Tabler's 24-unit grid: on screen it is `stroke × size / 24` px. */
 [data-icon-variant="b"] {
