@@ -118,6 +118,8 @@ export async function topUpsToBalanceCategories(
         ne(account.kind, "benefit"),
         lt(statementLine.amountMinor, 0),
         sql`(select count(*) from entry_part p where p.entry_id = ${entry.id}) = 1`,
+        // A line paying a loan's instalment (#286): its schedule placed its expense.
+        sql`not exists (select 1 from loan_instalment i where i.line_id = ${statementLine.id})`,
         "lineIds" in scope ? inArray(entryPart.lineId, [...scope.lineIds]) : undefined,
       ),
     );
