@@ -180,6 +180,12 @@ describe("envelopeFigures", () => {
     expect(figures).toMatchObject({ keyReached: true, untilKey: null, ageShare: 1 });
   });
 
+  test("what was paid in unknown: no room told", () => {
+    const figures = envelopeFigures({ ...PEA, countedMinor: null });
+
+    expect(figures).toMatchObject({ countedMinor: null, capMinor: 15_000_000, roomMinor: null });
+  });
+
   test("no cap: no room", () => {
     const figures = envelopeFigures({ ...PEA, envelope: "life_insurance", capMinor: null });
 

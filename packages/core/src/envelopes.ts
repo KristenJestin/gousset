@@ -135,10 +135,13 @@ export type EnvelopeFigures = {
   /** The envelope's own name, for `other`; null for the envelopes Gousset ships. */
   readonly name: string | null;
   readonly measure: CapMeasure;
-  /** What counts against the cap, in minor units: the deposits or the balance. */
-  readonly countedMinor: number;
+  /**
+   * What counts against the cap, in minor units: the deposits or the balance; null when unknown
+   * (an investment account kept by its balance, whose deposits are not known).
+   */
+  readonly countedMinor: number | null;
   readonly capMinor: number | null;
-  /** What may still be paid in under the cap, never below zero; null with no cap. */
+  /** What may still be paid in under the cap, never below zero; null with no cap, or unknown. */
   readonly roomMinor: number | null;
   readonly openedOn: string | null;
   readonly keyDate: string | null;
@@ -157,8 +160,8 @@ export type EnvelopeFacts = {
   readonly capMinor: number | null;
   readonly keyDate: string | null;
   readonly openedOn: string | null;
-  /** The deposits or the balance, as `capMeasureOf(kind)` says. */
-  readonly countedMinor: number;
+  /** The deposits or the balance, as `capMeasureOf(kind)` says; null when unknown. */
+  readonly countedMinor: number | null;
   /** Today. */
   readonly day: string;
 };
@@ -179,16 +182,17 @@ function ageShareOf(openedOn: string | null, keyDate: string | null, day: string
 
 /** An envelope's figures on `day`, from its account's values and what counts against its cap. */
 export function envelopeFigures(facts: EnvelopeFacts): EnvelopeFigures {
-  const { capMinor, keyDate, day } = facts;
+  const { capMinor, keyDate, day, countedMinor } = facts;
   const keyReached = keyDate !== null && keyDate <= day;
 
   return {
     envelope: facts.envelope,
     name: facts.name,
     measure: capMeasureOf(facts.kind),
-    countedMinor: facts.countedMinor,
+    countedMinor,
     capMinor,
-    roomMinor: capMinor === null ? null : Math.max(capMinor - facts.countedMinor, 0),
+    roomMinor:
+      capMinor === null || countedMinor === null ? null : Math.max(capMinor - countedMinor, 0),
     openedOn: facts.openedOn,
     keyDate,
     keyReached,

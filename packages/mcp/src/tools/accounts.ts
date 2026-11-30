@@ -160,13 +160,13 @@ const AccountsInput = Schema.Struct({
   contribution_cap: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, an account under an envelope: the most that may be paid in, a decimal; "" for none. Left out: the legal cap when the envelope is chosen (PEA 150,000, Livret A 22,950), else unchanged.',
+        'create, edit, an account under an envelope: the most that may be paid in, a decimal; "" for the legal cap (PEA 150,000, Livret A 22,950; none otherwise). Left out: unchanged, the legal one for a new envelope.',
     }),
   ),
   envelope_key_date: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, under an envelope: its key date, YYYY-MM-DD, or "" for none. Left out: 5 years after opened_on for a PEA, 8 for life insurance.',
+        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for the rule\'s (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, the rule\'s for a new envelope.',
     }),
   ),
   category: Schema.optional(
@@ -313,18 +313,44 @@ function envelopeText(figures: EnvelopeFigures, currency: string): string {
       ? `"${figures.name ?? ""}", the user's own`
       : ENVELOPE_NAMES[figures.envelope];
 
+  return `Envelope: ${name}; ${capText(figures, currency)}; ${keyDateText(figures)}.`;
+}
+
+/** An envelope's cap and the room left under it, or why the room is not known. */
+function capText(figures: EnvelopeFigures, currency: string): string {
+  const cap = figures.capMinor === null ? null : amount({ minor: figures.capMinor, currency });
+
+  if (figures.countedMinor === null) {
+    const capped = cap === null ? "no cap" : `a cap of ${cap}`;
+
+    return `${capped}; room left unknown: kept by its balance, what was paid in is not known`;
+  }
+
   const counted = `${figures.measure === "deposits" ? "paid in" : "balance"} ${amount({ minor: figures.countedMinor, currency })}`;
 
-  const cap =
-    figures.capMinor === null || figures.roomMinor === null
-      ? `no cap (${counted})`
-      : `${amount({ minor: figures.roomMinor, currency })} left under its cap of ${amount({ minor: figures.capMinor, currency })} (${counted})`;
+  return cap === null || figures.roomMinor === null
+    ? `no cap (${counted})`
+    : `${amount({ minor: figures.roomMinor, currency })} left under its cap of ${cap} (${counted})`;
+}
+
+/** An envelope's key date, how long until it, and how far its age is from the opening to it. */
+function keyDateText(figures: EnvelopeFigures): string {
+  if (figures.keyDate === null) {
+    return "no key date";
+  }
+
+  if (figures.keyReached) {
+    return `key date ${figures.keyDate}, reached`;
+  }
 
   const until = figures.untilKey === null ? "" : `, in ${timeLeftText(figures.untilKey)}`;
-  const reached = figures.keyReached ? ", reached" : until;
-  const key = figures.keyDate === null ? "no key date" : `key date ${figures.keyDate}${reached}`;
 
-  return `Envelope: ${name}; ${cap}; ${key}.`;
+  const share =
+    figures.ageShare === null
+      ? ""
+      : ` (${Math.round(figures.ageShare * 100)}% of the way from its opening)`;
+
+  return `key date ${figures.keyDate}${until}${share}`;
 }
 
 function summaryLine(account: AccountSummary): string {
@@ -1106,18 +1132,6 @@ const edit = (owner: string, input: AccountsInput) =>
       );
     }
 
-    // And an envelope's cap (#253).
-    if (
-      input.contribution_cap === undefined &&
-      found.contributionCapMinor !== null &&
-      minorDigits(currency) !== minorDigits(found.currency)
-    ) {
-      return yield* refuse(
-        `The envelope's cap of ${named(found)} is ${amount({ minor: found.contributionCapMinor, currency: found.currency })}, and ${currency} has other decimals: give contribution_cap in ${currency} with the new currency, or "" for none.`,
-        { ...retry, contribution_cap: minorDigits(currency) === 0 ? "150,000" : "150,000.00" },
-      );
-    }
-
     const openingBalanceMinor =
       input.opening_balance === undefined
         ? found.openingBalanceMinor
@@ -1145,7 +1159,8 @@ const edit = (owner: string, input: AccountsInput) =>
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
-        // Left out, the envelope's values stay, or take its rule's when it changes (#253).
+        // Left out, the envelope's values stay, or take its rule's when it changes; a new currency
+        // drops a cap of the old one (#253).
         ownEnvelope: clearedByEmpty(input.envelope),
         contributionCapMinor: yield* contributionCapOf(input, currency, retry),
         envelopeKeyDate: clearedByEmpty(input.envelope_key_date),

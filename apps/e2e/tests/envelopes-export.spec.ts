@@ -7,8 +7,8 @@ import { addUser, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #253, "How to verify": the export keeps the envelopes and their values, an account's own
-// cap and key date, the name of an envelope of the user's own, and the value of a life insurance
-// contract's cash noted by hand. (The upgrade keeps them too: they are columns that the migration
+// cap and key date (null where they are the rule's), the name of an envelope of the user's own,
+// and the value of a life insurance contract's cash noted by hand. (The upgrade keeps them too: they are columns that the migration
 // adds with no value, and that `tools/check-upgrade.sh` expects by name.) Every amount and name is
 // invented.
 
@@ -98,7 +98,8 @@ test("upgrade and export keep envelopes and their values", async ({ app, user })
         name: "Exported PEA",
         envelope: "pea",
         contribution_cap_minor: 16_000_000,
-        envelope_key_date: "2031-02-03",
+        // Null is the rule's, read as five years after the opening.
+        envelope_key_date: null,
         envelope_name: null,
       },
       {
@@ -112,7 +113,7 @@ test("upgrade and export keep envelopes and their values", async ({ app, user })
         name: "Exported contract",
         envelope: "life_insurance",
         contribution_cap_minor: null,
-        envelope_key_date: "2027-06-30",
+        envelope_key_date: null,
         envelope_name: null,
       },
     ]),

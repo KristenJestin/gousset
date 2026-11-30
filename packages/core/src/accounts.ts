@@ -42,7 +42,7 @@ import {
 import type { DayBalance } from "./balances";
 import { creditsLeft, expiringOf } from "./credits";
 import { capMeasureOf, envelopeDefaults, envelopeFigures } from "./envelopes";
-import type { EnvelopeFigures, EnvelopeValues } from "./envelopes";
+import type { EnvelopeFigures } from "./envelopes";
 import {
   AccountAlreadyClosed,
   AccountKeptByLines,
@@ -227,7 +227,29 @@ export function statementsUntil(
   return latest === undefined ? null : { day: latest.day, from: "statement_balance" };
 }
 
-/** An account's envelope figures on `day`, its balance being `balanceMinor`; null under none. */
+/**
+ * What counts against an account's cap: its balance on a savings account; on an investment account
+ * what was paid in, its opening balance counted as paid in (at most: it may hold gains), unknown
+ * when it is kept by its balance, whose deposits nothing says.
+ */
+function countedAgainstCap(facts: AccountFacts, balanceMinor: number): number | null {
+  const { account } = facts;
+
+  if (capMeasureOf(account.kind) === "balance") {
+    return balanceMinor;
+  }
+
+  if (account.mode === "balance") {
+    return null;
+  }
+
+  return Math.max(account.openingBalanceMinor, 0) + facts.depositsMinor;
+}
+
+/**
+ * An account's envelope figures on `day`, its balance being `balanceMinor`; null under none. A cap
+ * or a key date it keeps null is its envelope's rule (`envelopeDefaults`).
+ */
 function envelopeFiguresOf(
   facts: AccountFacts,
   balanceMinor: number,
@@ -239,14 +261,16 @@ function envelopeFiguresOf(
     return null;
   }
 
+  const rule = envelopeDefaults(account.envelope, account.currency, account.openedOn);
+
   return envelopeFigures({
     envelope: account.envelope,
     name: account.envelopeName,
     kind: account.kind,
-    capMinor: account.contributionCapMinor,
-    keyDate: account.envelopeKeyDate,
+    capMinor: account.contributionCapMinor ?? rule.capMinor,
+    keyDate: account.envelopeKeyDate ?? rule.keyDate,
     openedOn: account.openedOn,
-    countedMinor: capMeasureOf(account.kind) === "balance" ? balanceMinor : facts.depositsMinor,
+    countedMinor: countedAgainstCap(facts, balanceMinor),
     day,
   });
 }
@@ -588,35 +612,27 @@ const NO_ENVELOPE: EnvelopeSettings = {
 /** The kinds an envelope of the user's goes on: a savings or an investment account. */
 const OWN_ENVELOPE_KINDS: ReadonlySet<AccountKind> = new Set(["savings", "investment"]);
 
-/** Whether an account's key date is the one its envelope's rule gives from its opening. */
-function keyDateFollowsRule(account: AccountRecord, envelope: AccountEnvelope): boolean {
-  const { keyDate } = envelopeDefaults(envelope, account.currency, account.openedOn);
-
-  return account.envelopeKeyDate === keyDate;
-}
-
-/** A cap left out: the account's own while its envelope stays, the rule's when it is chosen. */
-const capLeftOut = (kept: AccountRecord | null, rule: EnvelopeValues): number | null =>
-  kept === null ? rule.capMinor : kept.contributionCapMinor;
-
 /**
- * A key date left out: the rule's when the envelope is chosen, or while the account's is the
- * rule's (so that it follows a new opening day); the account's own otherwise.
+ * A value an account keeps of its own, or null for its envelope's rule: one left out keeps the
+ * account's (`kept`, null when the envelope or, for a cap, the currency changes), one given that is
+ * the rule's is stored as null, so that it follows the rule (a new opening day).
  */
-function keyDateLeftOut(
-  kept: AccountRecord | null,
-  envelope: AccountEnvelope,
-  rule: EnvelopeValues,
-): string | null {
-  return kept === null || keyDateFollowsRule(kept, envelope) ? rule.keyDate : kept.envelopeKeyDate;
+function ownValue<T>(given: T | null | undefined, kept: T | null, rule: T | null): T | null {
+  if (given === undefined) {
+    return kept;
+  }
+
+  return given === rule ? null : given;
 }
 
 /**
  * The envelope an input puts the account under, and its values (docs/data-model.md, v0.6,
  * "Envelopes"): the choice's own (PEA, life insurance, Livret A), or one of the user's on a savings
- * or securities account (`other`, named). A value left out takes the envelope's rule when the
- * envelope is chosen, and stays as it is otherwise, but a key date that is the rule's follows a new
- * opening day. `current` is the account edited; null for a new one.
+ * or securities account (`other`, named). A cap or a key date stored null is the rule's, read as
+ * `envelopeDefaults` gives it (`envelopeFiguresOf`): an account made before v0.6 has its rule's
+ * values with nothing to fill. A value left out stays as the account has it, but the rule's when the
+ * envelope changes, and a cap from another currency is dropped. `current` is the account edited;
+ * null for a new one.
  */
 function envelopeSettings(
   input: AccountInput,
@@ -644,18 +660,14 @@ function envelopeSettings(
 
   const rule = envelopeDefaults(envelope, input.currency, input.openedOn ?? null);
   const kept = current !== null && current.envelope === envelope ? current : null;
+  const keptCap =
+    kept !== null && kept.currency === input.currency ? kept.contributionCapMinor : null;
 
   return Result.succeed({
     envelope,
     envelopeName: envelope === "other" ? ownName : null,
-    contributionCapMinor:
-      input.contributionCapMinor === undefined
-        ? capLeftOut(kept, rule)
-        : input.contributionCapMinor,
-    envelopeKeyDate:
-      input.envelopeKeyDate === undefined
-        ? keyDateLeftOut(kept, envelope, rule)
-        : input.envelopeKeyDate,
+    contributionCapMinor: ownValue(input.contributionCapMinor, keptCap, rule.capMinor),
+    envelopeKeyDate: ownValue(input.envelopeKeyDate, kept?.envelopeKeyDate ?? null, rule.keyDate),
   });
 }
 

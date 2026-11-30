@@ -57,7 +57,10 @@ async function saver(
     clientId: setup.mcpClientId,
   });
 
-  const call = async (tool: "accounts" | "investments", args: Arguments): Promise<Answer> => {
+  const call = async (
+    tool: "accounts" | "investments" | "lines",
+    args: Arguments,
+  ): Promise<Answer> => {
     const result = await session.client.callTool({ name: tool, arguments: args });
     const [answer] = result.content ?? [];
 
@@ -292,6 +295,115 @@ test("a balance noted while kept by its balance is not read as its cash's value"
 
   expect(switched.isError, switched.text).toBe(false);
   expect(switched.text).toContain(": 0.00 EUR;");
+
+  // Its cash's value, the same day as that balance, and another one: each of its own sort.
+  for (const [day, balance] of [
+    ["2026-10-31", "600.00"],
+    ["2026-11-15", "610.00"],
+  ] as const) {
+    const valued = await call("accounts", {
+      action: "note_balance",
+      name: "Switched contract",
+      day,
+      balance,
+    });
+
+    expect(valued.isError, valued.text).toBe(false);
+  }
+
+  // Kept by its balance again: its balances count, its cash's values do not.
+  const back = await call("accounts", {
+    action: "edit",
+    name: "Switched contract",
+    mode: "balance",
+  });
+
+  expect(back.isError, back.text).toBe(false);
+  expect(back.text).toContain(": 5,000.00 EUR;");
+
+  // A day that has a value of the cash takes a balance all the same.
+  const later = await call("accounts", {
+    action: "note_balance",
+    name: "Switched contract",
+    day: "2026-11-15",
+    balance: "5100.00",
+  });
+
+  expect(later.isError, later.text).toBe(false);
+  expect(later.text).toContain(": 5,100.00 EUR;");
+});
+
+test("a euro fund's interest follows an operation entered after its value", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { call } = await saver({ app, user, page, mcpClientId }, "envelope-later");
+
+  await call("accounts", { action: "create", name: "Later contract", kind: "life_insurance" });
+
+  const valued = await call("accounts", {
+    action: "note_balance",
+    name: "Later contract",
+    day: "2026-11-15",
+    balance: "10150.00",
+  });
+
+  expect(valued.isError, valued.text).toBe(false);
+  expect(valued.text).toContain("Its movement, the line Gousset made of it: 10,150.00 EUR");
+
+  // The deposit that came before, entered afterwards: the value's line is 150 of interest.
+  const deposit = await call("investments", {
+    action: "add_operation",
+    account: "Later contract",
+    kind: "deposit",
+    day: "2026-10-15",
+    amount: "10000.00",
+  });
+
+  expect(deposit.isError, deposit.text).toBe(false);
+
+  const found = await call("lines", {
+    action: "search",
+    account: "Later contract",
+    from: "2026-11-15",
+    to: "2026-11-15",
+  });
+
+  expect(found.text).toContain("150.00 EUR");
+  expect(found.text).not.toContain("10,150.00 EUR");
+
+  const shown = await call("accounts", { action: "show", name: "Later contract" });
+
+  expect(shown.text).toContain(": 10,150.00 EUR;");
+});
+
+test("a PEA made before envelopes had values reads its rule's", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { owner, call } = await saver({ app, user, page, mcpClientId }, "envelope-before");
+
+  // As v0.5 left it: an envelope, and neither cap nor key date.
+  await data.asUser(owner, (transaction) =>
+    transaction.insert(account).values({
+      userId: owner,
+      name: "Older PEA",
+      kind: "investment",
+      envelope: "pea",
+      currency: "EUR",
+      openedOn: "2024-01-15",
+    }),
+  );
+
+  const shown = await call("accounts", { action: "show", name: "Older PEA" });
+
+  expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain("left under its cap of 150,000.00 EUR");
+  expect(shown.text).toContain("key date 2029-01-15");
 });
 
 test("a changed ceiling is kept", async ({ app, user, page, mcpClientId }) => {
