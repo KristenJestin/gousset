@@ -110,6 +110,16 @@ describe("the period an import covers", () => {
     expect(importPeriod(ahead, NOVEMBER_20)).toEqual({ from: "2026-11-01", to: "2026-11-25" });
   });
 
+  test("a closing balance dated after the server's day of the import is still covered", () => {
+    // Imported at 00:30 in Paris on 1 December, 23:30 on 30 November on a server in UTC.
+    const late = statementOf(["2026-11-05"], { balance: { amountMinor: 0, on: "2026-12-01" } });
+
+    expect(importPeriod(late, importedOn("2026-11-30"))).toEqual({
+      from: "2026-11-05",
+      to: "2026-12-01",
+    });
+  });
+
   test("an OFX's closing balance reaches its day, past the last line", () => {
     expect(importPeriod(readOfx(savingsOfx([], LEDGER_BALANCE)), NOVEMBER_20)).toEqual({
       from: "2026-04-02",

@@ -38,10 +38,11 @@ function latest(days: ReadonlyArray<string | null>): string | null {
  * The period an import covers: from the earliest of the day the file says it starts, the day
  * after its opening balance and its first line, to the latest of the day it says it ends, its
  * closing balance's day and its last line, or the day it was imported when the user said the file
- * reaches it. What the file declares covers no day to come: it ends on the day it was imported at
- * the latest (an OFX `DTEND` is often midnight the next day). Its own lines are always covered,
- * a line booked ahead (a deferred card debit) included, and it never starts after it ends. A file
- * that declares nothing (QIF, CSV) covers its lines' days.
+ * reaches it. A declared end covers no day to come: it stops at the day it was imported at the
+ * latest (an OFX `DTEND` is often midnight the next day). What the file gives on a day is always
+ * covered, its lines and its closing balance: a line booked ahead (a deferred card debit), and a
+ * balance dated the user's day while the server's is still the day before. It never starts after
+ * it ends. A file that declares nothing (QIF, CSV) covers its lines' days.
  */
 export function importPeriod(statement: ReadStatement, day: ImportDay): ImportPeriod {
   const days = statement.lines.map((line) => line.bookedOn);
@@ -49,11 +50,11 @@ export function importPeriod(statement: ReadStatement, day: ImportDay): ImportPe
 
   const declared = latest([
     statement.period?.to ?? null,
-    statement.balance?.on ?? null,
     day.reachesImportDay ? day.importedOn : null,
   ]);
 
-  const to = latest([declared === null ? null : earliest([declared, day.importedOn]), ...days]);
+  const capped = declared === null ? null : earliest([declared, day.importedOn]);
+  const to = latest([capped, statement.balance?.on ?? null, ...days]);
 
   // Never after its end: a file with a closing balance alone covers its day, and an MT940 opening
   // balance dated on a statement's day with no line is the end of that day (README).

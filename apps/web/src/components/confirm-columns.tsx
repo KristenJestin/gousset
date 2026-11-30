@@ -91,6 +91,9 @@ const days = new Map<string, Intl.DateTimeFormat>();
 
 const plainAmounts = new Map<string, Intl.NumberFormat>();
 
+/** Days in the browser's own time zone, by locale. */
+const localDays = new Map<string, Intl.DateTimeFormat>();
+
 function dayText(day: string): string {
   const locale = getLocale();
 
@@ -104,7 +107,12 @@ function dayText(day: string): string {
 
 /** The import's day, in the browser's time zone: the day a CSV export may reach (#264). */
 function importDayText(createdAt: string): string {
-  return new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium" }).format(new Date(createdAt));
+  const locale = getLocale();
+  const format = localDays.get(locale) ?? new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+
+  localDays.set(locale, format);
+
+  return format.format(new Date(createdAt));
 }
 
 /**

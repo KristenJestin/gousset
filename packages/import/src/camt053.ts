@@ -84,18 +84,6 @@ function requiredElement(
 
 const DATE_EXAMPLE = "a date such as 2026-10-02 or 2026-10-02T10:30:00+01:00";
 
-/** A date or a date and time, the day as written. */
-const readDay = (written: FieldText) =>
-  Effect.gen(function* () {
-    const day = isoDay(written.text);
-
-    if (day === undefined) {
-      return yield* invalidField(written, DATE_EXAMPLE);
-    }
-
-    return day;
-  });
-
 /** A date element (`BookgDt`, `ValDt`, a balance's `Dt`): its `Dt` or `DtTm`, the day as written. */
 const readDate = (holder: XmlElement) =>
   Effect.gen(function* () {
@@ -105,20 +93,30 @@ const readDate = (holder: XmlElement) =>
       return yield* new MissingField({ line: holder.line, field: "Dt" });
     }
 
-    return yield* readDay(written);
+    const day = isoDay(written.text);
+
+    if (day === undefined) {
+      return yield* invalidField(written, DATE_EXAMPLE);
+    }
+
+    return day;
   });
 
-/** The days a statement says it covers (`FrToDt`, its `FrDtTm` and `ToDtTm`), each when given. */
-const readPeriod = (statement: XmlElement) =>
-  Effect.gen(function* () {
-    const start = field(statement, "FrToDt", "FrDtTm");
-    const end = field(statement, "FrToDt", "ToDtTm");
+/** A day of a statement's `FrToDt`, or `null` when it is missing or cannot be read. */
+function periodDay(statement: XmlElement, name: "FrDtTm" | "ToDtTm"): string | null {
+  const written = field(statement, "FrToDt", name);
 
-    return {
-      from: start === undefined ? null : yield* readDay(start),
-      to: end === undefined ? null : yield* readDay(end),
-    };
-  });
+  return written === undefined ? null : (isoDay(written.text) ?? null);
+}
+
+/**
+ * The days a statement says it covers (`FrToDt`, its `FrDtTm` and `ToDtTm`), each when given. They
+ * only widen how far the import reaches: a date that cannot be read (`24:00:00`, a day that is
+ * none) counts as not given, and never refuses a file whose entries read.
+ */
+function readPeriod(statement: XmlElement): StatementPeriod {
+  return { from: periodDay(statement, "FrDtTm"), to: periodDay(statement, "ToDtTm") };
+}
 
 /** The earliest of two days, either of which may be missing. */
 function earlier(one: string | null, other: string | null): string | null {
@@ -383,7 +381,7 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
         closings.push(closing);
       }
 
-      const declared = yield* readPeriod(statement);
+      const declared = readPeriod(statement);
 
       period.from = earlier(period.from, declared.from);
       period.to = later(period.to, declared.to);

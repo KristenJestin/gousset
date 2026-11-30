@@ -81,6 +81,9 @@ controls):
   time and a time zone read past. CAMT.053: `FrToDt`'s `FrDtTm` and `ToDtTm`, from the earliest
   statement's start to the latest's end. QIF, MT940 and CSV declare none: MT940's days are its
   balances'. A quiet account's statement covers days with no line, so the period may run past them.
+  A period's date that cannot be read (`T24:00:00`, a day that is none, a zone never closed) is
+  `null`, never a refusal: the period only widens how far an import reaches, and a file whose lines
+  read is never refused for it.
 
 A balance is given as the file writes it, zero included: a reader cannot tell an empty account from
 a bank that writes 0.00 for one that is not (some OFX exports do). The import decides, with the

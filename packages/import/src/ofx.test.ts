@@ -311,10 +311,12 @@ describe("reading OFX and QFX files", () => {
       "</STMTTRN>",
     ];
 
-    // A day that is none, an hour of 24, a zone never closed, text.
+    // A day that is none, an hour of 24, a zone never closed, text, six decimals of a second, a
+    // zone without its brackets: none reads, and none refuses the file.
     for (const { start, end } of [
-      { start: "20261131", end: "20261120240000" },
+      { start: "20261131", end: "20261130240000" },
       { start: "20261101120000[+1:CET", end: "NONE" },
+      { start: "20261101000000.000000", end: "20261130000000+0100" },
     ]) {
       const statement = read(encode(ofx([`<DTSTART>${start}`, `<DTEND>${end}`], deposit)));
 

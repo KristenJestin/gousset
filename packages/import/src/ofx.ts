@@ -422,23 +422,24 @@ const readBalance = (statement: OfxElement, currency: string) =>
     return balance;
   });
 
-/** The period the transaction list declares (`DTSTART`, `DTEND`); `undefined` when it declares none. */
-const readPeriod = (list: OfxElement | undefined) =>
-  Effect.gen(function* () {
-    const start = list === undefined ? undefined : field(list, "DTSTART");
-    const end = list === undefined ? undefined : field(list, "DTEND");
+/** A day of the transaction list's period, or `null` when it is missing or cannot be read. */
+function periodDay(list: OfxElement | undefined, name: "DTSTART" | "DTEND"): string | null {
+  const written = list === undefined ? undefined : field(list, name);
 
-    if (start === undefined && end === undefined) {
-      return undefined;
-    }
+  return written === undefined ? null : (ofxDay(written.text) ?? null);
+}
 
-    const period: StatementPeriod = {
-      from: start === undefined ? null : yield* readDay(start),
-      to: end === undefined ? null : yield* readDay(end),
-    };
+/**
+ * The period the transaction list declares (`DTSTART`, `DTEND`); `undefined` when it declares none.
+ * It only widens how far the import reaches: a date that cannot be read counts as not given, and
+ * never refuses a file whose lines read.
+ */
+function readPeriod(list: OfxElement | undefined): StatementPeriod | undefined {
+  const from = periodDay(list, "DTSTART");
+  const to = periodDay(list, "DTEND");
 
-    return period;
-  });
+  return from === null && to === null ? undefined : { from, to };
+}
 
 /**
  * Reads an OFX file (1.x SGML or 2.x XML) or a QFX file: one bank account's statement
@@ -502,7 +503,7 @@ export const readOfx = (
         : transactions.map((transaction) => transaction.line);
 
     const balance = yield* readBalance(statement, currency);
-    const period = yield* readPeriod(list);
+    const period = readPeriod(list);
 
     const read = {
       account: readAccount(statement),
