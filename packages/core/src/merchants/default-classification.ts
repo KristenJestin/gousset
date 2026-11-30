@@ -271,15 +271,13 @@ async function defaultPayments(transaction: UserTransaction, scope: DefaultScope
     return [];
   }
 
+  const entryIds = payments.map((payment) => payment.entryId);
+  const lineIds = payments.map((payment) => payment.lineId);
+
   const entries = await transaction
     .select({ id: entry.id, kind: entry.kind, categoryId: entry.categoryId })
     .from(entry)
-    .where(
-      and(
-        inArray(entry.id, payments.map((payment) => payment.entryId)),
-        eq(entry.classifiedBy, "default"),
-      ),
-    );
+    .where(and(inArray(entry.id, entryIds), eq(entry.classifiedBy, "default")));
 
   const lines = await transaction
     .select({
@@ -288,7 +286,7 @@ async function defaultPayments(transaction: UserTransaction, scope: DefaultScope
       counterpartyName: statementLine.counterpartyName,
     })
     .from(statementLine)
-    .where(inArray(statementLine.id, payments.map((payment) => payment.lineId)));
+    .where(inArray(statementLine.id, lineIds));
 
   const entryOf = new Map(entries.map((row) => [row.id, row]));
   const lineOf = new Map(lines.map((row) => [row.id, row]));
