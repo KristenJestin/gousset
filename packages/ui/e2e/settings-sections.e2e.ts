@@ -71,14 +71,16 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(merchants).toBeInViewport({ ratio: 1 });
       await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…"]);
       await expect(header.getByRole("link")).toHaveCount(0);
-      await expect(
-        page.getByRole("list", { name: "Labels" }).getByRole("listitem"),
-      ).toHaveCount(17);
+      const labels = page.getByRole("list", { name: "Labels" }).getByRole("listitem");
+
+      await expect(labels).toHaveCount(17);
 
       // Nothing wider than the screen: on a phone the actions wrap, the sections scroll sideways.
-      const fits = await page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      );
+      const fits = await page.evaluate(() => {
+        const root = document.documentElement;
+
+        return root.scrollWidth <= root.clientWidth;
+      });
 
       expect(fits).toBe(true);
       await page.evaluate(async () => {
@@ -116,9 +118,9 @@ for (const scheme of ["light", "dark"] as const) {
         await document.fonts.ready;
       });
 
-      await expect(page).toHaveScreenshot(`settings-merchant-narrow-phone-${scheme}.png`, {
-        fullPage: true,
-      });
+      const shot = `settings-merchant-narrow-phone-${scheme}.png`;
+
+      await expect(page).toHaveScreenshot(shot, { fullPage: true });
 
       // Another section become current is shown whole too.
       await makeCurrent("#data");
