@@ -12,11 +12,14 @@ export const CADENCES = ["weekly", "monthly", "yearly"] as const;
 
 export type Cadence = (typeof CADENCES)[number];
 
-/** How many days a charge may fall from the day its previous one leads to. */
+/**
+ * How many days a charge may fall from the day its previous one leads to, before or after. A yearly
+ * payment is often made some weeks early or late (a tax, an insurance renewed by hand): a month.
+ */
 export const TOLERANCE_DAYS = {
   weekly: 1,
   monthly: 3,
-  yearly: 7,
+  yearly: 30,
 } as const satisfies { readonly [Each in Cadence]: number };
 
 /** The fewest charges a series of each cadence needs. */
@@ -36,6 +39,13 @@ export const SUBSCRIPTIONS_PER_MERCHANT = 3;
  * plan at a shop the user often buys from is missed.
  */
 export const YEARLY_CHARGES_BETWEEN = 2;
+
+/**
+ * How far, in percent of the earlier one, each charge of a yearly series may be from the charge
+ * before it and still be one price: a yearly plan often rises a little each year (#266). Beyond, it
+ * is a new price, as for the other cadences.
+ */
+export const YEARLY_STEP_PERCENT = 5;
 
 /**
  * How far from the previous price, in percent of it, the newest charge of a series alone at its
@@ -239,6 +249,11 @@ function sameAmount(earlierMinor: number, laterMinor: number): boolean {
   return Math.abs(laterMinor - earlierMinor) * 50 <= earlierMinor;
 }
 
+/** One price for a yearly series: within `YEARLY_STEP_PERCENT` of the earlier amount. */
+function sameYearlyAmount(earlierMinor: number, laterMinor: number): boolean {
+  return Math.abs(laterMinor - earlierMinor) * 100 <= earlierMinor * YEARLY_STEP_PERCENT;
+}
+
 /** A charge of a group with its day as a number and the day each cadence leads to after it. */
 type Slot = {
   readonly charge: Charge;
@@ -248,6 +263,17 @@ type Slot = {
 
 /** Consecutive charges of a series at one price; `amountMinor` is its newest charge's. */
 type Plateau = { readonly amountMinor: number; count: number };
+
+/**
+ * Whether `earlier`, the charge before `later` in a series of `cadence`, keeps `plateau`'s price:
+ * within 2 % of its newest amount, so that a price cannot drift by small steps; for a yearly
+ * series, within `YEARLY_STEP_PERCENT` of `later`, step by step.
+ */
+function keepsPrice(cadence: Cadence, earlier: Charge, later: Charge, plateau: Plateau): boolean {
+  return cadence === "yearly"
+    ? sameYearlyAmount(earlier.amountMinor, later.amountMinor)
+    : sameAmount(earlier.amountMinor, plateau.amountMinor);
+}
 
 /** A series found in a group: its slots and its plateaus, both newest first. */
 type Found = {
@@ -351,7 +377,7 @@ function seriesEndingAt(
       break;
     }
 
-    if (sameAmount(slot.charge.amountMinor, plateau.amountMinor)) {
+    if (keepsPrice(cadence, slot.charge, current.charge, plateau)) {
       plateau.count += 1;
     } else if (plateaus.length > 1 && plateau.count < 2) {
       // An older plateau of one charge: no longer series holds it.
@@ -591,7 +617,7 @@ function bySubscription(a: Subscription, b: Subscription): number {
  *
  * - Charges are grouped by merchant and currency.
  * - A series steps from each charge to the next by a week (±1 day), the same day of the next month
- *   (clamped to its last day, ±3 days) or of the next year (±7 days), measured from the previous
+ *   (clamped to its last day, ±3 days) or of the next year (±30 days), measured from the previous
  *   charge, whose month's last day stands for any later day too (a 28th of February leads to the
  *   28th to the 31st of March); it has 4 weekly, 3 monthly or 2 yearly charges at least, never two
  *   on one day. A monthly series is due next on its billing day (`billingDay`).
@@ -599,7 +625,9 @@ function bySubscription(a: Subscription, b: Subscription): number {
  *   its own, so that a bill paid every month is not yearly.
  * - Its amounts form plateaus of one price (within 2 % of the earlier amount, against the
  *   plateau's newest one so that a price cannot drift by small steps); every plateau but the
- *   newest has two charges at least, so that a bill that varies is never a subscription.
+ *   newest has two charges at least, so that a bill that varies is never a subscription. A yearly
+ *   series' price may drift: each charge within `YEARLY_STEP_PERCENT` of the one before it is one
+ *   price, a plan that rises a little each year.
  * - Each charge, newest first, is tried as a series' end, each cadence shortest first; the series
  *   is built backwards, taking at each step the charge closest in amount. It is refused when a
  *   charge of the same price falls between two of its charges (a price often paid), or when its
