@@ -531,6 +531,10 @@ export function showText(
   const options = [
     ...(detail.value === null ? [] : [`Value: ${amount(detail.value)}.`]),
     ...(detail.loan === null ? [] : [`Loan: ${balanceText(detail.loan)}.`]),
+    // What it is worth to its owner once its loan is paid off (#286).
+    ...(detail.loan === null || detail.equity === null
+      ? []
+      : [`Equity (value less the loan's capital left): ${amount(detail.equity)}.`]),
     ...(detail.startsOn === null ? [] : [`Dates: ${datesText(detail.startsOn, detail.endsOn)}.`]),
     ...(detail.accounts.length === 0
       ? []

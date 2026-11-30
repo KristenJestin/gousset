@@ -92,6 +92,7 @@ type Month = {
   charges: Array<Charge>;
   maybeRefunds: Array<string>;
   valueLines: Array<MonthValueLine>;
+  loanCapital: Array<NonNullable<MonthRows["loanCapital"]>[number]>;
 };
 
 const empty = (): Month => ({
@@ -109,6 +110,7 @@ const empty = (): Month => ({
   charges: [],
   maybeRefunds: [],
   valueLines: [],
+  loanCapital: [],
 });
 
 type Connection = {
@@ -475,6 +477,33 @@ describe("month summary", () => {
     expect(text).toContain("- Savings book: its statements reach 2026-10-15 only.");
     expect(text).not.toMatch(/[\da-f]{8}-[\da-f]{4}-/);
     expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  test("the capital a loan's instalment repaid is set aside, and said so", async () => {
+    const { rows, current } = ada();
+
+    rows.loanCapital.push({
+      lineId: memoryId(),
+      accountId: current.id,
+      loanAccountId: memoryId(),
+      bookedOn: "2026-10-10",
+      capitalMinor: 40_800,
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Set aside 908.00 EUR (net, onto savings and investment accounts; of which capital repaid on loans: 408.00 EUR).",
+    );
+    expect(text).toContain("Left 1,247.00 EUR.");
+  });
+
+  test("a month with no instalment split says nothing of capital repaid", async () => {
+    const { rows } = ada();
+    const { text } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(text).not.toContain("capital repaid");
   });
 
   test("a line coming back that may be a refund is not received: counted apart, and flagged among the movements", async () => {

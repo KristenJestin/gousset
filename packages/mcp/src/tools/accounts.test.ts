@@ -16,10 +16,12 @@ import {
 } from "@gousset/core";
 import type {
   AccountRecord,
+  LoanSchedule,
   MemoryLine,
   MemoryLineDetail,
   MemoryLineRows,
   MemoryRows,
+  ScheduledInstalment,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import type { Client } from "@modelcontextprotocol/client";
@@ -32,6 +34,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
+import { aroundText, scheduleText } from "./accounts";
 
 // The accounts tool through the official client, on an in-memory store of made-up accounts.
 
@@ -814,6 +817,108 @@ describe("accounts show, an account kept by its balance", () => {
     const { text } = await accounts({ action: "show", name: "Current account" });
 
     expect(text).not.toContain("noted balance");
+  });
+});
+
+const EUR = (minor: number) => ({ minor, currency: "EUR" });
+
+/**
+ * A made-up loan of 120,000.00 EUR, repaid 408.00 a month from January to August 2026: March to May
+ * paid by a line found, January and February by none.
+ */
+const INSTALMENTS = Array.from({ length: 8 }, (_, index): ScheduledInstalment => {
+  const dueOn = `2026-${String(index + 1).padStart(2, "0")}-10`;
+
+  return {
+    dueOn,
+    instalment: EUR(64_000),
+    interest: EUR(20_700),
+    insurance: EUR(2500),
+    capital: EUR(40_800),
+    capitalLeft: EUR(12_000_000 - 40_800 * (index + 1)),
+    line:
+      index < 2 || index > 4
+        ? null
+        : {
+            id: `line-${index + 1}`,
+            bookedOn: dueOn,
+            label: "ECH PRET 0001234",
+            account: { id: "current", name: "Current account", institution: "Riverside Bank" },
+          },
+  };
+});
+
+const SCHEDULE: LoanSchedule = {
+  account: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
+  day: "2026-05-20",
+  borrowed: EUR(12_000_000),
+  capitalLeft: EUR(11_796_000),
+  paid: { count: 5, interest: EUR(103_500), insurance: EUR(12_500), capital: EUR(204_000) },
+  matched: 3,
+  next: INSTALMENTS[5] ?? null,
+  instalments: INSTALMENTS,
+};
+
+// Issue #286: a loan's schedule as `show` and `schedule` write it, from what the database reads (the
+// memory store keeps no schedule; tried end to end, loan-schedule-mcp.spec).
+describe("a loan's schedule, in words", () => {
+  test("gives what was borrowed, what is owed, what was paid so far, the lines found, the next", () => {
+    const text = scheduleText(SCHEDULE);
+
+    expect(text).toContain(
+      "Schedule of Home loan (Riverside Bank): 8 instalment(s), due from 2026-01-10 to 2026-08-10; borrowed 120,000.00 EUR.",
+    );
+    expect(text).toContain("Capital left at the end of 2026-05-20: 117,960.00 EUR.");
+    expect(text).toContain(
+      "Instalments due so far: 5; their interest 1,035.00 EUR and insurance 125.00 EUR, expenses; their capital 2,040.00 EUR, the debt going down, set aside.",
+    );
+    expect(text).toContain(
+      "Lines found paying an instalment, each split (its interest and insurance an expense, its capital set aside): 3. 2 instalment(s) due so far have no line found",
+    );
+    expect(text).toContain(
+      "Next instalment: 2026-06-10: 640.00 EUR, interest 207.00 EUR, insurance 25.00 EUR, capital 408.00 EUR, capital left 117,552.00 EUR.",
+    );
+  });
+
+  test("says a repaid loan has no next instalment, and every line found says nothing missing", () => {
+    const ended = {
+      ...SCHEDULE,
+      next: null,
+      instalments: INSTALMENTS.slice(2, 5),
+      paid: { ...SCHEDULE.paid, count: 3 },
+    };
+
+    const repaid = scheduleText({ ...ended, capitalLeft: EUR(0) });
+
+    expect(repaid).toContain("No instalment is left: the loan is repaid.");
+    expect(repaid).not.toContain("no line found");
+    expect(scheduleText(ended)).toContain(
+      "No instalment is left in the schedule, which ends with 117,960.00 EUR still owed.",
+    );
+  });
+
+  test("gives the last three instalments due and the next three, each with the line that paid it", () => {
+    const text = aroundText(SCHEDULE);
+
+    expect(text).toContain("Instalments around 2026-05-20, the last due then the next");
+    expect(text).toContain(
+      '\n- 2026-03-10: 640.00 EUR, interest 207.00 EUR, insurance 25.00 EUR, capital 408.00 EUR, capital left 118,776.00 EUR; paid by the line of 2026-03-10 on Current account (Riverside Bank), "ECH PRET 0001234"; line: line-3\n',
+    );
+    expect(text).toContain("capital left 117,552.00 EUR\n- 2026-07-10:");
+    expect(text).toContain("\n- 2026-08-10:");
+    expect(text).not.toContain("- 2026-02-10:");
+    expect(text).toContain("The other 2 instalment(s) are on the account's page in Gousset.");
+  });
+
+  test("says an instalment due that no line paid", () => {
+    const text = aroundText({
+      ...SCHEDULE,
+      day: "2026-02-20",
+      paid: { ...SCHEDULE.paid, count: 2 },
+    });
+
+    expect(text).toContain("capital left 119,184.00 EUR; no line found\n");
+    expect(text).not.toContain("- 2026-06-10:");
   });
 });
 

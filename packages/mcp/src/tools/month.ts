@@ -395,6 +395,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `Not in received, spent nor left: loans kept by their balance changed in debt, beyond the transfers in and out: ${summary.debtChanges.map((each) => `${each.account} ${debtMoved(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
 
+  // The capital an instalment repays is the debt going down, set aside, never spent (#286).
+  const repaid =
+    summary.capitalRepaid.minor === 0
+      ? ""
+      : `; of which capital repaid on loans: ${amount(summary.capitalRepaid)}`;
+
   const waiting = summary.maybeRefunds;
 
   // Lines coming back that may be refunds are no income until the user answers (#208).
@@ -407,7 +413,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Received ${amount(summary.received)}${from}.`,
     apart,
     `Spent ${amount(summary.spent)}; ${average}; ${previous}.`,
-    `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts).`,
+    `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts${repaid}).`,
     `Left ${amount(summary.left)}${restricted}.`,
     values,
     debts,
