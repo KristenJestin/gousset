@@ -71,7 +71,7 @@ const AccountsInput = Schema.Struct({
     "set_expiry",
   ]).annotate({
     description:
-      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry).",
+      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. Both give a tax envelope's cap, room left and key date. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry).",
   }),
   name: Schema.optional(
     Schema.String.annotate({
@@ -198,7 +198,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00").',
+        "note_balance: the balance, a decimal in the account's currency (\"-149,500.00\"); on an investment account kept by its lines, its cash's value alone (a life insurance's euro fund), whose movement is its interest.",
     }),
   ),
   line: Schema.optional(
@@ -216,15 +216,15 @@ const AccountsInput = Schema.Struct({
 
 type AccountsInput = typeof AccountsInput.Type;
 
-const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. \`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart. \`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when. Both give an account's tax envelope: its cap, the room left under it, its key date and how far off.
+const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. \`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart. \`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when.
 
 Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
 
-Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. On an investment account kept by its lines it notes its cash's value alone (a life insurance's euro fund), whose movement is the interest. A PEA, life insurance or Livret A gets its envelope's legal cap and key date unless \`contribution_cap\` or \`envelope_key_date\` says otherwise; a savings or securities account takes an \`envelope\` of the user's own. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
 
-Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit, an envelope's cap or key date on an account under none.
+Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit.
 
-Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"} · {"action":"edit","name":"PEA","contribution_cap":"150000","envelope_key_date":"2031-02-03"}`;
+Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
 
 /** `1,234.56 EUR`, with the currency's own minor units (`1,235 JPY`, `1.235 KWD`). */
 export function amount(money: Money): string {

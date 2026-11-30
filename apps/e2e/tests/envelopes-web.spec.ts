@@ -97,15 +97,15 @@ test("a PEA near its ceiling shows the room left", async ({ app, user, page }) =
     "aria-valuenow",
     "95",
   );
-  await expect(keyDateRowOf(page)).toContainText("3 February 2031");
-  await expect(envelope).toContainText("In 4 years and 3 months · Opened on 3 February 2026");
+  await expect(keyDateRowOf(page)).toContainText("February 3, 2031");
+  await expect(envelope).toContainText("In 4 years and 3 months · Opened on February 3, 2026");
   await expect(envelope).toContainText("Before 5 years, a withdrawal closes the plan.");
 
   // The investments page draws it too, beside the PEA's positions.
   await visit(page, "/investments");
   await expect(capRowOf(page)).toContainText("€142,000 of €150,000");
   await expect(envelopeOf(page)).toContainText("€8,000 left");
-  await expect(keyDateRowOf(page)).toContainText("3 February 2031");
+  await expect(keyDateRowOf(page)).toContainText("February 3, 2031");
 });
 
 test("a Livret A", async ({ app, user, page }) => {
