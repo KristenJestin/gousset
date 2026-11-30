@@ -27,6 +27,7 @@ import type {
   MonthReview,
   MonthSpending,
   MonthSubscriptionsRead,
+  Money,
   SpendingDays,
   SubjectSpending,
   SubjectSpendingRead,
@@ -95,6 +96,9 @@ Examples: {"action":"summary"} · {"action":"spending","by":"merchant","month":"
 const CADENCES = { weekly: "weekly", monthly: "monthly", yearly: "yearly" } as const;
 
 const money = (minor: number, currency: string) => amount({ minor, currency });
+
+/** An amount with its sign, a plus on a rise: a change in value (#270). */
+const signed = (value: Money) => `${value.minor > 0 ? "+" : ""}${amount(value)}`;
 
 /** The month's subscriptions as text: names, not ids, and how to dismiss one. */
 function subscriptionsText(read: MonthSubscriptionsRead): string {
@@ -331,6 +335,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `In other currencies, never converted: ${summary.elsewhere.map((each) => `${each.currency}: received ${amount(each.received)}${each.maybeRefunds.minor === 0 ? "" : ` (and ${amount(each.maybeRefunds)} that may be refunds, apart)`}, spent ${amount(each.spent)}, set aside ${amount(each.setAside)}, left ${amount(each.left)}`).join("; ")}.`;
 
+  // A balance noted on an investment account is a change in value, in no figure above (#270).
+  const values =
+    summary.valueChanges.length === 0
+      ? ""
+      : `Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: ${summary.valueChanges.map((each) => `${each.account} ${signed(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
+
   const waiting = summary.maybeRefunds;
 
   // Lines coming back that may be refunds are no income until the user answers (#208).
@@ -345,6 +355,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Spent ${amount(summary.spent)}; ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts).`,
     `Left ${amount(summary.left)}${restricted}.`,
+    values,
     elsewhere,
   ]).join("\n");
 }
@@ -372,6 +383,7 @@ function movementsOf(review: MonthReview): string {
     ...(movements.some((each) => each.kind === "maybe-refund")
       ? ["lines that may be refunds"]
       : []),
+    ...(movements.some((each) => each.kind === "value") ? ["changes in value"] : []),
   ];
 
   const alsoIn = apart.length === 0 ? "" : `, and ${apart.join(" and ")}`;
@@ -386,6 +398,11 @@ function movementsOf(review: MonthReview): string {
           : each.kind;
 
       const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
+
+      // A balance noted on an investment account is no income: a change in value (#270).
+      if (each.kind === "value") {
+        return `- ${each.day}, value noted, not income: ${each.to}, ${signed(each.amount)} in value since ${each.since ?? "it was opened"}`;
+      }
 
       // A maybe refund is no income: flagged, with the call that shows both answers (#208).
       return each.kind === "maybe-refund"

@@ -101,6 +101,21 @@ export type MonthSubject = {
 /** A counted line of a benefit account. */
 export type BenefitLine = CountedLine & { readonly accountId: string };
 
+/**
+ * The movement a noted balance made on an investment account kept by its balance (#270): a change
+ * in value, beyond the transfers in and out, never income nor expense.
+ */
+export type MonthValueLine = {
+  readonly lineId: string;
+  readonly accountId: string;
+  /** The noted balance's day, which its line is booked on. */
+  readonly day: string;
+  /** Signed: positive when the value rose. */
+  readonly amountMinor: number;
+  /** The day of the balance noted before it; null for the first, made from the opening balance. */
+  readonly since: string | null;
+};
+
 /** How far an account's statements go: its done imports' last day, its latest statement balance. */
 export type StatementReach = {
   readonly accountId: string;
@@ -160,6 +175,11 @@ export type MonthRows = {
   readonly paidBack?: ReadonlyArray<PaidBackSubject>;
   /** The payback lines booked in the month (`transfers`'s range). None when left out. */
   readonly paybacks?: ReadonlyArray<MonthPayback>;
+  /**
+   * The movements noted balances made on investment accounts, booked in `entries`'s range (#270):
+   * changes in value, which no figure counts as income or expense. None when left out.
+   */
+  readonly valueLines?: ReadonlyArray<MonthValueLine>;
 };
 
 /** A line that pays back a subject (#217), as the month's movements list it. */
@@ -208,6 +228,25 @@ type Against = {
   readonly monthsAveraged: number;
 };
 
+/**
+ * What an investment account kept by its balance changed in value in the month (#270): its noted
+ * balances' movements, beyond the transfers in and out. Not income, not spending.
+ */
+export type ValueChange = {
+  readonly accountId: string;
+  /** The name, the institution too when two share a name. */
+  readonly account: string;
+  /**
+   * The day it counts from: the balance noted before the month's first, else the account's opening
+   * day; null when the account has no opening day.
+   */
+  readonly since: string | null;
+  /** The day of the month's last noted balance. */
+  readonly notedOn: string;
+  /** In the account's currency, signed: positive when the value rose. */
+  readonly amount: Money;
+};
+
 /** The summary of a month: what came in, what went, what was put aside, what is left. */
 export type MonthSummary = Against & {
   readonly month: string;
@@ -239,6 +278,11 @@ export type MonthSummary = Against & {
   readonly left: Money;
   /** The part of left on benefit accounts: never more than left, never less than nothing. */
   readonly restricted: Money;
+  /**
+   * The investment accounts kept by their balance whose value changed in the month, by name (#270):
+   * apart, in no figure above.
+   */
+  readonly valueChanges: ReadonlyArray<ValueChange>;
   /** The same figures in every other currency the month holds, never converted. */
   readonly elsewhere: ReadonlyArray<{
     readonly currency: string;
@@ -349,13 +393,20 @@ export type SpendingDays = {
 /**
  * Money that came in from outside, or moved from one account of the user's to another; or a line
  * coming back that may be a refund, not answered yet (`maybe-refund`, #208): shown apart, it is no
- * income until answered.
+ * income until answered; or a balance noted on an investment account (`value`, #270): a change in
+ * value, no income.
  */
 export type Movement = {
-  readonly kind: "income" | "maybe-refund" | "transfer" | "payback";
-  /** An income's day, the day the side in was booked, or a payback line's (#217). */
+  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value";
+  /**
+   * An income's day, the day the side in was booked, a payback line's (#217), or the day a value was
+   * noted (#270).
+   */
   readonly day: string;
-  /** Who paid (an income, a payback: who pays the subject back), or the account the money left. */
+  /**
+   * Who paid (an income, a payback: who pays the subject back), the account the money left, or the
+   * account whose value changed.
+   */
   readonly from: string;
   /** The account it arrived on: the name, the institution too when two share a name. */
   readonly to: string;
@@ -372,6 +423,8 @@ export type Movement = {
   readonly amount: Money;
   /** A payback's: the subject it pays back, never income. */
   readonly subject?: SubjectName;
+  /** A value's: the day it counts from, as `ValueChange`'s `since`. */
+  readonly since?: string | null;
 };
 
 export type MonthMovements = {
@@ -588,6 +641,9 @@ function entriesOf(
 ): ReadonlyArray<EntryNet> {
   const lineMerchant = lineMerchants(rows);
   const maybeRefunds = new Set(rows.maybeRefunds);
+  // A noted balance's movement on an investment account is a change in value (#270): no entry of
+  // the month's, neither income nor expense, in any month it is read in.
+  const values = new Set((rows.valueLines ?? []).map((line) => line.lineId));
   const byEntry = new Map<string, Array<MonthPart>>();
   const subjectsOf = new Map<string, Array<string>>();
 
@@ -616,7 +672,7 @@ function entriesOf(
 
     const [first = parts[0]] = payments;
 
-    if (first === undefined) {
+    if (first === undefined || parts.some((part) => values.has(part.lineId))) {
       return [];
     }
 
@@ -767,6 +823,59 @@ function setAsideOf(reading: Reading): Map<string, number> {
   return sums;
 }
 
+/** A value line of the month, with its account and the day it counts from. */
+type MonthValue = MonthValueLine & { readonly account: MonthAccount };
+
+/** The month's value lines (#270), but those of no amount. */
+function valueLinesOf(reading: Reading): ReadonlyArray<MonthValue> {
+  return (reading.rows.valueLines ?? []).flatMap((line): ReadonlyArray<MonthValue> => {
+    const owner = reading.accounts.get(line.accountId);
+
+    return owner === undefined || line.amountMinor === 0 || line.day.slice(0, 7) !== reading.month
+      ? []
+      : [{ ...line, account: owner, since: line.since ?? owner.openedOn }];
+  });
+}
+
+/** What each investment account kept by its balance changed in value in the month (#270). */
+function valueChangesOf(reading: Reading): ReadonlyArray<ValueChange> {
+  const byAccount = new Map<string, Array<MonthValue>>();
+
+  for (const line of valueLinesOf(reading)) {
+    const known = byAccount.get(line.accountId);
+
+    if (known === undefined) {
+      byAccount.set(line.accountId, [line]);
+    } else {
+      known.push(line);
+    }
+  }
+
+  return [...byAccount.values()]
+    .flatMap((lines): ReadonlyArray<ValueChange> => {
+      const ordered = lines.toSorted((a, b) => a.day.localeCompare(b.day));
+      const [first] = ordered;
+      const last = ordered.at(-1);
+
+      if (first === undefined || last === undefined) {
+        return [];
+      }
+
+      const minor = ordered.reduce((sum, line) => sum + line.amountMinor, 0);
+
+      return [
+        {
+          accountId: first.accountId,
+          account: accountName(reading, first.accountId),
+          since: first.since,
+          notedOn: last.day,
+          amount: money(minor, first.account.currency),
+        },
+      ];
+    })
+    .toSorted((a, b) => a.account.localeCompare(b.account));
+}
+
 function summaryOf(reading: Reading): MonthSummary {
   const { month, currency } = reading;
   const received = sumsOf(reading, "income", month);
@@ -855,6 +964,7 @@ function summaryOf(reading: Reading): MonthSummary {
     setAside: money(own(setAside), currency),
     left: money(left, currency),
     restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
+    valueChanges: valueChangesOf(reading),
     elsewhere: others.flatMap((other) => {
       const figures = [received, spent, setAside, maybeRefunds].map((sums) => sums.get(other) ?? 0);
       const [inMinor = 0, outMinor = 0, asideMinor = 0, waitingMinor = 0] = figures;
@@ -1220,9 +1330,21 @@ function movementsOf(reading: Reading): MonthMovements {
         ];
   });
 
+  // A balance noted on an investment account is a change in value (#270), never income.
+  const values = valueLinesOf(reading).map((line): Movement => ({
+    kind: "value",
+    day: line.day,
+    from: accountName(reading, line.accountId),
+    to: accountName(reading, line.accountId),
+    note: null,
+    lineId: line.lineId,
+    amount: money(line.amountMinor, line.account.currency),
+    since: line.since,
+  }));
+
   return {
     month: reading.month,
-    movements: [...incomes, ...transfers, ...paybacks].toSorted(
+    movements: [...incomes, ...transfers, ...paybacks, ...values].toSorted(
       (a, b) =>
         a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || a.from.localeCompare(b.from),
     ),

@@ -32,6 +32,7 @@ import type {
   MonthScope,
   MonthSubject,
   MonthTransfer,
+  MonthValueLine,
   StatementReach,
 } from "./month";
 import type { PaidBackSubject } from "./subjects/payback-share";
@@ -60,6 +61,7 @@ type Draft = {
   paidBack: Array<PaidBackSubject>;
   paybacks: Array<MonthPayback>;
   maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
 };
 
 let made = 0;
@@ -87,6 +89,7 @@ function draft(): Draft {
     paidBack: [],
     paybacks: [],
     maybeRefunds: [],
+    valueLines: [],
   };
 }
 
@@ -1304,5 +1307,111 @@ describe("a subject paid back by someone else (#217)", () => {
         subject: { id: trip.id, name: "Lyon trip" },
       },
     ]);
+  });
+});
+
+/**
+ * A securities account kept by its balance (#270), opened on 2026-03-02 with 1,000.00 paid in from
+ * the current account; its balance noted at 1,064.20 on 2026-11-25, in Investment income.
+ */
+function securities() {
+  const { rows, current } = household();
+  const gains = category(rows, "income", "Investment income");
+
+  const broker = account(rows, "Securities account", "investment", {
+    mode: "balance",
+    openedOn: "2026-03-02",
+  });
+
+  transfer(rows, current, broker, 100_000, "2026-03-02");
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: gains,
+    account: broker,
+    day: "2026-11-25",
+    minor: 6420,
+    label: "",
+  });
+
+  rows.valueLines.push({
+    lineId,
+    accountId: broker.id,
+    day: "2026-11-25",
+    amountMinor: 6420,
+    since: null,
+  });
+
+  return { rows, broker };
+}
+
+describe("a noted investment balance is a change in value (#270)", () => {
+  test("the invented account gives a review of 2026-11 with Received 0.00 EUR and a value change of +64.20 EUR", async () => {
+    const { rows, broker } = securities();
+    const review = await run(monthReview("ada", "2026-11", "EUR"), rows, "2026-11-30");
+
+    expect(review.summary.received).toEqual(eur(0));
+    expect(review.summary.receivedFrom).toEqual([]);
+    expect(review.summary.spent).toEqual(eur(0));
+    expect(review.summary.setAside).toEqual(eur(0));
+    expect(review.summary.left).toEqual(eur(0));
+    expect(review.summary.valueChanges).toEqual([
+      {
+        accountId: broker.id,
+        account: "Securities account",
+        since: "2026-03-02",
+        notedOn: "2026-11-25",
+        amount: eur(6420),
+      },
+    ]);
+
+    expect(review.movements.movements).toEqual([
+      {
+        kind: "value",
+        day: "2026-11-25",
+        from: "Securities account",
+        to: "Securities account",
+        note: null,
+        lineId: rows.valueLines[0]?.lineId,
+        amount: eur(6420),
+        since: "2026-03-02",
+      },
+    ]);
+  });
+
+  test("a value that fell is no expense, in the month nor in its averages", async () => {
+    const { rows, broker } = securities();
+    const fees = category(rows, "expense", "Bank fees");
+
+    const { lineId } = entry(rows, {
+      category: fees,
+      account: broker,
+      day: "2026-10-31",
+      minor: 2000,
+      label: "",
+    });
+
+    rows.valueLines.push({
+      lineId,
+      accountId: broker.id,
+      day: "2026-10-31",
+      amountMinor: -2000,
+      since: "2026-09-30",
+    });
+
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+    const november = await run(
+      monthSpending("ada", "2026-11", "EUR", "category"),
+      rows,
+      "2026-11-30",
+    );
+
+    expect(october.spent).toEqual(eur(0));
+    expect(october.left).toEqual(eur(0));
+    expect(october.valueChanges.map((each) => [each.amount, each.since])).toEqual([
+      [eur(-2000), "2026-09-30"],
+    ]);
+    // A category that spent nothing may not be listed at all: either way, it spent nothing before.
+    expect(november.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
   });
 });
