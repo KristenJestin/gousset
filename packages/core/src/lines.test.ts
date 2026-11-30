@@ -311,9 +311,11 @@ describe("searchLines: pages", () => {
   const savings = accountOf("Livret A");
 
   test("give every line once, in order, whatever the page's size and the ties on a day", async () => {
-    // Few days, so that many lines share one.
+    // Few days, so that many lines share one; a day's debits come before its credits, newest
+    // first (#212).
     const anyLine = fc.record({
       day: fc.constantFrom("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-30"),
+      amountMinor: fc.integer({ min: -500, max: 500 }),
       onSavings: fc.boolean(),
       held: fc.boolean(),
     });
@@ -324,16 +326,25 @@ describe("searchLines: pages", () => {
         fc.integer({ min: 1, max: 7 }),
         async (drawn, limit) => {
           const lines = drawn.map((each) =>
-            line(each.onSavings ? savings.id : euro.id, each.day, -100, "CB CORNER CAFE", {
-              state: each.held ? "held" : "counted",
-            }),
+            line(
+              each.onSavings ? savings.id : euro.id,
+              each.day,
+              each.amountMinor,
+              "CB CORNER CAFE",
+              { state: each.held ? "held" : "counted" },
+            ),
           );
 
           const rows: MemoryLineRows = { accounts: [euro, savings], lines };
 
           const expected = lines
             .filter((each) => each.state === "counted" && each.bookedOn <= TODAY)
-            .sort((a, b) => b.bookedOn.localeCompare(a.bookedOn) || b.id.localeCompare(a.id))
+            .sort(
+              (a, b) =>
+                b.bookedOn.localeCompare(a.bookedOn) ||
+                Number(b.amountMinor < 0) - Number(a.amountMinor < 0) ||
+                b.id.localeCompare(a.id),
+            )
             .map((each) => each.id);
 
           const { ids, totals } = await inOrder(rows, everyPage(limit));
@@ -357,6 +368,9 @@ describe("searchLines: pages", () => {
     for (const after of [
       "nope",
       "2026-11-01_nope",
+      // A cursor of before #212, which said nothing of the line's sign.
+      "2026-11-01_00000000-0000-7000-8000-000000000001",
+      "2026-11-01_out_nope",
       "2026-13-01_00000000-0000-7000-8000-000000000001",
     ]) {
       expect(await refusal(rows, { after })).toBe("LineSearchRefused:cursor");
