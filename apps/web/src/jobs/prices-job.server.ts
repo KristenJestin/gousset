@@ -27,14 +27,15 @@ function sourceOf(id: PriceSourceId): Layer.Layer<PriceSource> {
   }
 }
 
+/** Marks the current price call's span as failed. */
+const failed = () => annotate({ "gousset.price.outcome": "failed" });
+
 /**
  * The source, each call in a span of its own: its source, which call and how it ended, its
  * duration the span's (docs/architecture.md, "Telemetry": price calls succeeded, failed, and their
  * duration). Never the ISIN, the symbol or the price.
  */
 function observed(source: PriceSourceCalls): PriceSourceCalls {
-  const failed = () => annotate({ "gousset.price.outcome": "failed" });
-
   const span = (call: "symbol" | "price") =>
     withSpan("price call", { "gousset.price.source": source.id, "gousset.price.call": call });
 

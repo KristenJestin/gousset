@@ -94,6 +94,16 @@ function carried(request: PriceRequest) {
   };
 }
 
+/** Why the source is down when Yahoo answers `response` to a price, or `answered`. */
+function reasonOf(response: PriceResponse) {
+  return withSource(recording(() => response).layer, (source) =>
+    source.latestPrice("XWLD.PA").pipe(
+      Effect.map(() => "answered"),
+      Effect.catchTag("PriceSourceDown", (down: PriceSourceDown) => Effect.succeed(down.reason)),
+    ),
+  );
+}
+
 describe("the Yahoo source", () => {
   test("looks an ISIN up by the ISIN alone, with Yahoo's fixed parameters", async () => {
     const { sent, layer } = recording(yahoo);
@@ -147,16 +157,6 @@ describe("the Yahoo source", () => {
   });
 
   test("an answer other than 200, or one it cannot read, is the source down", async () => {
-    const reasonOf = (response: PriceResponse) =>
-      withSource(recording(() => response).layer, (source) =>
-        source.latestPrice("XWLD.PA").pipe(
-          Effect.map(() => "answered"),
-          Effect.catchTag("PriceSourceDown", (down: PriceSourceDown) =>
-            Effect.succeed(down.reason),
-          ),
-        ),
-      );
-
     expect(await reasonOf({ status: 429, body: "Too Many Requests" })).toBe("status");
     expect(await reasonOf(ok("<html>"))).toBe("unreadable");
     expect(await reasonOf(ok(chartBody(null)))).toBe("unreadable");

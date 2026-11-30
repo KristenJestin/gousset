@@ -28,6 +28,9 @@ export type FakeCalls = { readonly lookups: Array<string>; readonly prices: Arra
 /** A record of no call yet, for `fakePriceSource` to fill. */
 export const noFakeCalls = (): FakeCalls => ({ lookups: [], prices: [] });
 
+/** A call that fails as a source down does. */
+const down = () => Effect.fail(new PriceSourceDown({ reason: "unreachable" }));
+
 /** The fake as `PriceSource`, writing each call it gets into `calls`. */
 export function fakePriceSource(
   answers: FakeAnswers,
@@ -35,8 +38,6 @@ export function fakePriceSource(
 ): Layer.Layer<PriceSource> {
   const isDown = (asked: string) =>
     answers.down === "everything" || (answers.down?.has(asked) ?? false);
-
-  const down = () => Effect.fail(new PriceSourceDown({ reason: "unreachable" }));
 
   return Layer.succeed(PriceSource, {
     id: DEFAULT_PRICE_SOURCE,
