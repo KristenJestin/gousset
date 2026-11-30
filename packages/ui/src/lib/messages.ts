@@ -401,6 +401,7 @@ function uiMessages(locale: Locale) {
       /** `LineFunds` and `LineFundedBy`: a works council refund and the expense it funds (#29). */
       fundsExpense: m.uiOperationsFundsExpense({}, options),
       fundsNone: m.uiOperationsFundsNone({}, options),
+      fundsOwnMoney: m.uiOperationsFundsOwnMoney({}, options),
       fundsKept: m.uiOperationsFundsKept({}, options),
       fundExpense: m.uiOperationsFundExpense({}, options),
       fundDescription: m.uiOperationsFundDescription({}, options),

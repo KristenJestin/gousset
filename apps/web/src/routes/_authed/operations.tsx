@@ -1099,6 +1099,7 @@ function FundingOf({
     <LineFunds
       funds={funding.funds === null ? undefined : view(funding.funds)}
       candidates={funding.candidates.map(view)}
+      ownMoney={funding.ownMoney}
       onOpenExpense={onOpen}
       onFund={(expenseLineId) => run(() => fundLine({ data: { lineId: line.id, expenseLineId } }))}
       onUnfund={async () => {

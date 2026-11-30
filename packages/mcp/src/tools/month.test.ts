@@ -26,6 +26,7 @@ import type {
   MonthAccount,
   MonthPart,
   MonthRows,
+  MonthValueLine,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -90,6 +91,7 @@ type Month = {
   entrySubjects: Array<MonthRows["entrySubjects"][number]>;
   charges: Array<Charge>;
   maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
 };
 
 const empty = (): Month => ({
@@ -106,6 +108,7 @@ const empty = (): Month => ({
   entrySubjects: [],
   charges: [],
   maybeRefunds: [],
+  valueLines: [],
 });
 
 type Connection = {
@@ -283,7 +286,12 @@ describe("month subscriptions", () => {
   });
 });
 
-function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAccount {
+function account(
+  rows: Month,
+  name: string,
+  kind: MonthAccount["kind"],
+  change: Partial<MonthAccount> = {},
+): MonthAccount {
   const opened: MonthAccount = {
     id: memoryId(),
     name,
@@ -295,6 +303,7 @@ function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAc
     openedOn: null,
     closedOn: null,
     creditOrder: "oldest_first",
+    ...change,
   };
 
   rows.accounts.push(opened);
@@ -538,6 +547,36 @@ describe("month summary", () => {
       "Imported: no account that expects statements was open in the month; one kept by hand, never imported, expects none.",
     );
     expect(read.text).toContain("Nothing flagged.");
+  });
+
+  // Issue #270: a balance noted on an investment account is a change in value, no income.
+  test("a balance noted on an investment account is a change in value, apart from received", async () => {
+    const { rows } = ada();
+    const broker = account(rows, "Securities account", "investment", { mode: "balance" });
+    const gains = category(rows, "income", "Investment income");
+
+    spend(rows, { category: gains, account: broker }, "2026-10-25", 6420, "", "income");
+    rows.valueLines.push({
+      lineId: rows.parts.at(-1)?.lineId ?? "",
+      accountId: broker.id,
+      day: "2026-10-25",
+      amountMinor: 6420,
+      since: "2026-03-02",
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: Securities account +64.20 EUR since 2026-03-02 (noted 2026-10-25).",
+    );
+    expect(text).toContain("Incomes and transfers in, and changes in value (3, oldest first):");
+    expect(text).toContain(
+      "- 2026-10-25, value noted, not income: Securities account, +64.20 EUR in value since 2026-03-02",
+    );
+    expect(text).not.toContain("Investment income");
   });
 
   test("a user with nothing yet reads an empty month", async () => {

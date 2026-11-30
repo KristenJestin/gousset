@@ -28,6 +28,7 @@ import type {
   MonthReview,
   MonthSpending,
   MonthSubscriptionsRead,
+  Money,
   SpendingDays,
   SubjectSpending,
   SubjectSpendingRead,
@@ -79,7 +80,7 @@ const MOVEMENTS_LISTED = 60;
 
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, incomes and transfers, lines to review (review settles them), imports, flags.
+\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts kept by their balance are given apart, never received nor spent.
 
 \`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
 
@@ -96,6 +97,9 @@ Examples: {"action":"summary"} · {"action":"spending","by":"merchant","month":"
 const CADENCES = { weekly: "weekly", monthly: "monthly", yearly: "yearly" } as const;
 
 const money = (minor: number, currency: string) => amount({ minor, currency });
+
+/** An amount with its sign, a plus on a rise: a change in value (#270). */
+const signed = (value: Money) => `${value.minor > 0 ? "+" : ""}${amount(value)}`;
 
 /** The month's subscriptions as text: names, not ids, and how to dismiss one. */
 function subscriptionsText(read: MonthSubscriptionsRead): string {
@@ -375,6 +379,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `In other currencies, never converted: ${summary.elsewhere.map((each) => `${each.currency}: received ${amount(each.received)}${each.maybeRefunds.minor === 0 ? "" : ` (and ${amount(each.maybeRefunds)} that may be refunds, apart)`}, spent ${amount(each.spent)}, set aside ${amount(each.setAside)}, left ${amount(each.left)}`).join("; ")}.`;
 
+  // A balance noted on an investment account is a change in value, in no figure above (#270).
+  const values =
+    summary.valueChanges.length === 0
+      ? ""
+      : `Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: ${summary.valueChanges.map((each) => `${each.account} ${signed(each.amount)} since ${each.since ?? "it was opened"} (noted ${each.notedOn})`).join(", ")}.`;
+
   const waiting = summary.maybeRefunds;
 
   // Lines coming back that may be refunds are no income until the user answers (#208).
@@ -389,6 +399,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Spent ${amount(summary.spent)}; ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts).`,
     `Left ${amount(summary.left)}${restricted}.`,
+    values,
     elsewhere,
   ]).join("\n");
 }
@@ -416,6 +427,7 @@ function movementsOf(review: MonthReview): string {
     ...(movements.some((each) => each.kind === "maybe-refund")
       ? ["lines that may be refunds"]
       : []),
+    ...(movements.some((each) => each.kind === "value") ? ["changes in value"] : []),
   ];
 
   const alsoIn = apart.length === 0 ? "" : `, and ${apart.join(" and ")}`;
@@ -430,6 +442,11 @@ function movementsOf(review: MonthReview): string {
           : each.kind;
 
       const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
+
+      // A balance noted on an investment account is no income: a change in value (#270).
+      if (each.kind === "value") {
+        return `- ${each.day}, value noted, not income: ${each.to}, ${signed(each.amount)} in value since ${each.since ?? "it was opened"}`;
+      }
 
       // A maybe refund is no income: flagged, with the call that shows both answers (#208).
       return each.kind === "maybe-refund"
