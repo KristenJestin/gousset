@@ -47,7 +47,8 @@ import type { RuleJobUnavailable } from "./errors";
 // The rules (#25; docs/data-model.md, v0.3, `rule`): when a line meets a rule's conditions, its
 // entry gets the merchant and the category the rule sets, and is classified by the rule. Rules are
 // tried in order, the first that applies wins. They apply to each new line at import, and to the
-// lines already there when the user asks (a job, `applyRuleToPast`). A line the user classified by
+// lines already there when the user asks (a job, `applyRuleToPast`), there too only where no
+// enabled rule before it applies (#272). A line the user classified by
 // hand (`classified_by = user`) is never changed by a rule unless the user says so for that run.
 //
 // A rule applies to an entry when its category is of the entry's kind (an expense category to money
@@ -510,15 +511,25 @@ const LineEntryRow = Schema.Struct({
   counterparty_name: Schema.NullOr(Schema.String),
   amount_minor: Schema.Number,
   currency: Schema.String,
+  account_id: Schema.String,
+  booked_on: Schema.String,
 });
 
 const decodeLineEntryRows = Schema.decodeUnknownSync(
   Schema.Struct({ rows: Schema.Array(LineEntryRow) }),
 );
 
-/** An entry a rule may change, with its line: what its merchant is read from, and its amount. */
+/**
+ * An entry a rule may change, with its line: what its merchant is read from, its amount, and what
+ * the other conditions read in JavaScript (its account and its day, `YYYY-MM-DD`).
+ */
 type LineEntry = RuleEntry &
-  MerchantFacts & { readonly amountMinor: number; readonly currency: string };
+  MerchantFacts & {
+    readonly amountMinor: number;
+    readonly currency: string;
+    readonly accountId: string;
+    readonly bookedOn: string;
+  };
 
 /**
  * The entries made of one whole counted line whose line (named as `lineRows` names it, `r`) and
@@ -532,7 +543,8 @@ async function wholeEntries(
 
   const found = await transaction.execute(sql`
     select e.id, e.kind, e.category_id, e.merchant_id, e.classified_by, e.rule_id,
-      r.label, r.counterparty_name, r.amount_minor::float8 as amount_minor, r.currency
+      r.label, r.counterparty_name, r.amount_minor::float8 as amount_minor, r.currency,
+      r."account" as account_id, to_char(r."date", 'YYYY-MM-DD') as booked_on
     from ${rows} as r
     join ${entryPart} p on p.line_id = r.id
     join ${entry} e on e.id = p.entry_id
@@ -553,6 +565,8 @@ async function wholeEntries(
     entryMerchantId: row.merchant_id,
     amountMinor: row.amount_minor,
     currency: row.currency,
+    accountId: row.account_id,
+    bookedOn: row.booked_on,
   }));
 }
 
@@ -603,7 +617,8 @@ type RuleEffectSets = RuleSets & { readonly attachSubjectId: string | null };
 
 /**
  * A rule's effect on the entries `found`: those it applies to (it classifies them, or attaches its
- * subject), what each becomes, and whether each part changes it.
+ * subject), what each becomes, and whether each part changes it. An entry of `taken` goes to a rule
+ * tried before it: the rule classifies none of them, and still attaches its subject.
  */
 function plan(
   ruleId: string,
@@ -611,9 +626,10 @@ function plan(
   found: ReadonlyArray<LineEntry>,
   facts: EffectFacts,
   subjects: SubjectFacts,
+  taken: ReadonlySet<string>,
 ) {
   return found.flatMap((each) => {
-    const wanted = targetOf(effect, each, facts);
+    const wanted = taken.has(each.id) ? null : targetOf(effect, each, facts);
     const part = subjectPart(effect.attachSubjectId, subjectTarget(subjects, each), subjects.open);
 
     if (wanted === null && part === "none") {
@@ -631,22 +647,81 @@ function plan(
   });
 }
 
+/**
+ * The entries among `found` that an enabled rule tried before the rule `ruleId` applies to (#272):
+ * an import would give them to that rule today, so `ruleId` leaves their category alone. A rule not
+ * saved yet would be made last: every enabled rule is tried before it. Their conditions are read in
+ * JavaScript, as an import reads them.
+ */
+async function takenBefore(
+  transaction: UserTransaction,
+  ruleId: string,
+  found: ReadonlyArray<LineEntry>,
+  facts: EffectFacts,
+): Promise<ReadonlySet<string>> {
+  const rows = await transaction.select().from(rule).orderBy(asc(rule.position), asc(rule.id));
+  const at = rows.findIndex((each) => each.id === ruleId);
+
+  const before = (at === -1 ? rows : rows.slice(0, at)).flatMap((row) => {
+    const conditions = conditionsOf(row);
+
+    return row.enabled && Option.isSome(conditions)
+      ? [{ ...row, conditions: conditions.value, matches: matcherOf(conditions.value) }]
+      : [];
+  });
+
+  if (before.length === 0 || found.length === 0) {
+    return NONE;
+  }
+
+  const merchantOf = before.some((each) => readsMerchant(each.conditions))
+    ? await merchantReader(transaction)
+    : () => null;
+
+  return new Set(
+    found.flatMap((each) => {
+      const row = conditionRow({ ...each, merchantId: merchantOf(each) });
+      const first = firstApplying(before, (one) => one.matches(row), each, facts);
+
+      return first === null ? [] : [each.id];
+    }),
+  );
+}
+
+/**
+ * What the rule `ruleId` makes of the lines already there, which its preview counts and applying it
+ * to the past writes, read alike: it classifies a line only when no enabled rule tried before it
+ * applies to it, as an import would decide today (#272).
+ */
+async function pastPlan(
+  transaction: UserTransaction,
+  ruleId: string,
+  conditions: Conditions,
+  effect: RuleEffectSets,
+) {
+  const found = await matchingEntries(transaction, conditions);
+  const facts = await effectFacts(transaction);
+
+  return plan(
+    ruleId,
+    effect,
+    found,
+    facts,
+    await subjectFacts(
+      transaction,
+      effect.attachSubjectId === null ? [] : [effect.attachSubjectId],
+    ),
+    await takenBefore(transaction, ruleId, found, facts),
+  );
+}
+
 async function reachOf(
   transaction: UserTransaction,
   ruleId: string,
   conditions: Conditions,
   effect: RuleEffectSets,
 ): Promise<RuleReach> {
-  const planned = plan(
-    ruleId,
-    effect,
-    await matchingEntries(transaction, conditions),
-    await effectFacts(transaction),
-    await subjectFacts(
-      transaction,
-      effect.attachSubjectId === null ? [] : [effect.attachSubjectId],
-    ),
-  );
+  const planned = await pastPlan(transaction, ruleId, conditions, effect);
 
   const changing = planned.filter((each) => each.changes || each.attaches);
 
@@ -1391,13 +1466,7 @@ async function applyToPastIn(
   conditions: Conditions,
   includeByHand: boolean,
 ): Promise<RuleApplied> {
-  const planned = plan(
-    row.id,
-    row,
-    await matchingEntries(transaction, conditions),
-    await effectFacts(transaction),
-    await subjectFacts(transaction, row.attachSubjectId === null ? [] : [row.attachSubjectId]),
-  ).filter(
+  const planned = (await pastPlan(transaction, row.id, conditions, row)).filter(
     (each) =>
       (each.changes || each.attaches) && (includeByHand || each.entry.classifiedBy !== "user"),
   );
