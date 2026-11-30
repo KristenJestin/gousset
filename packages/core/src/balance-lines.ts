@@ -157,7 +157,7 @@ export async function remakeBalanceLines(
         .where(eq(statementLine.id, line.id));
     }
 
-    const kept = new Set<string>();
+    const keptEntries = new Set<string>();
 
     // A movement that changed but still goes the same way keeps its entry, and with it a
     // classification by hand (#274): its one part takes the new amount. A movement split by the
@@ -177,12 +177,12 @@ export async function remakeBalanceLines(
           .returning({ lineId: entryPart.lineId });
 
         if (part !== undefined) {
-          kept.add(part.lineId);
+          keptEntries.add(part.lineId);
         }
       }
     }
 
-    const changedIds = changed.flatMap((line) => (kept.has(line.id) ? [] : [line.id]));
+    const changedIds = changed.flatMap((line) => (keptEntries.has(line.id) ? [] : [line.id]));
 
     // Any other movement that changed is an expense or an income of its new amount, maybe of the
     // other kind, or of none at zero: its entry is made again.
