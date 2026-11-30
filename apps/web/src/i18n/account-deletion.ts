@@ -23,8 +23,9 @@ function isOne(count: number, locale: string): boolean {
 }
 
 /** "A, B and C", in the page's language. */
-const listed = (parts: ReadonlyArray<string>, locale: string) =>
-  new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+function listed(parts: ReadonlyArray<string>, locale: string): string {
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+}
 
 /** One thing an account holds, in words: "3 lines", "an opening balance of €120.00". */
 function holdingText(holding: AccountHolding, locale: string): string {
@@ -54,9 +55,9 @@ function holdingText(holding: AccountHolding, locale: string): string {
     }
 
     case "opening_balance": {
-      const amount = formatMoney({ minor: holding.minor, currency: holding.currency }, { locale });
+      const money = { minor: holding.minor, currency: holding.currency };
 
-      return m.accountHoldsOpeningBalance({ amount });
+      return m.accountHoldsOpeningBalance({ amount: formatMoney(money, { locale }) });
     }
 
     case "cards": {

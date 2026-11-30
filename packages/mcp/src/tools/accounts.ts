@@ -1229,11 +1229,7 @@ const edit = (owner: string, input: AccountsInput) =>
   });
 
 /** The account a call that needs only a name acts on. */
-const namedAccount = (
-  owner: string,
-  input: AccountsInput,
-  action: "close" | "reopen" | "delete",
-) =>
+const namedAccount = (owner: string, input: AccountsInput, action: "close" | "reopen" | "delete") =>
   input.name === undefined
     ? refuse(`${action} needs the account's name, as list writes it.`, {
         action,

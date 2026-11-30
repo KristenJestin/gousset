@@ -8,7 +8,7 @@ import { Effect, Layer } from "effect";
 import type { TestUser } from "../src/auth";
 import { onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #287 in the browser: an account that holds nothing is deleted from its page, after a
@@ -139,6 +139,7 @@ test("the deletion's question grows in 200 ms, and not under reduced motion; can
   const name = unique("Kept savings");
   const accountId = await emptySavings(name);
 
+  await fullMotion(page);
   await asTove(page, `/accounts/${accountId}`);
   await page.getByRole("button", { name: "Delete", exact: true }).click();
 
