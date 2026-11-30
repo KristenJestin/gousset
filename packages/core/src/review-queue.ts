@@ -44,7 +44,7 @@ export type QueuedLine = { readonly line: LineRow; readonly proposal: ReviewProp
 
 /** A page of the queue, in the operations list's order and cursor. */
 export type ReviewQueuePage = {
-  /** Newest first: booked on, then id. */
+  /** Newest first, in the order of `./line-order`. */
   readonly lines: ReadonlyArray<QueuedLine>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;

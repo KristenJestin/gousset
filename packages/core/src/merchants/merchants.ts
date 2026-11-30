@@ -17,7 +17,6 @@ import {
   and,
   asc,
   count,
-  desc,
   eq,
   exists,
   gt,
@@ -36,6 +35,7 @@ import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
 import { CategoryNotFound, CategoryRefused, LineNotFound } from "../errors";
 import { isId } from "../imports/rows";
+import { NEWEST_FIRST } from "../line-order";
 import { LogoMediaType, checkLogo, logoVersion, lookOf } from "../look";
 import type { Look, LookColor } from "../look";
 import { moveMerchantConditionsIn } from "../rules/rules";
@@ -757,7 +757,7 @@ async function show(
           })
           .from(statementLine)
           .where(and(eq(statementLine.state, "counted"), lte(statementLine.bookedOn, day)))
-          .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+          .orderBy(...NEWEST_FIRST)
           .limit(MERCHANT_LINES_SCANNED);
 
   const own: Array<(typeof scanned)[number]> = [];

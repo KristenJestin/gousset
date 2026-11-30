@@ -10,6 +10,7 @@ import type {
 } from "./account-store";
 import type { DayBalance } from "./balances";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
+import { byLineOrder } from "./line-order";
 
 // An in-memory `AccountStore`, for tests: the same reads and writes as the database's, on arrays,
 // one user's rows apart from another's. A restart forgets them.
@@ -71,9 +72,6 @@ export function memoryId(): string {
   return `00000000-0000-7000-8000-${String(made).padStart(12, "0")}`;
 }
 
-const byOrder = (a: StoredLine, b: StoredLine) =>
-  a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id);
-
 const sum = (lines: ReadonlyArray<HeldLine>) =>
   lines.reduce((total, line) => total + line.amountMinor, 0);
 
@@ -112,7 +110,7 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
     const counted = (owner: string, accountId: string) =>
       of(owner)
         .lines.filter((line) => line.accountId === accountId && line.state === "counted")
-        .sort(byOrder);
+        .sort(byLineOrder);
 
     const factsOf = (owner: string, account: AccountRecord, day: string): AccountFacts => {
       const own = of(owner);

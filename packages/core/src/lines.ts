@@ -5,6 +5,7 @@ import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
+import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
 import type { Money } from "./month";
@@ -101,7 +102,7 @@ export type LineRow = {
 };
 
 export type LinePage = {
-  /** Newest first: booked on, then id. */
+  /** Newest first, in the order of `./line-order`. */
   readonly lines: ReadonlyArray<LineRow>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;
@@ -145,7 +146,8 @@ export const MAX_SEARCH_LINES = 500;
 const DECIMAL = /^[+-]?(\d{1,11})(?:[.,](\d+))?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const CURSOR = /^(\d{4}-\d{2}-\d{2})_(.+)$/;
+/** The day, whether the line takes money out, and its id (`./line-order`'s key). */
+const CURSOR = /^(\d{4}-\d{2}-\d{2})_(in|out)_(.+)$/;
 
 /** An exact decimal: `value` × 10^-`scale`. */
 type Decimal = { readonly value: bigint; readonly scale: number };
@@ -205,16 +207,17 @@ function isDay(text: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
-const cursorOf = (line: FoundLine) => `${line.bookedOn}_${line.id}`;
+const cursorOf = (line: FoundLine) =>
+  `${line.bookedOn}_${line.amountMinor < 0 ? "out" : "in"}_${line.id}`;
 
-function afterOf(cursor: string) {
+function afterOf(cursor: string): LineKey | undefined {
   const match = CURSOR.exec(cursor);
   const bookedOn = match?.[1];
-  const id = match?.[2];
+  const id = match?.[3];
 
   return bookedOn === undefined || id === undefined || !isDay(bookedOn) || !UUID.test(id)
     ? undefined
-    : { bookedOn, id };
+    : { bookedOn, outgoing: match?.[2] === "out", id };
 }
 
 const refused = (reason: LineSearchRefused["reason"]) =>

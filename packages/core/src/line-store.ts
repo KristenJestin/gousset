@@ -5,6 +5,7 @@ import type { Effect } from "effect";
 import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
+import type { LineKey } from "./line-order";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import type { SubjectName } from "./subjects/counting";
 
@@ -42,8 +43,8 @@ export type LineQuery = {
   readonly alsoLineIds: ReadonlyArray<string>;
   /** These lines only, when given: whether one line is among those a search gives (#35). */
   readonly onlyLineIds?: ReadonlyArray<string>;
-  /** Lines strictly older than this one in the order (booked on, then id). */
-  readonly after: { readonly bookedOn: string; readonly id: string } | null;
+  /** Lines strictly older than this one in the order (`./line-order`). */
+  readonly after: LineKey | null;
   /** How many lines to give at most. */
   readonly limit: number;
 };
@@ -121,7 +122,7 @@ export class LineStore extends Context.Service<
   LineStore,
   {
     /**
-     * Up to `limit` lines that match, newest first (booked on, then id), older than `after` when
+     * Up to `limit` lines that match, newest first (`./line-order`), older than `after` when
      * given, and how many match in all, whatever the page.
      */
     readonly search: (
