@@ -685,8 +685,9 @@ function NoteBalanceDialog({
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [noteDay, setNoteDay] = useState(day);
-  // Read when the form is sent, never shown: the field shows what is typed.
-  const balanceMinor = useRef(notedMinorOn(noted, day));
+  // What was typed for the day chosen, read when the form is sent and never shown: `undefined`
+  // until the field changes, which keeps the day's noted balance, `null` while it is empty.
+  const typedMinor = useRef<number | null | undefined>(undefined);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const already = notedMinorOn(noted, noteDay);
@@ -694,7 +695,7 @@ function NoteBalanceDialog({
   function chooseDay(chosen: string) {
     setNoteDay(chosen);
     // The field starts again from the day's noted balance, or empty (its `key` below).
-    balanceMinor.current = notedMinorOn(noted, chosen);
+    typedMinor.current = undefined;
   }
 
   async function remove() {
@@ -716,7 +717,8 @@ function NoteBalanceDialog({
   }
 
   async function submit() {
-    const typed = balanceMinor.current;
+    const typed =
+      typedMinor.current === undefined ? notedMinorOn(noted, noteDay) : typedMinor.current;
 
     if (typed === null) {
       return;
@@ -799,7 +801,7 @@ function NoteBalanceDialog({
               })
         }
         onValueChange={(minor) => {
-          balanceMinor.current = minor;
+          typedMinor.current = minor;
         }}
         required
       />
