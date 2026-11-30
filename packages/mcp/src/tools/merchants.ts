@@ -687,7 +687,6 @@ function instalments(owner: string, merchant: string, input: MerchantsInput) {
               instalmentsCall(merchant, newest, clearing, count),
             );
       },
-      MerchantNotFound: () => gone(merchant),
       QueryFailed: Effect.die,
     }),
   );

@@ -281,11 +281,14 @@ function planOf(draft: Draft): InstalmentPlan | null {
   };
 }
 
-/** The plans of one merchant in one currency, and the charges left for its subscriptions. */
-function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): {
+/** What `plansOfGroup` finds: the plans drafted, and the charges left. */
+type GroupPlans = {
   readonly drafts: ReadonlyArray<Draft>;
   readonly rest: ReadonlyArray<InstalmentCharge>;
-} {
+};
+
+/** The plans of one merchant in one currency, and the charges left for its subscriptions. */
+function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): GroupPlans {
   const sorted = group.toSorted((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
   const used = new Set<number>();
   // Taken by a plan, or by a series the user said is none: no other plan takes them.
