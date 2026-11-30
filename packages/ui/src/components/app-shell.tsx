@@ -246,7 +246,8 @@ export type PageProps = {
   /**
    * The screen takes the window's height, down to the tab bar on a phone: its last block
    * (`OperationsLayout`) takes the height left and scrolls in itself, the page staying put (#289).
-   * A window too short for that block's least height scrolls the screen itself, above the tab bar.
+   * A window too short for that block's least height scrolls the screen itself, above the tab bar:
+   * there, two things scroll, the screen and then its block; in a window of any usual size, one.
    */
   fill?: boolean;
   children: ReactNode;
