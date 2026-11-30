@@ -247,11 +247,11 @@ export class AccountKeptByLines extends Schema.TaggedError<AccountKeptByLines>()
   { accountId: Schema.String },
 ) {}
 
-/** The account has a noted balance on that day already: one a day. */
-export class BalanceAlreadyNoted extends Schema.TaggedError<BalanceAlreadyNoted>()(
-  "BalanceAlreadyNoted",
-  { accountId: Schema.String, day: Schema.String },
-) {}
+/** The account has no balance noted on that day: there is none to remove (#274). */
+export class BalanceNotNoted extends Schema.TaggedError<BalanceNotNoted>()("BalanceNotNoted", {
+  accountId: Schema.String,
+  day: Schema.String,
+}) {}
 
 /**
  * The category an account kept by its balance sends its movement to (#31) is none of the user's

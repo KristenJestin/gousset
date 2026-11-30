@@ -18,7 +18,9 @@ A key is upper-case ASCII words separated by one space, made only of `A`–`Z`, 
    label. When that name gives a key, it is the key; otherwise the label is read.
 2. **Cash gives none.** `RETRAIT DAB`, `RETRAIT GAB`, `RETRAIT ESPECES`, `CASH WITHDRAWAL`, `ATM`,
    `BANCOMAT`, `GELDAUTOMAT`, `BARGELD…`: a withdrawal pays no one, so it has no merchant, whatever
-   the counterparty says.
+   the counterparty says. Nor does a line its reader says names no one (`names_no_one`, #290:
+   PayPal's `General Card Deposit`, `Dépôt sur carte standard`): `merchantKey` reads its label as
+   any other, but recognition (`recogniseIn`) makes no merchant of it.
 3. **The operation prefix says what the line is** (#194, `operations.ts`), never who was paid. A
    prefix is matched whole at the label's start, followed by a space or the label's end, accents and
    case aside: `F` in `F COTISATION CARTE`, never in `FERNWOOD`; `VIR` in `VIR SEPA …`, never in

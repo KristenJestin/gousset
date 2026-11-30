@@ -363,7 +363,8 @@ const summaryOf = ({ color, logoSha, ...row }: SummaryRow): MerchantSummary => (
  * user split or merged stays. The entries of the lines it gave a merchant then go in that
  * merchant's default category (`./default-classification`). Safe to run at once in two
  * transactions, and again: a row the other added first is kept. It takes the user's turn first
- * (`../category-turn`), so that a default set meanwhile waits for it, or it for the default.
+ * (`../category-turn`), so that a default set meanwhile waits for it, or it for the default. A line
+ * whose label names no one (`names_no_one`, PayPal's deposits and conversions, #290) makes none.
  */
 export async function recogniseIn(
   transaction: UserTransaction,
@@ -377,7 +378,7 @@ export async function recogniseIn(
       counterpartyName: statementLine.counterpartyName,
     })
     .from(statementLine)
-    .where(ne(statementLine.state, "discarded"));
+    .where(and(ne(statementLine.state, "discarded"), eq(statementLine.namesNoOne, false)));
 
   const aliases = await transaction
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })

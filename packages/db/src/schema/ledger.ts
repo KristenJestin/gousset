@@ -418,6 +418,9 @@ export const statementLine = pgTable.withRLS(
     // The user said this line coming back is no refund (#208): it is an ordinary income, never
     // proposed as a refund again, until the user links it by hand.
     refundRefused: boolean("refund_refused").default(false).notNull(),
+    // The reader said its label names no one but says what the line is (PayPal's `General Card
+    // Deposit`, #290): recognition makes no merchant of it. False for every line read before.
+    namesNoOne: boolean("names_no_one").default(false).notNull(),
   },
   (table) => [
     unique("statement_line_user_id_id_key").on(table.userId, table.id),

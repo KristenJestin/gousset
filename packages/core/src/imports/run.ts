@@ -497,6 +497,8 @@ export function runImport(
               // A payment in another currency, as the file gives it (PayPal's conversions, #201).
               originalAmountMinor: line.original?.amountMinor ?? null,
               originalCurrency: line.original?.currency ?? null,
+              // A label that names no one makes no merchant (PayPal's deposits, #290).
+              namesNoOne: line.namesNoOne,
               bankId: line.bankId,
               dedupKey: line.dedupKey,
               duplicateOfLineId: line.duplicateOf,

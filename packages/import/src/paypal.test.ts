@@ -1,4 +1,4 @@
-import { csvSamples, paypalActivity } from "@gousset/fixture";
+import { csvSamples, paypalActivity, paypalSubscription } from "@gousset/fixture";
 import { Effect, Exit } from "effect";
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
@@ -65,6 +65,9 @@ const line = ({ bookedOn, amountMinor, label, memo, bankId }: Expected) => ({
   counterparty: null,
 });
 
+/** A line labelled with its row's type, which names no one: no merchant is made of it (#290). */
+const typed = (expected: Expected) => ({ ...line(expected), namesNoOne: true });
+
 /** The euro lines of the invented October, with the types named in `types`' language. */
 function october(types: {
   checkout: string;
@@ -83,25 +86,26 @@ function october(types: {
       memo: types.checkout,
       bankId: "0PPEXAMPLE0000001",
     }),
-    line({
+    typed({
       bookedOn: "2026-10-03",
       amountMinor: 1999,
       label: types.bank,
       memo: null,
       bankId: "0PPEXAMPLE0000002",
     }),
-    // Paid in dollars: the euros its conversion took, named by who was paid, the dollars kept.
+    // Paid in dollars: the euros its conversion took, named by who was paid and what it bought,
+    // the dollars kept.
     {
       ...line({
         bookedOn: "2026-10-05",
         amountMinor: -2760,
         label: "Example Travel Ltd",
-        memo: types.conversion,
+        memo: "City pass",
         bankId: "0PPEXAMPLE0000005",
       }),
       original: { amountMinor: -3000, currency: "USD" },
     },
-    line({
+    typed({
       bookedOn: "2026-10-05",
       amountMinor: 2760,
       label: types.card,
@@ -283,7 +287,7 @@ describe("PayPal's activity", () => {
     );
 
     expect(read(unreadable)).toEqual([
-      line({
+      typed({
         bookedOn: "2026-10-05",
         amountMinor: -2760,
         label: "General Currency Conversion",
@@ -294,20 +298,23 @@ describe("PayPal's activity", () => {
   });
 
   test("keeps a payment's currency as the conversion's original only when it is an ISO 4217 code", () => {
-    const conversion = line({
+    const conversion = {
       bookedOn: "2026-10-05",
       amountMinor: -2760,
       label: "General Currency Conversion",
       memo: null,
       bankId: "0PPEXAMPLE0000062",
-    });
+    };
 
-    // A code: the conversion is the payment, named and in its currency.
+    // A code: the conversion is the payment, named and in its currency; with no Item Title column,
+    // its memo is its type.
     expect(read(conversionFor("USD"))).toEqual([
       {
-        ...conversion,
-        label: "Example Travel Ltd",
-        memo: "General Currency Conversion",
+        ...line({
+          ...conversion,
+          label: "Example Travel Ltd",
+          memo: "General Currency Conversion",
+        }),
         original: { amountMinor: -3000, currency: "USD" },
       },
     ]);
@@ -315,8 +322,33 @@ describe("PayPal's activity", () => {
     // Another text, or none: the payment is another balance's, and fails nothing. The conversion
     // is read without it, as when its Net cannot be read.
     for (const written of ["US$", "€", "usd dollars", ""]) {
-      expect(read(conversionFor(written)), written).toEqual([conversion]);
+      expect(read(conversionFor(written)), written).toEqual([typed(conversion)]);
     }
+  });
+
+  // Issue #290: the French export's own name of its reference column, with its article, and the
+  // item a payment in dollars bought. The issue's invented file (`@gousset/fixture`), with the
+  // transaction id it leaves out.
+  test("on the invented file: one line -9.31 EUR labelled Streamio, memo its item title; the deposit line names no one", () => {
+    expect(read(paypalSubscription.bytes)).toEqual([
+      typed({
+        bookedOn: "2026-03-01",
+        amountMinor: 931,
+        label: "Dépôt sur carte standard",
+        memo: null,
+        bankId: "9X0002",
+      }),
+      {
+        ...line({
+          bookedOn: "2026-03-01",
+          amountMinor: -931,
+          label: "Streamio",
+          memo: "Streamio Plus - Monthly",
+          bankId: "9X0003",
+        }),
+        original: { amountMinor: -999, currency: "USD" },
+      },
+    ]);
   });
 
   test("into an account in dollars, reads the dollar rows: the purchase and its conversion", () => {

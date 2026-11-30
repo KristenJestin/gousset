@@ -6,6 +6,7 @@ import {
   noteBalance,
   pairLineWithAccount,
   remakeEveryBalanceLine,
+  removeBalance,
   searchLines,
   transfersLayer,
   unpairLine,
@@ -14,7 +15,7 @@ import type { AccountStore, LineStore, Transfers } from "@gousset/core";
 import type { AccountInput } from "@gousset/core/account-values";
 import type { UserData } from "@gousset/db/user-data";
 import { account, category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { addUser } from "../src/auth";
@@ -241,6 +242,141 @@ test("the account's category moves its movements; kept by its lines, it has none
   await run(editAccount(owner, card, settings("Settings card", { mode: "lines" })));
 
   expect(await movementsOf(card)).toEqual([]);
+});
+
+/** A savings book kept by its balance, opened with `openingBalanceMinor`. */
+async function savingsBook(name: string, openingBalanceMinor: number): Promise<string> {
+  const [created] = await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(account)
+      .values({
+        userId: owner,
+        name,
+        kind: "savings",
+        mode: "balance",
+        currency: "EUR",
+        openingBalanceMinor,
+      })
+      .returning({ id: account.id }),
+  );
+
+  if (created === undefined) {
+    throw new Error("The account was not created.");
+  }
+
+  return created.id;
+}
+
+/** A transfer out of `from`, kept by its balance, into `to`: `to`'s line paired with `from`. */
+async function transferOut(
+  from: string,
+  to: string,
+  bookedOn: string,
+  minor: number,
+): Promise<void> {
+  await run(pairLineWithAccount(owner, await lineOn(to, bookedOn, minor), from));
+}
+
+test("removing the 2015-06-30 note leaves no movement on that day, and the closing's is 0.00 from 2,010.00", async () => {
+  // #274's savings book: 2,000.00 at its opening, 300.00 out to the current account, a note of
+  // 0.00 taken by mistake on 2015-06-30, and 1,710.00 out when it was closed.
+  const book = await savingsBook("Mistaken book", 200_000);
+  const current = await newAccount("Mistaken current", "current", "lines");
+
+  await transferOut(book, current, "2015-05-10", 30_000);
+  await transferOut(book, current, "2020-01-20", 171_000);
+  await note(book, "2015-06-30", 0);
+  await note(book, "2020-01-20", 0);
+
+  const days = async () =>
+    (await movementsOf(book)).map((each) => [each.bookedOn, each.amountMinor, each.kind]);
+
+  expect(await days()).toEqual([
+    ["2015-06-30", -170_000, "expense"],
+    ["2020-01-20", 171_000, "income"],
+  ]);
+
+  expect(await run(removeBalance(owner, book, "2015-06-30"))).toEqual({
+    day: "2015-06-30",
+    minor: 0,
+  });
+
+  expect(await days()).toEqual([["2020-01-20", 1000, "income"]]);
+
+  await run(
+    editAccount(owner, book, {
+      name: "Mistaken book",
+      choice: "savings",
+      currency: "EUR",
+      mode: "balance",
+      openingBalanceMinor: 201_000,
+    }),
+  );
+
+  // A movement of zero is a line of no amount, with no entry.
+  expect(await days()).toEqual([["2020-01-20", 0, null]]);
+});
+
+test("a balance noted again on its day corrects it, and makes its movement and the next again", async () => {
+  const book = await savingsBook("Corrected book", 0);
+
+  await note(book, "2026-09-30", 50_000);
+  await note(book, "2026-10-31", 52_000);
+
+  expect(await run(noteBalance(owner, book, "2026-09-30", 51_000))).toEqual({
+    day: "2026-09-30",
+    minor: 51_000,
+    replacedMinor: 50_000,
+  });
+
+  expect((await movementsOf(book)).map((each) => each.amountMinor)).toEqual([51_000, 1000]);
+});
+
+test("a corrected movement keeps a classification by hand while it goes the same way", async () => {
+  const book = await savingsBook("Classified book", 0);
+  const gifts = await categoryNamed("income", "Gifts received");
+
+  await note(book, "2026-09-30", 50_000);
+  await note(book, "2026-10-31", 52_000);
+
+  // The user puts the October movement, 20.00 that came in, in a category of their own.
+  await data.asUser(owner, (transaction) =>
+    transaction
+      .update(entry)
+      .set({ categoryId: gifts, classifiedBy: "user" })
+      .where(
+        inArray(
+          entry.id,
+          transaction
+            .select({ id: entryPart.entryId })
+            .from(entryPart)
+            .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+            .where(
+              and(eq(statementLine.accountId, book), eq(statementLine.bookedOn, "2026-10-31")),
+            ),
+        ),
+      ),
+  );
+
+  // 20.00 in becomes 25.00 in: the same way, the same entry.
+  await note(book, "2026-10-31", 52_500);
+
+  expect((await movementsOf(book)).at(-1)).toEqual({
+    bookedOn: "2026-10-31",
+    amountMinor: 2500,
+    kind: "income",
+    categoryId: gifts,
+  });
+
+  // 25.00 in becomes 5.00 out: an expense now, back in its fallback.
+  await note(book, "2026-10-31", 49_500);
+
+  expect((await movementsOf(book)).at(-1)).toEqual({
+    bookedOn: "2026-10-31",
+    amountMinor: -500,
+    kind: "expense",
+    categoryId: await fallbackOf("expense"),
+  });
 });
 
 test("making the movements again changes nothing once they agree", async () => {
