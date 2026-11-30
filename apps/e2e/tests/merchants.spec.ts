@@ -447,7 +447,7 @@ test("from a merchant's page, the user reaches the merchants list again", async 
   // section, marked current and at the top of the page on a phone too.
   const header = block(page, "Quillbrook");
 
-  await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…"]);
+  await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…", "Delete"]);
   await expect(header.getByRole("link")).toHaveCount(0);
   await expect(merchantsSection(page)).toHaveAttribute("aria-current", "page");
   await expect(merchantsSection(page)).toBeInViewport({ ratio: 1 });
