@@ -1,4 +1,4 @@
-import { m } from "motion/react";
+import { motion } from "motion/react";
 
 import { useFillingPercent } from "../hooks/use-filling-percent";
 import { usePageLanguage } from "../hooks/use-page-language";
@@ -137,7 +137,7 @@ function Bar({ row, share }: { row: GaugeRow; share: number }) {
       className="h-2 overflow-hidden rounded-full bg-muted"
     >
       <svg className="block size-full" aria-hidden="true">
-        <m.rect
+        <motion.rect
           data-slot="envelope-bar-fill"
           x="0"
           y="0"
