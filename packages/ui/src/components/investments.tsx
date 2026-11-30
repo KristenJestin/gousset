@@ -279,6 +279,27 @@ function PriceMenu({
   );
 }
 
+/** In a position's price's place when it has none: "Enter a price", or a dash when none can be. */
+function EnterPrice({
+  id,
+  onEnterPrice,
+}: {
+  id: string;
+  onEnterPrice: ((id: string) => void) | undefined;
+}) {
+  const messages = useUiMessages().investments;
+
+  if (onEnterPrice === undefined) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+
+  return (
+    <Button variant="secondary" size="sm" onClick={() => onEnterPrice(id)}>
+      {messages.enterPrice}
+    </Button>
+  );
+}
+
 /** One line of a position's card on a phone: what it is, then its figure at the end. */
 function CardLine({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -401,17 +422,7 @@ export function PositionsTable({
                 </td>
                 <td className="py-3 pr-3 text-right align-top whitespace-nowrap">
                   {price === undefined ? (
-                    onEnterPrice === undefined ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onEnterPrice(position.id)}
-                      >
-                        {messages.enterPrice}
-                      </Button>
-                    )
+                    <EnterPrice id={position.id} onEnterPrice={onEnterPrice} />
                   ) : (
                     formatUnitAmount(price.unit, locale)
                   )}
@@ -433,7 +444,7 @@ export function PositionsTable({
                     <Amount value={price.value} size="sm" locale={locale} />
                   )}
                 </td>
-                {withMenu ? (
+                {onEnterPrice === undefined ? null : (
                   <td className="w-8 py-2 align-top">
                     {price === undefined ? null : (
                       <PriceMenu
@@ -444,7 +455,7 @@ export function PositionsTable({
                       />
                     )}
                   </td>
-                ) : null}
+                )}
               </tr>
             );
           })}
