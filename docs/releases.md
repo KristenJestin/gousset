@@ -633,12 +633,15 @@ In the repository's settings, never in the repository:
    4. at the bottom of the page, **Save changes**.
 
    Then, on a pull request into `dev` whose requirements are not met, the merge box offers the
-   administrator a checkbox, **Merge without waiting for requirements to be met** (GitHub's pages
-   end it with the protection it bypasses, "(bypass branch protections)"). GitHub records each
+   administrator a checkbox, **Merge without waiting for requirements to be met** (GitHub's page
+   on the merge queue, the one that names it, ends it with "(bypass branch protections)"). **It
+   lifts every unmet requirement at once**, the branch being up to date with `dev` among them: the
+   rule uses it only for the failing check the maintainer's words name, on a branch up to date,
+   every other check finished and passed, and never when no check fails. GitHub records each
    bypass: **Settings**, **Rules** › **Insights**, the "Rule Insights" page, where it is marked
    "Bypass" and can be filtered by ruleset, branch, actor and period. **The agents act through the
    maintainer's account, so the checkbox and the API that merges past the rules are theirs too**:
    the rule of written words is the only safeguard. Sources, GitHub's documentation read on
    2026-11-30: [creating rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#granting-bypass-permissions-for-your-branch-or-tag-ruleset),
    [managing them and their insights](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository),
-   [the bypass checkbox](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).
+   [the bypass checkbox, on the merge queue's page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).

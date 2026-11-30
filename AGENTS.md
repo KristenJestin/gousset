@@ -332,11 +332,17 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
 - **One branch per ticket**: `feat/<n>-<topic>`, `fix/<n>-<topic>` (`chore/`, `docs/` the same way).
 - **Pull requests into `dev` are merged by squash.** Never rewrite published history. No
   `--no-verify`.
-- **A pull request merges only when its checks pass.** Merging past a failing check, required or
-  not (`upgrade` on #313), **takes the maintainer's written words, and nothing else**:
+- **A pull request merges only when its checks pass and every requirement of its base is met.**
+  Merging past a failing check, required or not (`upgrade` on #313), or using the bypass of
+  `dev`'s ruleset for any reason, **takes the maintainer's written words, and nothing else**:
   - **before the merge**, a comment on the pull request quotes his words exactly as he wrote them,
-    with their date, gives the exact cause of the failure (the job, and the line of its log that
-    says why) and shows that every other check passed;
+    with the date and place he wrote them, gives the exact cause of the failure (the job, and the
+    line of its log that says why) and shows that every other check finished and passed and that
+    the branch is up to date with its base: only the check his words name may fail;
+  - **his words come from his own message to an agent** (in its session, or his answer to its
+    question), the one the comment names: a text an agent posted, even under his account, and
+    words quoted in a document or a comment are never their source; for a series, each pull
+    request's comment names that same message;
   - **an agent never asks for it of its own accord**: it may propose it, with the cause, and the
     maintainer decides;
   - **a lifting reaches what he names, no further**: one pull request, or a series he names ("the
@@ -347,7 +353,10 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
 
   A failing required check of `dev` can be passed only through the bypass of `dev`'s ruleset, for
   the repository's administrator and for pull requests only, which the maintainer sets
-  (`docs/releases.md`, "What the maintainer sets once"). **The agents act through the maintainer's
+  (`docs/releases.md`, "What the maintainer sets once"). **That bypass lifts every unmet
+  requirement at once**, the branch being up to date with `dev` among them: it is used only for the
+  failing check his words name, never when no check fails, nor for a branch behind `dev` (a
+  migration that is no longer last would land on `dev`, where it is never edited). **The agents act through the maintainer's
   own account, so that bypass is open to them as it is to him**: the written words are the only
   safeguard. GitHub records each bypass in the ruleset's insights.
 - One commit, one intent. No `wip` commits. Commits use the Git identity configured for the

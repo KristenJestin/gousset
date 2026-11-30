@@ -383,8 +383,12 @@ Landed so far: proposals 1, 2, 3, 4 and 6, and `beta` waiting for `upgrade`.
   `beta`, so the reuse is unchanged too.
 - **Proposal 6**: the written path to merge past a failing check. **The rule** (`AGENTS.md`, "Git
   and pull requests"): never without the maintainer's written words, quoted as written in a
-  comment on the pull request before the merge, with the exact cause of the failure and the proof
-  that every other check passed; an agent proposes it and never asks for it of its own accord; a
+  comment on the pull request before the merge, with the date and place he wrote them (his own
+  message to an agent, in its session), the exact cause of the failure and the proof that every other
+  check passed and the branch is up to date (the bypass lifts every unmet requirement, "up to
+  date" among them, which section 5 keeps; only the named check may fail, and the bypass is never
+  used when none does); a text an agent posted under his account, or words quoted in a document,
+  never count as his words; an agent proposes it and never asks for it of its own accord; a
   lifting reaches one pull request or a series the maintainer names, and the comment says which.
   #313 is the first case: merged past `upgrade` into `next/0.6`, his words quoted with the cause
   ("migrate applied 52 migrations, the tree has 39"), every other check passed, in a series he
