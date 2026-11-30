@@ -160,6 +160,70 @@ test.describe("Combobox", () => {
     await expect(input).toHaveValue("Health");
   });
 
+  // Issue #238: a combobox a page saves says so until the save ends.
+  test("a combobox being saved is busy at once, keeps its value and its focus, and shows the loader after about 300 ms", async ({
+    page,
+  }) => {
+    await page.goto(story("combobox", "slow-save"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+
+    await expect(input).toHaveValue("Housing");
+    await expect(input).not.toHaveAttribute("aria-busy", "true");
+    await input.pressSequentially("tra");
+
+    const timeline = await comboboxLoaderTimeline(
+      page.getByRole("option", { name: "Transport" }),
+      2300,
+    );
+
+    // Busy and chosen during the 1.5 s save; the loader from about 300 ms, never before.
+    expect(timeline.busyFirst ?? Number.NaN).toBeLessThan(200);
+    expect(timeline.first).not.toBeNull();
+    expect(timeline.first ?? 0).toBeGreaterThanOrEqual(280);
+    expect(timeline.last ?? 0).toBeGreaterThan(1400);
+    await expect(input).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.locator('[data-slot="loader"]')).toHaveCount(0);
+    await expect(input).toHaveValue("Transport");
+    await expect(input).toBeFocused();
+  });
+
+  test("a combobox saved fast is busy but never shows the loader", async ({ page }) => {
+    await page.goto(story("combobox", "fast-save"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+
+    await input.pressSequentially("tra");
+
+    const timeline = await comboboxLoaderTimeline(
+      page.getByRole("option", { name: "Transport" }),
+      900,
+    );
+
+    expect(timeline.busyFirst).not.toBeNull();
+    expect({ first: timeline.first, last: timeline.last }).toEqual({ first: null, last: null });
+    await expect(input).toHaveValue("Transport");
+  });
+
+  test("a pending combobox stays named and focusable; its loader only pulses under reduced motion", async ({
+    page,
+  }) => {
+    await page.goto(story("combobox", "pending"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+    const coin = page.locator('[data-slot="loader"] circle');
+
+    await expect(input).toHaveAttribute("aria-busy", "true");
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue("Subscriptions");
+    await expect(page.getByRole("button", { name: "Show the options" })).toBeEnabled();
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(coin).toHaveCSS("animation-name", "coin-fall");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(coin).toHaveCSS("animation-name", "coin-pulse");
+  });
+
   test("the combobox's list fades in, and not under reduced motion", async ({ page }) => {
     await page.goto(story("combobox", "default"));
     await page.getByRole("combobox", { name: "Category" }).pressSequentially("h");
@@ -410,6 +474,68 @@ async function switchLoaderTimeline(control: Locator, forMs: number) {
 
   const read = async (name: string) => {
     const value = await control.getAttribute(name);
+
+    return value === null || value === "none" ? null : Number(value);
+  };
+
+  return {
+    busyFirst: await read("data-busy-first"),
+    first: await read("data-loader-first"),
+    last: await read("data-loader-last"),
+  };
+}
+
+/**
+ * Clicks the option (a real pointer click) and samples, at every frame for `forMs` from the press,
+ * when the story's one combobox is busy and when its loader is drawn: the times each first showed,
+ * and the loader's last, or null. The option leaves with the list, so the listener is on it before
+ * the click and the result is written on the page's body.
+ */
+async function comboboxLoaderTimeline(option: Locator, forMs: number) {
+  await option.evaluate((element, duration) => {
+    let busyFirst: number | null = null;
+    let first: number | null = null;
+    let last: number | null = null;
+
+    element.addEventListener(
+      "pointerdown",
+      () => {
+        const start = performance.now();
+
+        const sample = () => {
+          const now = performance.now() - start;
+
+          if (document.querySelector('[aria-busy="true"]') !== null) {
+            busyFirst ??= now;
+          }
+
+          if (document.querySelector('[data-slot="loader"]') !== null) {
+            first ??= now;
+            last = now;
+          }
+
+          if (now < duration) {
+            requestAnimationFrame(sample);
+          } else {
+            document.body.dataset.busyFirst = busyFirst === null ? "none" : String(busyFirst);
+            document.body.dataset.loaderFirst = first === null ? "none" : String(first);
+            document.body.dataset.loaderLast = last === null ? "none" : String(last);
+          }
+        };
+
+        requestAnimationFrame(sample);
+      },
+      { once: true },
+    );
+  }, forMs);
+
+  const body = option.page().locator("body");
+
+  await option.click();
+  await expect(body).toHaveAttribute("data-loader-last", /.+/, { timeout: forMs + 5000 });
+
+  const read = async (name: string) => {
+    const value = await body.getAttribute(name);
 
     return value === null || value === "none" ? null : Number(value);
   };
