@@ -14,7 +14,7 @@ const MOTION =
 /** A layout of the sheet: A holds the three fields the issue names, B every field edited today. */
 type Scope = "a" | "b";
 
-/** What the sheet shows: a category edited, a new one, a child without colour, a refusal, a save. */
+/** What the sheet shows: an edit, a new one, a child without colour, a refusal, a save. */
 type Moment = "edit" | "new" | "inherited" | "refused" | "saving";
 
 /** The category icons in rows of `size`. */
@@ -26,6 +26,9 @@ function iconRows(size: number) {
 
 /** The sheet's grid: rows of eight, the last one centred. */
 const ICON_ROWS = iconRows(8);
+
+/** On a phone: rows of seven smaller cells, which fit from a 320 px screen. */
+const PHONE_ICON_ROWS = iconRows(7);
 
 /** Today's grid: ten a row, the last one left at the start. */
 const TODAY_ICON_ROWS = iconRows(10);
@@ -232,8 +235,8 @@ function Swatches({ none, chosen }: { none: string; chosen: number | null }) {
   );
 }
 
-/** The icons: rows of eight, the last row centred, the chosen one ringed, its name above. */
-function Icons({ chosen }: { chosen: string | null }) {
+/** The icons: rows of eight (seven on a phone), the last centred, the chosen ringed and named. */
+function Icons({ chosen, phone }: { chosen: string | null; phone: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="flex items-baseline justify-between gap-2 text-sm">
@@ -243,13 +246,14 @@ function Icons({ chosen }: { chosen: string | null }) {
         </span>
       </span>
       <span className="flex flex-col items-center gap-1.5 p-1">
-        {ICON_ROWS.map((row) => (
-          <span key={row.join()} className="flex gap-1.5">
+        {(phone ? PHONE_ICON_ROWS : ICON_ROWS).map((row) => (
+          <span key={row.join()} className={cn("flex", phone ? "gap-0.5" : "gap-1.5")}>
             {row.map((icon) => (
               <span
                 key={icon}
                 className={cn(
-                  "grid size-9 place-items-center rounded-md border",
+                  "grid place-items-center rounded-md border",
+                  phone ? "size-8" : "size-9",
                   icon === chosen && CHOSEN,
                 )}
               >
@@ -345,14 +349,19 @@ function momentOf(moment: Moment) {
 }
 
 /** The sheet's fields, in order: name, colour and icon; B adds Under and the benchmark. */
-function SheetFields({ scope, moment }: { scope: Scope; moment: Moment }) {
+function SheetFields({
+  scope,
+  moment,
+  phone = false,
+}: {
+  scope: Scope;
+  moment: Moment;
+  phone?: boolean;
+}) {
   const shown = momentOf(moment);
 
   return (
     <div className={cn("flex flex-col gap-5", moment === "saving" && "opacity-50")}>
-      {moment === "new" ? (
-        <Segments label="Kind" items={["Expense", "Income"]} chosen="Expense" />
-      ) : null}
       <Field
         label="Name"
         value={shown.name}
@@ -361,6 +370,9 @@ function SheetFields({ scope, moment }: { scope: Scope; moment: Moment }) {
           moment === "refused" ? "A category of this name is already at this level." : undefined
         }
       />
+      {moment === "new" ? (
+        <Segments label="Kind" items={["Expense", "Income"]} chosen="Expense" />
+      ) : null}
       {scope === "b" || moment === "new" ? <Choice label="Under" value={shown.parent} /> : null}
       <Swatches none={shown.none} chosen={shown.color} />
       {moment === "inherited" ? (
@@ -368,7 +380,7 @@ function SheetFields({ scope, moment }: { scope: Scope; moment: Moment }) {
           Without a colour of its own, a subcategory takes its parent&apos;s.
         </p>
       ) : null}
-      <Icons chosen={shown.icon} />
+      <Icons chosen={shown.icon} phone={phone} />
       {scope === "b" && moment !== "new" ? (
         <>
           <Segments
@@ -532,7 +544,7 @@ function Phone({ scope, moment }: { scope: Scope; moment: Moment }) {
           <Preview name={shown.shown} place={shown.place} empty={shown.icon === null} />
         </header>
         <div className="p-4">
-          <SheetFields scope={scope} moment={moment} />
+          <SheetFields scope={scope} moment={moment} phone />
         </div>
         <footer className="flex flex-col gap-2 border-t p-4">
           <Button label={shown.submit} main />
@@ -623,8 +635,8 @@ function TodayBoard() {
           </TodayDialog>
           <TodayDialog title="Colour and icon of Rent" submit="Save">
             <span className="text-sm text-muted-foreground">
-              Shown wherever the category is named. A subcategory without a colour of its own
-              takes its parent&apos;s.
+              Shown wherever the category is named. A subcategory without a colour of its own takes
+              its parent&apos;s.
             </span>
             <Swatches none="As Housing" chosen={null} />
             <TodayIcons />
@@ -638,8 +650,8 @@ function TodayBoard() {
           </TodayDialog>
           <TodayDialog title="Benchmark of Rent" submit="Save">
             <span className="text-sm text-muted-foreground">
-              What its spending is compared with each month: its monthly average over up to the
-              last six full months, an amount you set, or nothing.
+              What its spending is compared with each month: its monthly average over up to the last
+              six full months, an amount you set, or nothing.
             </span>
             <Segments label="Benchmark" items={["Automatic", "Set", "None"]} chosen="Set" />
             <Field label="Amount per month" value="€600.00" />
@@ -654,14 +666,14 @@ const NOTES_A = [
   "The issue's scope: one sheet, “Edit Groceries”, for the name, the colour and the icon, one Save for the three.",
   "The preview sits in the header, out of the scroll: it stays in sight while an icon is picked at the bottom.",
   "Move under… and Benchmark stay in the row's menu, each in its dialog: the menu goes from six entries to five.",
-  "“Add a category” opens the same sheet, with Kind and Under above (see States).",
+  "“Add a category” opens the same sheet, with Kind and Under under the name (see States).",
 ];
 
 const NOTES_B = [
   "Every field edited today in one sheet: name, Under, colour, icon, benchmark; one Save for all.",
   "The row's menu keeps Edit…, Merge with… and Archive: three entries instead of six.",
   "Under changes what “As …” means for the colour: the preview follows the parent chosen.",
-  "Longer: on a laptop the benchmark is below the fold, under the 52 icons.",
+  "Longer: on a laptop the benchmark is below the fold, under the icons.",
 ];
 
 function SheetABoard() {
@@ -726,17 +738,15 @@ function StatesBoard() {
         <Figure
           caption="Empty: a new category"
           notes={[
-            "“Add a category” opens the same sheet: Kind and Under first, as today; no icon yet, the preview shows a dashed mark.",
-            "Focus starts on the first field.",
+            "“Add a category” opens the same sheet: the name first, then Kind and Under (today Kind comes before the name); no icon yet, the preview shows a dashed mark.",
+            "Focus starts on the name.",
           ]}
         >
           <Alone moment="new" />
         </Figure>
         <Figure
           caption="A subcategory without its own colour"
-          notes={[
-            "The first swatch reads “As Housing”; the rule is said once, under the palette.",
-          ]}
+          notes={["The first swatch reads “As Housing”; the rule is said once, under the palette."]}
         >
           <Alone moment="inherited" />
         </Figure>
