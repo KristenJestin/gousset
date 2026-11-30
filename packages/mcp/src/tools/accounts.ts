@@ -166,7 +166,7 @@ const AccountsInput = Schema.Struct({
   envelope_key_date: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for the rule\'s (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, the rule\'s for a new envelope.',
+        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for its rule (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, its rule for a new envelope.',
     }),
   ),
   category: Schema.optional(
