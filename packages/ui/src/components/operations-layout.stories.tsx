@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
 import { ACCOUNTS, madeUpOperations } from "../stories/made-up";
@@ -29,6 +30,11 @@ function matching(values: OperationsFilterValues) {
       (account === undefined || row.account === account) &&
       (!values.toReview || row.toReview === true),
   );
+}
+
+/** The room a `Page` with `fill` gives the layout: the window's height, inside its padding. */
+function Room({ children }: { children: ReactNode }) {
+  return <div className="flex h-svh flex-col p-4 md:p-8">{children}</div>;
 }
 
 /**
@@ -97,11 +103,12 @@ function Screen({ start, stepping = false }: { start?: string; stepping?: boolea
 /**
  * The operations screen's places (screen 2): the filters, the count of lines that match (with
  * "Clear filters" at the end of its line, once one is set), the list
- * in a block filling the screen's height with its own scroller, and the open line's detail in the
- * shared side sheet over the list, on every screen (#182): from the right edge from Tailwind's
- * `md` on, from the bottom on a phone. The list keeps its width and its scroll under it. One sheet
- * holds the lines opened one after the other, and stays open from one to the next. The page
- * composes it, and writes no layout class of its own.
+ * in a block taking the height left down to the window's bottom, with its own scroller, and the
+ * open line's detail in the shared side sheet over the list, on every screen (#182): from the right
+ * edge from Tailwind's `md` on, from the bottom on a phone. The list keeps its width and its scroll
+ * under it. One sheet holds the lines opened one after the other, and stays open from one to the
+ * next. The page composes it in a `Page` with `fill` (#289), so that the list alone scrolls, and
+ * writes no layout class of its own.
  *
  * Loading: `OperationsListSkeleton` in `list`, `LineDetailSkeleton` in `detail`, no `count`.
  *
@@ -109,8 +116,9 @@ function Screen({ start, stepping = false }: { start?: string; stepping?: boolea
  * sheet slides in from its edge in 300 ms (ease-out) and back out in 200 ms (ease-in), its
  * backdrop fading in and out; from one line to the next it stays still. Cut under reduced motion.
  *
- * Don't: put the list in a block of the page's own, open the detail beside the list, or render the
- * detail without its key (the line's id): each line's content is its own.
+ * Don't: put the list in a block of the page's own, put it in a `Page` without `fill` (the page
+ * would scroll as well as the list), open the detail beside the list, or render the detail without
+ * its key (the line's id): each line's content is its own.
  */
 const meta = {
   title: "Operations/OperationsLayout",
@@ -118,9 +126,9 @@ const meta = {
   parameters: { layout: "fullscreen" },
   args: { filters: null, list: null },
   render: () => (
-    <div className="p-4 md:p-8">
+    <Room>
       <Screen />
-    </div>
+    </Room>
   ),
 } satisfies Meta<typeof OperationsLayout>;
 
@@ -134,15 +142,15 @@ export const Desktop: Story = {};
 /** A line already open, as from the page's address. */
 export const LineOpen: Story = {
   render: () => (
-    <div className="p-4 md:p-8">
+    <Room>
       <Screen start="line-3" />
-    </div>
+    </Room>
   ),
 };
 
 export const Loading: Story = {
   render: () => (
-    <div className="p-4 md:p-8">
+    <Room>
       <OperationsLayout
         filters={
           <OperationsFilters
@@ -154,16 +162,16 @@ export const Loading: Story = {
         list={<OperationsListSkeleton />}
         detail={<LineDetailSkeleton onClose={() => undefined} />}
       />
-    </div>
+    </Room>
   ),
 };
 
 export const French: Story = {
   render: () => (
     <InFrench>
-      <div className="p-4 md:p-8">
+      <Room>
         <Screen />
-      </div>
+      </Room>
     </InFrench>
   ),
 };
@@ -172,9 +180,9 @@ export const French: Story = {
 export const LineOpenFrench: Story = {
   render: () => (
     <InFrench>
-      <div className="p-4 md:p-8">
+      <Room>
         <Screen start="line-3" />
-      </div>
+      </Room>
     </InFrench>
   ),
 };
@@ -185,9 +193,9 @@ export const LineOpenFrench: Story = {
  */
 export const NextLine: Story = {
   render: () => (
-    <div className="p-4 md:p-8">
+    <Room>
       <Screen start="line-3" stepping />
-    </div>
+    </Room>
   ),
 };
 
@@ -198,9 +206,9 @@ export const NextLine: Story = {
 export const PhoneNextLine: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
   render: () => (
-    <div className="p-4">
+    <Room>
       <Screen start="line-3" stepping />
-    </div>
+    </Room>
   ),
 };
 
@@ -208,8 +216,8 @@ export const PhoneNextLine: Story = {
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
   render: () => (
-    <div className="p-4">
+    <Room>
       <Screen start="line-3" />
-    </div>
+    </Room>
   ),
 };

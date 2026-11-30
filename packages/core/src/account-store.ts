@@ -7,6 +7,8 @@ import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
 import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import type { ScheduleRow } from "./loans/schedule";
+import type { RuleAfterAccount } from "./rules/conditions";
+import type { RuleSummary } from "./rules/rules";
 import type { SubjectName } from "./subjects/counting";
 
 /** An account's row, as the logic reads it. */
@@ -158,6 +160,41 @@ export type EditFacts = {
 };
 
 /**
+ * What an account holds, as its deletion is decided from (#287), read in the transaction that
+ * deletes it. What `./accounts` reads as a holding, and what it lets go with the account.
+ */
+export type AccountContents = {
+  /**
+   * Its lines of every state, by source: a discarded line is kept so that it does not come back.
+   */
+  readonly lines: {
+    readonly import: number;
+    readonly manual: number;
+    readonly balance: number;
+    readonly counterpart: number;
+  };
+  /** Its balances, noted by the user or read from a statement. */
+  readonly balances: number;
+  /** Its imports done or under way; an undone or failed one holds nothing, and goes with it. */
+  readonly imports: number;
+  /** The cards debited from it, by name. */
+  readonly cards: ReadonlyArray<string>;
+  /** The subjects that name it, as their loan or as a linked account, by name. */
+  readonly subjects: ReadonlyArray<string>;
+};
+
+/** A rule turned on that names an account, with what the account's deletion does to it (#287). */
+export type NamingRule = RuleAfterAccount & { readonly rule: RuleSummary };
+
+/** An account with what it holds and the rules that name it: what its deletion is decided from. */
+export type DeletionFacts = {
+  readonly account: AccountRecord;
+  readonly contents: AccountContents;
+  /** The rules turned on whose conditions name it, each with what its deletion does to it. */
+  readonly rules: ReadonlyArray<NamingRule>;
+};
+
+/**
  * Where the accounts are read and written. The live layer (`DatabaseAccountStore`) goes through
  * `UserData`; tests give an in-memory one (`memoryAccountStore`). It reads and writes, and sums;
  * what a figure means and what a write may do is decided by the logic (`./accounts`, `./balances`),
@@ -245,6 +282,22 @@ export class AccountStore extends Context.Service<
       accountId: string,
       decide: (account: AccountRecord) => Result.Result<string, E>,
     ) => Effect.Effect<DayBalance, E | AccountNotFound | BalanceNotNoted | QueryFailed>;
+    /** What an account holds and the rules that name it, as its page asks before deleting it. */
+    readonly deletion: (
+      owner: string,
+      accountId: string,
+    ) => Effect.Effect<DeletionFacts, AccountNotFound | QueryFailed>;
+    /**
+     * Deletes the account if `decide` allows it from what it holds, in one transaction that first
+     * locks its row, so that no line or import lands on it meanwhile; the rules that name it are
+     * changed in the same transaction, each as its `fate` says. What refers to it goes as its
+     * foreign keys say. Gives the facts it was deleted on.
+     */
+    readonly remove: <E>(
+      owner: string,
+      accountId: string,
+      decide: (facts: DeletionFacts) => Result.Result<void, E>,
+    ) => Effect.Effect<DeletionFacts, E | AccountNotFound | QueryFailed>;
     /** Sets the expiry `decide` gives a line from what it read, in one transaction. */
     readonly setLineExpiry: <E>(
       owner: string,

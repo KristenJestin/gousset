@@ -6,6 +6,7 @@ export {
   AccountNameAmbiguous,
   AccountNameUnknown,
   AccountNotClosed,
+  AccountNotEmpty,
   AccountNotFound,
   BalanceCategoryRefused,
   BalanceNotNoted,
@@ -226,10 +227,13 @@ export { leftToUserOf, paybackStateOf, shareLeft } from "./subjects/payback-shar
 export type { PaidBackSubject, PaybackState } from "./subjects/payback-share";
 
 export {
+  accountDeletion,
   accountNamed,
   closeAccount,
   createAccount,
+  deleteAccount,
   editAccount,
+  holdingsOf,
   listAccounts,
   noteBalance,
   notedBefore,
@@ -242,6 +246,7 @@ export {
 export type {
   AccountCredit,
   AccountCredits,
+  AccountDeletion,
   AccountDetail,
   AccountGroupList,
   AccountLine,
@@ -255,7 +260,13 @@ export type {
 
 export { AccountStore } from "./account-store";
 
-export type { AccountRecord, BalanceCategory, LineExpiry, NotedBalance } from "./account-store";
+export type {
+  AccountRecord,
+  BalanceCategory,
+  LineExpiry,
+  NamingRule,
+  NotedBalance,
+} from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 

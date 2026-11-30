@@ -220,6 +220,25 @@ export async function releaseInstalmentLines(
 }
 
 /**
+ * Frees every line that pays an instalment of `accountId`'s schedule (`releaseInstalmentLines`), as
+ * the loan is deleted with it: none is left paying an instalment that no longer exists.
+ */
+export async function freeScheduleLines(
+  transaction: UserTransaction,
+  accountId: string,
+): Promise<void> {
+  const paid = await transaction
+    .select({ lineId: loanInstalment.lineId })
+    .from(loanInstalment)
+    .where(and(eq(loanInstalment.accountId, accountId), isNotNull(loanInstalment.lineId)));
+
+  await releaseInstalmentLines(
+    transaction,
+    paid.flatMap((row) => (row.lineId === null ? [] : [row.lineId])),
+  );
+}
+
+/**
  * The lines `where` selects that may pay an instalment: money out, counted, on an account that is
  * no loan, imported or entered by hand, one expense of its own, whole, never classified by the
  * user, paying no instalment yet; each with its account's currency, its part and its entry.
