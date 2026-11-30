@@ -240,6 +240,52 @@ test("dismissing the proposal changes nothing", async ({ page, app, user }) => {
   await expect(page.getByText("No rule yet")).toBeVisible();
 });
 
+// #272: a rule applied to the past takes only the lines where it is the first rule to apply, as an
+// import would decide today; the preview counts the same lines the apply changes.
+test("a broad rule applied to the past keeps the lines of earlier rules, as its preview says", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person, owner } = await personFor(app, user, "rules-order");
+
+  await labelRule(owner, "E2E BURGER HUT", "Eating out");
+  await labelRule(owner, "E2E FRIED CO", "Eating out");
+
+  // Imported after the two rules: each of theirs is classified by its rule.
+  const [, , noodle] = await expenseLines(owner, [
+    "CB E2E BURGER HUT MEALCARD 01/10",
+    "CB E2E FRIED CO MEALCARD 02/10",
+    "CB E2E NOODLE BAR MEALCARD 03/10",
+  ]);
+
+  await as(page, person, "/settings/rules");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "New rule" });
+
+  await sheet.getByRole("textbox", { name: "Value of condition 1" }).fill("MEALCARD");
+  await sheet
+    .getByRole("combobox", { name: "Category", exact: true })
+    .pressSequentially("Groceries");
+  await page.getByRole("option", { name: "Groceries", exact: true }).click();
+
+  // Last in the order, it is the first to apply to the noodle bar's line alone.
+  await expect(sheet.locator('[data-slot="rule-reach"]')).toHaveText("Applies to 1 existing line.");
+
+  const apply = sheet.getByRole("checkbox", { name: "Also apply to the 1 line already there" });
+
+  await expect(apply).toBeChecked();
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(notifications(page).getByText("1 line changed")).toBeVisible();
+
+  await visit(page, `/operations?line=${noodle}`);
+  await expect(operationRow(page, "CB E2E NOODLE BAR MEALCARD 03/10")).toContainText("Groceries");
+  await expect(operationRow(page, "CB E2E BURGER HUT MEALCARD 01/10")).toContainText("Eating out");
+  await expect(operationRow(page, "CB E2E FRIED CO MEALCARD 02/10")).toContainText("Eating out");
+});
+
 test("editing, turning off, reordering and deleting rules", async ({ page, app, user }) => {
   const { person, owner } = await personFor(app, user, "rules-edit");
 
