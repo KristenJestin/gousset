@@ -114,9 +114,7 @@ function FieldLabelPart({
  */
 function FieldHelp({ description }: { description: string }) {
   return (
-    <FieldDescription className="text-xs text-muted-foreground">
-      {description}
-    </FieldDescription>
+    <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription>
   );
 }
 
