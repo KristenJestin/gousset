@@ -21,6 +21,7 @@ import type {
   AccountRecord,
   CategoryRecord,
   Charge,
+  InstalmentCharge,
   MemoryLineRows,
   MonthAccount,
   MonthPart,
@@ -108,7 +109,7 @@ const empty = (): Month => ({
 });
 
 type Connection = {
-  readonly charges?: ReadonlyArray<Charge>;
+  readonly charges?: ReadonlyArray<InstalmentCharge>;
   readonly asked?: Array<Range>;
   readonly month?: Month;
   readonly lines?: MemoryLineRows;
@@ -150,6 +151,8 @@ function connect(given: Connection = {}) {
 
                     return charges.filter((each) => each.day >= range.from && each.day <= range.to);
                   }),
+                markInstalments: () => Effect.void,
+                clearInstalments: () => Effect.void,
               }),
               Layer.succeed(MonthFacts, {
                 read: (_owner, scope) =>
@@ -201,6 +204,30 @@ describe("month subscriptions", () => {
     expect(text).toContain(
       'merchants {"action":"edit","merchant":"Streamly","subscription":false}; subscription true proposes it again.',
     );
+  });
+
+  test("lists the purchases paid in instalments apart, proposed until the user confirms them", async () => {
+    // A purchase in four instalments that its labels number (#269), three of them paid.
+    const instalments = ["2026-09-05", "2026-10-05", "2026-11-05"].map((day, index) => ({
+      ...charge("Bigshop", day, 4972),
+      instalment: {
+        numbered: { n: index + 1, of: 4 },
+        viaCredit: false,
+        marked: null,
+        refused: false,
+      },
+    }));
+
+    const { text, isError } = await month(
+      { action: "subscriptions", month: "2026-11" },
+      { charges: [...CHARGES, ...instalments] },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
+    );
+    expect(text).not.toContain("- Bigshop: monthly");
   });
 
   test("reads the current month when none is given, from the three years of charges up to today", async () => {

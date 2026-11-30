@@ -19,6 +19,7 @@ const MERCHANTS = new Map<string, ChargeMerchant>([
   ["fitclub", { name: "Fitclub", intermediary: false, dismissed: true, look: AUTOMATIC }],
   ["paypal", { name: "PayPal", intermediary: true, dismissed: false, look: AUTOMATIC }],
   ["pixelplay", { name: "Pixelplay", intermediary: false, dismissed: false, look: AUTOMATIC }],
+  ["bigshop", { name: "Bigshop", intermediary: false, dismissed: false, look: AUTOMATIC }],
 ]);
 
 const ALIASES = new Map([
@@ -38,6 +39,8 @@ function part(entryId: string, label: string, change: Partial<ChargePart> = {}):
     counterpartyName: null,
     source: "import",
     currency: "EUR",
+    marked: null,
+    refused: false,
     ...change,
   };
 }
@@ -161,5 +164,47 @@ describe("chargesOf", () => {
       ["early", "Streamly", "2026-11-07", 900],
       ["other", "Pixelplay", "2026-11-08", 949],
     ]);
+  });
+
+  test("says what its label and the user say of instalments (#269)", () => {
+    const bigshop = { entryMerchantId: "bigshop" };
+
+    const charges = chargesOf(
+      [
+        part("numbered", "BIGSHOP INSTALMENT 2/4 VIA EASYCREDIT", bigshop),
+        part("credit", "KLARNA BIGSHOP", bigshop),
+        part("marked", "BIGSHOP", { ...bigshop, marked: 6 }),
+        part("refused", "BIGSHOP", { ...bigshop, refused: true }),
+        part("plain", "CB STREAMLY"),
+      ],
+      ALIASES,
+      MERCHANTS,
+    );
+
+    const none = { numbered: null, viaCredit: false, marked: null, refused: false };
+
+    expect(charges.map((each) => [each.id, each.instalment])).toEqual([
+      ["numbered", { ...none, numbered: { n: 2, of: 4 } }],
+      ["credit", { ...none, viaCredit: true }],
+      ["marked", { ...none, marked: 6 }],
+      ["refused", { ...none, refused: true }],
+      ["plain", undefined],
+    ]);
+  });
+
+  test("shares of one line keep the user's answer on either expense, whatever their order", () => {
+    // The user marked the series from the expense of the smaller id, as `markInstalmentPlan` does.
+    const shares = [
+      part("share-a", "CB STREAMLY", { lineId: "line", amountMinor: 500, marked: 6 }),
+      part("share-b", "CB STREAMLY", { lineId: "line", amountMinor: 449 }),
+    ];
+
+    for (const parts of [shares, shares.toReversed()]) {
+      const [joined] = chargesOf(parts, ALIASES, MERCHANTS);
+
+      expect(joined?.id).toBe("share-a");
+      expect(joined?.amountMinor).toBe(949);
+      expect(joined?.instalment?.marked).toBe(6);
+    }
   });
 });

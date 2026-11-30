@@ -7,9 +7,11 @@ import { authOauthClient, authOauthConsent, authUser } from "@gousset/db/schema/
 import {
   account,
   entry,
+  entryPart,
   entrySubject,
   importProfile,
   importUpload,
+  instalmentPlan,
   lineAttachment,
   merchant,
   merchantLogo,
@@ -62,6 +64,7 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "subject_entry_refused", key: "entry_id", rows: "proposals refused for a subject" },
   { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
   { name: "line_attachment", key: "id", rows: "lines' receipts" },
+  { name: "instalment_plan", key: "first_entry_id", rows: "instalment plans" },
 ];
 
 /**
@@ -457,6 +460,32 @@ export function openUserData(database: string) {
                   size: 1024,
                   storedName: randomUUID(),
                 });
+              });
+
+              // An instalment plan the user marked (#269), on a fuel expense: its amounts vary, so
+              // that no series the seed's specs read starts or ends with it.
+              yield* userData.transaction(owner, async (each) => {
+                const [fuel] = await each
+                  .select({ id: entry.id })
+                  .from(entry)
+                  .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+                  .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+                  .where(
+                    and(
+                      eq(entry.kind, "expense"),
+                      eq(statementLine.label, "CB FUELSTOP 0412 RIVERTON"),
+                    ),
+                  )
+                  .orderBy(entry.id)
+                  .limit(1);
+
+                if (fuel === undefined) {
+                  throw new Error("The seed wrote no fuel expense.");
+                }
+
+                await each
+                  .insert(instalmentPlan)
+                  .values({ userId: owner, firstEntryId: fuel.id, count: 2 });
               });
             }),
           ),

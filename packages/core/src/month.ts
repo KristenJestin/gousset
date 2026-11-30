@@ -17,12 +17,9 @@ import { subtreeOf, treeOrder } from "./subjects/counting";
 import type { SubjectName } from "./subjects/counting";
 import { leftToUserOf } from "./subjects/payback-share";
 import type { PaidBackSubject } from "./subjects/payback-share";
-import {
-  detectSubscriptions,
-  subscriptionId,
-  subscriptionsOfMonth,
-} from "./subscriptions/detection";
-import type { Charge } from "./subscriptions/detection";
+import { subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import { recurringOf } from "./subscriptions/instalments";
+import type { InstalmentCharge } from "./subscriptions/instalments";
 import {
   chargeRange,
   checkedToday,
@@ -147,7 +144,7 @@ export type MonthRows = {
   /** The subjects of the entries read (`entries`), one row per entry and subject. */
   readonly entrySubjects: ReadonlyArray<{ readonly entryId: string; readonly subjectId: string }>;
   /** Empty when the scope asked for none. */
-  readonly charges: ReadonlyArray<Charge>;
+  readonly charges: ReadonlyArray<InstalmentCharge>;
   /**
    * The lines of the scope's incomes that may be refunds the user has not answered (#208,
    * `maybeRefundsAmong`): no income until answered.
@@ -1299,7 +1296,7 @@ function flagsOf(
   const asOf = earlier(lastDayOf(reading.month), reading.today);
 
   const detected = subscriptionsOfMonth(
-    detectSubscriptions(reading.rows.charges, asOf),
+    recurringOf(reading.rows.charges, asOf).subscriptions,
     reading.month,
     asOf,
   );

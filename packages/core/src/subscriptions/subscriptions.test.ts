@@ -4,10 +4,17 @@ import { describe, expect, test } from "vite-plus/test";
 import type { AccountRecord, AccountStore } from "../account-store";
 import { memoryAccountStore, memoryId } from "../account-store-memory";
 import type { MemoryRows } from "../account-store-memory";
-import { FutureMonthRefused } from "../errors";
+import { FutureMonthRefused, InstalmentSeriesNotFound } from "../errors";
 import { Today } from "../today";
 import type { Charge } from "./detection";
-import { Subscriptions, monthSubscriptions, subscriptionCalendar } from "./subscriptions";
+import type { InstalmentCharge } from "./instalments";
+import {
+  Subscriptions,
+  clearInstalmentPlan,
+  markInstalmentPlan,
+  monthSubscriptions,
+  subscriptionCalendar,
+} from "./subscriptions";
 
 // A month's subscriptions and its calendar (#34), on made-up charges and a made-up meal card: the
 // day detection looks from, a month to come refused, and what expires beside the subscriptions.
@@ -100,7 +107,28 @@ const ROWS: MemoryRows = {
   ],
 };
 
-function run<A, E>(effect: Effect.Effect<A, E, Subscriptions | AccountStore>) {
+/**
+ * The user's answers on series, by their first charge's id, as `instalment_plan` keeps them: a
+ * plan's count, or null for no plan.
+ */
+const marks = new Map<string, number | null>();
+
+/** A charge as `chargesOf` reads it, with the user's answer on the series it starts. */
+function withMark(charge: Charge): InstalmentCharge {
+  const marked = marks.get(charge.id);
+
+  return marked === undefined
+    ? charge
+    : {
+        ...charge,
+        instalment: { numbered: null, viaCredit: false, marked, refused: marked === null },
+      };
+}
+
+function run<A, E>(
+  effect: Effect.Effect<A, E, Subscriptions | AccountStore>,
+  charges: ReadonlyArray<Charge> = CHARGES,
+) {
   return Effect.runPromiseExit(
     effect.pipe(
       Effect.provide(
@@ -109,8 +137,18 @@ function run<A, E>(effect: Effect.Effect<A, E, Subscriptions | AccountStore>) {
           Layer.succeed(Subscriptions, {
             charges: (_owner, range) =>
               Effect.succeed(
-                CHARGES.filter((each) => each.day >= range.from && each.day <= range.to),
+                charges.flatMap((each) =>
+                  each.day >= range.from && each.day <= range.to ? [withMark(each)] : [],
+                ),
               ),
+            markInstalments: (_owner, firstEntryId, count) =>
+              Effect.sync(() => {
+                marks.set(firstEntryId, count);
+              }),
+            clearInstalments: (_owner, firstEntryId) =>
+              Effect.sync(() => {
+                marks.delete(firstEntryId);
+              }),
           }),
           Layer.succeed(Today, { day: Effect.succeed(TODAY) }),
         ),
@@ -174,5 +212,95 @@ describe("subscriptionCalendar", () => {
     const exit = await run(Effect.flip(subscriptionCalendar(OWNER, "2027-01")));
 
     expect(Exit.isSuccess(exit) && exit.value).toBeInstanceOf(FutureMonthRefused);
+  });
+});
+
+describe("markInstalmentPlan", () => {
+  // A purchase in four instalments, with nothing in its labels to say so, and a membership.
+  const BIGSHOP = [
+    ...["2026-07-05", "2026-08-05", "2026-09-05", "2026-10-05"].map((day) =>
+      charge("Bigshop", day, 4972),
+    ),
+    ...["2026-07-12", "2026-08-12", "2026-09-12", "2026-10-12", "2026-11-12"].map((day) =>
+      charge("Bigshop", day, 699),
+    ),
+  ];
+
+  const stoppedOf = async () => {
+    const exit = await run(monthSubscriptions(OWNER, "2026-11"), BIGSHOP);
+
+    return Exit.isSuccess(exit) ? exit.value.stopped.map((each) => each.usualMinor) : null;
+  };
+
+  test("marks the series paid on a day as instalments, the membership left; takes it back", async () => {
+    // Unmarked, the purchase is a subscription that stopped.
+    expect(await stoppedOf()).toEqual([4972]);
+
+    const marked = await run(markInstalmentPlan(OWNER, "Bigshop", "2026-08-05", 4), BIGSHOP);
+
+    expect(Exit.isSuccess(marked) && marked.value).toEqual({
+      merchant: "Bigshop",
+      firstOn: "2026-07-05",
+      answer: "plan",
+      count: 4,
+    });
+    // Marked, it ended after its last instalment: nothing stopped, the membership goes on.
+    expect(await stoppedOf()).toEqual([]);
+
+    const october = await run(monthSubscriptions(OWNER, "2026-10"), BIGSHOP);
+    const read = Exit.isSuccess(october) ? october.value : undefined;
+
+    expect(read?.recurring.map((each) => each.usualMinor)).toEqual([699]);
+    expect(read?.instalments).toMatchObject([
+      { merchant: "Bigshop", count: 4, paid: 4, confirmed: true, endsOn: "2026-10-05" },
+    ]);
+
+    const cleared = await run(clearInstalmentPlan(OWNER, "Bigshop", "2026-10-05"), BIGSHOP);
+
+    expect(Exit.isSuccess(cleared)).toBe(true);
+    expect(await stoppedOf()).toEqual([4972]);
+  });
+
+  test("says a series is no plan, and takes that back", async () => {
+    const none = await run(markInstalmentPlan(OWNER, "Bigshop", "2026-08-05", null), BIGSHOP);
+
+    expect(Exit.isSuccess(none) && none.value).toMatchObject({ answer: "none", count: null });
+    // No plan: it stays the subscription that stopped.
+    expect(await stoppedOf()).toEqual([4972]);
+
+    const cleared = await run(clearInstalmentPlan(OWNER, "Bigshop", "2026-09-05"), BIGSHOP);
+
+    expect(Exit.isSuccess(cleared) && cleared.value).toMatchObject({ answer: "taken_back" });
+    expect(marks.size).toBe(0);
+  });
+
+  test("refuses a day the merchant paid no series on, and a plan the user did not mark", async () => {
+    const none = await run(
+      Effect.flip(markInstalmentPlan(OWNER, "Bigshop", "2026-08-06", 4)),
+      BIGSHOP,
+    );
+
+    expect(Exit.isSuccess(none) && none.value).toEqual(
+      new InstalmentSeriesNotFound({
+        merchantId: "Bigshop",
+        day: "2026-08-06",
+        marked: false,
+        days: ["2026-10-05", "2026-11-12"],
+      }),
+    );
+
+    const unmarked = await run(
+      Effect.flip(clearInstalmentPlan(OWNER, "Bigshop", "2026-08-05")),
+      BIGSHOP,
+    );
+
+    expect(Exit.isSuccess(unmarked) && unmarked.value).toEqual(
+      new InstalmentSeriesNotFound({
+        merchantId: "Bigshop",
+        day: "2026-08-05",
+        marked: true,
+        days: [],
+      }),
+    );
   });
 });

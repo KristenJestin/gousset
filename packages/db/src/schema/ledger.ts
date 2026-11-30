@@ -951,3 +951,31 @@ export const lineAttachment = pgTable.withRLS(
     ownRowsOnly("line_attachment"),
   ],
 );
+
+/**
+ * The user's answer on a series of payments (#269): an instalment plan, a purchase paid in `count`
+ * monthly instalments, which ends by itself after the last, and is no subscription; or, with no
+ * count, no plan, never proposed as one. The series is named by its first payment's expense, as a
+ * subscription's id is; its merchant and currency are the series' own, read with it, so that a
+ * merge of merchants keeps the answer. Only the user's answer is stored: subscriptions and plans
+ * are detected on read (docs/data-model.md, v0.4). An undone import takes the answer with its
+ * expense. At most 36 instalments: the three years detection reads, so that the first is read.
+ */
+export const instalmentPlan = pgTable.withRLS(
+  "instalment_plan",
+  {
+    firstEntryId: uuid("first_entry_id").primaryKey(),
+    userId: owner(),
+    count: integer("count"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "instalment_plan_entry_fk",
+      columns: [table.userId, table.firstEntryId],
+      foreignColumns: [entry.userId, entry.id],
+    }).onDelete("cascade"),
+    check("instalment_plan_count", sql`${table.count} between 2 and 36`),
+    ownRowsOnly("instalment_plan"),
+  ],
+);

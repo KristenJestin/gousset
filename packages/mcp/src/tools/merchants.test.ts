@@ -1852,3 +1852,49 @@ describe("the merchants tool", () => {
     });
   });
 });
+
+// Marking a series as instalments goes through the subscriptions' detection (#269): core's tests
+// hold its rules, the end-to-end spec the whole call. Here, what is refused before any read.
+describe("merchants edit with instalments", () => {
+  test("refuses instalments without paid_on, with the call that names the series", async () => {
+    const { text, isError } = await merchants(store(), {
+      action: "edit",
+      merchant: "Fuelstop",
+      instalments: 4,
+    });
+
+    expect(isError).toBe(true);
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+    expect(text).toContain("instalments and clear_instalments need paid_on");
+    expect(writtenCall(text, "A valid call: ")).toEqual({
+      action: "edit",
+      merchant: "Fuelstop",
+      paid_on: "2026-06-05",
+      instalments: 4,
+    });
+  });
+
+  test("refuses clear_instalments false, and instalments asked with another change", async () => {
+    const notTrue = await merchants(store(), {
+      action: "edit",
+      merchant: "Fuelstop",
+      paid_on: "2026-06-05",
+      clear_instalments: false,
+    });
+
+    expect(notTrue.isError).toBe(true);
+    expect(notTrue.text).toContain("clear_instalments is true or left out");
+    expect(writtenCall(notTrue.text, "A valid call: ")).toMatchObject({ clear_instalments: true });
+
+    const both = await merchants(store(), {
+      action: "edit",
+      merchant: "Fuelstop",
+      paid_on: "2026-06-05",
+      instalments: 4,
+      clear_instalments: true,
+    });
+
+    expect(both.isError).toBe(true);
+    expect(both.text).toContain("edit does one thing at a time");
+  });
+});

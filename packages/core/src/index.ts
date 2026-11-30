@@ -21,6 +21,7 @@ export {
   ExpiryBeforeCredit,
   FundRefused,
   FutureMonthRefused,
+  InstalmentSeriesNotFound,
   LineNotClassifiable,
   LineNotFound,
   LineSearchRefused,
@@ -621,11 +622,17 @@ export type {
   Subscription,
 } from "./subscriptions/detection";
 
+export { KNOWN_CREDIT_INTERMEDIARIES, MAX_INSTALMENTS } from "./subscriptions/instalments";
+
+export type { InstalmentCharge, InstalmentPlan } from "./subscriptions/instalments";
+
 export {
   CHARGE_YEARS,
   Subscriptions,
+  clearInstalmentPlan,
   expiringCreditsOf,
   followsCredits,
+  markInstalmentPlan,
   monthSubscriptions,
   subscriptionCalendar,
   subscriptionsLayer,
@@ -633,6 +640,7 @@ export {
 
 export type {
   ExpiringCredit,
+  InstalmentsMarked,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
 } from "./subscriptions/subscriptions";
