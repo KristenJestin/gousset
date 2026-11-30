@@ -249,22 +249,24 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
   none of it, checks they are only new PNGs and pushes them.
 - **CI runs Chromium on a desktop only**, in `e2e` and `ui`, on a pull request and on each push
   to `dev` and `next/x.y`; both are sharded, each shard on a runner of its own. **Every browser
-  and width** runs on the release pull request (`dev → main`, which the release requires), each
-  night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
+  and width** runs on the release pull request (`dev → main`: the release requires it on its
+  commit's tree, from that run or from the run it reuses), each night on `dev`, by hand ("Run workflow" on `ci`), and on a pull request or push whose head
   commit ends with the trailer line `E2E-Matrix: full`. Use it only to reproduce a failure seen in
   another browser or width, when the change touches motion or a layout below 1024 px, or to run the
   Redact comparison again (`docs/architecture.md`, "Redact"); any other pull request merges on its
   Chromium run. A failure seen only in a full run is fixed at once.
-- **One full run per tree** (`docs/ci-strategy.md`): a `ci` run that tests its Git tree and passes
-  whole records it in its last job, `tested` (the artifact `tested-<tree>-<scope>`, the merge
-  commit's tree on a pull request). A later run of the same tree, in that scope or a narrower one
-  (an empty commit, the squash of a pull request up to date with `dev`, the release pull request),
-  reuses it: `verify`, `ui` and `e2e` pass at once and name the run, their shards are skipped;
-  `image`, `upgrade`, `beta`, `react-doctor` and `redact` run as before. The release asks for a
-  full run of its commit's tree, wherever it ran. A reuse counts only when `tools/tested-run.sh`
-  finds the run on GitHub: **this repository's, never a fork's**, a run of `ci.yml`, **completed
-  and a success at its last attempt**; the token that reads it only reads. The nightly run and a
-  run by hand never reuse: to test a tree again, run `ci` by hand.
+- **One full run per tree** (`docs/ci-strategy.md`): a push, the nightly run or a run by hand of
+  `ci` that tests its Git tree and passes whole records it in its last job, `tested` (the artifact
+  `tested-<tree>-<scope>`). A later run of the same tree, in that scope or a narrower one (a pull
+  request of `next/x.y` into `dev` after that branch's push, the push of its squash, the release
+  pull request after a nightly run), reuses it: `verify`, `ui` and `e2e` pass at once and name the
+  run, their shards are skipped; `image`, `upgrade`, `beta`, `react-doctor` and `redact` run as
+  before. A pull request's run reuses but never records, and a record counts only when
+  `tools/tested-run.sh` ties it to what its run tested: **a push, a nightly run or a run by hand of
+  this repository, never a fork's, on a commit of that very tree**, `ci.yml`, **completed and a
+  success at its last attempt**, its jobs showing every shard of the scope passed; the token that
+  reads it only reads. The nightly run and a run by hand never reuse: to test a tree again, or
+  to record a pull request's tree, run `ci` by hand on its branch.
 - **Required checks** on `dev`: `verify`, `ui`, `e2e`, `react-doctor` and `privacy`. `main` is
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and

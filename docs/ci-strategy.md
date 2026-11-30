@@ -307,39 +307,66 @@ Landed so far: proposals 1, 2 and 3.
 - **Proposal 3**: one full run per tree, in `ci.yml` and `release.yml`.
   - **The record.** `tested`, the last job of `ci`, waits for every other job; when `verify`, `ui`
     and `e2e` passed in the run itself and no job failed or was cancelled, it uploads the artifact
-    `tested-<tree>-<scope>`: the tree every job checked out (the merge commit's on a pull
-    request), and `chromium` or `full`, the scope of `e2e` (a run that draws references never
-    passes `ui`, so never records). Kept 30 days: an older tree is tested again, on the runners and
-    images of the day. A run that reused another never records, nor does a fork's.
-  - **The reuse.** `plan` asks `tools/tested-run.sh` for a run that recorded the tree, in its
-    scope or a wider one (`full` answers a Chromium run, never the reverse). Found, `verify`, `ui`
-    and `e2e` pass at once, each naming the run in a notice, and the shards of `ui` and `e2e` and
-    the `motion` films are skipped. `image`, `upgrade` and `beta` are never reused, on any event:
+    `tested-<tree>-<scope>`: the tree of the commit the run tested, and `chromium` or `full`, the
+    scope of `e2e`. **Only a push, the nightly run and a run by hand record**, never a pull
+    request's run (below, why), nor a run that reused another. Kept 30 days: an older tree is
+    tested again, on the runners and images of the day.
+  - **The reuse.** `plan` asks `tools/tested-run.sh`, taken from the very commit the run tests
+    (the merge commit on a pull request), for a run that recorded the tree, in its scope or a
+    wider one (`full` answers a Chromium run, never the reverse). The tree is the one every job
+    checks out, the merge commit's on a pull request. Found, `verify`, `ui` and `e2e` pass at once,
+    each naming the run in a notice, and the shards of `ui` and `e2e` and the `motion` films are
+    skipped. `image`, `upgrade` and `beta` are never reused, on any event:
     a beta is built anew from its push, and an update's result also depends on the last release,
     which the tree does not name; they run where they ran before (every push to `dev` and
     `next/x.y`, a pull request that touches what the image holds). `react-doctor` and `redact`
     run as before: the first reads the pull request's diff, the second is asked for by its
     trailer. The nightly run and a run by hand never reuse (they are asked for to run), nor does a
-    run that draws references. Not found, or the runs unreadable, the run tests its tree whole.
-  - **The release** (`release.yml`) asks for a run of `ci` that passed with every browser and
-    width on the commit's tree, found by the same script, its `ui full i/n` and `e2e full i/n`
-    shards each passed, wherever it ran: the release pull request, the pull request that brought
-    the tree, a night on `dev`. The release pull request's own `ci` run must still pass
-    (`react-doctor` reads its diff); it reuses that run when one exists, or runs every browser and
-    width itself, as a pull request into `main` asks.
-  - **What keeps a reuse honest**, each checked by `tools/tested-run.sh` on GitHub's own answers,
-    never on the record's word:
-    - the key is the whole tree, the workflows included: a change to any file, `ci.yml` among
-      them, is a new tree, tested anew;
-    - **only this repository's runs count, never a fork's**: the artifact must be made in this
-      repository by a run started from this repository (a fork's pull request runs here with a
-      workflow of its own, and could name any tree); a branch of this repository needs write
-      access, as a merge does;
-    - the run is one of `ci.yml`, no other workflow, and it is **completed and a success, which
-      GitHub sets from its last attempt**: a run attempted again that failed, or one still
-      running, does not count; the artifact must not have expired;
+    run that draws references. Not found, the commit's tree or the runs unreadable, the run tests
+    its tree whole.
+  - **The release** (`release.yml`) asks, as before, for the release pull request's own `ci` run
+    to pass with every browser and width; when that run reused another instead of running the
+    shards, the release finds the reused run with the same script and reads its `ui full i/n` and
+    `e2e full i/n` shards. The first release, with no pull request, needs a full run of its tree
+    that counts: its push with `E2E-Matrix: full`, or a run by hand.
+  - **What keeps a reuse honest.** The workflow that uploads a record chooses its name, and any
+    branch of this repository can carry a workflow of its own, pushed or run by hand, with no
+    review: the name proves nothing. A record counts only when GitHub's own answers tie it to what
+    the run tested, each read by `tools/tested-run.sh`:
+    - **the run ran on a commit of that very tree**: a push, the nightly run or a run by hand, whose
+      `head_sha` has the tree the record names. The workflow that ran is then the one in that tree,
+      `ci.yml` as `dev` would have it once the tree lands, which runs the real tests: to forge a
+      record of a tree, one would have to change that tree, which makes another tree;
+    - **a pull request's run never counts.** It runs the workflow of a merge commit that the run
+      does not name, against a base it does not keep (the base can be any branch, and be edited
+      after the run): a branch could open a pull request into a base of its own whose `ci.yml`
+      passes without testing, and name any tree;
+    - **the scope is read from the run's jobs**, not from the record's name: `verify`, `ui` and
+      `e2e` passed, and every shard of the scope, `ui <scope> i/n` and `e2e <scope> i/n` for each
+      i up to n, passed in the run's last attempt;
+    - **only this repository's runs count, never a fork's**: the artifact made in this repository
+      by a run started from it;
+    - the run is one of `ci.yml`, **completed and a success, which GitHub sets from its last
+      attempt**: a run attempted again that failed, or one still running, does not count; nor does
+      an expired artifact;
     - **the token that reads the runs and artifacts only reads** (`actions: read` in `plan` and in
       the release's reading job); writing the record needs no permission of the token;
-    - a run that could not read them tests its tree whole: an error is never taken for a reuse.
-  - **Proved on its own pull request**: the runs that show a tree reused and a changed tree run
-    whole are named in it.
+    - a run that cannot read them, or the commit's tree, tests its tree whole: an error is never
+      taken for a reuse.
+
+    **What it still trusts.** The tests of the tree itself: code the tested tree runs (a
+    dependency, a test) holds the runner's token for artifacts, and could upload a record; it can
+    only name its own tree (the commit is checked), and claim no scope its jobs did not pass, so
+    such a record says what the run did. GitHub's answers, and its run conclusion. And the
+    environment of 30 days ago: the runner's image, `postgres:18`, the Playwright image, which a
+    run of the same tree today could meet changed.
+  - **What a pull request no longer gains.** Since a pull request's run never counts: running a
+    pull request again on the same tree (an empty commit, a trailer) runs again; the push of its
+    squash to `dev` runs its Chromium shards again (about 7 min of runners; the beta waits for
+    `verify`, as before); and the release pull request runs every browser and width (about 15 to
+    20 min) unless a night or a run by hand passed them on `dev`'s head. What it gains: a pull
+    request whose tree a push already passed (`next/x.y` into `dev`, as #291 was, and the push of
+    its squash) reuses it, and so does the release pull request after a nightly run on the same
+    tree. On 0.5.0 that is #291 and the push to `dev` (about 14 min), not #293.
+  - **Proved on its own pull request**: the runs that show a tree reused, a changed tree run
+    whole and a forged record refused are named in it.

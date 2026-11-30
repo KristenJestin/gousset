@@ -7,9 +7,10 @@
 #
 # Fast by default, every browser where it pays (issue #115). A pull request and a push to dev or
 # next/x.y run ui and e2e in Chromium on a desktop; every browser and width runs on the release pull
-# request (dev -> main, whose run the release requires), each night on dev, by hand (Actions, "Run
-# workflow"), and on a pull request or push whose head commit carries the trailer line
-# `E2E-Matrix: full` (AGENTS.md, "Testing"). A failure seen only there is fixed at once. ui and e2e
+# request (dev -> main: the release requires every browser and width on its commit's tree, from that
+# run or from one it reuses), each night on dev, by hand (Actions, "Run workflow"), and on a pull
+# request or push whose head commit carries the trailer line `E2E-Matrix: full` (AGENTS.md,
+# "Testing"). A failure seen only there is fixed at once. ui and e2e
 # are sharded, each shard on a runner of its own; `ui` and `e2e` are the checks that pass when every
 # shard did.
 #
@@ -18,10 +19,12 @@
 # last release (`upgrade`), then published as the beta of a push to dev (`beta`). The release takes
 # that very image by its commit.
 #
-# One full run per tree (docs/ci-strategy.md, "One full run per tree"): a run that tested its tree
-# and passed whole records it (`tested`, the last job), and a later run of the same tree, in the same
-# scope or a narrower one, reuses it: verify, ui and e2e pass at once, naming the run they reuse, and
-# their heavy jobs are skipped. image, upgrade and beta run as they would have.
+# One full run per tree (docs/ci-strategy.md, "One full run per tree"): a push, the nightly run or a
+# run by hand that tested its tree and passed whole records it (`tested`, the last job), and a later
+# run of the same tree, in the same scope or a narrower one, reuses it: verify, ui and e2e pass at
+# once, naming the run they reuse, and their heavy jobs are skipped. image, upgrade and beta run as
+# they would have. A pull request's run reuses, never records: nothing GitHub keeps ties it to the
+# tree it tested.
 #
 # Actions are pinned by commit, the version beside it: a moved tag runs no new code here.
 name: ci
@@ -108,7 +111,8 @@ jobs:
           full=$trailer
           case "$EVENT" in
             schedule | workflow_dispatch) full=true ;;
-            # The release pull request: the release requires its run with every browser and width.
+            # The release pull request: the release requires every browser and width on its tree,
+            # from this run or from the one it reuses.
             pull_request) if [ "$BASE_REF" = main ]; then full=true; fi ;;
           esac
           # `Update-Snapshots: missing`, a line of the body alone, on a pull request of a working
@@ -162,15 +166,16 @@ jobs:
       # One full run per tree (docs/ci-strategy.md): the tree is the commit's that every job checks
       # out, the merge commit's on a pull request, and names every file, the workflows included. A
       # run of ci that tested it and passed whole, in this scope or with every browser and width, is
-      # reused (tools/tested-run.sh says which runs count: this repository's only, never a fork's,
-      # a success at their last attempt). Never on the nightly run nor a run by hand, which are
-      # asked for to run, nor on one that draws references. A run that tests its tree records it,
-      # but a fork's.
+      # reused; tools/tested-run.sh, taken from that very commit, says which runs count (a push, the
+      # nightly run or a run by hand of this repository, on a commit of that tree, a success at its
+      # last attempt, its shards passed). Never on the nightly run nor a run by hand, which are
+      # asked for to run, nor on one that draws references. Only a push, the nightly run and a run
+      # by hand record their tree: a pull request's run could not be counted. GitHub unreadable,
+      # the run tests its tree whole.
       - name: Look for a run that passed on this tree
         id: reuse
         env:
           EVENT: ${{ github.event_name }}
-          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           SHA: ${{ github.sha }}
           BROWSERS: ${{ steps.plan.outputs.browsers }}
           DRAW: ${{ steps.plan.outputs.draw }}
@@ -178,29 +183,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tree=$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)
           reused=
           record=false
+          tree=
           if [ "$BROWSERS" = true ] && [ "$DRAW" = false ]; then
+            if ! tree=$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha); then
+              tree=
+              echo "::warning::The tree of $SHA could not be read: this run tests it whole, and records nothing."
+            fi
+          fi
+          if [ -n "$tree" ]; then
             case "$EVENT" in
               schedule | workflow_dispatch) echo "A run asked for runs whole: nothing is reused." ;;
               *)
                 status=0
-                found=$(tools/tested-run.sh "$tree" "$SCOPE") || status=$?
+                script="$RUNNER_TEMP/tested-run.sh"
+                if gh api -H "Accept: application/vnd.github.raw+json" \
+                  "repos/$GH_REPO/contents/tools/tested-run.sh?ref=$SHA" > "$script"; then
+                  found=$(bash "$script" "$tree" "$SCOPE") || status=$?
+                else
+                  status=3
+                fi
                 case "$status" in
                   0)
                     read -r _ reused <<< "$found"
                     echo "::notice::The tree $tree passed in $reused ($SCOPE or wider): verify, ui and e2e reuse it."
                     echo "The tree \`$tree\` passed in $reused: verify, ui and e2e reuse that run." >> "$GITHUB_STEP_SUMMARY"
                     ;;
-                  1) echo "No run passed on the tree $tree ($SCOPE): this run tests it." ;;
+                  1) echo "No run that counts passed on the tree $tree ($SCOPE): this run tests it." ;;
+                  3) echo "::warning::$SHA has no tools/tested-run.sh, or it could not be read: this run tests its tree." ;;
                   *) echo "::warning::The runs that tested the tree $tree could not be read: this run tests it." ;;
                 esac
                 ;;
             esac
-            if [ -z "$reused" ] && { [ "$EVENT" != pull_request ] || [ "$SAME_REPOSITORY" = true ]; }; then
-              record=true
-            fi
+            case "$EVENT" in
+              push | schedule | workflow_dispatch) if [ -z "$reused" ]; then record=true; fi ;;
+            esac
           fi
           {
             echo "tree=$tree"
@@ -338,7 +356,8 @@ jobs:
         if: env.REUSED != ''
         env:
           TREE: ${{ needs.plan.outputs.tree }}
-        run: echo "::notice::The tree $TREE passed verify in $REUSED: reused, not run again."
+        run: |
+          echo "::notice::The tree $TREE passed verify in $REUSED: reused, not run again."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.REUSED == ''
         with:
@@ -754,7 +773,8 @@ jobs:
   # #10): the `motion-*` projects of apps/e2e, whose every test records a video. The videos are
   # kept as the `motion-recordings` artifact of the run, whatever its result. Not a required check.
   # Not in a run with every browser and width, whose e2e shards run the `motion-*` projects too and
-  # keep their videos as `motion-recordings-shard-<i>`; nor when plan reuses a run, which kept them.
+  # keep their videos as `motion-recordings-shard-<i>`; nor when plan reuses a run: a full run kept
+  # its films, a push's Chromium run films nothing, and the tree's motions were not filmed again.
   motion:
     needs: plan
     if: >-
@@ -917,8 +937,9 @@ jobs:
   # artifact `tested-<tree>-<scope>` that plan and release.yml look for (tools/tested-run.sh). It
   # waits for every other job, and records only when verify, ui and e2e passed here and no job
   # failed or was cancelled; tools/tested-run.sh then counts it only while the whole run is a
-  # success at its last attempt. Never a run that reused another (plan's `record`), nor a fork's,
-  # nor one that draws references.
+  # success at its last attempt, on a commit of that tree, with its shards passed. Only a push, the
+  # nightly run or a run by hand that tested its tree records (plan's `record`): never a pull
+  # request's run, nor one that reused another.
   tested:
     needs: [plan, verify, e2e, ui, references, image, upgrade, beta, motion, redact, react-doctor]
     if: >-
