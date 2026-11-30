@@ -100,15 +100,16 @@ function figures(tools: Listed): string {
       described += text.length;
     }
 
-    const description = tool.description?.length ?? 0;
-    const title = tool.title?.length ?? 0;
+    // As the listing writes them: a quote or a line break costs two characters there.
+    const description = JSON.stringify(tool.description ?? "").length - 2;
+    const title = JSON.stringify(tool.title ?? "").length - 2;
     const annotations = JSON.stringify(tool.annotations ?? {}).length;
     const fields = Object.keys(tool.inputSchema.properties ?? {}).length;
     const rest = whole - description - schema.length - title - annotations - tool.name.length;
 
     names += tool.name.length;
     rows.push(
-      `${tool.name}: whole ${whole}, description ${description}, schema ${schema.length} (field descriptions ${described}, $defs ${definitionsLength(schema)}, fields ${fields}, actions ${actionCount(schema)}), name ${tool.name.length}, title ${title}, annotations ${annotations}, rest ${rest}`,
+      `${tool.name}: whole ${whole}, description ${description} (raw ${tool.description?.length ?? 0}), schema ${schema.length} (field descriptions ${described}, $defs ${definitionsLength(schema)}, fields ${fields}, actions ${actionCount(schema)}), name ${tool.name.length}, title ${title}, annotations ${annotations}, rest ${rest}`,
     );
   }
 
