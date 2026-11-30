@@ -327,19 +327,27 @@ function Instalments() {
           </tr>
         </thead>
         <tbody>
-          {RECENT.map((instalment) => <Row key={instalment.number} instalment={instalment} />)}
+          {RECENT.map((instalment) => (
+            <Row key={instalment.number} instalment={instalment} />
+          ))}
           <tr className="border-t bg-muted">
             <td colSpan={7} className="px-2 py-1 text-xs font-medium text-muted-foreground">
               {TODAY}
             </td>
           </tr>
-          {NEXT.map((instalment) => <Row key={instalment.number} instalment={instalment} />)}
+          {NEXT.map((instalment) => (
+            <Row key={instalment.number} instalment={instalment} />
+          ))}
         </tbody>
       </table>
       <ul aria-label="Instalments" className="flex flex-col divide-y sm:hidden">
-        {RECENT.map((instalment) => <Item key={instalment.number} instalment={instalment} />)}
+        {RECENT.map((instalment) => (
+          <Item key={instalment.number} instalment={instalment} />
+        ))}
         <li className="bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">{TODAY}</li>
-        {NEXT.map((instalment) => <Item key={instalment.number} instalment={instalment} />)}
+        {NEXT.map((instalment) => (
+          <Item key={instalment.number} instalment={instalment} />
+        ))}
       </ul>
       <Fold label="Show the 223 later instalments, to 10 Sep. 2045" />
     </div>
@@ -465,7 +473,9 @@ function TableSheet({
       actions={<Button type="submit">Save the new schedule</Button>}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {SUMMARY.map((shown) => <Figure key={shown.label} shown={shown} />)}
+        {SUMMARY.map((shown) => (
+          <Figure key={shown.label} shown={shown} />
+        ))}
       </div>
       <Instalments />
       <p className="text-xs text-muted-foreground">{SPLIT_LINE}</p>
@@ -490,7 +500,9 @@ function MockupA({ reading }: { reading?: Reading }) {
         }
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {SUMMARY.map((shown) => <Figure key={shown.label} shown={shown} />)}
+          {SUMMARY.map((shown) => (
+            <Figure key={shown.label} shown={shown} />
+          ))}
         </div>
         <Instalments />
         <p className="text-xs text-muted-foreground">{SPLIT_LINE}</p>
@@ -514,7 +526,9 @@ function MockupB({ opened = false }: { opened?: boolean }) {
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {COMPACT.map((shown) => <Figure key={shown.label} shown={shown} />)}
+          {COMPACT.map((shown) => (
+            <Figure key={shown.label} shown={shown} />
+          ))}
         </div>
       </ScheduleBlock>
       <TableSheet open={open} onOpenChange={setOpen} />
