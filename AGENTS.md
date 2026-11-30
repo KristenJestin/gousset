@@ -270,7 +270,8 @@ The lead reviews every change to the tools against `docs/mcp.md` before merging.
 - **Required checks** on `dev`: `verify`, `ui`, `e2e`, `react-doctor` and `privacy`. `main` is
   moved by the release alone, to a commit of `dev` whose checks passed (`docs/releases.md`,
   "Releasing"); this is a convention: its ruleset only blocks deletion and non-fast-forward, and
-  asks for no check.
+  asks for no check. Merging past a failing check takes the maintainer's written words (see
+  [Git and pull requests](#git-and-pull-requests)).
 - [`docs/ci-strategy.md`](docs/ci-strategy.md) is a study of these rules (#262), measured, with
   the changes it proposes and what the maintainer decided; each lands as a pull request of its
   own, and until it does, the rules above stand.
@@ -331,6 +332,24 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
 - **One branch per ticket**: `feat/<n>-<topic>`, `fix/<n>-<topic>` (`chore/`, `docs/` the same way).
 - **Pull requests into `dev` are merged by squash.** Never rewrite published history. No
   `--no-verify`.
+- **A pull request merges only when its checks pass.** Merging past a failing check, required or
+  not (`upgrade` on #313), **takes the maintainer's written words, and nothing else**:
+  - **before the merge**, a comment on the pull request quotes his words exactly as he wrote them,
+    with their date, gives the exact cause of the failure (the job, and the line of its log that
+    says why) and shows that every other check passed;
+  - **an agent never asks for it of its own accord**: it may propose it, with the cause, and the
+    maintainer decides;
+  - **a lifting reaches what he names, no further**: one pull request, or a series he names ("the
+    pull requests into `next/0.6` until it joins `dev`"); the comment says which, and a series
+    ends where he said;
+  - a quarantine (see [Testing](#testing)) is not a merge past a check: its commit makes the check
+    pass.
+
+  A failing required check of `dev` can be passed only through the bypass of `dev`'s ruleset, for
+  the repository's administrator and for pull requests only, which the maintainer sets
+  (`docs/releases.md`, "What the maintainer sets once"). **The agents act through the maintainer's
+  own account, so that bypass is open to them as it is to him**: the written words are the only
+  safeguard. GitHub records each bypass in the ruleset's insights.
 - One commit, one intent. No `wip` commits. Commits use the Git identity configured for the
   repository.
 - **The subject is `<type>(<scope>): <subject>`**: the scope is required, the subject is 72
