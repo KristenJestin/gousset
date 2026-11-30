@@ -286,7 +286,7 @@ order:
 4. **The merge queue (proposal 7)**, later, once 1 to 4 are measured. The "up to date"
    requirement on `dev` stays until then.
 
-Landed so far: proposals 1 and 2.
+Landed so far: proposals 1, 2 and 3.
 
 - **Proposal 1**: `ci.yml` already ran Chromium alone on a pull request and on a push to `dev` or
   `next/x.y`; `AGENTS.md` ("Testing") now keeps `E2E-Matrix: full` for its cases.
@@ -304,3 +304,42 @@ Landed so far: proposals 1 and 2.
   five times in every project on each push to `dev` (and by hand), its summary saying which pass
   again; the first shard of `e2e` names those it leaves out. The rule is in `AGENTS.md`
   ("Testing"). No test is in quarantine yet.
+- **Proposal 3**: one full run per tree, in `ci.yml` and `release.yml`.
+  - **The record.** `tested`, the last job of `ci`, waits for every other job; when `verify`, `ui`
+    and `e2e` passed in the run itself and no job failed or was cancelled, it uploads the artifact
+    `tested-<tree>-<scope>`: the tree every job checked out (the merge commit's on a pull
+    request), and `chromium` or `full`, the scope of `e2e` (a run that draws references never
+    passes `ui`, so never records). Kept 30 days: an older tree is tested again, on the runners and
+    images of the day. A run that reused another never records, nor does a fork's.
+  - **The reuse.** `plan` asks `tools/tested-run.sh` for a run that recorded the tree, in its
+    scope or a wider one (`full` answers a Chromium run, never the reverse). Found, `verify`, `ui`
+    and `e2e` pass at once, each naming the run in a notice, and the shards of `ui` and `e2e` and
+    the `motion` films are skipped. `image`, `upgrade` and `beta` are never reused, on any event:
+    a beta is built anew from its push, and an update's result also depends on the last release,
+    which the tree does not name; they run where they ran before (every push to `dev` and
+    `next/x.y`, a pull request that touches what the image holds). `react-doctor` and `redact`
+    run as before: the first reads the pull request's diff, the second is asked for by its
+    trailer. The nightly run and a run by hand never reuse (they are asked for to run), nor does a
+    run that draws references. Not found, or the runs unreadable, the run tests its tree whole.
+  - **The release** (`release.yml`) asks for a run of `ci` that passed with every browser and
+    width on the commit's tree, found by the same script, its `ui full i/n` and `e2e full i/n`
+    shards each passed, wherever it ran: the release pull request, the pull request that brought
+    the tree, a night on `dev`. The release pull request's own `ci` run must still pass
+    (`react-doctor` reads its diff); it reuses that run when one exists, or runs every browser and
+    width itself, as a pull request into `main` asks.
+  - **What keeps a reuse honest**, each checked by `tools/tested-run.sh` on GitHub's own answers,
+    never on the record's word:
+    - the key is the whole tree, the workflows included: a change to any file, `ci.yml` among
+      them, is a new tree, tested anew;
+    - **only this repository's runs count, never a fork's**: the artifact must be made in this
+      repository by a run started from this repository (a fork's pull request runs here with a
+      workflow of its own, and could name any tree); a branch of this repository needs write
+      access, as a merge does;
+    - the run is one of `ci.yml`, no other workflow, and it is **completed and a success, which
+      GitHub sets from its last attempt**: a run attempted again that failed, or one still
+      running, does not count; the artifact must not have expired;
+    - **the token that reads the runs and artifacts only reads** (`actions: read` in `plan` and in
+      the release's reading job); writing the record needs no permission of the token;
+    - a run that could not read them tests its tree whole: an error is never taken for a reuse.
+  - **Proved on its own pull request**: the runs that show a tree reused and a changed tree run
+    whole are named in it.
