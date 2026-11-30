@@ -238,7 +238,10 @@ function PricesSettings() {
     prices.failedAt !== null &&
     (prices.succeededAt === null || prices.failedAt > prices.succeededAt);
 
-  const sources = prices.sources.map((source) => ({ value: source, label: SOURCE_NAMES[source]() }));
+  const sources = prices.sources.map((source) => ({
+    value: source,
+    label: SOURCE_NAMES[source](),
+  }));
 
   async function change(next: PriceChoice) {
     if (saving !== undefined) {

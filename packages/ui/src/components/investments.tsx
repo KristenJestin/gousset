@@ -365,7 +365,10 @@ export function PositionsTable({
             <th scope="col" className={cn(headClasses, "text-right")}>
               {messages.asOf}
             </th>
-            <th scope="col" className={cn(headClasses, withMenu ? "text-right" : "pr-0 text-right")}>
+            <th
+              scope="col"
+              className={cn(headClasses, withMenu ? "text-right" : "pr-0 text-right")}
+            >
               {messages.value}
             </th>
             {withMenu ? <td /> : null}

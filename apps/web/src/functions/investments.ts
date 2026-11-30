@@ -114,9 +114,10 @@ export const getInvestments = createServerFn({ method: "GET" })
         const accounts = yield* investmentAccounts(context.owner);
         const day = yield* today;
 
-        const shown = accounts.map(
-          (account): ShownInvestmentAccount => ({ ...account, total: accountTotal(account) }),
-        );
+        const shown = accounts.map((account): ShownInvestmentAccount => ({
+          ...account,
+          total: accountTotal(account),
+        }));
 
         return { day, accounts: shown };
       }),
