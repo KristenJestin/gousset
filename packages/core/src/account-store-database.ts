@@ -21,12 +21,13 @@ import type {
   LineExpiry,
   LineFacts,
   NewAccount,
+  NotedBalance,
   StatementBalanceAt,
 } from "./account-store";
 import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
-import { AccountNotFound, BalanceAlreadyNoted, LineNotFound } from "./errors";
+import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
 import { subjectsOfLines } from "./line-store-database";
@@ -255,6 +256,23 @@ async function hasEntries(transaction: UserTransaction, accountId: string): Prom
     .limit(1);
 
   return line !== undefined || balance !== undefined;
+}
+
+/** The balance the account has noted on a day, if any: one a day. */
+async function notedOn(transaction: UserTransaction, accountId: string, day: string) {
+  const [found] = await transaction
+    .select({ id: accountBalance.id, minor: accountBalance.balanceMinor })
+    .from(accountBalance)
+    .where(
+      and(
+        eq(accountBalance.accountId, accountId),
+        eq(accountBalance.source, "noted"),
+        eq(accountBalance.day, day),
+      ),
+    )
+    .limit(1);
+
+  return found;
 }
 
 /** `AccountStore` on the user's tables, through `UserData`. */
@@ -491,10 +509,9 @@ export const DatabaseAccountStore = Layer.effect(
         userData
           .transaction(
             owner,
-            async (
-              transaction,
-            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceAlreadyNoted>> => {
-              // The movement line is made in this transaction (`./balance-lines`).
+            async (transaction): Promise<Result.Result<NotedBalance, E | AccountNotFound>> => {
+              // The movement lines are made again in this transaction (`./balance-lines`); the
+              // user's turn keeps two notes of the same day apart.
               await takeCategoryTurn(transaction, owner);
 
               const found = await findAccount(transaction, accountId);
@@ -510,37 +527,72 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const noted = decided.success;
+              const taken = await notedOn(transaction, accountId, noted.day);
 
-              const [taken] = await transaction
-                .select({ id: accountBalance.id })
-                .from(accountBalance)
-                .where(
-                  and(
-                    eq(accountBalance.accountId, accountId),
-                    eq(accountBalance.source, "noted"),
-                    eq(accountBalance.day, noted.day),
-                  ),
-                )
-                .limit(1);
-
-              if (taken !== undefined) {
-                return Result.fail(new BalanceAlreadyNoted({ accountId, day: noted.day }));
+              // A balance already noted that day is corrected in place (#274): its movement line
+              // stays its own, and gets a new entry if its amount changes.
+              if (taken === undefined) {
+                await transaction.insert(accountBalance).values({
+                  userId: owner,
+                  accountId,
+                  day: noted.day,
+                  balanceMinor: noted.minor,
+                  source: "noted",
+                });
+              } else {
+                await transaction
+                  .update(accountBalance)
+                  .set({ balanceMinor: noted.minor })
+                  .where(eq(accountBalance.id, taken.id));
               }
-
-              await transaction.insert(accountBalance).values({
-                userId: owner,
-                accountId,
-                day: noted.day,
-                balanceMinor: noted.minor,
-                source: "noted",
-              });
 
               await remakeBalanceLines(transaction, owner);
 
-              return Result.succeed(noted);
+              return Result.succeed({ ...noted, replacedMinor: taken?.minor ?? null });
             },
           )
-          // Two calls noting the same day at once: the unique index refuses the second (23505).
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      removeBalance: <E>(
+        owner: string,
+        accountId: string,
+        decide: (account: AccountRecord) => Result.Result<string, E>,
+      ) =>
+        userData
+          .transaction(
+            owner,
+            async (
+              transaction,
+            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceNotNoted>> => {
+              await takeCategoryTurn(transaction, owner);
+
+              const found = await findAccount(transaction, accountId);
+
+              if (found === undefined) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              const decided = decide(found);
+
+              if (Result.isFailure(decided)) {
+                return Result.fail(decided.failure);
+              }
+
+              const day = decided.success;
+              const taken = await notedOn(transaction, accountId, day);
+
+              if (taken === undefined) {
+                return Result.fail(new BalanceNotNoted({ accountId, day }));
+              }
+
+              // Its movement line goes with it (`on delete cascade`), and the line's parts; the
+              // entry left with none, and the next balance's movement, go in the remake.
+              await transaction.delete(accountBalance).where(eq(accountBalance.id, taken.id));
+              await remakeBalanceLines(transaction, owner);
+
+              return Result.succeed({ day, minor: taken.minor });
+            },
+          )
           .pipe(Effect.flatMap(Effect.fromResult)),
 
       setLineExpiry: <E>(

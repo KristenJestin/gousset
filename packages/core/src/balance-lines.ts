@@ -20,6 +20,13 @@ import { entriesForLines, settleEntries } from "./entries";
 const summed = () =>
   sql<number>`coalesce(sum(${statementLine.amountMinor}), 0)::bigint`.mapWith(Number);
 
+/** A movement line whose amount changed, with the amount it had. */
+type Changed = {
+  readonly id: string;
+  readonly amountMinor: number;
+  readonly wasMinor: number;
+};
+
 /** A movement line to make: one noted balance's. */
 type Fresh = {
   readonly accountId: string;
@@ -36,8 +43,9 @@ type Fresh = {
  *
  * - An account kept by its balance gets one line per noted balance, booked on its day, with no
  *   label (the interface names it). A line whose amount changed is written again with its new
- *   amount, and gets a new entry; one whose amount did not is left as it is, with its entry, so that
- *   a classification by hand stays. A movement of zero is a line of no amount, with no entry.
+ *   amount; it keeps its entry, so that a classification by hand stays, while it goes the same way
+ *   and is that entry's one part (#274), and gets a new entry otherwise. One whose amount did not
+ *   change is left as it is. A movement of zero is a line of no amount, with no entry.
  * - An account kept by its lines has none: its lines made from balances are deleted, with their
  *   entries.
  * - An entry of a movement still classified by default goes to its account's category when that
@@ -113,7 +121,7 @@ export async function remakeBalanceLines(
       .where(and(eq(statementLine.source, "balance"), inArray(statementLine.accountId, keptIds)));
 
     const madeOf = new Map(made.map((line) => [line.balanceId, line]));
-    const changed: Array<{ readonly id: string; readonly amountMinor: number }> = [];
+    const changed: Array<Changed> = [];
     const fresh: Array<Fresh> = [];
 
     for (const each of kept) {
@@ -137,7 +145,7 @@ export async function remakeBalanceLines(
             amountMinor,
           });
         } else if (line.amountMinor !== amountMinor) {
-          changed.push({ id: line.id, amountMinor });
+          changed.push({ id: line.id, amountMinor, wasMinor: line.amountMinor });
         }
       }
     }
@@ -149,10 +157,35 @@ export async function remakeBalanceLines(
         .where(eq(statementLine.id, line.id));
     }
 
-    const changedIds = changed.map((line) => line.id);
+    const kept = new Set<string>();
 
-    // A movement that changed is an expense or an income of its new amount, maybe of the other kind:
-    // its entry is made again.
+    // A movement that changed but still goes the same way keeps its entry, and with it a
+    // classification by hand (#274): its one part takes the new amount. A movement split by the
+    // user, or whose entry has other parts, is made again below.
+    for (const line of changed) {
+      if (Math.sign(line.amountMinor) === Math.sign(line.wasMinor)) {
+        const [part] = await transaction
+          .update(entryPart)
+          .set({ amountMinor: Math.abs(line.amountMinor) })
+          .where(
+            and(
+              eq(entryPart.lineId, line.id),
+              sql`(select count(*) from entry_part q where q.line_id = entry_part.line_id) = 1`,
+              sql`(select count(*) from entry_part q where q.entry_id = entry_part.entry_id) = 1`,
+            ),
+          )
+          .returning({ lineId: entryPart.lineId });
+
+        if (part !== undefined) {
+          kept.add(part.lineId);
+        }
+      }
+    }
+
+    const changedIds = changed.flatMap((line) => (kept.has(line.id) ? [] : [line.id]));
+
+    // Any other movement that changed is an expense or an income of its new amount, maybe of the
+    // other kind, or of none at zero: its entry is made again.
     if (changedIds.length > 0) {
       await transaction.delete(entryPart).where(inArray(entryPart.lineId, changedIds));
     }

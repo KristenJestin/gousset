@@ -195,6 +195,11 @@ export type AccountDetail = {
   readonly check: StatementCheck | null;
   /** Null unless the account is a benefit account kept by its lines. */
   readonly credits: AccountCredits | null;
+  /**
+   * An account kept by its balance: its balances noted up to today, oldest first, which its page
+   * corrects or removes (#274); none for an account kept by its lines.
+   */
+  readonly noted: ReadonlyArray<DayBalance>;
 };
 
 /** What an account's page reads beyond its settings. */
@@ -423,6 +428,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       },
       check: checkOf(found),
       credits,
+      noted: byLines ? [] : found.noted,
     };
 
     return detail;
@@ -676,8 +682,9 @@ export const reopenAccount = (owner: string, accountId: string) =>
 /**
  * Notes the balance at the end of a day on an account kept by its balance: it makes the month's
  * movement, one line, an expense or an income in the account's category (#31), and the movement of
- * the next noted balance changes with it. Fails with `AccountNotFound`, `AccountKeptByLines` or
- * `BalanceAlreadyNoted` (one a day).
+ * the next noted balance changes with it. One a day: a balance already noted that day is corrected
+ * (#274), and the result gives the one it replaced. Fails with `AccountNotFound` or
+ * `AccountKeptByLines`.
  */
 export const noteBalance = (owner: string, accountId: string, day: string, balanceMinor: number) =>
   Effect.gen(function* () {
@@ -686,6 +693,23 @@ export const noteBalance = (owner: string, accountId: string, day: string, balan
     return yield* store.noteBalance(owner, accountId, (account) =>
       account.mode === "balance"
         ? Result.succeed({ day, minor: balanceMinor })
+        : Result.fail(new AccountKeptByLines({ accountId })),
+    );
+  });
+
+/**
+ * Removes the balance noted on a day on an account kept by its balance (#274), with its movement;
+ * the movement of the next noted balance then counts from the one before, or from the opening
+ * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines` or
+ * `BalanceNotNoted`.
+ */
+export const removeBalance = (owner: string, accountId: string, day: string) =>
+  Effect.gen(function* () {
+    const store = yield* AccountStore;
+
+    return yield* store.removeBalance(owner, accountId, (account) =>
+      account.mode === "balance"
+        ? Result.succeed(day)
         : Result.fail(new AccountKeptByLines({ accountId })),
     );
   });
