@@ -279,9 +279,11 @@ export type SectionLayoutProps = {
 };
 
 /**
- * Keeps a row of links scrolled sideways so that its current one shows whole, from the start and
- * whenever another becomes current: at once, never animated, and along the row only, so the page
- * never jumps. Nothing moves while the current one already shows. Returns what stops it.
+ * Keeps a row of links scrolled sideways so that its current one shows whole: from the start,
+ * whenever another becomes current, and whenever the row or a link changes size (a phone turned;
+ * the font, come after the first layout, widening the links). At once, never animated, and along
+ * the row only, so the page never jumps. Nothing moves while the current one already shows.
+ * Returns what stops it.
  */
 function followCurrentLink(row: HTMLElement): () => void {
   const reveal = () => {
@@ -303,11 +305,20 @@ function followCurrentLink(row: HTMLElement): () => void {
 
   reveal();
 
-  const observer = new MutationObserver(reveal);
+  const changed = new MutationObserver(reveal);
+  const resized = new ResizeObserver(reveal);
 
-  observer.observe(row, { subtree: true, attributeFilter: ["aria-current"] });
+  changed.observe(row, { subtree: true, attributeFilter: ["aria-current"] });
+  resized.observe(row);
 
-  return () => observer.disconnect();
+  for (const link of row.children) {
+    resized.observe(link);
+  }
+
+  return () => {
+    changed.disconnect();
+    resized.disconnect();
+  };
 }
 
 /**
@@ -319,7 +330,8 @@ function followCurrentLink(row: HTMLElement): () => void {
 export function SectionLayout({ label, navigation, children }: SectionLayoutProps) {
   const row = useRef<HTMLElement>(null);
 
-  // Before the first paint, so the row never shows unscrolled first.
+  // Before the paint when the screen is reached by navigating; on the first load of a visit, at
+  // hydration, the server's page having shown the row unscrolled for a moment.
   useLayoutEffect(() => (row.current === null ? undefined : followCurrentLink(row.current)), []);
 
   return (

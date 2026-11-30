@@ -62,13 +62,10 @@ for (const scheme of ["light", "dark"] as const) {
     }) => {
       await page.goto(story("merchant-section"));
 
-      const merchants = page
-        .getByRole("navigation", { name: "Settings" })
-        .getByRole("link", { name: "Merchants" });
-
-      const header = page
-        .locator("section")
-        .filter({ has: page.getByRole("heading", { level: 2, name: "Example Shop" }) });
+      const sections = page.getByRole("navigation", { name: "Settings" });
+      const merchants = sections.getByRole("link", { name: "Merchants" });
+      const shop = page.getByRole("heading", { level: 2, name: "Example Shop" });
+      const header = page.locator("section").filter({ has: shop });
 
       await expect(merchants).toHaveAttribute("aria-current", "page");
       await expect(merchants).toBeInViewport({ ratio: 1 });
@@ -78,7 +75,7 @@ for (const scheme of ["light", "dark"] as const) {
         page.getByRole("list", { name: "Labels" }).getByRole("listitem"),
       ).toHaveCount(17);
 
-      // Nothing wider than the screen: on a phone the actions wrap, the sections scroll in their row.
+      // Nothing wider than the screen: on a phone the actions wrap, the sections scroll sideways.
       const fits = await page.evaluate(
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       );
@@ -101,6 +98,14 @@ for (const scheme of ["light", "dark"] as const) {
       const row = page.getByRole("navigation", { name: "Settings" });
       const link = (name: string) => row.getByRole("link", { name, exact: true });
 
+      /** Marks the section of `href` current, as the router would. */
+      async function makeCurrent(href: string) {
+        await row.evaluate((nav, target) => {
+          nav.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
+          nav.querySelector(`a[href="${target}"]`)?.setAttribute("aria-current", "page");
+        }, href);
+      }
+
       // An administrator's seven sections do not fit: the row is scrolled to Merchants, instantly,
       // and the page itself did not move.
       await expect(link("Merchants")).toBeInViewport({ ratio: 1 });
@@ -116,26 +121,22 @@ for (const scheme of ["light", "dark"] as const) {
       });
 
       // Another section become current is shown whole too.
-      await row.evaluate((nav) => {
-        nav.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
-        nav.querySelector('a[href="#data"]')?.setAttribute("aria-current", "page");
-      });
+      await makeCurrent("#data");
       await expect(link("Data")).toBeInViewport({ ratio: 1 });
 
       // One already shown whole: the row stays where it is.
-      const moved = await row.evaluate(async (nav) => {
-        const before = nav.scrollLeft;
+      const before = await row.evaluate((nav) => nav.scrollLeft);
 
-        nav.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
-        nav.querySelector('a[href="#rules"]')?.setAttribute("aria-current", "page");
-        await new Promise<void>((resolve) => {
-          requestAnimationFrame(() => resolve());
-        });
+      await makeCurrent("#rules");
+      await expect(link("Rules")).toHaveAttribute("aria-current", "page");
+      expect(await row.evaluate((nav) => nav.scrollLeft)).toBe(before);
 
-        return nav.scrollLeft - before;
-      });
-
-      expect(moved).toBe(0);
+      // A phone turned: a column on a wide screen, the row comes back and shows the current
+      // section whole.
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await makeCurrent("#merchants");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expect(link("Merchants")).toBeInViewport({ ratio: 1 });
     });
   });
 }

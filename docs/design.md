@@ -123,7 +123,7 @@ A page about one thing of a list (an account, a subject, a merchant; a category 
 
 - **The navigation that leads to the list stays marked current** on the detail, and is the way back to it: the sidebar's or the tab bar's screen for a screen's detail (Accounts), the settings' section for a detail in the settings (Merchants), the tree beside it for a subject. The browser's back goes there too.
 - **The detail's header holds its own actions alone** (Edit, Merge into…), buttons all of one kind; on a phone they wrap under its name.
-- **On a phone** the settings' sections are a row across the top of the screen, which scrolls sideways when they do not fit (an administrator's seven at 320 px). The row shows the current section whole (`SectionLayout`): scrolled to it before the first paint and whenever another becomes current, along the row only, so the page never jumps; it stays where it is while the current one already shows.
+- **On a phone** the settings' sections are a row across the top of the screen, which scrolls sideways when they do not fit (an administrator's seven at 320 px). The row shows the current section whole (`SectionLayout`): scrolled to it before the paint when the screen is reached by navigating, at hydration on the first load of a visit (the server's page shows the row unscrolled for a moment, a trade-off kept rather than a script before hydration), and again whenever another becomes current or the row changes size (a phone turned), along the row only, so the page never jumps; it stays where it is while the current one already shows.
 
 Motion: none of its own. The row's scroll is instant, never animated. Going back is a move between screens: the screen reached fades in (200 ms, ease-out), cut under reduced motion.
 
