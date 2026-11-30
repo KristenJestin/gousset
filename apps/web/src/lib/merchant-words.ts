@@ -23,6 +23,29 @@ export function merchantsCount(count: number, locale: string): string {
     : m.merchantsCountOther({ count: written });
 }
 
+/** What a merchant's deletion leaves (#333): how many lines it holds, and that they keep going. */
+export function deletionLines(count: number, locale: string): string {
+  if (count === 0) {
+    return m.merchantDeleteLinesNone();
+  }
+
+  const written = formatCount(count, locale);
+
+  return isOne(count, locale)
+    ? m.merchantDeleteLinesOne({ count: written })
+    : m.merchantDeleteLinesOther({ count: written });
+}
+
+/** A deletion refused while rules name the merchant (#333): which ones, by place. */
+export function rulesRefusal(places: ReadonlyArray<number>, locale: string): string {
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const rules = list.format(places.map((place) => formatCount(place, locale)));
+
+  return places.length === 1
+    ? m.merchantRefusalInRulesOne({ rules })
+    : m.merchantRefusalInRulesOther({ rules });
+}
+
 /** "3 labels", "1 label": how many cleaned labels name a merchant. */
 export function labelsCount(count: number, locale: string): string {
   const written = formatCount(count, locale);

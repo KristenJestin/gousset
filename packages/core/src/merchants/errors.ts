@@ -77,6 +77,21 @@ export class MerchantLogoNotFound extends Schema.TaggedError<MerchantLogoNotFoun
   { merchantId: Schema.String },
 ) {}
 
+/** A rule as a refusal names it: its id, and its place in the order rules are tried, from 1. */
+export const RuleNamed = Schema.Struct({ id: Schema.String, place: Schema.Number });
+
+export type RuleNamed = typeof RuleNamed.Type;
+
+/**
+ * A merchant is not deleted while a rule names it (#333), in a condition ("merchant is") or as the
+ * merchant it sets: deleting it would change what each of those rules does without a word. The user
+ * changes or deletes them first; `rules`, in the order they are tried.
+ */
+export class MerchantNamedByRules extends Schema.TaggedError<MerchantNamedByRules>()(
+  "MerchantNamedByRules",
+  { merchantId: Schema.String, name: Schema.String, rules: Schema.Array(RuleNamed) },
+) {}
+
 /** A merchant is merged into another one, never into itself. */
 export class MerchantMergeRefused extends Schema.TaggedError<MerchantMergeRefused>()(
   "MerchantMergeRefused",
