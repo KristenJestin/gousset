@@ -569,6 +569,27 @@ describe("searchLines: to review", () => {
     expect(page.total).toBe(1);
   });
 
+  test("leaves out a line paying a loan's instalment, as sure as a rule (#286)", async () => {
+    const current = accountOf("Loan's current");
+    const fallback = { id: memoryId(), name: "Other", parentName: null, icon: null, color: null };
+    const category = { ...fallback, kind: "expense" as const };
+
+    const paying = line(current.id, "2026-03-10", -64_000, "ECH PRET 0001234", {
+      category,
+      classifiedBy: "default",
+      paysInstalment: true,
+    });
+
+    const freed = line(current.id, "2026-04-10", -64_000, "ECH PRET 0001234", {
+      category,
+      classifiedBy: "default",
+    });
+
+    const page = await search({ accounts: [current], lines: [paying, freed] }, { toReview: true });
+
+    expect(page.lines.map((each) => each.id)).toEqual([freed.id]);
+  });
+
   test("leaves out a refund linked to an expense still classified by default: it follows its expense", async () => {
     const current = accountOf("Refunded current");
 

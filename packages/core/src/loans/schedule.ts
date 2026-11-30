@@ -219,6 +219,7 @@ const amountOf = (text: string, currency: string, row: number, column: string) =
     .replaceAll(/[€$£¥]/g, "")
     .replaceAll(currency, "")
     .trim();
+
   const detail = `${column}: ${excerpt(text)}`;
 
   if (written === "") {
