@@ -1,6 +1,24 @@
-import type { Page } from "@playwright/test";
-import { madeUpMonth } from "@gousset/fixture";
+import { randomInt } from "node:crypto";
 
+import type { Locator, Page } from "@playwright/test";
+import {
+  DEFAULT_PRICE_SOURCE,
+  DatabaseAccountStore,
+  PriceStore,
+  changePriceSettings,
+  enterInvestmentOperation,
+  fakePriceSource,
+  fetchPrices,
+  investmentAccounts,
+  investmentsLayer,
+  isinCheckDigit,
+} from "@gousset/core";
+import type { AccountStore, Investments } from "@gousset/core";
+import type { UserData } from "@gousset/db/user-data";
+import { madeUpMonth } from "@gousset/fixture";
+import { Effect, Layer } from "effect";
+
+import { onPhone } from "../src/frame";
 import {
   addUser,
   animationsDone,
@@ -17,6 +35,9 @@ import { openUserData } from "../src/user-data";
 // entered, corrected and deleted by hand. Each test has a user of its own, seeded with the made-up
 // September and October 2026 (`packages/fixture`), whose Northbank PEA receives a deposit a month,
 // buys two ETFs and pays a custody fee; its ISINs are in the country code XX, which no country has.
+// Issue #251: each position at its latest price, after the price job's fetch on a fake source, the
+// price entered by hand, and the installation's price settings; the funds priced are invented, each
+// test's own, so that no other test's prices meet them.
 
 let data: ReturnType<typeof openUserData>;
 
@@ -34,7 +55,7 @@ const TODAY = "2026-11-15";
 
 const WORLD_INDEX = "XX0000000002";
 
-/** A user of the test's own, seeded or not, signed in on `page` on `TODAY`. */
+/** A user of the test's own, seeded or not, signed in on `page` on `TODAY`; their owner id. */
 async function personOn(
   page: Page,
   app: { readonly baseURL: string },
@@ -43,13 +64,16 @@ async function personOn(
   seeded = true,
 ) {
   const person = await addUser(app.baseURL, user, personOfItsOwn(local));
+  const owner = await data.ownerOf(person.email);
 
   if (seeded) {
-    await data.seed(await data.ownerOf(person.email));
+    await data.seed(owner);
   }
 
   await page.context().addCookies([...person.cookies]);
   await fixDay(page, TODAY);
+
+  return owner;
 }
 
 const euros = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
@@ -81,15 +105,23 @@ function seededPea() {
   };
 }
 
+/** The positions: a table on a wide screen, a list of cards on a phone. */
 const positions = (page: Page) =>
-  page.getByRole("table", { name: "Positions of Northbank PEA, at cost" });
+  page.getByRole(onPhone(page) ? "list" : "table", { name: "Positions of Northbank PEA" });
+
+/** A position's row, or its card on a phone, by its security's name. */
+function positionOf(page: Page, name: string) {
+  const role = onPhone(page) ? "listitem" : "row";
+
+  return positions(page).getByRole(role).filter({ hasText: name });
+}
 
 const operations = (page: Page) => page.getByRole("list", { name: "Operations of Northbank PEA" });
 
 /** The page's sentence saying what was done. */
 const said = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
-const worldRow = (page: Page) => positions(page).getByRole("row", { name: /World Index ETF/ });
+const worldRow = (page: Page) => positionOf(page, "World Index ETF");
 
 /** Enters a purchase of the World Index ETF through the form. */
 async function enterPurchase(
@@ -128,10 +160,8 @@ test("the PEA's positions show at cost, with its cash", async ({ page, app, user
   await expect(worldRow(page)).toContainText(WORLD_INDEX);
   await expect(worldRow(page)).toContainText(units(pea.worldTenThousandths));
   await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor));
-  await expect(positions(page).getByRole("row", { name: /Emerging Markets ETF/ })).toBeVisible();
-  await expect(positions(page).getByRole("row", { name: /^Cash/ })).toContainText(
-    eur(pea.cashMinor),
-  );
+  await expect(positionOf(page, "Emerging Markets ETF")).toBeVisible();
+  await expect(positionOf(page, "Cash").last()).toContainText(eur(pea.cashMinor));
 
   // The operations, newest first: the custody fee closes October; the deposit is told apart from
   // the purchases it paid for.
@@ -290,11 +320,15 @@ test("the investments page on a phone: the positions and the operations fit its 
   await visit(page, "/investments");
 
   await expect(worldRow(page)).toBeVisible();
-  // On a phone the ISIN goes under the name, and the average cost leaves.
-  await expect(positions(page).getByRole("columnheader", { name: "ISIN" })).toBeHidden();
-  await expect(positions(page).getByRole("columnheader", { name: "Average cost" })).toBeHidden();
-  await expect(worldRow(page).getByText(WORLD_INDEX).filter({ visible: true })).toHaveCount(1);
-  await expect(worldRow(page).getByRole("cell", { name: WORLD_INDEX })).toBeHidden();
+  // On a phone each position is a card: its ISIN under its name, then a line each for its units,
+  // its cost, its price and its value; no table.
+  await expect(page.getByRole("table")).toBeHidden();
+  await expect(worldRow(page).getByText(WORLD_INDEX)).toBeVisible();
+
+  for (const line of ["Units", "Cost", "Price", "Value"]) {
+    await expect(worldRow(page).getByRole("term").filter({ hasText: line })).toBeVisible();
+  }
+
   await expect(operations(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add an operation" })).toBeVisible();
 
@@ -354,5 +388,265 @@ test("the operation just entered slides in, and nothing moves under reduced moti
 
   await expect(cut).toContainText("3 units of World Index ETF");
   await expect(cut).toHaveCSS("animation-duration", "0s");
-  await expect(positions(page).getByRole("row").nth(1)).toHaveCSS("animation-duration", "0s");
+  await expect(worldRow(page)).toHaveCSS("animation-duration", "0s");
+});
+
+/** The day the fake source's price is for: the day before the page's `TODAY`, so not stale. */
+const PRICE_DAY = "2026-11-14";
+
+const days = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** A day as the page writes it in English, as a price's day (`shortDay`). */
+const shortDay = (day: string) => days.format(new Date(`${day}T00:00:00Z`));
+
+/** An ISIN of this run's own, invented (country code XX), its check digit valid. */
+function inventedIsin(): string {
+  const rest = `XX${String(randomInt(1_000_000_000)).padStart(9, "0")}`;
+
+  return `${rest}${isinCheckDigit(rest)}`;
+}
+
+/** Runs the investments' writes on the worker's database, as the app runs them. */
+const run = <A, E>(effect: Effect.Effect<A, E, Investments | AccountStore | UserData>) =>
+  Effect.runPromise(
+    effect.pipe(
+      Effect.provide(
+        Layer.mergeAll(investmentsLayer, DatabaseAccountStore).pipe(Layer.provideMerge(data.layer)),
+      ),
+    ),
+  );
+
+/** Two units of an invented fund, bought on the PEA for 200.00 EUR on the 2nd of November. */
+async function buyInvented(owner: string, isin: string, name: string) {
+  const accounts = await run(investmentAccounts(owner));
+  const pea = accounts.find((each) => each.name === "Northbank PEA");
+
+  if (pea === undefined) {
+    throw new Error("The made-up data has no Northbank PEA.");
+  }
+
+  await run(
+    enterInvestmentOperation(owner, pea.id, {
+      kind: "purchase",
+      bookedOn: "2026-11-02",
+      amountMinor: -20_000,
+      isin,
+      securityName: name,
+      quantity: "2",
+      unitPrice: "100",
+      feesMinor: 0,
+      valueOn: null,
+      securityCurrency: null,
+      label: null,
+    }),
+  );
+}
+
+/**
+ * The price job's fetch, as the app's role, on a fake source: `priced` has a symbol and a price of
+ * 116.40 EUR on `PRICE_DAY`, `unlisted` has no symbol, and every other ISIN of the worker's
+ * database is down, so that the run keeps nothing of theirs.
+ */
+const runPriceJob = (priced: string, unlisted: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* PriceStore;
+      const held = yield* store.isins;
+
+      return yield* fetchPrices.pipe(
+        Effect.provide(
+          fakePriceSource({
+            symbols: new Map([[priced, `${priced}.XX`]]),
+            quotes: new Map([
+              [`${priced}.XX`, { day: PRICE_DAY, price: "116.4", currency: "EUR" }],
+            ]),
+            down: new Set(held.filter((isin) => isin !== priced && isin !== unlisted)),
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(data.prices)),
+  );
+
+/** The longest transition of an element, in seconds, as the browser computes it. */
+async function transitionSeconds(element: Locator) {
+  const durations = await element.evaluate((node) => getComputedStyle(node).transitionDuration);
+
+  return Math.max(...durations.split(",").map((value) => Number.parseFloat(value)));
+}
+
+test("a position shows its value and the date of its price", async ({ page, app, user }) => {
+  const owner = await personOn(page, app, user, "hortense");
+  const priced = inventedIsin();
+  const unlisted = inventedIsin();
+
+  await buyInvented(owner, priced, "Invented Priced Fund");
+  await buyInvented(owner, unlisted, "Invented Unlisted Fund");
+  await runPriceJob(priced, unlisted);
+  await visit(page, "/investments");
+
+  // Two units at 116.40 EUR, fetched the day before: their value, the price's day, not at cost.
+  const fund = positionOf(page, "Invented Priced Fund");
+
+  await expect(fund).toContainText(eur(23_280));
+  await expect(fund).toContainText(shortDay(PRICE_DAY));
+  await expect(fund).not.toContainText("at cost");
+  await expect(fund).not.toContainText("Stale");
+
+  // The account's value waits for every position's: the made-up ETFs have none here.
+  await expect(page.getByRole("region", { name: "Northbank PEA" })).toContainText(
+    /positions? ha(s|ve) no price in EUR/,
+  );
+});
+
+test("a position with no symbol shows its reason, and a price entered by hand values it", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await personOn(page, app, user, "ignace");
+  const unlisted = inventedIsin();
+
+  await buyInvented(owner, unlisted, "Invented Unlisted Fund");
+  await runPriceJob(inventedIsin(), unlisted);
+  await visit(page, "/investments");
+
+  const fund = positionOf(page, "Invented Unlisted Fund");
+
+  await expect(fund).toContainText("No symbol found at the source");
+  await expect(fund).toContainText("at cost");
+
+  await fund.getByRole("button", { name: "Enter a price" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Enter a price" });
+
+  await expect(sheet).toContainText("Invented Unlisted Fund: one unit's price on a day, in EUR.");
+  await sheet.getByRole("textbox", { name: "Price" }).fill("95,50");
+  await sheet.getByRole("button", { name: "Save the price" }).click();
+  await expect(sheet).toBeHidden();
+
+  // Two units at 95.50 EUR, on the page's today.
+  await expect(said(page, "Price entered for Invented Unlisted Fund")).toBeVisible();
+  await expect(fund).toContainText(eur(19_100));
+  await expect(fund).toContainText(shortDay(TODAY));
+  await expect(fund).toContainText("Entered by hand");
+  await expect(fund).not.toContainText("No symbol found at the source");
+
+  // Deleted, it goes back to its cost and its reason.
+  await fund.getByRole("button", { name: "Price of Invented Unlisted Fund" }).click();
+  await page.getByRole("menuitem", { name: "Delete the price entered by hand" }).click();
+
+  const confirm = page.getByRole("alertdialog", { name: "Delete this price?" });
+
+  await confirm.getByRole("button", { name: "Delete" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(said(page, "Price entered by hand deleted")).toBeVisible();
+  await expect(fund).toContainText("No symbol found at the source");
+  await expect(fund).toContainText("at cost");
+});
+
+test("a price of zero is refused under its field", async ({ page, app, user }) => {
+  const owner = await personOn(page, app, user, "josephine");
+
+  await buyInvented(owner, inventedIsin(), "Invented Unlisted Fund");
+  await visit(page, "/investments");
+
+  const fund = positionOf(page, "Invented Unlisted Fund");
+
+  await fund.getByRole("button", { name: "Enter a price" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Enter a price" });
+  const price = sheet.getByRole("textbox", { name: "Price" });
+
+  await price.fill("0");
+  await sheet.getByRole("button", { name: "Save the price" }).click();
+  await expect(price).toHaveAttribute("aria-invalid", "true");
+  await expect(sheet.getByText(/Enter a number above zero/)).toBeVisible();
+  await expectAccessible(page);
+
+  // Typing again takes the refusal away.
+  await price.fill("95.5");
+  await expect(sheet.getByText(/Enter a number above zero/)).toHaveCount(0);
+});
+
+test("the price's sheet slides in, from the bottom on a phone, and nothing moves under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await personOn(page, app, user, "kilian");
+
+  await buyInvented(owner, inventedIsin(), "Invented Unlisted Fund");
+  await visit(page, "/investments");
+
+  const fund = positionOf(page, "Invented Unlisted Fund");
+  const enter = fund.getByRole("button", { name: "Enter a price" });
+  const sheet = page.getByRole("dialog", { name: "Enter a price" });
+
+  await enter.click();
+  await expect(sheet).toBeVisible();
+  // In 300 ms, from its edge: the right on a wide screen, the bottom on a phone, its whole width.
+  expect(await transitionSeconds(sheet)).toBe(0.3);
+  await animationsDone(page);
+
+  const box = await sheet.boundingBox();
+  const right = Math.round((box?.x ?? 0) + (box?.width ?? 0));
+  const bottom = Math.round((box?.y ?? 0) + (box?.height ?? 0));
+  const viewport = page.viewportSize();
+
+  // Along the right edge on a wide screen; along the bottom, its whole width, on a phone.
+  expect(right).toBe(viewport?.width);
+  expect(Math.round(box?.width ?? 0) === viewport?.width).toBe(onPhone(page));
+  expect(bottom === viewport?.height || !onPhone(page)).toBe(true);
+
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await enter.click();
+  await expect(sheet).toBeVisible();
+  expect(await transitionSeconds(sheet)).toBe(0);
+  await expect(fund).toHaveCSS("animation-duration", "0s");
+});
+
+test("the administrator switches fetching off in settings, and a non-administrator cannot", async ({
+  userPage,
+  secondUserPage,
+}) => {
+  await visit(userPage, "/settings");
+
+  const fetching = userPage.getByRole("switch", { name: "Fetch prices daily" });
+
+  await expect(fetching).toBeChecked();
+  await expect(userPage.getByText(/Only the ISIN of each security is sent/)).toBeVisible();
+
+  try {
+    await fetching.click();
+    await expect(fetching).not.toBeChecked();
+    await expect(fetching).not.toHaveAttribute("aria-busy");
+
+    // Kept: read again, it is off, and says what that means.
+    await userPage.reload();
+    await expect(fetching).not.toBeChecked();
+    await expect(userPage.getByText(/No price is fetched\./)).toBeVisible();
+
+    // Anyone else reads it, and cannot change it.
+    await visit(secondUserPage, "/settings");
+
+    const theirs = secondUserPage.getByRole("switch", { name: "Fetch prices daily" });
+
+    await expect(theirs).not.toBeChecked();
+    await expect(theirs).toBeDisabled();
+    await expect(secondUserPage.getByRole("combobox", { name: "Source" })).toBeDisabled();
+
+    const readOnly = secondUserPage.getByText("Only the administrator changes these settings.");
+
+    await expect(readOnly).toBeVisible();
+  } finally {
+    // The settings are the installation's: the worker's next tests fetch again.
+    await Effect.runPromise(
+      changePriceSettings({ enabled: true, source: DEFAULT_PRICE_SOURCE }).pipe(
+        Effect.provide(data.prices),
+      ),
+    );
+  }
 });
