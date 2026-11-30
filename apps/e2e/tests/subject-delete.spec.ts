@@ -223,6 +223,8 @@ async function leftPageOf(page: Page, subjectId: string): Promise<void> {
   const events = (seen.get(page) ?? []).join("\n");
 
   expect(left, `Alerts: ${alerts.join(" | ")}\nEvents:\n${events}`).toBe(true);
+  // The screen is loaded anew: its buttons work once hydrated (#97).
+  await expect(page.locator("button[data-hydrated]").first()).toBeAttached();
 }
 
 test('"Spring trip 2024", with no expense, is deleted in one click and its name can be used again', async ({

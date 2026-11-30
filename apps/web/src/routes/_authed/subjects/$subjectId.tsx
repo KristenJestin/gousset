@@ -58,7 +58,6 @@ import { receiptPath, subjectReceiptsPath } from "@/lib/receipts";
 import { drawnConditions } from "@/lib/rule-conditions";
 import { whileBusy } from "@/lib/while-busy";
 import { receiptQueries } from "@/queries/receipts";
-import { subjectKeys } from "@/queries/subject-keys";
 import { invalidatePaybacks, invalidateSubjects, subjectQueries } from "@/queries/subjects";
 
 /**
@@ -176,7 +175,7 @@ function yearsOf(
  * "Delete" (#301) reads first what keeps it (the subjects within it, the lines paying it back),
  * said under the heading; with no expense and no rule it goes in one click; otherwise a question
  * says what goes with it, growing in 200 ms (rising in 300 ms on a phone), cut under reduced
- * motion.
+ * motion. Deleted, the screen loads anew on the first subject left.
  */
 function SubjectPage() {
   const { subjectId } = Route.useParams();
@@ -190,7 +189,6 @@ function SubjectPage() {
   const allTime = useQuery(subjectQueries.detail(subjectId, "all")).data;
   // A new sheet each time it opens; the last one stays drawn while it closes.
   const [sheet, setSheet] = useState({ key: 0, open: false });
-  const queryClient = useQueryClient();
   const ui = useUiMessages();
   const [question, setQuestion] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -213,22 +211,9 @@ function SubjectPage() {
     const result = await deleteSubject({ data: { subjectId } });
 
     if (result.ok) {
-      // The list is asked anew, not taken from a read begun before the deletion, which would still
-      // name it; the screen opens on the first subject left, as its index does, or on none.
-      await queryClient.cancelQueries({ queryKey: subjectKeys.all });
-
-      const left = await queryClient.fetchQuery({ ...subjectQueries.list(), staleTime: 0 });
-      const next = left.subjects.find((each) => !each.archived) ?? left.subjects[0];
-
-      if (next === undefined) {
-        await navigate({ to: "/subjects" });
-      } else {
-        await navigate({ to: "/subjects/$subjectId", params: { subjectId: next.id } });
-      }
-
-      // Gone: its page is never read again, and what named it is.
-      queryClient.removeQueries({ queryKey: [...subjectKeys.all, "detail", subjectId] });
-      await invalidateSubjects(queryClient);
+      // A whole load: the server reads the subjects anew and opens the first one left, or none,
+      // where this page's caches and the router's loaders would still hold the deleted one.
+      await navigate({ to: "/subjects", reloadDocument: true });
 
       return;
     }
