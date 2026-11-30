@@ -381,9 +381,10 @@ export const accountBalance = pgTable.withRLS(
     index("account_balance_account_id_day_idx").on(table.accountId, table.day),
     index("account_balance_import_id_idx").on(table.importId),
     // One noted balance a day: balance mode makes one line from each noted balance and the one
-    // before it, which two on a day would leave ambiguous.
+    // before it, which two on a day would leave ambiguous. A value of the cash alone (#253) is of
+    // another sort, read in the other mode only: one of each a day.
     uniqueIndex("account_balance_one_noted_a_day")
-      .on(table.accountId, table.day)
+      .on(table.accountId, table.day, table.cashOnly)
       .where(sql`${table.source} = 'noted'`),
     check(
       "account_balance_statement_has_import",

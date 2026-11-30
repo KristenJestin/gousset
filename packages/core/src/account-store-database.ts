@@ -536,6 +536,8 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const noted = decided.success;
+              // On an account kept by its lines, what is noted is its cash's value alone (#253).
+              const cashOnly = found.mode === "lines";
 
               const [taken] = await transaction
                 .select({ id: accountBalance.id })
@@ -545,6 +547,7 @@ export const DatabaseAccountStore = Layer.effect(
                     eq(accountBalance.accountId, accountId),
                     eq(accountBalance.source, "noted"),
                     eq(accountBalance.day, noted.day),
+                    eq(accountBalance.cashOnly, cashOnly),
                   ),
                 )
                 .limit(1);
@@ -559,8 +562,7 @@ export const DatabaseAccountStore = Layer.effect(
                 day: noted.day,
                 balanceMinor: noted.minor,
                 source: "noted",
-                // On an account kept by its lines, what is noted is its cash's value alone (#253).
-                cashOnly: found.mode === "lines",
+                cashOnly,
               });
 
               await remakeBalanceLines(transaction, owner);
