@@ -9,7 +9,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, desc, eq, exists, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
@@ -20,6 +20,7 @@ import { merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong } from "./expenses/expenses";
+import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
 import { paybackSubjectsOfLines } from "./subjects/payback";
@@ -247,10 +248,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
   const where = conditions(accounts, query, subtree);
   const { after } = query;
 
-  const older =
-    after === null
-      ? undefined
-      : sql`(${statementLine.bookedOn}, ${statementLine.id}) < (${after.bookedOn}::date, ${after.id}::uuid)`;
+  const older = after === null ? undefined : olderThan(after);
 
   const rows = await transaction
     .select({
@@ -267,7 +265,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     })
     .from(statementLine)
     .where(and(where, older))
-    .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+    .orderBy(...NEWEST_FIRST)
     .limit(query.limit);
 
   const [counted] = await transaction

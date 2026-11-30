@@ -10,7 +10,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -35,6 +35,7 @@ import { takeCategoryTurn } from "./category-turn";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
+import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { afterAccountGone } from "./rules/conditions";
@@ -381,10 +382,7 @@ export const DatabaseAccountStore = Layer.effect(
           }
 
           // A cursor of another account's, or of no line, matches nothing: an empty page.
-          const older =
-            before === undefined
-              ? undefined
-              : sql`(${statementLine.bookedOn}, ${statementLine.id}) < (select cursor.booked_on, cursor.id from statement_line cursor where cursor.id = ${before}::uuid and cursor.account_id = ${accountId}::uuid)`;
+          const older = before === undefined ? undefined : olderThanLine(accountId, before);
 
           const rows = await transaction
             .select({
@@ -400,7 +398,7 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day), older))
-            .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+            .orderBy(...NEWEST_FIRST)
             .limit(limit + 1);
 
           const shown = rows.slice(0, limit);
@@ -421,12 +419,7 @@ export const DatabaseAccountStore = Layer.effect(
           const [beyond] = await transaction
             .select({ minor: summed() })
             .from(statementLine)
-            .where(
-              and(
-                counted(accountId),
-                sql`(${statementLine.bookedOn}, ${statementLine.id}) < (${oldest.bookedOn}::date, ${oldest.id}::uuid)`,
-              ),
-            );
+            .where(and(counted(accountId), olderThan(keyOf(oldest))));
 
           return { lines, olderMinor: beyond?.minor ?? 0, more: rows.length > limit };
         }),
@@ -492,7 +485,7 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
-            .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+            .orderBy(...OLDEST_FIRST);
         }),
 
       notedBalances: (owner, accountId) =>

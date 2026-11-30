@@ -6,6 +6,7 @@ import { Effect, Result } from "effect";
 
 import { MAX_TOP_UP_DAYS } from "../account-values";
 import { takeCategoryTurn } from "../category-turn";
+import { OLDEST_FIRST } from "../line-order";
 import { shiftDay } from "../transfers/pairing";
 import { linkIn } from "./expenses";
 import { drainingLines, issuerKey, namesIssuer, topUpPairs } from "./top-up-match";
@@ -162,7 +163,7 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
         eq(statementLine.state, "counted"),
       ),
     )
-    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+    .orderBy(...OLDEST_FIRST);
 
   // Each card's balance is replayed in order: the lines that paid all it could are candidates.
   const candidates: Array<TopUpCardLine> = [];

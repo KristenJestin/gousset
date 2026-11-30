@@ -120,7 +120,7 @@ export type LineExpiry = {
   readonly expiresOn: string | null;
 };
 
-/** Counted lines of an account, newest first (booked on, then id). */
+/** Counted lines of an account, newest first (`./line-order`). */
 export type LinePage = {
   readonly lines: ReadonlyArray<StoredLine>;
   /** The sum of the counted lines older than the oldest of the page. */
@@ -229,8 +229,8 @@ export class AccountStore extends Context.Service<
       range: { readonly from: string; readonly to: string },
     ) => Effect.Effect<InOut, QueryFailed>;
     /**
-     * Every counted line of an account booked on or before `day`, oldest first (booked on, then
-     * id): what a benefit account's credits are replayed from.
+     * Every counted line of an account booked on or before `day`, oldest first (`./line-order`):
+     * what a benefit account's credits are replayed from.
      */
     readonly countedLines: (
       owner: string,

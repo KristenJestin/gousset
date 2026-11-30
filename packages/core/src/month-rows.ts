@@ -18,6 +18,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { readAll } from "./category-store-database";
 import { maybeRefundsAmong } from "./expenses/expenses";
+import { OLDEST_FIRST } from "./line-order";
 import { lookOf } from "./look";
 import { logoShaOf } from "./merchants/look-columns";
 import type { MonthRows, MonthScope, MonthValueLine, StatementReach } from "./month";
@@ -124,7 +125,7 @@ export async function monthRowsIn(
     .from(entry)
     .where(notAValueEntry(transaction));
 
-  // A benefit account's credits are replayed from its counted lines, oldest first.
+  // A benefit account's credits are replayed from its counted lines, oldest first (`./line-order`).
   const benefitLines = await transaction
     .select({
       accountId: statementLine.accountId,
@@ -143,7 +144,7 @@ export async function monthRowsIn(
         lte(statementLine.bookedOn, scope.benefitTo),
       ),
     )
-    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+    .orderBy(...OLDEST_FIRST);
 
   const imported = await transaction
     .select({
