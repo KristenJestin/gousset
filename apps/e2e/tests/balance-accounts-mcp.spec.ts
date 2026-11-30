@@ -199,6 +199,53 @@ test("a balance going from 120 to 80 with a transfer of 50 in gives an expense o
   );
 });
 
+test("a noted balance is corrected, then removed, through accounts note_balance (#274)", async ({
+  page,
+  baseURL,
+  mcpClientId,
+}) => {
+  const card = await newAccount(unique("Mistaken card"), "benefit", "balance");
+  const cardName = card.settings.name;
+
+  await page.context().addCookies([...person.cookies]);
+
+  const { client } = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const noting = (day: string, balance: string) =>
+    callTool(client, "accounts", { action: "note_balance", name: cardName, day, balance });
+
+  expect((await noting("2026-09-30", "120.00")).isError).toBe(false);
+  expect((await noting("2026-10-31", "0.00")).isError).toBe(false);
+
+  // 0.00 was a mistake: 75.00 was left, so 45.00 was spent, not 120.00.
+  const corrected = await noting("2026-10-31", "75.00");
+
+  expect(corrected.isError, corrected.text).toBe(false);
+  expect(corrected.text).toContain(
+    `Corrected: ${cardName} (Riverside Bank) held 75.00 EUR at the end of 2026-10-31, in place of the 0.00 EUR noted before;`,
+  );
+  expect(corrected.text).toContain("Its movement, the line Gousset made of it: -45.00 EUR");
+
+  const removed = await noting("2026-09-30", "");
+
+  expect(removed.isError, removed.text).toBe(false);
+  expect(removed.text).toContain(
+    `Removed: the balance of 120.00 EUR noted on 2026-09-30 on ${cardName} (Riverside Bank), with its movement line.`,
+  );
+
+  // Only October's movement is left, now from the opening balance of nothing: 75.00 came in.
+  const shown = await callTool(client, "accounts", { action: "show", name: cardName });
+
+  expect(shown.text).toContain("- 2026-10-31: 75.00 EUR, movement of the noted balance");
+  expect(shown.text).not.toContain("- 2026-09-30:");
+});
+
 test("a token that reads only is refused a noted balance, and told how to allow writes", async ({
   page,
   baseURL,
