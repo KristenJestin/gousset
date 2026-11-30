@@ -4,17 +4,48 @@ import { InFrench } from "../stories/in-french";
 import { Button } from "./button";
 import { SubjectTree, SubjectTreeItem, SubjectTreeSkeleton, SubjectsLayout } from "./subject-tree";
 
-/** The made-up tree of screen 5: a house and what is inside it, a van, a trip, a dog. */
-function Tree({ current = "van" }: { current?: string }) {
-  const rows = [
-    { id: "house", name: "House", depth: 0, figure: "€740/month" },
-    { id: "shed", name: "Garden shed", depth: 1, figure: "€2,150/month" },
-    { id: "kitchen", name: "Kitchen renovation", depth: 1, figure: "3 Mar. – 18 Apr. 2026" },
-    { id: "van", name: "Van", depth: 0, figure: "€165/month" },
-    { id: "alps", name: "Alps 2028", depth: 0, figure: "3–17 Jul. 2028" },
-    { id: "dog", name: "Dog", depth: 0, figure: "€42/month", archived: true },
-  ];
+type Row = {
+  id: string;
+  name: string;
+  depth: number;
+  figure: string;
+  archived?: boolean;
+};
 
+/** The made-up tree of screen 5: a house and what is inside it, a van, a trip, a dog. */
+const SCREEN_ROWS: ReadonlyArray<Row> = [
+  { id: "house", name: "House", depth: 0, figure: "€740/month" },
+  { id: "shed", name: "Garden shed", depth: 1, figure: "€2,150/month" },
+  { id: "kitchen", name: "Kitchen renovation", depth: 1, figure: "3 Mar. – 18 Apr. 2026" },
+  { id: "van", name: "Van", depth: 0, figure: "€165/month" },
+  { id: "alps", name: "Alps 2028", depth: 0, figure: "3–17 Jul. 2028" },
+  { id: "dog", name: "Dog", depth: 0, figure: "€42/month", archived: true },
+];
+
+/**
+ * Long names beside dated figures (#298): one that fits once the column widens, one inside it, and
+ * one too long for any column, cut until hovered or focused.
+ */
+const LONG_ROWS: ReadonlyArray<Row> = [
+  { id: "flat", name: "Flat", depth: 0, figure: "€1,240/month" },
+  { id: "sale", name: "Sale of the flat", depth: 1, figure: "15 Jun – 31 Aug 2023" },
+  { id: "moving", name: "Moving house", depth: 0, figure: "15 Jun – 31 Aug 2023" },
+  {
+    id: "attic",
+    name: "Attic insulation and the new roof windows",
+    depth: 0,
+    figure: "3 Mar. – 18 Apr. 2026",
+  },
+  { id: "dog", name: "Dog", depth: 0, figure: "€42/month", archived: true },
+];
+
+function Tree({
+  current = "van",
+  rows = SCREEN_ROWS,
+}: {
+  current?: string;
+  rows?: ReadonlyArray<Row>;
+}) {
   return (
     <SubjectTree
       label="Your subjects"
@@ -48,7 +79,12 @@ function Tree({ current = "van" }: { current?: string }) {
  *
  * Loading: `SubjectTreeSkeleton`, the heading's place and rows of the same height.
  *
- * Motion: a row's background shows on hover in 150 ms; cut under reduced motion.
+ * From 1024 px on, the column is as wide as its longest row, up to 320 px (384 px from 1280 px):
+ * a name still too long is cut, and shows whole on two lines while its row is hovered or focused.
+ * A figure always holds one line.
+ *
+ * Motion: a row's background shows on hover in 150 ms; cut under reduced motion. The column's width
+ * and a name shown whole do not move.
  *
  * Don't: put a form in the tree; "New" opens the subject's sheet.
  */
@@ -91,4 +127,20 @@ export const Phone: Story = {
       <section className="rounded-xl border bg-card p-6 text-sm">Van’s page</section>
     </SubjectsLayout>
   ),
+};
+
+/** Long names beside dated figures, in the screen: the column widens to show them (#298). */
+export const LongNames: Story = {
+  args: { current: "moving" },
+  render: (args) => (
+    <SubjectsLayout tree={<Tree {...args} rows={LONG_ROWS} />}>
+      <section className="rounded-xl border bg-card p-6 text-sm">Moving house’s page</section>
+    </SubjectsLayout>
+  ),
+};
+
+/** The same on a phone: the tree takes the width, the page under it. */
+export const LongNamesOnPhone: Story = {
+  ...LongNames,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
 };

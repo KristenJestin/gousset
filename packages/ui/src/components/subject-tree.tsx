@@ -11,12 +11,18 @@ import { Skeleton, SkeletonFrame } from "./skeleton";
 /**
  * The subjects' screen: `tree` in a column of its own beside the subject's page (`children`) from
  * 768 px on, the two one under the other on a phone. The column may hold more than the tree (what
- * is waited for, #217), each piece apart.
+ * is waited for, #217), each piece apart. From 1024 px on it is as wide as its longest row, within
+ * bounds, so that names are not cut while the page leaves room (#298).
  */
 export function SubjectsLayout({ tree, children }: { tree: ReactNode; children: ReactNode }) {
   return (
     <div data-slot="subjects-layout" className="flex flex-col gap-6 md:flex-row md:items-start">
-      <div className="flex shrink-0 flex-col gap-6 md:w-64">{tree}</div>
+      <div
+        data-slot="subjects-column"
+        className="flex shrink-0 flex-col gap-6 md:w-64 lg:w-max lg:max-w-80 lg:min-w-64 xl:max-w-sm"
+      >
+        {tree}
+      </div>
       <div className="flex min-w-0 flex-1 flex-col gap-6">{children}</div>
     </div>
   );
@@ -109,7 +115,8 @@ export type SubjectTreeItemProps = Omit<
 /**
  * One subject of a `SubjectTree`: a link to its page, the app's router link (`createLink`). The
  * current one stands out. Its background shows on hover in 150 ms, cut under reduced motion; its
- * focus ring is drawn inside, the rows touching each other.
+ * focus ring is drawn inside, the rows touching each other. A name cut short shows whole, on two
+ * lines, while the row is hovered or focused; its figure always holds one line.
  */
 export function SubjectTreeItem({
   name,
@@ -128,16 +135,23 @@ export function SubjectTreeItem({
         data-depth={depth}
         data-archived={archived ? "" : undefined}
         className={cn(
-          "flex h-10 items-center gap-2 rounded-md pe-2 text-sm transition-colors duration-150 ease-out hover:bg-muted",
+          "group flex h-10 items-center gap-2 rounded-md pe-2 text-sm transition-colors duration-150 ease-out hover:bg-muted",
           "aria-[current=page]:bg-muted aria-[current=page]:font-medium",
           "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           INDENT[Math.min(depth, INDENT.length - 1)],
           archived ? "text-muted-foreground" : "text-foreground",
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span
+          data-slot="subject-row-name"
+          className="min-w-0 flex-1 truncate group-hover:line-clamp-2 group-hover:whitespace-normal group-focus-visible:line-clamp-2 group-focus-visible:whitespace-normal"
+        >
+          {name}
+        </span>
         {archived ? <Chip>{messages.archived}</Chip> : null}
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{figure}</span>
+        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          {figure}
+        </span>
       </a>
     </li>
   );
