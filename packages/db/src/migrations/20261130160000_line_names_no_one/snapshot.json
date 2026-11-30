@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c2e8a4f1-6b3d-4e97-a051-8f2d9b7c3e64",
+  "prevIds": ["5d3f0b6e-8a41-4c27-9e1d-6b2a7f9c0e13"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "statement_line", "names_no_one"],
+      "writes": [
+        "s|col|public.statement_line.names_no_one",
+        "n|col|public.statement_line.names_no_one",
+        "e|col|public.statement_line.names_no_one"
+      ],
+      "reads": ["n|tbl|public.statement_line", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "statement_line",
+        "name": "names_no_one",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

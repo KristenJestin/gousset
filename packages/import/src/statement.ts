@@ -59,6 +59,12 @@ export type StatementLine = {
    * converted: README); left out otherwise.
    */
   original?: OriginalAmount;
+  /**
+   * True when the label names no one but says what the line is (PayPal's activity: the type of a
+   * deposit or a conversion, `General Card Deposit`, README): no merchant is made of it. Left out
+   * otherwise.
+   */
+  namesNoOne?: boolean;
 };
 
 /** The account's balance at the end of the day `on`, every line booked that day included. */
