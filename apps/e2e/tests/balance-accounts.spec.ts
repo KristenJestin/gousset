@@ -307,10 +307,10 @@ test("correct a note from the account's page and see the line's amount change", 
 
   await removing.getByRole("button", { name: "Remove", exact: true }).click();
 
+  // The shared question dialog; its motion, under full and reduced motion, is the rules' motion
+  // test's (rules.spec.ts), since this scenario runs under reduced motion.
   const question = page.getByRole("alertdialog", { name: /^Remove the balance of / });
 
-  // The shared dialog's motion: it fades and grows in 200 ms; on a phone it rises in 300 ms.
-  await expect(question).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
   await question.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(removing).toBeHidden();
   await expect(page.getByText("Balance removed for")).toBeVisible();
