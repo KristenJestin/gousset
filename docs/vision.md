@@ -70,7 +70,9 @@ Every movement has a kind:
 | **Purchase or sale of securities** | in an investment account, cash becomes a position, or the reverse |
 | **Refund** | money comes back and cancels all or part of an expense |
 
-Neither transfers nor purchases of securities are expenses. The month reads as four blocks: **income**, **spent**, **set aside** (transfers to savings and investments), **left**.
+Neither transfers nor purchases of securities are expenses. The month reads as four blocks: **income**, **spent**, **set aside** (transfers to savings and investments, and the capital a loan's instalments repaid), **left**.
+
+A loan's instalment is part interest and insurance, what the loan costs, and part capital, the debt going down: money the owner gets back as what they own. Once the loan carries its amortization schedule, only the interest and insurance are spent; the capital is set aside (#286; Kris may move it beside set aside later).
 
 A transfer whose other side is not tracked (a friend's account) stays an expense or an income.
 
@@ -210,5 +212,5 @@ An investment or savings account can sit in a **tax envelope** (a French PEA, a 
 | net contributions | what came out of the user's pocket into an investment account |
 | annualised return | the yearly return, weighted by the dates of the contributions |
 | benchmark | a suggested monthly mark for a category, not a budget |
-| set aside | transfers to savings and investments in the month |
+| set aside | transfers to savings and investments in the month, and the capital repaid on loans with a schedule |
 | monthly review | the home screen: the month read and what is left to review |
