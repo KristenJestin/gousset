@@ -204,4 +204,31 @@ test.describe("the subjects' screen on a wide screen", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     await expectShown(page, flat, "Flat");
   });
+
+  test("the tree shows a dated subject's whole name beside its dates", async ({
+    page,
+    app,
+    user,
+  }) => {
+    const { person, moving } = await withThreeSubjects(app, user, "subjects-tree-names");
+
+    await as(page, person, `/subjects/${moving}`);
+
+    const row = treeRow(page, "Moving house");
+    const name = row.getByText("Moving house", { exact: true });
+    const dates = row.getByText("Jun 15 – Aug 31, 2023", { exact: true });
+
+    await expect(dates).toBeVisible();
+
+    // Not cut: the name's text fits its box; the dates hold one line.
+    const fits = await name.evaluate((node) => node.scrollWidth <= node.clientWidth);
+
+    const lines = await dates.evaluate(
+      (node) =>
+        node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight),
+    );
+
+    expect(fits).toBe(true);
+    expect(Math.round(lines)).toBe(1);
+  });
 });

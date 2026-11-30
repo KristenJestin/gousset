@@ -197,6 +197,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },
   { id: "subjects-subjecttree--phone", width: 390 },
+  // Long names beside dated figures: the column widens on a desktop, the tree whole on a phone (#298).
+  { id: "subjects-subjecttree--long-names" },
+  { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
   { id: "subjects-subjectproposals--default" },
   { id: "subjects-subjectmerchants--with-other-rules" },
