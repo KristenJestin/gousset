@@ -100,12 +100,15 @@ describe("the budget", () => {
     const tools = await listing();
     const subjects = tools.find((tool) => tool.name === "subjects");
 
-    expect({
+    const figures = {
       listing: JSON.stringify(tools).length,
       subjects: JSON.stringify(subjects).length,
       description: subjects?.description?.length,
       input: JSON.stringify(subjects?.inputSchema).length,
-    }).toStrictEqual({});
+    };
+
+    process.stdout.write(`#301 listing: ${JSON.stringify(figures)}\n`);
+    expect(figures.listing).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 });
 
