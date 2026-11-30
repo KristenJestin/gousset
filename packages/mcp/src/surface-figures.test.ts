@@ -105,11 +105,13 @@ function figures(tools: Listed): string {
     const title = JSON.stringify(tool.title ?? "").length - 2;
     const annotations = JSON.stringify(tool.annotations ?? {}).length;
     const fields = Object.keys(tool.inputSchema.properties ?? {}).length;
+    // `action` is the first field: its description, the first written, lists the actions again.
+    const [actions = ""] = descriptions;
     const rest = whole - description - schema.length - title - annotations - tool.name.length;
 
     names += tool.name.length;
     rows.push(
-      `${tool.name}: whole ${whole}, description ${description} (raw ${tool.description?.length ?? 0}), schema ${schema.length} (field descriptions ${described}, $defs ${definitionsLength(schema)}, fields ${fields}, actions ${actionCount(schema)}), name ${tool.name.length}, title ${title}, annotations ${annotations}, rest ${rest}`,
+      `${tool.name}: whole ${whole}, description ${description} (raw ${tool.description?.length ?? 0}), schema ${schema.length} (field descriptions ${described}, $defs ${definitionsLength(schema)}, fields ${fields}, actions ${actionCount(schema)}, action's description ${actions.length}), name ${tool.name.length}, title ${title}, annotations ${annotations}, rest ${rest}`,
     );
   }
 
