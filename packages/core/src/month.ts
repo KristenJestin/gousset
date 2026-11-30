@@ -863,6 +863,10 @@ function valueChangesOf(reading: Reading): ReadonlyArray<ValueChange> {
 
       const minor = ordered.reduce((sum, line) => sum + line.amountMinor, 0);
 
+      if (minor === 0) {
+        return [];
+      }
+
       return [
         {
           accountId: first.accountId,

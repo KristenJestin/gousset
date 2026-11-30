@@ -32,6 +32,7 @@ import { maybeRefundsAmong } from "./expenses/expenses";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { MerchantNotFound } from "./merchants/errors";
 import { leftToUserIn } from "./subjects/payback";
+import { notAValueEntry, notAValueLine } from "./value-entries";
 
 // The categories, through `UserData` only (docs/data-model.md, "Ownership and isolation"). Every
 // value goes in as a parameter, never into the SQL's text.
@@ -193,7 +194,7 @@ async function shownCategory(
  * Each entry that happened in `range`, of `kind` when given, at its net per currency of its lines'
  * accounts. Each part once: a split line counts in each of its entries for its own share, a refund
  * less, a transfer (no entry) and a works council's funding (no part) not at all; the parts of the
- * lines `leaving` names not at all either.
+ * lines `leaving` names not at all either, nor a change in value (#270).
  */
 function entryNetsIn(
   transaction: UserTransaction,
@@ -223,6 +224,8 @@ function entryNetsIn(
         gte(entry.happenedOn, range.from),
         lte(entry.happenedOn, range.to),
         leaving.size === 0 ? undefined : notInArray(entryPart.lineId, [...leaving]),
+        // A change in value is neither income nor expense (#270), as the month reads it.
+        notAValueLine(),
       ),
     )
     .groupBy(entry.id, entry.kind, entry.categoryId, entry.happenedOn, account.currency);
@@ -313,7 +316,11 @@ export const DatabaseCategoryStore = Layer.effect(
 
       firstEntry: (owner) =>
         userData.transaction(owner, async (transaction) => {
-          const [first] = await transaction.select({ day: min(entry.happenedOn) }).from(entry);
+          // The user's data starts with their first entry that is no change in value (#270).
+          const [first] = await transaction
+            .select({ day: min(entry.happenedOn) })
+            .from(entry)
+            .where(notAValueEntry(transaction));
 
           return first?.day ?? null;
         }),

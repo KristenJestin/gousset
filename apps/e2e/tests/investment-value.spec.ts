@@ -10,7 +10,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { Effect, Layer } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { block, closeBlock, openBlock } from "../src/review";
+import { block, closeBlock, openBlock, seedReviewMonths } from "../src/review";
 import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -150,4 +150,60 @@ test("through MCP, a noted investment balance is a change in value, not received
   expect(summary.text).toContain(
     `- 2026-11-25, value noted, not income: ${ACCOUNT}, +64.20 EUR in value since 2026-03-02`,
   );
+});
+
+/** Noted at the end of each month from May to October: +10, +10, −5, +15, +10, then −20. */
+const MONTH_ENDS = [
+  { day: "2026-05-31", minor: 101_000 },
+  { day: "2026-06-30", minor: 102_000 },
+  { day: "2026-07-31", minor: 101_500 },
+  { day: "2026-08-31", minor: 103_000 },
+  { day: "2026-09-30", minor: 104_000 },
+  { day: "2026-10-31", minor: 102_000 },
+];
+
+// The review's case: balances noted since May, statements since September. The months before
+// September hold changes in value alone, no data of the user's to average or compare with.
+test("balances noted before the user's data neither average nor count as spending", async ({
+  page,
+  app,
+  user,
+  baseURL,
+  mcpClientId,
+}) => {
+  const { owner, accountId } = await withSecurities(page, app, user, "ombeline");
+
+  await seedReviewMonths(data, owner);
+
+  for (const noted of MONTH_ENDS) {
+    await run(noteBalance(owner, accountId, noted.day, noted.minor));
+  }
+
+  const { client } = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const november = await callTool(client, "month", { action: "summary", month: "2026-11" });
+
+  expect(november.isError, november.text).toBe(false);
+  expect(november.text).toContain("averages over 2 month(s) of 2026-05 to 2026-10");
+
+  const september = await callTool(client, "month", { action: "summary", month: "2026-09" });
+
+  expect(september.text).toContain("no previous month: 2026-08 is before the user's data");
+
+  // October's fall of 20.00 is no spending, in the month nor in its categories' benchmarks.
+  const october = await callTool(client, "month", { action: "summary", month: "2026-10" });
+
+  expect(october.text).toContain("Spent 155.00 EUR;");
+  expect(october.text).toContain(`${ACCOUNT} -20.00 EUR since 2026-09-30 (noted 2026-10-31)`);
+
+  const benchmarks = await callTool(client, "month", { action: "benchmarks", month: "2026-10" });
+
+  expect(benchmarks.isError, benchmarks.text).toBe(false);
+  expect(benchmarks.text).toContain("- Other: spent 15.00 EUR;");
 });

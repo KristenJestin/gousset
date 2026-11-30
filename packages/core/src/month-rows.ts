@@ -24,6 +24,7 @@ import type { MonthRows, MonthScope, MonthValueLine, StatementReach } from "./mo
 import { paidBackSubjectsIn } from "./subjects/payback";
 import { subjectNodesIn } from "./subjects/subjects";
 import { chargesIn } from "./subscriptions/charges";
+import { notAValueEntry } from "./value-entries";
 
 // The raw rows of a month (#32), read in one transaction of the user's (`MonthFacts`): what the
 // month's figures are computed from in `./month`. Every value goes in as a parameter.
@@ -116,7 +117,12 @@ export async function monthRowsIn(
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })
     .from(merchantAlias);
 
-  const [first] = await transaction.select({ day: min(entry.happenedOn) }).from(entry);
+  // A change in value is no entry of the month's (#270): the user's data starts with their first
+  // entry that is none, or a month of noted investment balances alone would count in averages.
+  const [first] = await transaction
+    .select({ day: min(entry.happenedOn) })
+    .from(entry)
+    .where(notAValueEntry(transaction));
 
   // A benefit account's credits are replayed from its counted lines, oldest first.
   const benefitLines = await transaction
