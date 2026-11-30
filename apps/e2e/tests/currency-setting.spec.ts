@@ -21,6 +21,24 @@ async function pick(page: Page, code: string) {
   await page.getByRole("option", { name: code, exact: true }).click();
 }
 
+/**
+ * Sends a currency's save a second late, naming a currency Gousset does not know, invented here:
+ * the server refuses it. Every other call goes as it is.
+ */
+async function refuseUsd(route: Route) {
+  const sent = route.request();
+  const body = sent.postData() ?? "";
+
+  if (sent.method() !== "POST" || !body.includes('"USD"')) {
+    await route.fallback();
+
+    return;
+  }
+
+  await sleep(1000);
+  await route.fallback({ postData: body.replaceAll('"USD"', '"ZZZ"') });
+}
+
 /** The choice shows its currency saved: no save of it is pending any more. */
 async function expectSaved(choice: Locator, code: string) {
   await expect(choice).not.toHaveAttribute("aria-busy", "true");
@@ -60,22 +78,7 @@ test("a failed currency save goes back to the kept currency with its message", a
   await page.context().addCookies([...person.cookies]);
   await visit(page, "/settings");
 
-  // The save names a currency Gousset does not know, invented here: the server refuses it.
-  const unknown = async (route: Route) => {
-    const sent = route.request();
-    const body = sent.postData() ?? "";
-
-    if (sent.method() !== "POST" || !body.includes('"USD"')) {
-      await route.fallback();
-
-      return;
-    }
-
-    await sleep(1000);
-    await route.fallback({ postData: body.replaceAll('"USD"', '"ZZZ"') });
-  };
-
-  await page.route(SERVER_FUNCTIONS, unknown);
+  await page.route(SERVER_FUNCTIONS, refuseUsd);
   await pick(page, "USD");
 
   // Busy while it is sent, then back to what the account holds, saying what went wrong.
@@ -86,7 +89,7 @@ test("a failed currency save goes back to the kept currency with its message", a
   await expect(page.getByText("Something went wrong. Try again.")).toBeVisible();
   await expectSaved(choice, "EUR");
   await expect(choice).toHaveAccessibleDescription(/Something went wrong\. Try again\./);
-  await page.unroute(SERVER_FUNCTIONS, unknown);
+  await page.unroute(SERVER_FUNCTIONS, refuseUsd);
 
   // Nothing was saved.
   await page.reload();
