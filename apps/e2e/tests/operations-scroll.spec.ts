@@ -16,6 +16,7 @@ import { openUserData } from "../src/user-data";
 const TODAY = "2026-11-15";
 const LINES = 300;
 const FIRST = "CB CORNER SHOP 000";
+const LAST = `CB CORNER SHOP ${String(LINES - 1)}`;
 
 let data: ReturnType<typeof openUserData>;
 let leontine: TestUser;
@@ -105,8 +106,10 @@ async function roomBottom(page: Page): Promise<number> {
 }
 
 const list = (page: Page) => page.getByRole("list", { name: "Operations" });
+
 const row = (page: Page, label: string) =>
   list(page).getByRole("listitem").filter({ hasText: label });
+
 const scroller = (page: Page) => page.locator('[data-slot="operations-scroller"]');
 
 /** The list's column titles, drawn over its scroller (hidden from screen readers). */
@@ -168,6 +171,57 @@ test("on a phone, the page does not scroll and the list ends above the tab bar",
   await expectOneScroll(page);
   await expectWheelScrollsTheList(page);
 });
+
+/** The page scrolled to its end, then the list to its end until its last line is loaded. */
+async function toTheLastLine(page: Page) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+  await expect
+    .poll(async () => {
+      await scroller(page).evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+
+      return row(page, LAST).count();
+    })
+    .toBe(1);
+}
+
+// A window too short for the list's least height (its titles and three rows): the page scrolls,
+// and grows to hold the list, rather than leave its end under a phone's tab bar.
+for (const size of [
+  { width: 667, height: 375 },
+  { width: 1280, height: 340 },
+]) {
+  test(`${String(size.width)}×${String(size.height)}, too short for the list, the page scrolls and the last line can be reached and pressed above the tab bar`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openOperations(page);
+    await toTheLastLine(page);
+
+    const bottom = await roomBottom(page);
+    const last = row(page, LAST);
+
+    await expect
+      .poll(async () => {
+        const box = await last.boundingBox();
+
+        return box !== null && box.y >= 0 && box.y + box.height <= bottom;
+      })
+      .toBe(true);
+
+    const box = await last.boundingBox();
+
+    if (box === null) {
+      throw new Error("The last line is not drawn.");
+    }
+
+    // A press where it is drawn, not Playwright's click, which would scroll it into view first.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(lineDetail(page, LAST)).toBeVisible();
+  });
+}
 
 test("the line's detail sheet opening over the list changes nothing", async ({ page }) => {
   await openOperations(page);
