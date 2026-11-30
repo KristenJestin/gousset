@@ -133,8 +133,9 @@ function NewSearch() {
  *
  * Years (#288): a day of another year carries its year, in a 96 px day column, and a
  * `YearSeparator` over the first row of each other year says which. Reviewed, the row under a
- * separator folds away with it undrawn; the next row of that year takes it at once and grows by it
- * as it slides up, in the same 200 ms: a year is never said twice, no row covers another.
+ * separator folds away with it undrawn; the next row of that year takes it at once, its separator
+ * unfolding and its line sliding into place by transforms, in the same 200 ms: a year is never
+ * said twice, no line covers another (only that row's bottom border slides under the next one).
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -353,7 +354,7 @@ function AcceptingOverYears() {
 
 /**
  * Accepting the first line of a year when the next is of that year too (#288): the line folds away,
- * its separator undrawn, and the next one takes the separator, growing as it slides up.
+ * its separator undrawn, and the next one takes the separator, which unfolds as the line slides.
  */
 export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
 

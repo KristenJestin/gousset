@@ -94,28 +94,45 @@ async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
         getComputedStyle(band).visibility === "visible" &&
         band.getBoundingClientRect().height > 0;
 
+      // What a row draws, cut to its box (a folding row hides what it overflows): its band, when
+      // drawn, and its line. A row's bottom border may slide under the next row; these never may.
+      const drawnIn = (row: Element) => {
+        const box = row.getBoundingClientRect();
+        const band = row.querySelector('[data-slot="year-separator"]');
+        const line = row.querySelector("button");
+
+        return [band !== null && drawn(band) ? band : null, line].flatMap((piece) => {
+          if (piece === null) {
+            return [];
+          }
+
+          const rect = piece.getBoundingClientRect();
+          const top = Math.max(rect.top, box.top);
+          const bottom = Math.min(rect.bottom, box.bottom);
+
+          return bottom - top > 0.5 ? [{ top, bottom }] : [];
+        });
+      };
+
+      const read = (): FoldFrame => {
+        const bands = [...document.querySelectorAll('[data-slot="year-separator"]')];
+        const rows = [...document.querySelectorAll('[data-slot="operation-row"]')];
+        const pieces = rows.flatMap(drawnIn).toSorted((a, b) => a.top - b.top);
+
+        const above = (index: number) => pieces[index]?.bottom ?? 0;
+        const covered = pieces.slice(1).map((piece, index) => above(index) - piece.top);
+        const overlap = Math.max(0, ...covered);
+
+        const folding = rows.some((row) => {
+          const { height } = row.getBoundingClientRect();
+
+          return height > 1 && height < 47;
+        });
+
+        return { bands: bands.filter(drawn).length, overlap, folding };
+      };
+
       return new Promise<Array<FoldFrame>>((resolve) => {
-        const read = () => {
-          const bands = [...document.querySelectorAll('[data-slot="year-separator"]')];
-
-          const boxes = [...document.querySelectorAll('[data-slot="operation-row"]')]
-            .flatMap((row) => {
-              const box = row.getBoundingClientRect();
-
-              return box.height > 0 ? [box] : [];
-            })
-            .toSorted((a, b) => a.top - b.top);
-
-          const overlap = Math.max(
-            0,
-            ...boxes.slice(1).map((box, index) => (boxes[index]?.bottom ?? box.top) - box.top),
-          );
-
-          const folding = boxes.some((box) => box.height > 1 && box.height < 47);
-
-          return { bands: bands.filter(drawn).length, overlap, folding };
-        };
-
         document.addEventListener(
           "pointerdown",
           () => {
