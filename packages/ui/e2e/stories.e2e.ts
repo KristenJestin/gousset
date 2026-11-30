@@ -24,6 +24,8 @@ type Shot = {
   name?: string;
   /** A phone's width, for a story whose layout is the phone's (its `Phone` story). */
   width?: number;
+  /** The whole page, for a story taller than the viewport (a mockup of several blocks). */
+  fullPage?: boolean;
 };
 
 const SHOTS: ReadonlyArray<Shot> = [
@@ -88,6 +90,20 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--operations" },
   { id: "investments-investmentfigures--form-amount-differs" },
   { id: "investments-investmentfigures--positions-phone", width: 390 },
+  // #251's mockups of the daily prices, grey, to choose a design from: both variants of the
+  // positions' list (a position with no symbol, all priced, the three reasons for no price), the
+  // sheet that enters a price by hand and the administrator's settings, each on a desktop and a
+  // phone, whole page. Removed once the design is chosen.
+  { id: "mockups-prices--positions", fullPage: true },
+  { id: "mockups-prices--positions-phone", width: 390, fullPage: true },
+  { id: "mockups-prices--positions-all-priced", fullPage: true },
+  { id: "mockups-prices--positions-all-priced-phone", width: 390, fullPage: true },
+  { id: "mockups-prices--positions-no-price-reasons", fullPage: true },
+  { id: "mockups-prices--positions-no-price-reasons-phone", width: 390, fullPage: true },
+  { id: "mockups-prices--hand-price" },
+  { id: "mockups-prices--hand-price-phone", width: 390 },
+  { id: "mockups-prices--settings", fullPage: true },
+  { id: "mockups-prices--settings-phone", width: 390, fullPage: true },
   { id: "states-emptystate--in-a-block" },
   { id: "states-errorstate--beside-a-working-block" },
   // The review of a user with no line yet (#32): links to the first import and the accounts.
@@ -260,7 +276,9 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
 
-      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`);
+      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
+        fullPage: shot.fullPage === true,
+      });
     });
   }
 }
