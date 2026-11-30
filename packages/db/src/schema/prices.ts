@@ -105,7 +105,13 @@ export const securityManualPrice = pgTable.withRLS(
   (table) => [
     unique("security_manual_price_user_id_id_key").on(table.userId, table.id),
     // One a day: entering a price on a day that has one replaces it. It also serves the latest.
-    unique("security_manual_price_security_id_day_key").on(table.securityId, table.day),
+    // Its owner leads it: keyed on the security alone, it would answer before the foreign key
+    // whether another user's security, its id known, has a price that day.
+    unique("security_manual_price_user_id_security_id_day_key").on(
+      table.userId,
+      table.securityId,
+      table.day,
+    ),
     foreignKey({
       name: "security_manual_price_security_fk",
       columns: [table.userId, table.securityId],

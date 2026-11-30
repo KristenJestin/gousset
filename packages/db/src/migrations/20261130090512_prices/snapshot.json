@@ -16,7 +16,7 @@
         "n|type|public.security_manual_price",
         "n|rel|public.security_manual_price_pkey",
         "n|rel|public.security_manual_price_user_id_id_key",
-        "n|rel|public.security_manual_price_security_id_day_key"
+        "n|rel|public.security_manual_price_user_id_security_id_day_key"
       ],
       "reads": ["n|sch|public"]
     },
@@ -619,9 +619,9 @@
       "row": {
         "schema": "public",
         "table": "security_manual_price",
-        "name": "security_manual_price_security_id_day_key",
+        "name": "security_manual_price_user_id_security_id_day_key",
         "nameExplicit": true,
-        "columns": ["security_id", "day"],
+        "columns": ["user_id", "security_id", "day"],
         "nullsNotDistinct": false,
         "entityType": "uniques"
       }

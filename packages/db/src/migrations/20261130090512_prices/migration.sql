@@ -7,7 +7,7 @@ CREATE TABLE "security_manual_price" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "security_manual_price_user_id_id_key" UNIQUE("user_id","id"),
-	CONSTRAINT "security_manual_price_security_id_day_key" UNIQUE("security_id","day"),
+	CONSTRAINT "security_manual_price_user_id_security_id_day_key" UNIQUE("user_id","security_id","day"),
 	CONSTRAINT "security_manual_price_positive" CHECK ("price" > 0)
 );
 --> statement-breakpoint

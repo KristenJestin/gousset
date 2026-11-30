@@ -134,7 +134,11 @@ export const handPricesLayer = Layer.effect(
               .insert(securityManualPrice)
               .values({ userId: owner, securityId: found.id, day, price })
               .onConflictDoUpdate({
-                target: [securityManualPrice.securityId, securityManualPrice.day],
+                target: [
+                  securityManualPrice.userId,
+                  securityManualPrice.securityId,
+                  securityManualPrice.day,
+                ],
                 set: { price },
               });
 
