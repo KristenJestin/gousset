@@ -79,6 +79,103 @@ test.describe("OperationsList over several years", () => {
   });
 });
 
+/** One frame of the fold: the year's bands drawn, the most a row covers the next, a row folding. */
+type FoldFrame = { bands: number; overlap: number; folding: boolean };
+
+/** Samples every frame for 600 ms from the press on "Accept the first line of 2025". */
+async function foldFrames(page: Page): Promise<Array<FoldFrame>> {
+  const frames = page.evaluate(
+    ({ year, duration }) =>
+      new Promise<Array<FoldFrame>>((resolve) => {
+        // Runs in the page: everything it needs is in its arguments.
+        const drawn = (band: Element) =>
+          band.textContent === year &&
+          getComputedStyle(band).visibility === "visible" &&
+          band.getBoundingClientRect().height > 0;
+
+        const read = () => {
+          const bands = [...document.querySelectorAll('[data-slot="year-separator"]')];
+
+          const boxes = [...document.querySelectorAll('[data-slot="operation-row"]')]
+            .map((row) => row.getBoundingClientRect())
+            .filter((box) => box.height > 0)
+            .toSorted((a, b) => a.top - b.top);
+
+          const overlap = Math.max(
+            0,
+            ...boxes.slice(1).map((box, index) => (boxes[index]?.bottom ?? box.top) - box.top),
+          );
+
+          const folding = boxes.some((box) => box.height > 1 && box.height < 47);
+
+          return { bands: bands.filter(drawn).length, overlap, folding };
+        };
+
+        document.addEventListener(
+          "pointerdown",
+          () => {
+            const start = performance.now();
+            const seen: Array<FoldFrame> = [];
+
+            const sample = () => {
+              seen.push(read());
+
+              if (performance.now() - start < duration) {
+                requestAnimationFrame(sample);
+              } else {
+                resolve(seen);
+              }
+            };
+
+            requestAnimationFrame(sample);
+          },
+          { once: true, capture: true },
+        );
+      }),
+    { year: "2025", duration: 600 },
+  );
+
+  await page.getByRole("button", { name: "Accept the first line of 2025" }).click();
+
+  return frames;
+}
+
+test.describe("OperationsList, reviewing over several years", () => {
+  test("the line that opened a year folds away; the next takes its year, never twice, covering none", async ({
+    page,
+  }) => {
+    await page.goto(story("operations-operationslist--reviewing-over-years"));
+    await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
+
+    const frames = await foldFrames(page);
+
+    expect(frames.some((frame) => frame.folding)).toBe(true);
+    expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
+    expect(Math.max(...frames.map((frame) => frame.overlap))).toBeLessThanOrEqual(1);
+
+    const next = page.locator('[data-slot="operation-row"]', { hasText: "Dec 3, 2025" });
+
+    await expect(next.locator('[data-slot="year-separator"]')).toHaveText("2025");
+    await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
+  });
+
+  test("under reduced motion, the line goes and the next takes its year at once", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(story("operations-operationslist--reviewing-over-years"));
+    await expect(separators(page)).toHaveCount(3);
+
+    const frames = await foldFrames(page);
+
+    expect(frames.some((frame) => frame.folding)).toBe(false);
+    expect(Math.max(...frames.map((frame) => frame.bands))).toBe(1);
+    // Motion may draw a moved row where it was for the frame of the change, no more.
+    expect(frames.slice(2).every((frame) => frame.overlap <= 1)).toBe(true);
+    await expect(separators(page)).toHaveText(["2025", "2024", "2016"]);
+  });
+});
+
 test.describe("AccountLines over several years", () => {
   const lines = (page: Page) => page.locator('[data-slot="account-lines"] > li');
 

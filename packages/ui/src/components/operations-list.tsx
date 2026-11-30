@@ -1,6 +1,6 @@
 import { createVirtualizer } from "@ui-sdk/core";
 import type { VirtualItem } from "@ui-sdk/core";
-import { AnimatePresence, domMax, LazyMotion, m } from "motion/react";
+import { AnimatePresence, domMax, LazyMotion, m, useIsPresent } from "motion/react";
 import type { Variants } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -125,7 +125,6 @@ type Leaving = { fading: boolean; foldingId: string | undefined };
 const rowMotion = (id: string) =>
   ({
     hidden: { opacity: 0 },
-    shown: { opacity: 1 },
     gone: ({ fading, foldingId }: Leaving) =>
       foldingId === id
         ? { height: 0, opacity: 0, transition: transition.base }
@@ -227,7 +226,8 @@ const COLUMN = {
  * line that may be a refund, whose category it leaves out), its category
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
  * colour with a minus. A row opens the line (`onOpen`), by press or keyboard. Virtualised with ui-sdk's
- * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px, in a
+ * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px (80 px
+ * for one that starts a year), in a
  * scroller of its own that fills its parent's height; `onEnd` asks for the next page.
  *
  * Server rendering: the first paint carries its data, and the Content Security Policy forbids
@@ -256,7 +256,10 @@ const COLUMN = {
  * 2024"), the day column 96 px wide to hold it. Where the rows cross into another year, a
  * `YearSeparator` over the first of them says which (that row 80 px tall): drawn by the server,
  * never focused, out of the rows' count (`aria-setsize`), and with no motion of its own: it comes
- * and goes with its row.
+ * and goes with its row. When that row folds away (reviewed), its separator keeps its room undrawn
+ * as it folds, and the next row, of the same year, takes it at once, growing by its 32 px as it
+ * slides up, in the fold's 200 ms (ease-out): a year is never said twice, and no row covers
+ * another. Cut under reduced motion.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -455,6 +458,7 @@ function PlacedRow({
   children: ReactNode;
 }) {
   const element = useRef<HTMLLIElement>(null);
+  const present = useIsPresent();
 
   useLayoutEffect(() => {
     if (element.current !== null) {
@@ -469,7 +473,9 @@ function PlacedRow({
       variants={rowMotion(id)}
       custom={leaving}
       initial={fadesIn ? "hidden" : false}
-      animate="shown"
+      // Its height too: a row that comes to start a year grows by its separator as the row above it
+      // folds away, at the same pace, so that neither covers the other.
+      animate={{ opacity: 1, height: year === undefined ? ROW_HEIGHT : ROW_HEIGHT + YEAR_HEIGHT }}
       exit="gone"
       transition={transition.base}
       aria-setsize={total}
@@ -481,15 +487,24 @@ function PlacedRow({
         year === undefined ? "h-12" : "h-20",
       )}
     >
-      <RowYear year={year} />
+      {/* Leaving, its separator keeps its room but is no longer drawn: the next row, of the same
+          year, has it now, and a year is never said twice. */}
+      <RowYear year={year} shown={present} />
       {children}
     </m.li>
   );
 }
 
-/** The year a row starts, over it; nothing for a row of the same year as the one above. */
-function RowYear({ year }: { year: string | undefined }) {
-  return year === undefined ? null : <YearSeparator year={year} inset />;
+/**
+ * The year a row starts, over it; nothing for a row of the same year as the one above. Not `shown`,
+ * it keeps its room, undrawn.
+ */
+function RowYear({ year, shown = true }: { year: string | undefined; shown?: boolean }) {
+  return year === undefined ? null : (
+    <div className={cn("flex shrink-0 flex-col", !shown && "invisible")}>
+      <YearSeparator year={year} inset />
+    </div>
+  );
 }
 
 /** The columns' names over the rows; the rows say their own text, so it is only drawn. */

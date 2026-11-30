@@ -127,8 +127,14 @@ function NewSearch() {
  * subjects' chips with `withSubjects` (wider still, two and "+N", #37), its account (from a
  * tablet's width) and its amount, in tabular
  * figures. A row opens the line, by press, Enter or Space. Virtualised with ui-sdk: only the rows
- * in view are in the page, 48 px each, in a scroller of its own that fills the block the page
- * gives it; `onEnd` asks for the next page and `loadingMore` says it is coming.
+ * in view are in the page, 48 px each (80 px for one that starts a year), in a scroller of its own
+ * that fills the block the page gives it; `onEnd` asks for the next page and `loadingMore` says it
+ * is coming.
+ *
+ * Years (#288): a day of another year carries its year, in a 96 px day column, and a
+ * `YearSeparator` over the first row of each other year says which. Reviewed, the row under a
+ * separator folds away with it undrawn; the next row of that year takes it at once and grows by it
+ * as it slides up, in the same 200 ms: a year is never said twice, no row covers another.
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -313,6 +319,43 @@ export const OverSeveralYearsOnPhone: Story = {
   ...OverSeveralYears,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
+
+/** The first line of 2025 in `OVER_SEVERAL_YEARS`, whose next line is of 2025 too. */
+const FIRST_OF_2025 = "years-2";
+
+/** Reviewing over several years: the first line of 2025 accepted folds away, as the page does. */
+function AcceptingOverYears() {
+  const [accepted, setAccepted] = useState(false);
+
+  const rows = accepted
+    ? OVER_SEVERAL_YEARS.filter((row) => row.id !== FIRST_OF_2025)
+    : OVER_SEVERAL_YEARS;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(true)}>
+          Accept the first line of 2025
+        </Button>
+      </div>
+      <Frame>
+        <OperationsList
+          rows={rows}
+          total={rows.length}
+          onOpen={() => undefined}
+          label="Operations"
+          foldingId={accepted ? FIRST_OF_2025 : undefined}
+        />
+      </Frame>
+    </div>
+  );
+}
+
+/**
+ * Accepting the first line of a year when the next is of that year too (#288): the line folds away,
+ * its separator undrawn, and the next one takes the separator, growing as it slides up.
+ */
+export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
 
 /** A line open: its row is marked and kept in the page wherever the list is scrolled. */
 export const LineOpen: Story = { args: { openId: "line-3" } };
