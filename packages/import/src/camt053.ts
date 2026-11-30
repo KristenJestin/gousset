@@ -12,6 +12,7 @@ import type {
   Statement,
   StatementAccount,
   StatementLine,
+  StatementPeriod,
 } from "./statement";
 import { cleanValue, decodeText, ibanOf, nonEmpty, quote, statementAccount } from "./text";
 import { readXml } from "./xml";
@@ -100,6 +101,32 @@ const readDate = (holder: XmlElement) =>
 
     return day;
   });
+
+/** A day of a statement's `FrToDt`, or `null` when it is missing or cannot be read. */
+function periodDay(statement: XmlElement, name: "FrDtTm" | "ToDtTm"): string | null {
+  const written = field(statement, "FrToDt", name);
+
+  return written === undefined ? null : (isoDay(written.text) ?? null);
+}
+
+/**
+ * The days a statement says it covers (`FrToDt`, its `FrDtTm` and `ToDtTm`), each when given. They
+ * only widen how far the import reaches: a date that cannot be read (`24:00:00`, a day that is
+ * none) counts as not given, and never refuses a file whose entries read.
+ */
+function readPeriod(statement: XmlElement): StatementPeriod {
+  return { from: periodDay(statement, "FrDtTm"), to: periodDay(statement, "ToDtTm") };
+}
+
+/** The earliest of two days, either of which may be missing. */
+function earlier(one: string | null, other: string | null): string | null {
+  return one === null || (other !== null && other < one) ? other : one;
+}
+
+/** The latest of two days, either of which may be missing. */
+function later(one: string | null, other: string | null): string | null {
+  return one === null || (other !== null && other > one) ? other : one;
+}
 
 /** An amount (`Amt`) and its direction (`CdtDbtInd`): `credit` when the money came in. */
 const readSigned = (holder: XmlElement, currency: string) =>
@@ -286,7 +313,8 @@ const OTHER_MESSAGES = new Map([
  *
  * Amounts are signed by their credit or debit indicator (`CRDT` in, `DBIT` out). Entries that are
  * not booked (`PDNG`, `INFO`) are read past. A batch entry is one line. The opening balance is the
- * earliest statement's (`OPBD` or `PRCD`), the closing balance the latest's (`CLBD`).
+ * earliest statement's (`OPBD` or `PRCD`), the closing balance the latest's (`CLBD`); the period
+ * runs from the earliest statement's `FrDtTm` to the latest's `ToDtTm`.
  */
 export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadError> =>
   Effect.gen(function* () {
@@ -324,6 +352,7 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
     const openings: Array<Balance> = [];
     const closings: Array<Balance> = [];
     const lines: Array<StatementLine> = [];
+    const period: StatementPeriod = { from: null, to: null };
 
     for (const statement of statements) {
       if (!sameAccount(accountOf(statement), account)) {
@@ -352,6 +381,11 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
         closings.push(closing);
       }
 
+      const declared = readPeriod(statement);
+
+      period.from = earlier(period.from, declared.from);
+      period.to = later(period.to, declared.to);
+
       for (const entry of children(statement, "Ntry")) {
         if (isBooked(entry)) {
           lines.push(yield* readEntry(entry, currency));
@@ -359,11 +393,13 @@ export const readCamt053 = (bytes: Uint8Array): Effect.Effect<Statement, ReadErr
       }
     }
 
-    return {
+    const read = {
       account,
       currency,
       lines,
       openingBalance: earliest(openings),
       balance: latest(closings),
     };
+
+    return period.from === null && period.to === null ? read : { ...read, period };
   });

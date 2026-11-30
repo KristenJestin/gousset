@@ -5,7 +5,13 @@ import type { FieldText } from "./amount";
 import { ofxDay } from "./dates";
 import { MalformedFile, MissingField, NotAStatement, UnsupportedContent } from "./errors";
 import type { InvalidField, ReadError } from "./errors";
-import type { Balance, Statement, StatementAccount, StatementLine } from "./statement";
+import type {
+  Balance,
+  Statement,
+  StatementAccount,
+  StatementLine,
+  StatementPeriod,
+} from "./statement";
 import { cleanValue, decodeEntities, decodeText, ibanOf, quote, statementAccount } from "./text";
 
 // OFX 1.x is SGML: an element that holds a value may go without its closing tag (`<TRNAMT>-12.34`
@@ -416,6 +422,25 @@ const readBalance = (statement: OfxElement, currency: string) =>
     return balance;
   });
 
+/** A day of the transaction list's period, or `null` when it is missing or cannot be read. */
+function periodDay(list: OfxElement | undefined, name: "DTSTART" | "DTEND"): string | null {
+  const written = list === undefined ? undefined : field(list, name);
+
+  return written === undefined ? null : (ofxDay(written.text) ?? null);
+}
+
+/**
+ * The period the transaction list declares (`DTSTART`, `DTEND`); `undefined` when it declares none.
+ * It only widens how far the import reaches: a date that cannot be read counts as not given, and
+ * never refuses a file whose lines read.
+ */
+function readPeriod(list: OfxElement | undefined): StatementPeriod | undefined {
+  const from = periodDay(list, "DTSTART");
+  const to = periodDay(list, "DTEND");
+
+  return from === null && to === null ? undefined : { from, to };
+}
+
 /**
  * Reads an OFX file (1.x SGML or 2.x XML) or a QFX file: one bank account's statement
  * (`STMTRS`) or one card's (`CCSTMTRS`).
@@ -424,7 +449,8 @@ const readBalance = (statement: OfxElement, currency: string) =>
  * written them without their sign: every amount positive or zero while a line typed to take money
  * out (`DEBIT`, `CHECK`, `FEE`...) holds a positive one. Each line is then signed by its type, and
  * `amountSigns` says how that was decided (`OfxAmountSigns`); `options.amountSigns` decides
- * instead. The balance is the ledger balance (`LEDGERBAL`), as the bank wrote it.
+ * instead. The balance is the ledger balance (`LEDGERBAL`), as the bank wrote it; the period, the
+ * transaction list's `DTSTART` and `DTEND`.
  */
 export const readOfx = (
   bytes: Uint8Array,
@@ -477,8 +503,9 @@ export const readOfx = (
         : transactions.map((transaction) => transaction.line);
 
     const balance = yield* readBalance(statement, currency);
+    const period = readPeriod(list);
 
-    return {
+    const read = {
       account: readAccount(statement),
       currency,
       lines,
@@ -486,4 +513,6 @@ export const readOfx = (
       balance,
       amountSigns,
     };
+
+    return period === undefined ? read : { ...read, period };
   });

@@ -56,8 +56,9 @@ const HEADER = "Date;Valeur;Libellé;Débit;Crédit";
 /**
  * An invented French export in Windows-1252, three lines above its table, whose days are all the
  * 12th or before: detection cannot tell the day from the month, and the import waits for the user.
+ * Its lines are of December 2026, or of `month`.
  */
-async function frenchExport(testInfo: TestInfo, fileName: string, day: string) {
+async function frenchExport(testInfo: TestInfo, fileName: string, day: string, month = "12") {
   const path = testInfo.outputPath(fileName);
 
   await writeFile(
@@ -66,10 +67,10 @@ async function frenchExport(testInfo: TestInfo, fileName: string, day: string) {
       [
         "Relevé de compte",
         "Compte courant",
-        `Période du ${day}/12/2026 au 12/12/2026`,
+        `Période du ${day}/${month}/2026 au 12/${month}/2026`,
         HEADER,
-        `${day}/12/2026;${day}/12/2026;"CB MARCHÉ DES HALLES";18,40;`,
-        `${day}/12/2026;${day}/12/2026;"VIR SEPA DOMINIQUE EXEMPLE";;75,00`,
+        `${day}/${month}/2026;${day}/${month}/2026;"CB MARCHÉ DES HALLES";18,40;`,
+        `${day}/${month}/2026;${day}/${month}/2026;"VIR SEPA DOMINIQUE EXEMPLE";;75,00`,
         "",
       ].join("\r\n"),
     ),
@@ -184,6 +185,87 @@ test("a profile made from a preview reads the file", async ({ app, user, page },
 
   expect(await profileOfImport(app.database, owner, "december-again.csv")).toEqual({
     profile: "Market bank",
+    shipped: null,
+  });
+
+  await animationsDone(page);
+});
+
+/** The period an import of `fileName` covers, and the day it was made, in the run's time zone. */
+async function periodOfImport(database: string, owner: string, fileName: string) {
+  const data = openUserData(database);
+
+  try {
+    const [row] = await data.asUser(owner, (transaction) =>
+      transaction
+        .select({
+          from: statementImport.periodFrom,
+          to: statementImport.periodTo,
+          createdAt: statementImport.createdAt,
+        })
+        .from(statementImport)
+        .where(and(eq(statementImport.fileName, fileName), eq(statementImport.status, "done"))),
+    );
+
+    if (row === undefined) {
+      throw new Error(`No import of ${fileName} is done.`);
+    }
+
+    const { createdAt } = row;
+    const month = String(createdAt.getMonth() + 1).padStart(2, "0");
+    const day = String(createdAt.getDate()).padStart(2, "0");
+    const importedOn = `${createdAt.getFullYear()}-${month}-${day}`;
+
+    return { from: row.from, to: row.to, importedOn };
+  } finally {
+    await data.close();
+  }
+}
+
+// Issue #264: a CSV declares no period. Said to go up to the day it is imported, it reaches that
+// day, and the profile saved with it reads the next file the same way, without a question.
+test("a CSV said to go up to the import's day reaches it, and its profile keeps it", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const owner = await importer(app, user, page, "reach");
+
+  await visit(page, "/import");
+  await previewOf(page, await frenchExport(testInfo, "february.csv", "03", "02"), "february.csv");
+  await choose(page, "Date format", "DD/MM/YYYY, as in 03/10/2026");
+  await expect(testRead(page)).toContainText("CB MARCHÉ DES HALLES");
+
+  const sheet = sheetOf(page, "february.csv");
+  const reaches = sheet.getByRole("checkbox", { name: /^This export goes up to / });
+
+  // Unticked until the user says so.
+  await expect(reaches).not.toBeChecked();
+  await reaches.check();
+  await sheet.getByRole("textbox", { name: "Name of the profile" }).fill("Halles bank");
+  await sheet.getByRole("button", { name: "Read the file this way" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(summaryOf(page, "february.csv")).toBeVisible({ timeout: 30_000 });
+
+  const first = await periodOfImport(app.database, owner, "february.csv");
+
+  expect(first.from).toBe("2026-02-03");
+  expect(first.to).toBe(first.importedOn);
+
+  // The next file with that header is read with the profile, without a question.
+  await drop(page, await frenchExport(testInfo, "february-again.csv", "05", "02"));
+  await chooseAccount(page, "february-again.csv");
+  await expect(summaryOf(page, "february-again.csv")).toBeVisible({ timeout: 30_000 });
+
+  const again = await periodOfImport(app.database, owner, "february-again.csv");
+
+  expect(again.from).toBe("2026-02-05");
+  expect(again.to).toBe(again.importedOn);
+
+  expect(await profileOfImport(app.database, owner, "february-again.csv")).toEqual({
+    profile: "Halles bank",
     shipped: null,
   });
 

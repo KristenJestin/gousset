@@ -795,6 +795,10 @@ function readsText(profile: CsvProfile): string {
       ? `one signed amount in column ${amount.column}`
       : `debit in column ${amount.debit} and credit in column ${amount.credit}`;
 
+  // A CSV declares no period: the user said this bank's export goes up to its day (#264).
+  const reach =
+    profile.reachesImportDay === true ? ["the export reaching the day it is imported"] : [];
+
   return [
     `separated by ${SEPARATORS[profile.separator]}`,
     `encoded ${profile.encoding}`,
@@ -802,6 +806,7 @@ function readsText(profile: CsvProfile): string {
     `dates ${profile.dateFormat}`,
     profile.decimalMark === "," ? "decimal comma" : "decimal point",
     amounts,
+    ...reach,
   ].join(", ");
 }
 

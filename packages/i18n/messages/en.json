@@ -468,6 +468,8 @@
   "importCsvWestern": "Western (Windows-1252)",
   "importCsvSkipRows": "Lines to skip above the table",
   "importCsvHeaderRow": "The first line names the columns",
+  "importCsvGoesUpTo": "This export goes up to {day}",
+  "importCsvGoesUpToHint": "The day it is imported: a CSV file says no period. A profile saved with it ticked reads every file up to the day it is imported.",
   "importCsvDateFormat": "Date format",
   "importCsvDateChoice": "{format}, as in {example}",
   "importCsvDecimal": "Decimal mark",
