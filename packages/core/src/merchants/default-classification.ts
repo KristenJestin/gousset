@@ -177,23 +177,7 @@ async function classifyByDefaults(
 
   // Each entry still classified by default with the lines that pay it; an entry is one line's, a
   // split one's lines may name several merchants, and then none is its.
-  const parts = await transaction
-    .select({
-      id: entry.id,
-      kind: entry.kind,
-      categoryId: entry.categoryId,
-      label: statementLine.label,
-      counterpartyName: statementLine.counterpartyName,
-    })
-    .from(entry)
-    .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))
-    .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
-    .where(
-      and(
-        eq(entry.classifiedBy, "default"),
-        "lineIds" in scope ? inArray(entryPart.lineId, [...scope.lineIds]) : undefined,
-      ),
-    );
+  const parts = await defaultPayments(transaction, scope);
 
   const byEntry = new Map<string, DefaultEntry>();
   const several = new Set<string>();
@@ -252,4 +236,69 @@ async function classifyByDefaults(
   }
 
   return moves.length;
+}
+
+/**
+ * The payments within `scope` whose entry is still classified by default, each with its entry and
+ * its line's words. Some lines' are read table by table by their ids (#241): one join of the three
+ * let the planner, misled by statistics taken while the user's tables were nearly empty, walk every
+ * line of the user's against every entry of theirs, and an import's save, which classifies each
+ * chunk of lines it adds, slowed down chunk after chunk, past a minute for 3,000 lines. Each read
+ * is bounded by the ids it is given, whatever the statistics say.
+ */
+async function defaultPayments(transaction: UserTransaction, scope: DefaultScope) {
+  if (!("lineIds" in scope)) {
+    return transaction
+      .select({
+        id: entry.id,
+        kind: entry.kind,
+        categoryId: entry.categoryId,
+        label: statementLine.label,
+        counterpartyName: statementLine.counterpartyName,
+      })
+      .from(entry)
+      .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))
+      .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+      .where(eq(entry.classifiedBy, "default"));
+  }
+
+  const payments = await transaction
+    .select({ entryId: entryPart.entryId, lineId: entryPart.lineId })
+    .from(entryPart)
+    .where(and(inArray(entryPart.lineId, [...scope.lineIds]), eq(entryPart.role, "payment")));
+
+  if (payments.length === 0) {
+    return [];
+  }
+
+  const entryIds = payments.map((payment) => payment.entryId);
+  const lineIds = payments.map((payment) => payment.lineId);
+
+  const entries = await transaction
+    .select({ id: entry.id, kind: entry.kind, categoryId: entry.categoryId })
+    .from(entry)
+    .where(and(inArray(entry.id, entryIds), eq(entry.classifiedBy, "default")));
+
+  const lines = await transaction
+    .select({
+      id: statementLine.id,
+      label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+    })
+    .from(statementLine)
+    .where(inArray(statementLine.id, lineIds));
+
+  const entryOf = new Map(entries.map((row) => [row.id, row]));
+  const lineOf = new Map(lines.map((row) => [row.id, row]));
+
+  return payments.flatMap((payment) => {
+    const paid = entryOf.get(payment.entryId);
+    const line = lineOf.get(payment.lineId);
+
+    if (paid === undefined || line === undefined) {
+      return [];
+    }
+
+    return [{ ...paid, label: line.label, counterpartyName: line.counterpartyName }];
+  });
 }

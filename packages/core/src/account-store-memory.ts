@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { AccountStore } from "./account-store";
 import type { AccountFacts, AccountRecord, StatementBalanceAt, StoredLine } from "./account-store";
 import type { DayBalance } from "./balances";
-import { AccountNotFound, BalanceAlreadyNoted, LineNotFound } from "./errors";
+import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 
 // An in-memory `AccountStore`, for tests: the same reads and writes as the database's, on arrays,
 // one user's rows apart from another's. A restart forgets them.
@@ -70,6 +70,10 @@ const byOrder = (a: StoredLine, b: StoredLine) =>
 
 const sum = (lines: ReadonlyArray<HeldLine>) =>
   lines.reduce((total, line) => total + line.amountMinor, 0);
+
+/** The balance an account has noted on a day: one a day. */
+const notedOn = (accountId: string, day: string) => (balance: MemoryBalance) =>
+  balance.accountId === accountId && balance.source === "noted" && balance.day === day;
 
 /** An `AccountStore` holding each user's rows in memory, starting from `rows` (by owner). */
 export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new Map()) {
@@ -227,6 +231,16 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
             })),
         ),
 
+      notedBalances: (owner, accountId) =>
+        Effect.sync(() =>
+          of(owner)
+            .balances.filter(
+              (balance) => balance.accountId === accountId && balance.source === "noted",
+            )
+            .sort((a, b) => a.day.localeCompare(b.day))
+            .map((balance) => ({ day: balance.day, minor: balance.minor })),
+        ),
+
       create: (owner, decide) =>
         Effect.gen(function* () {
           const own = of(owner);
@@ -272,21 +286,35 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
           }
 
           const noted = yield* Effect.fromResult(decide(account));
+          const taken = own.balances.find(notedOn(accountId, noted.day));
 
-          const taken = own.balances.some(
-            (balance) =>
-              balance.accountId === accountId &&
-              balance.source === "noted" &&
-              balance.day === noted.day,
-          );
+          own.balances = [
+            ...own.balances.filter((balance) => balance !== taken),
+            { ...noted, accountId, source: "noted" },
+          ];
 
-          if (taken) {
-            return yield* new BalanceAlreadyNoted({ accountId, day: noted.day });
+          return { ...noted, replacedMinor: taken?.minor ?? null };
+        }),
+
+      removeBalance: (owner, accountId, decide) =>
+        Effect.gen(function* () {
+          const own = of(owner);
+          const account = find(owner, accountId);
+
+          if (account === undefined) {
+            return yield* new AccountNotFound({ accountId });
           }
 
-          own.balances.push({ ...noted, accountId, source: "noted" });
+          const day = yield* Effect.fromResult(decide(account));
+          const taken = own.balances.find(notedOn(accountId, day));
 
-          return noted;
+          if (taken === undefined) {
+            return yield* new BalanceNotNoted({ accountId, day });
+          }
+
+          own.balances = own.balances.filter((balance) => balance !== taken);
+
+          return { day, minor: taken.minor };
         }),
 
       setLineExpiry: (owner, lineId, decide) =>

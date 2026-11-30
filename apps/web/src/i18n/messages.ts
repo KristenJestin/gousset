@@ -34,8 +34,8 @@ export function accountRefusalMessage(code: string): string {
       return m.accountRefusalNotClosed();
     case "ACCOUNT_KEPT_BY_LINES":
       return m.accountRefusalKeptByLines();
-    case "BALANCE_ALREADY_NOTED":
-      return m.accountRefusalBalanceAlreadyNoted();
+    case "BALANCE_NOT_NOTED":
+      return m.accountRefusalBalanceNotNoted();
     case "DAY_RANGE_INVALID":
       return m.accountRefusalDayRangeInvalid();
     case "LINE_NOT_FOUND":

@@ -60,6 +60,25 @@ describe("balanceMovements", () => {
     ]);
   });
 
+  test("a wrong note removed leaves no movement on its day, and the closing's is 0.00 from 2,010.00", () => {
+    // #274's savings book: opened with 2,000.00, 300.00 out, closed with 1,710.00 out, and a note
+    // of 0.00 on 2015-06-30 taken by mistake.
+    const transfers = [
+      { bookedOn: "2015-05-10", amountMinor: -30_000 },
+      { bookedOn: "2020-01-20", amountMinor: -171_000 },
+    ];
+
+    const wrong = { day: "2015-06-30", minor: 0 };
+    const closing = { day: "2020-01-20", minor: 0 };
+
+    expect(balanceMovements(200_000, [wrong, closing], transfers)).toEqual([
+      { day: "2015-06-30", minor: -170_000 },
+      { day: "2020-01-20", minor: 171_000 },
+    ]);
+
+    expect(balanceMovements(201_000, [closing], transfers)).toEqual([closing]);
+  });
+
   test("no noted balance makes no movement", () => {
     expect(balanceMovements(500, [], [{ bookedOn: "2026-10-01", amountMinor: 400 }])).toEqual([]);
   });
