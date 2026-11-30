@@ -110,6 +110,7 @@ export type {
   MonthSubject,
   MonthSummary,
   MonthTransfer,
+  MonthValueLine,
   Movement,
   PartialImport,
   SpendingBy,
@@ -118,6 +119,7 @@ export type {
   StatementReach,
   SubjectSpending,
   SubjectSpendingRead,
+  ValueChange,
 } from "./month";
 
 export {
@@ -203,6 +205,7 @@ export {
   editAccount,
   listAccounts,
   noteBalance,
+  notedBefore,
   reopenAccount,
   setCreditExpiry,
   showAccount,
