@@ -364,6 +364,7 @@ export function runImport(
     const days = statement.lines.map((line) => line.bookedOn).toSorted();
     const linesFrom = days[0] ?? statement.balance?.on ?? null;
     const linesTo = days.at(-1) ?? statement.balance?.on ?? null;
+
     const period = importPeriod(statement, {
       importedOn: loaded.importedOn,
       reachesImportDay: csvProfile?.reachesImportDay === true,
