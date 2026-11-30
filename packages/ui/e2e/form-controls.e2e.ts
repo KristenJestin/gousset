@@ -170,6 +170,7 @@ test.describe("Combobox", () => {
 
     await expect(input).toHaveValue("Housing");
     await expect(input).not.toHaveAttribute("aria-busy", "true");
+    await input.fill("");
     await input.pressSequentially("tra");
 
     const timeline = await comboboxLoaderTimeline(
@@ -193,6 +194,7 @@ test.describe("Combobox", () => {
 
     const input = page.getByRole("combobox", { name: "Category" });
 
+    await input.fill("");
     await input.pressSequentially("tra");
 
     const timeline = await comboboxLoaderTimeline(
