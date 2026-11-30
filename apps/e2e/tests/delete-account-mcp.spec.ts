@@ -197,6 +197,16 @@ test("deleting an account turns off the rules that name it, and the answer says 
   }
 
   const client = await orenClient(page, baseURL, mcpClientId, allowReadAndWrite);
+
+  // Asked first, show names the rule its deletion would turn off, and the call that deletes it.
+  const shown = await callAccounts(client, { action: "show", name });
+
+  expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain("Deleting it: it holds nothing");
+  expect(shown.text).toContain("Its deletion would turn off 1 rule that names it:");
+  expect(shown.text).toContain(`Id: ${named.id}`);
+  expect(shown.text).toContain(`{"action":"delete","name":"${name}"}`);
+
   const deleted = await callAccounts(client, { action: "delete", name });
 
   expect(deleted.isError, deleted.text).toBe(false);

@@ -756,6 +756,23 @@ describe("accounts delete", () => {
 
     expectRefusal(await call({ action: "delete" }), "delete needs the account's name");
   });
+
+  test("show says first what keeps an account from deletion, or the call that deletes it", async () => {
+    const call = await connect();
+    const empty = await call({ action: "show", name: "Savings" });
+
+    expect(empty.isError, empty.text).toBe(false);
+    expect(empty.text).toContain(
+      `Deleting it: it holds nothing, so it may be deleted for good, only on the user's word: accounts {"action":"delete","name":"Savings","institution":"Riverside Bank"}\nNo rule names it.`,
+    );
+
+    const held = await call({ action: "show", name: "Current account" });
+
+    expect(held.text).toContain(
+      "Deleting it: refused, it holds 1 line and an opening balance of 1,842.50 EUR. Close it to keep its history;",
+    );
+    expect(held.text).not.toContain('{"action":"delete"');
+  });
 });
 
 /** A set_expiry call a refusal suggests, read back. */
