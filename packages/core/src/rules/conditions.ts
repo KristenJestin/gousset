@@ -321,6 +321,43 @@ export function conditionsQuery(conditions: Conditions) {
   );
 }
 
+/** What an account's deletion does to a rule that names it in a condition (#287). */
+export type RuleAfterAccount = {
+  /**
+   * `turned_off`: the rule keeps to the account's lines (`account` is it), or leaving them out was
+   * its only condition, which no rule may lose; `condition_dropped`: its conditions that leave the
+   * account's lines out (`account` is not it) are dropped, true of every line once the account is
+   * gone, and it stays on, matching the same lines.
+   */
+  readonly fate: "turned_off" | "condition_dropped";
+  /** Its conditions after: without the dropped ones; unchanged for one turned off. */
+  readonly conditions: Conditions;
+};
+
+/** What the deletion of the account `accountId` does to these conditions; null: nothing. */
+export function afterAccountGone(
+  conditions: Conditions,
+  accountId: string,
+): RuleAfterAccount | null {
+  const children = conditions.children.filter(
+    (each) => !(each.field === "account" && each.operator === "neq" && each.value === accountId),
+  );
+
+  const keptTo = children.some((each) => each.field === "account" && each.value === accountId);
+
+  if (keptTo) {
+    return { fate: "turned_off", conditions };
+  }
+
+  if (children.length === conditions.children.length) {
+    return null;
+  }
+
+  return children.length === 0
+    ? { fate: "turned_off", conditions }
+    : { fate: "condition_dropped", conditions: { ...conditions, children } };
+}
+
 /**
  * The conditions once the merchant `from` was merged into `into`: each condition naming `from`
  * names `into`. The same conditions when none names `from`.

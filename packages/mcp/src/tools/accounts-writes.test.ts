@@ -709,6 +709,90 @@ describe("accounts set_expiry", () => {
   });
 });
 
+describe("accounts delete", () => {
+  test("deletes an account that holds nothing, which list then gives no more", async () => {
+    const call = await connect();
+    const deleted = await call({ action: "delete", name: "Savings" });
+
+    expect(deleted.isError, deleted.text).toBe(false);
+    expect(deleted.text).toContain("Deleted Savings (Riverside Bank): it held nothing");
+    expect(deleted.text).toContain('Read the accounts with: accounts {"action":"list"}');
+
+    const listed = await call({ action: "list" });
+
+    expect(listed.text).not.toContain("Savings (Riverside Bank)");
+    expect(listed.text).toContain("Current account (Riverside Bank)");
+  });
+
+  test("refuses an account that holds anything, with what it holds and the close call", async () => {
+    const call = await connect();
+    const refused = await call({ action: "delete", name: "Current account" });
+
+    expectRefusal(
+      refused,
+      "Current account (Riverside Bank) cannot be deleted: it holds 1 line and an opening balance of 1,842.50 EUR.",
+    );
+    expect(refused.text).toContain("Close it instead: it keeps its history");
+    expect(refused.text).toMatch(
+      /A valid call: accounts \{"action":"close","name":"Current account","institution":"Riverside Bank"\}$/,
+    );
+
+    const listed = await call({ action: "list" });
+
+    expect(listed.text).toContain("Current account (Riverside Bank)");
+  });
+
+  test("refuses an account a card is debited from, naming the card", async () => {
+    const card = account("Deferred card", { kind: "card", settlesIntoAccountId: savings.id });
+    const call = await connect({ ...ROWS, accounts: [current, savings, card] });
+    const refused = await call({ action: "delete", name: "Savings" });
+
+    expectRefusal(refused, "it holds the card Deferred card, debited from it.");
+    expect(refused.text).toContain("edit each card's settles_into to another current account");
+  });
+
+  test("asks for the account's name, with a call that works", async () => {
+    const call = await connect();
+
+    expectRefusal(await call({ action: "delete" }), "delete needs the account's name");
+  });
+
+  test("show says first what keeps an account from deletion, or the call that deletes it", async () => {
+    const call = await connect();
+    const empty = await call({ action: "show", name: "Savings" });
+
+    expect(empty.isError, empty.text).toBe(false);
+    expect(empty.text).toContain(
+      `Deleting it: it holds nothing, so it may be deleted for good, only on the user's word: accounts {"action":"delete","name":"Savings","institution":"Riverside Bank"}\nNo rule names it.`,
+    );
+
+    const held = await call({ action: "show", name: "Current account" });
+
+    expect(held.text).toContain(
+      "Deleting it: refused, it holds 1 line and an opening balance of 1,842.50 EUR. Close it instead: it keeps its history",
+    );
+    expect(held.text).not.toContain('{"action":"delete"');
+  });
+
+  test("refuses a closed account without telling it to close, with the show call", async () => {
+    const old = account("Old savings", { kind: "savings", closedOn: "2026-06-30" });
+
+    const call = await connect({
+      accounts: [current, old],
+      lines: [{ ...line(old.id, "2026-05-02", 1000, "INTEREST"), source: "manual" }],
+    });
+
+    const refused = await call({ action: "delete", name: "Old savings" });
+
+    expectRefusal(refused, "It is closed already, since 2026-06-30");
+    expect(refused.text).not.toContain("Close it instead");
+    // A line entered by hand: no import to undo.
+    expect(refused.text).toContain("1 line entered by hand, which nothing removes");
+    expect(refused.text).not.toContain("import");
+    expect(refused.text).toMatch(/A valid call: accounts \{"action":"show","name":"Old savings"/);
+  });
+});
+
 /** A set_expiry call a refusal suggests, read back. */
 const Suggested = Schema.Struct({
   action: Schema.String,
@@ -724,6 +808,7 @@ describe("the write scope", () => {
     { action: "reopen", name: "Savings" },
     { action: "note_balance", name: "Mortgage", day: TODAY, balance: "1" },
     { action: "set_expiry", line: credit.id, expires_on: "2027-01-31" },
+    { action: "delete", name: "Savings" },
   ])("refuses $action to a token that only reads, saying how to get it", async (args) => {
     const call = await connect(ROWS, reader);
     const refused = await call(args);
@@ -735,6 +820,7 @@ describe("the write scope", () => {
 
     expect(listed.text).not.toContain("Pot");
     expect(listed.text).not.toContain("Closed accounts");
+    expect(listed.text).toContain("Savings (Riverside Bank)");
   });
 });
 
