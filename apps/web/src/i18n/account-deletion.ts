@@ -84,7 +84,10 @@ export function accountHoldingsMessage(
   holdings: ReadonlyArray<AccountHolding>,
   locale: string,
 ): string {
-  const holds = listed(holdings.map((holding) => holdingText(holding, locale)), locale);
+  const holds = listed(
+    holdings.map((holding) => holdingText(holding, locale)),
+    locale,
+  );
 
   // A closed account keeps its history already: it is never told to close.
   return account.closedOn === null
@@ -113,7 +116,10 @@ export function accountDeletionDescription(
     return m.accountDeleteDescription();
   }
 
-  const changed = listed(rules.map((rule) => ruleText(rule, name)), locale);
+  const changed = listed(
+    rules.map((rule) => ruleText(rule, name)),
+    locale,
+  );
 
   return `${m.accountDeleteDescription()} ${m.accountDeleteRules({ rules: changed })}`;
 }
