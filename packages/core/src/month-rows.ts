@@ -260,9 +260,11 @@ export async function monthRowsIn(
       capitalMinor: loanInstalment.capitalMinor,
     })
     .from(loanInstalment)
+    .innerJoin(account, eq(account.id, loanInstalment.accountId))
     .innerJoin(statementLine, eq(statementLine.id, loanInstalment.lineId))
     .where(
       and(
+        eq(account.kind, "loan"),
         eq(statementLine.state, "counted"),
         gte(statementLine.bookedOn, scope.transfers.from),
         lte(statementLine.bookedOn, scope.transfers.to),

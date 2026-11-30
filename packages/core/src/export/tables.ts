@@ -517,7 +517,10 @@ export const LOAN_INSTALMENTS: ExportTable = {
     { name: "due_on", holds: "the day the instalment is due" },
     { name: "interest_minor", holds: "its interest, in minor units of the loan's currency" },
     { name: "insurance_minor", holds: "its insurance, in minor units of the loan's currency" },
-    { name: "capital_minor", holds: "the capital it repays, in minor units of the loan's currency" },
+    {
+      name: "capital_minor",
+      holds: "the capital it repays, in minor units of the loan's currency",
+    },
     {
       name: "capital_left_minor",
       holds: "the capital still owed once it is paid, in minor units of the loan's currency",

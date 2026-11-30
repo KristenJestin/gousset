@@ -219,7 +219,7 @@ describe("checking a schedule", () => {
 /** Any part of an instalment, in cents. */
 const anyPart = fc.integer({ min: 0, max: 500_000 });
 
-/** A schedule that adds up: what was borrowed, then each month's interest, insurance and capital. */
+/** A schedule that adds up: what was borrowed, then each month's interest, insurance, capital. */
 const anySchedule = fc
   .array(fc.record({ interest: anyPart, insurance: anyPart, capital: anyPart }), {
     minLength: 1,

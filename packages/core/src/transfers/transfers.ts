@@ -388,7 +388,7 @@ async function pairInTransaction(
   }
 
   // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
-  await releaseInstalmentLines(transaction, owner, [line.id, other.id]);
+  await releaseInstalmentLines(transaction, [line.id, other.id]);
 
   const [out, into] = line.amountMinor < 0 ? [line, other] : [other, line];
 
@@ -486,7 +486,7 @@ async function pairWithAccountInTransaction(
   }
 
   // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
-  await releaseInstalmentLines(transaction, owner, [line.id]);
+  await releaseInstalmentLines(transaction, [line.id]);
 
   const [made] = await transaction
     .insert(statementLine)

@@ -23,6 +23,9 @@ export type WrittenRow = ScheduleRow & { readonly instalmentMinor: number | null
 /** The most rows a schedule holds: fifty years of monthly instalments. */
 export const MAX_SCHEDULE_ROWS = 600;
 
+/** The longest text a schedule is read from: 600 rows of a wide bank table, and room to spare. */
+export const MAX_SCHEDULE_TEXT = 200_000;
+
 /** What an instalment costs (interest and insurance) and repays (capital): what the bank takes. */
 export function instalmentOf(row: ScheduleRow): number {
   return row.interestMinor + row.insuranceMinor + row.capitalMinor;
@@ -207,9 +210,9 @@ function excerpt(text: string): string {
 }
 
 /**
- * An amount a schedule writes, in minor units of `currency`: its sign read past (a table writes what
- * is paid, either way), a currency sign or code beside it dropped, thousands grouped as any bank
- * groups them (`1 234,56`, `1,234.56`). A cell left empty is nothing.
+ * An amount a schedule writes, in minor units of `currency`: its sign read past (a table writes
+ * what is paid, either way), a currency sign or code beside it dropped, thousands grouped as any
+ * bank groups them (`1 234,56`, `1,234.56`). A cell left empty is nothing.
  */
 const amountOf = (text: string, currency: string, row: number, column: string) => {
   const written = text.replaceAll(/[€$£¥]/g, "").replaceAll(currency, "").trim();
@@ -249,10 +252,15 @@ function headerOf(fields: ReadonlyArray<string>): HeaderPlace {
  * The rows a pasted schedule or a bank's CSV file writes, in minor units of `currency`: a header
  * naming its columns (`COLUMN_NAMES`), then one line per instalment; blank lines are read past.
  * Refused (`ScheduleRefused`) when a column it needs is missing, or a day or an amount cannot be
- * read; nothing is checked between rows here (`checkSchedule` does).
+ * read, and before anything is cut for a text past `MAX_SCHEDULE_TEXT`; nothing is checked between
+ * rows here (`checkSchedule` does).
  */
 export const readSchedule = (text: string, currency: string) =>
   Effect.gen(function* () {
+    if (text.length > MAX_SCHEDULE_TEXT) {
+      return yield* new ScheduleRefused({ reason: "too_many" });
+    }
+
     const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
     const [header, ...data] = lines;
 

@@ -8,12 +8,12 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import { addDays } from "../balances";
-import { entriesForLines } from "../entries";
 import { AccountNotFound, ScheduleRefused } from "../errors";
 import { isId } from "../imports/rows";
 import type { LineAccount } from "../lines";
@@ -24,9 +24,9 @@ import { borrowedOf, instalmentOf, scheduleOf, scheduledBalanceAt } from "./sche
 import type { ScheduleRow } from "./schedule";
 
 // A loan's amortization schedule as it is kept and read (#286; docs/data-model.md, "A loan's
-// schedule"): set from the bank's table, read on the account's page and through the MCP door, and
-// matched to the lines that pay its instalments, which it splits: interest and insurance their
-// expense, the capital the debt going down. Every row is the user's, through `UserData`.
+// schedule"): set from the bank's table, read through the MCP door, and matched to the lines that
+// pay its instalments, which it splits: interest and insurance their expense, the capital the debt
+// going down. Every row is the user's, through `UserData`.
 
 /** The line that paid an instalment. */
 export type InstalmentLine = {
@@ -59,7 +59,7 @@ export type PaidSoFar = {
   readonly capital: Money;
 };
 
-/** A loan's schedule as its page and the MCP door read it. */
+/** A loan's schedule as the MCP door reads it. */
 export type LoanSchedule = {
   readonly account: LineAccount;
   /** Today: the day the figures below are given for. */
@@ -75,6 +75,21 @@ export type LoanSchedule = {
   readonly next: ScheduledInstalment | null;
   /** Every instalment, oldest first. */
   readonly instalments: ReadonlyArray<ScheduledInstalment>;
+};
+
+/** A line that paid an instalment of the schedule before and pays none of the new one. */
+export type FreedLine = {
+  readonly id: string;
+  readonly bookedOn: string;
+  readonly label: string;
+  readonly amount: Money;
+};
+
+/** A schedule set (`setLoanSchedule`): the schedule, and the lines it freed. */
+export type ScheduleSet = {
+  readonly schedule: LoanSchedule;
+  /** Each a whole expense again, oldest first; none when every line kept its instalment. */
+  readonly freed: ReadonlyArray<FreedLine>;
 };
 
 /** What a line that pays an instalment is to it (#286), as a line's detail says. */
@@ -96,6 +111,13 @@ const idArray = (ids: ReadonlyArray<string>) => sql`string_to_array(${ids.join("
 const payer = alias(account, "payer");
 
 const sumOf = (minors: ReadonlyArray<number>) => minors.reduce((total, minor) => total + minor, 0);
+
+/** What an instalment costs: its interest and insurance, its line's expense. */
+const costOf = (row: ScheduleRow) => row.interestMinor + row.insuranceMinor;
+
+/** Whether `row` is the instalment `paid` was: its day, its amount, and something to pay. */
+const sameInstalment = (row: ScheduleRow, paid: ScheduleRow) =>
+  row.dueOn === paid.dueOn && instalmentOf(row) === instalmentOf(paid) && costOf(row) > 0;
 
 /** Each account's schedule among `accountIds` (every account's when left out), oldest first. */
 export async function schedulesOf(
@@ -131,15 +153,39 @@ export async function schedulesOf(
   return byAccount;
 }
 
+/** Locks the lines among `lineIds` in one order, as every change of a line's expense does. */
+async function lockLines(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
+  if (lineIds.length > 0) {
+    await transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .where(inArray(statementLine.id, [...lineIds]))
+      .orderBy(asc(statementLine.id))
+      .for("no key update");
+  }
+}
+
+/**
+ * Each line among `lineIds` is its expense's whole again: its one part takes the line's amount. The
+ * entry stays, so its category, its classification and its subjects stay too.
+ */
+async function wholeAgain(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
+  if (lineIds.length > 0) {
+    await transaction.execute(sql`
+      update entry_part p set amount_minor = abs(l.amount_minor)
+      from statement_line l
+      where l.id = p.line_id and p.line_id = any(${idArray(lineIds)})`);
+  }
+}
+
 /**
  * Frees the lines among `lineIds` from the instalments they pay, before the user makes them
- * something else (a split, a link, a transfer): each is its expense's whole again, or gets its
- * default entry back when its instalment was all capital. The user's act wins; no matching takes
- * such a line again, since it is no longer an expense of its own classified by default or a rule.
+ * something else (a split, a link, a transfer), once nothing refuses that change: each is its
+ * expense's whole again, its entry kept (`wholeAgain`). The user's act wins: no matching takes such
+ * a line again, since it is no longer one expense of its own classified by default or by a rule.
  */
 export async function releaseInstalmentLines(
   transaction: UserTransaction,
-  owner: string,
   lineIds: ReadonlyArray<string>,
 ): Promise<void> {
   const ids = lineIds.filter(isId);
@@ -164,22 +210,56 @@ export async function releaseInstalmentLines(
     .set({ lineId: null })
     .where(inArray(loanInstalment.lineId, freed));
 
-  await transaction.execute(sql`
-    update entry_part p set amount_minor = abs(l.amount_minor)
-    from statement_line l
-    where l.id = p.line_id and p.line_id = any(${idArray(freed)})`);
+  await wholeAgain(transaction, freed);
+}
 
-  await entriesForLines(transaction, owner, freed);
+/**
+ * The lines `where` selects that may pay an instalment: money out, counted, on an account that is
+ * no loan, imported or entered by hand, one expense of its own, whole, never classified by the
+ * user, paying no instalment yet; each with its account's currency, its part and its entry.
+ */
+function payingLines(transaction: UserTransaction, where: SQL | undefined) {
+  return transaction
+    .select({
+      id: statementLine.id,
+      accountId: statementLine.accountId,
+      currency: account.currency,
+      bookedOn: statementLine.bookedOn,
+      amountMinor: statementLine.amountMinor,
+      partId: entryPart.id,
+      entryId: entry.id,
+      classifiedBy: entry.classifiedBy,
+    })
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .innerJoin(entryPart, eq(entryPart.lineId, statementLine.id))
+    .innerJoin(entry, eq(entry.id, entryPart.entryId))
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        lt(statementLine.amountMinor, 0),
+        ne(account.kind, "loan"),
+        inArray(statementLine.source, ["import", "manual"]),
+        eq(entryPart.role, "payment"),
+        sql`${entryPart.amountMinor} = -${statementLine.amountMinor}`,
+        eq(entry.kind, "expense"),
+        ne(entry.classifiedBy, "user"),
+        sql`not exists (select 1 from entry_part other where other.line_id = ${statementLine.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
+        where,
+      ),
+    );
 }
 
 /**
  * Matches the instalments no line paid yet, of every loan's schedule (or of `accountId`'s alone),
- * to the lines that pay them (`matchInstalments`), and splits each line found: its expense keeps
- * the interest and insurance, in the category marked for loans when it was still classified by
- * default (#194, #197), and the capital is the debt going down; an instalment of capital alone
- * leaves its line no expense. A line may pay an instalment when it is money out of an account that
- * is no loan, imported or entered by hand, and one expense of its own, whole, never classified by
- * the user: a hand classification, a split, a link, a transfer stay as they are. How many matched.
+ * to the lines that pay them (`matchInstalments`, `payingLines`), and splits each line found: its
+ * expense keeps the interest and insurance, in the category marked for loans when it was still
+ * classified by default (#194, #197), and the capital is the debt going down. An instalment that
+ * costs nothing (capital alone) is matched to no line, which stays as it is: a line keeps an
+ * expense. The lines found are locked, then read again: a change that took one meanwhile wins. How
+ * many matched.
  */
 export async function matchLoanInstalments(
   transaction: UserTransaction,
@@ -207,48 +287,24 @@ export async function matchLoanInstalments(
     )
     .orderBy(asc(loanInstalment.dueOn), asc(loanInstalment.id));
 
-  const [first] = due;
-  const last = due.at(-1);
+  const payable = due.filter((row) => costOf(row) > 0);
+  const [first] = payable;
+  const last = payable.at(-1);
 
   if (first === undefined || last === undefined) {
     return 0;
   }
 
-  const lines = await transaction
-    .select({
-      id: statementLine.id,
-      accountId: statementLine.accountId,
-      currency: account.currency,
-      bookedOn: statementLine.bookedOn,
-      amountMinor: statementLine.amountMinor,
-      partId: entryPart.id,
-      entryId: entry.id,
-      classifiedBy: entry.classifiedBy,
-    })
-    .from(statementLine)
-    .innerJoin(account, eq(account.id, statementLine.accountId))
-    .innerJoin(entryPart, eq(entryPart.lineId, statementLine.id))
-    .innerJoin(entry, eq(entry.id, entryPart.entryId))
-    .where(
-      and(
-        eq(statementLine.state, "counted"),
-        lt(statementLine.amountMinor, 0),
-        ne(account.kind, "loan"),
-        inArray(statementLine.source, ["import", "manual"]),
-        gte(statementLine.bookedOn, addDays(first.dueOn, -MATCH_DAYS)),
-        lte(statementLine.bookedOn, addDays(last.dueOn, MATCH_DAYS)),
-        eq(entryPart.role, "payment"),
-        sql`${entryPart.amountMinor} = -${statementLine.amountMinor}`,
-        eq(entry.kind, "expense"),
-        ne(entry.classifiedBy, "user"),
-        sql`not exists (select 1 from entry_part other where other.line_id = ${statementLine.id} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
-      ),
-    );
+  const lines = await payingLines(
+    transaction,
+    and(
+      gte(statementLine.bookedOn, addDays(first.dueOn, -MATCH_DAYS)),
+      lte(statementLine.bookedOn, addDays(last.dueOn, MATCH_DAYS)),
+    ),
+  );
 
   const matches = matchInstalments(
-    due.map((row) => ({
+    payable.map((row) => ({
       id: row.id,
       accountId: row.accountId,
       currency: row.currency,
@@ -262,18 +318,11 @@ export async function matchLoanInstalments(
     return 0;
   }
 
-  // The lines in one order, as every change of a line's expense locks them (`expenses.ts`).
-  await transaction
-    .select({ id: statementLine.id })
-    .from(statementLine)
-    .where(
-      inArray(
-        statementLine.id,
-        matches.map((match) => match.lineId),
-      ),
-    )
-    .orderBy(asc(statementLine.id))
-    .for("no key update");
+  const lineIds = matches.map((match) => match.lineId);
+
+  await lockLines(transaction, lineIds);
+
+  const still = await payingLines(transaction, inArray(statementLine.id, lineIds));
 
   const [loanCategory] = await transaction
     .select({ id: category.id })
@@ -287,39 +336,42 @@ export async function matchLoanInstalments(
     )
     .limit(1);
 
+  let matched = 0;
+
   for (const match of matches) {
-    const instalment = due.find((row) => row.id === match.instalmentId);
-    const line = lines.find((row) => row.id === match.lineId);
+    const instalment = payable.find((row) => row.id === match.instalmentId);
+    const line = still.find((row) => row.id === match.lineId);
 
     if (instalment === undefined || line === undefined) {
       continue;
     }
 
-    const costMinor = instalment.interestMinor + instalment.insuranceMinor;
-
-    await transaction
+    const taken = await transaction
       .update(loanInstalment)
       .set({ lineId: line.id })
-      .where(eq(loanInstalment.id, instalment.id));
+      .where(and(eq(loanInstalment.id, instalment.id), isNull(loanInstalment.lineId)))
+      .returning({ id: loanInstalment.id });
 
-    if (costMinor === 0) {
-      await transaction.delete(entry).where(eq(entry.id, line.entryId));
-    } else {
-      await transaction
-        .update(entryPart)
-        .set({ amountMinor: costMinor })
-        .where(eq(entryPart.id, line.partId));
-
-      if (loanCategory !== undefined && line.classifiedBy === "default") {
-        await transaction
-          .update(entry)
-          .set({ categoryId: loanCategory.id })
-          .where(eq(entry.id, line.entryId));
-      }
+    if (taken.length === 0) {
+      continue;
     }
+
+    await transaction
+      .update(entryPart)
+      .set({ amountMinor: costOf(instalment) })
+      .where(eq(entryPart.id, line.partId));
+
+    if (loanCategory !== undefined && line.classifiedBy === "default") {
+      await transaction
+        .update(entry)
+        .set({ categoryId: loanCategory.id })
+        .where(eq(entry.id, line.entryId));
+    }
+
+    matched += 1;
   }
 
-  return matches.length;
+  return matched;
 }
 
 /** What each line among `lineIds` that pays an instalment is to it, by line. */
@@ -366,7 +418,7 @@ export async function instalmentsOfLines(
   return byLine;
 }
 
-/** The loan account `accountId` names, if it is one of the user's. */
+/** The account `accountId` names, if it is one of the user's. */
 async function accountIn(transaction: UserTransaction, accountId: string) {
   if (!isId(accountId)) {
     return undefined;
@@ -432,7 +484,11 @@ async function loanScheduleIn(
             id: row.lineId,
             bookedOn: row.bookedOn,
             label: row.label,
-            account: { id: row.payerId, name: row.payerName ?? "", institution: row.payerInstitution },
+            account: {
+              id: row.payerId,
+              name: row.payerName ?? "",
+              institution: row.payerInstitution,
+            },
           },
   }));
 
@@ -480,12 +536,140 @@ export const loanSchedule = (owner: string, accountId: string) =>
     return read.schedule;
   });
 
+/** The loan a schedule was read for: its id, and the currency its amounts are in. */
+type ScheduledLoan = { readonly id: string; readonly currency: string };
+
+/** The lines among `lineIds` that pay no instalment, as a schedule set names those it freed. */
+async function freedLinesIn(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+  currency: string,
+): Promise<ReadonlyArray<FreedLine>> {
+  if (lineIds.length === 0) {
+    return [];
+  }
+
+  const rows = await transaction
+    .select({
+      id: statementLine.id,
+      bookedOn: statementLine.bookedOn,
+      label: statementLine.label,
+      amountMinor: statementLine.amountMinor,
+    })
+    .from(statementLine)
+    .where(
+      and(
+        inArray(statementLine.id, [...lineIds]),
+        sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
+      ),
+    )
+    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+
+  return rows.map((line) => ({
+    id: line.id,
+    bookedOn: line.bookedOn,
+    label: line.label,
+    amount: { minor: line.amountMinor, currency },
+  }));
+}
+
+/**
+ * Keeps `rows` as the loan's schedule in place of the one before (`setLoanSchedule`). The loan is
+ * read again: one that is no loan any longer, or of another currency than the schedule was read in,
+ * is refused (`changed`). A line that paid an instalment of the one before keeps paying the
+ * instalment of the same day and amount in this one, as the user left it (its category, a hand
+ * classification), its part following the new interest and insurance; the others are freed, each a
+ * whole expense again (`wholeAgain`), and named. Then the lines that pay the new instalments are
+ * matched (`matchLoanInstalments`), a freed one among them.
+ */
+async function setScheduleIn(
+  transaction: UserTransaction,
+  owner: string,
+  loan: ScheduledLoan,
+  rows: ReadonlyArray<ScheduleRow>,
+  day: string,
+): Promise<Result.Result<ScheduleSet, AccountNotFound | ScheduleRefused>> {
+  const kept = await accountIn(transaction, loan.id);
+
+  if (kept === undefined) {
+    return Result.fail(new AccountNotFound({ accountId: loan.id }));
+  }
+
+  if (kept.kind !== "loan" || kept.currency !== loan.currency) {
+    return Result.fail(new ScheduleRefused({ reason: "changed" }));
+  }
+
+  const before = await transaction
+    .select({
+      lineId: loanInstalment.lineId,
+      dueOn: loanInstalment.dueOn,
+      interestMinor: loanInstalment.interestMinor,
+      insuranceMinor: loanInstalment.insuranceMinor,
+      capitalMinor: loanInstalment.capitalMinor,
+      capitalLeftMinor: loanInstalment.capitalLeftMinor,
+    })
+    .from(loanInstalment)
+    .where(and(eq(loanInstalment.accountId, kept.id), isNotNull(loanInstalment.lineId)));
+
+  await lockLines(
+    transaction,
+    before.flatMap((row) => (row.lineId === null ? [] : [row.lineId])),
+  );
+
+  await transaction.delete(loanInstalment).where(eq(loanInstalment.accountId, kept.id));
+
+  const written = await transaction
+    .insert(loanInstalment)
+    .values(rows.map((row) => ({ ...row, userId: owner, accountId: kept.id })))
+    .returning({ id: loanInstalment.id, dueOn: loanInstalment.dueOn });
+
+  const freedIds: Array<string> = [];
+
+  for (const paid of before) {
+    if (paid.lineId === null) {
+      continue;
+    }
+
+    const same = rows.find((row) => sameInstalment(row, paid));
+    const sameId = written.find((row) => row.dueOn === paid.dueOn)?.id;
+
+    if (same === undefined || sameId === undefined) {
+      freedIds.push(paid.lineId);
+      continue;
+    }
+
+    await transaction
+      .update(loanInstalment)
+      .set({ lineId: paid.lineId })
+      .where(eq(loanInstalment.id, sameId));
+
+    await transaction
+      .update(entryPart)
+      .set({ amountMinor: costOf(same) })
+      .where(eq(entryPart.lineId, paid.lineId));
+  }
+
+  await wholeAgain(transaction, freedIds);
+  await matchLoanInstalments(transaction, kept.id);
+
+  const freed = await freedLinesIn(transaction, freedIds, kept.currency);
+  const schedule = await loanScheduleIn(transaction, kept, day);
+
+  if (schedule === null) {
+    return Result.fail(new AccountNotFound({ accountId: loan.id }));
+  }
+
+  return Result.succeed({ schedule, freed });
+}
+
 /**
  * Sets a loan's schedule from the bank's table (#286): the text pasted, or a CSV file's, read and
- * checked (`scheduleOf`) in the loan's currency, then kept in place of the one before, whose lines
- * are freed first (`releaseInstalmentLines`); then the lines that pay its instalments are matched
- * and split (`matchLoanInstalments`). Refused (`ScheduleRefused`) for a table that cannot be read or
- * does not add up, naming its row, and for an account that is no loan; `AccountNotFound` for none.
+ * checked (`scheduleOf`) in the loan's currency, then kept in place of the one before
+ * (`setScheduleIn`): its lines keep their instalments where the new one has the same day and
+ * amount, the others are freed and named; then the lines that pay the new instalments are matched
+ * and split. Refused (`ScheduleRefused`) for a table that cannot be read or does not add up, naming
+ * its row, for an account that is no loan, and for a loan changed while the table was read;
+ * `AccountNotFound` for no account of the user's.
  */
 export const setLoanSchedule = (owner: string, accountId: string, text: string) =>
   Effect.gen(function* () {
@@ -506,38 +690,7 @@ export const setLoanSchedule = (owner: string, accountId: string, text: string) 
 
     const rows = yield* scheduleOf(text, loan.currency);
 
-    const written = yield* userData.transaction(owner, async (transaction) => {
-      const kept = await accountIn(transaction, accountId);
-
-      if (kept === undefined) {
-        return undefined;
-      }
-
-      const before = await transaction
-        .select({ lineId: loanInstalment.lineId })
-        .from(loanInstalment)
-        .where(eq(loanInstalment.accountId, accountId));
-
-      await releaseInstalmentLines(
-        transaction,
-        owner,
-        before.flatMap((row) => (row.lineId === null ? [] : [row.lineId])),
-      );
-
-      await transaction.delete(loanInstalment).where(eq(loanInstalment.accountId, accountId));
-
-      await transaction
-        .insert(loanInstalment)
-        .values(rows.map((row) => ({ ...row, userId: owner, accountId })));
-
-      await matchLoanInstalments(transaction, accountId);
-
-      return { schedule: await loanScheduleIn(transaction, kept, day) };
-    });
-
-    if (written === undefined || written.schedule === null) {
-      return yield* new AccountNotFound({ accountId });
-    }
-
-    return written.schedule;
+    return yield* userData
+      .transaction(owner, (transaction) => setScheduleIn(transaction, owner, loan, rows, day))
+      .pipe(Effect.flatMap(Effect.fromResult));
   });

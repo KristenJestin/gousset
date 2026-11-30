@@ -42,16 +42,19 @@ export {
 export { loanSchedule, setLoanSchedule } from "./loans/loans";
 
 export type {
+  FreedLine,
   InstalmentLine,
   LineInstalment,
   LoanSchedule,
   PaidSoFar,
+  ScheduleSet,
   ScheduledInstalment,
 } from "./loans/loans";
 
 export {
   COLUMN_NAMES,
   MAX_SCHEDULE_ROWS,
+  MAX_SCHEDULE_TEXT,
   checkSchedule,
   readSchedule,
   scheduleOf,

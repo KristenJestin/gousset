@@ -161,7 +161,9 @@ export class SplitRefused extends Schema.TaggedError<SplitRefused>()("SplitRefus
  * naming its column), a day that does not follow the row before (`order`), an instalment that is not
  * its interest, insurance and capital (`sum`), a capital left that is not the one before less this
  * row's capital (`capital_left`), or capital repaid beyond what was borrowed (`over_borrowed`). A
- * schedule given to an account that is no loan (`not_a_loan`).
+ * schedule given to an account that is no loan (`not_a_loan`), or to a loan that changed kind or
+ * currency while it was read (`changed`): to send again. A text longer than `MAX_SCHEDULE_TEXT` is
+ * `too_many` too.
  */
 export class ScheduleRefused extends Schema.TaggedError<ScheduleRefused>()("ScheduleRefused", {
   reason: Schema.Literals([
@@ -175,6 +177,7 @@ export class ScheduleRefused extends Schema.TaggedError<ScheduleRefused>()("Sche
     "capital_left",
     "over_borrowed",
     "not_a_loan",
+    "changed",
   ]),
   row: Schema.optional(Schema.Number),
   detail: Schema.optional(Schema.String),

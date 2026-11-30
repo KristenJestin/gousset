@@ -1094,12 +1094,6 @@ export async function linkIn(
     }
   }
 
-  // A line that pays a loan's instalment of capital alone (#286) has no expense to link into: it
-  // gets its own back first, the user's link winning over the schedule.
-  if (by === "user" && (await entryIdsOf(transaction, target.id)).length === 0) {
-    await releaseInstalmentLines(transaction, owner, [target.id]);
-  }
-
   // The expenses themselves take turns too: two links into one expense through two of its lines,
   // or a link and an unlink, each read the net the other left.
   await lockEntries(transaction, [
@@ -1149,7 +1143,7 @@ export async function linkIn(
   // A line that pays a loan's instalment (#286) is its expense's whole again, once nothing refuses
   // the link: the user's link wins over the schedule.
   if (by === "user") {
-    await releaseInstalmentLines(transaction, owner, [line.id, target.id]);
+    await releaseInstalmentLines(transaction, [line.id, target.id]);
   }
 
   // The line's own entry goes, its part with it: the line is now the expense's. The transfers that
@@ -1338,6 +1332,10 @@ async function splitIn(
     (first, each) => (each.happenedOn < first ? each.happenedOn : first),
     line.bookedOn,
   );
+
+  // A line that pays a loan's instalment (#286) leaves it, once nothing refuses the split: the
+  // user's shares are the whole line, the capital included, and none of it is set aside any more.
+  await releaseInstalmentLines(transaction, [line.id]);
 
   if (expenses.length > 0) {
     await transaction.delete(entry).where(
