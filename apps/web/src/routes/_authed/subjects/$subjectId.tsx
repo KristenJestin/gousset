@@ -35,7 +35,7 @@ import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { conditionsSentence } from "@gousset/ui/lib/rule-sentence";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useDeferredValue, useState } from "react";
 
@@ -58,6 +58,7 @@ import { receiptPath, subjectReceiptsPath } from "@/lib/receipts";
 import { drawnConditions } from "@/lib/rule-conditions";
 import { whileBusy } from "@/lib/while-busy";
 import { receiptQueries } from "@/queries/receipts";
+import { subjectKeys } from "@/queries/subject-keys";
 import { invalidatePaybacks, invalidateSubjects, subjectQueries } from "@/queries/subjects";
 
 /**
@@ -175,7 +176,7 @@ function yearsOf(
  * "Delete" (#301) reads first what keeps it (the subjects within it, the lines paying it back),
  * said under the heading; with no expense and no rule it goes in one click; otherwise a question
  * says what goes with it, growing in 200 ms (rising in 300 ms on a phone), cut under reduced
- * motion. Deleted, the screen loads anew on the first subject left.
+ * motion. Deleted, the screen opens on the first subject left, or says there is none.
  */
 function SubjectPage() {
   const { subjectId } = Route.useParams();
@@ -189,6 +190,8 @@ function SubjectPage() {
   const allTime = useQuery(subjectQueries.detail(subjectId, "all")).data;
   // A new sheet each time it opens; the last one stays drawn while it closes.
   const [sheet, setSheet] = useState({ key: 0, open: false });
+  const queryClient = useQueryClient();
+  const router = useRouter();
   const ui = useUiMessages();
   const [question, setQuestion] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -211,9 +214,28 @@ function SubjectPage() {
     const result = await deleteSubject({ data: { subjectId } });
 
     if (result.ok) {
-      // A whole load: the server reads the subjects anew and opens the first one left, or none,
-      // where this page's caches and the router's loaders would still hold the deleted one.
-      await navigate({ to: "/subjects", reloadDocument: true });
+      // Its page is never read again, and no list the screen opens on names it: the router leaves
+      // for the first subject left, or for none, out of this page's loader.
+      await queryClient.cancelQueries({ queryKey: subjectKeys.all });
+      queryClient.removeQueries({ queryKey: [...subjectKeys.all, "detail", subjectId] });
+
+      const read = await queryClient.fetchQuery({ ...subjectQueries.list(), staleTime: 0 });
+      const others = read.subjects.filter((each) => each.id !== subjectId);
+      const next = others.find((each) => !each.archived) ?? others[0];
+
+      queryClient.setQueryData(subjectQueries.list().queryKey, { ...read, subjects: others });
+
+      if (next === undefined) {
+        await router.navigate({ to: "/subjects", replace: true });
+      } else {
+        await router.navigate({
+          to: "/subjects/$subjectId",
+          params: { subjectId: next.id },
+          replace: true,
+        });
+      }
+
+      await invalidateSubjects(queryClient);
 
       return;
     }
