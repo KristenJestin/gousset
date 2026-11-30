@@ -36,9 +36,16 @@ import type { LineAccount } from "../lines";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import { today } from "../today";
+import { linesWithACandidate } from "../transfers/pair-lines";
 import { shiftDay } from "../transfers/pairing";
-import { FUND_DAYS, fundDecision, fundingCandidates, fundsFromBenefit } from "./funding";
-import type { FundingTarget, FundingTransfer } from "./funding";
+import {
+  FUND_DAYS,
+  fundDecision,
+  fundingCandidates,
+  fundsFromBenefit,
+  takesBackOwnMoney,
+} from "./funding";
+import type { CardMove, FundingTarget, FundingTransfer } from "./funding";
 import type { SubjectName } from "../subjects/counting";
 import { REFUND_DAYS, netOf, refundProposals, roleOf, sameMerchant, sharesOf } from "./parts";
 import type { EntryKind, PartRole, ProposalLine } from "./parts";
@@ -153,7 +160,10 @@ export type LineExpenses = {
    * but counts as the rule says.
    */
   readonly maybeRefund: boolean;
-  /** A side of a transfer out of a benefit account: what it funds, or may; null for any other. */
+  /**
+   * A side of a transfer out of a benefit account: what it funds, or may; null for any other, and
+   * for the user's own money taken back that funds nothing (#273).
+   */
   readonly funding: TransferFunding | null;
 };
 
@@ -565,7 +575,12 @@ async function proposalsOfLines(
   transaction: UserTransaction,
   lines: ReadonlyArray<ReadLine>,
 ): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
-  const back = lines.filter((line) => line.amountMinor > 0);
+  const incoming = lines.filter((line) => line.amountMinor > 0);
+
+  // Money coming back from another of the user's own accounts is a transfer, never a refund (#273).
+  const fromOwnAccount = await linesWithACandidate(transaction, incoming.map((line) => line.id));
+
+  const back = incoming.filter((line) => !fromOwnAccount.has(line.id));
 
   if (back.length === 0) {
     return new Map();
@@ -760,6 +775,7 @@ async function transferOfSide(transaction: UserTransaction, lineId: string) {
       fundsEntryId: transfer.fundsEntryId,
       bookedOn: outLine.bookedOn,
       outAmountMinor: outLine.amountMinor,
+      outAccountId: outAccount.id,
       outKind: outAccount.kind,
       currency: outAccount.currency,
       inKind: inAccount.kind,
@@ -851,7 +867,54 @@ async function candidatesToFund(
   ).flatMap((each) => fundedOf(each.expense));
 }
 
-/** What a side of a transfer out of a benefit account funds, or may; null for any other line. */
+/** The transfers in and out of the benefit account `accountId`, each by its side there (#273). */
+async function cardMovesOf(
+  transaction: UserTransaction,
+  accountId: string,
+): Promise<ReadonlyArray<CardMove>> {
+  const rows = await transaction
+    .select({
+      outLineId: transfer.outLineId,
+      inLineId: transfer.inLineId,
+      fundsEntryId: transfer.fundsEntryId,
+      outOn: outLine.bookedOn,
+      inOn: inLine.bookedOn,
+      outAmountMinor: outLine.amountMinor,
+      inAmountMinor: inLine.amountMinor,
+      outAccountId: outLine.accountId,
+      outKind: outAccount.kind,
+      inKind: inAccount.kind,
+    })
+    .from(transfer)
+    .innerJoin(outLine, eq(outLine.id, transfer.outLineId))
+    .innerJoin(outAccount, eq(outAccount.id, outLine.accountId))
+    .innerJoin(inLine, eq(inLine.id, transfer.inLineId))
+    .innerJoin(inAccount, eq(inAccount.id, inLine.accountId))
+    .where(or(eq(outLine.accountId, accountId), eq(inLine.accountId, accountId)));
+
+  return rows.map((row) =>
+    row.outAccountId === accountId
+      ? {
+          lineId: row.outLineId,
+          bookedOn: row.outOn,
+          amountMinor: row.outAmountMinor,
+          otherKind: row.inKind,
+          funds: row.fundsEntryId !== null,
+        }
+      : {
+          lineId: row.inLineId,
+          bookedOn: row.inOn,
+          amountMinor: row.inAmountMinor,
+          otherKind: row.outKind,
+          funds: false,
+        },
+  );
+}
+
+/**
+ * What a side of a transfer out of a benefit account funds, or may; null for any other line, and
+ * for the user's own money taken back that funds nothing (#273).
+ */
 async function transferFunding(
   transaction: UserTransaction,
   lineId: string,
@@ -872,7 +935,12 @@ async function transferFunding(
 
   const read = fundingTransferOf(found);
 
-  if (!fundsFromBenefit(read)) {
+  // The user's own money taken back from the card is a transfer, no works council refund (#273):
+  // nothing is offered for it to fund, though funding one by hand is still allowed.
+  if (
+    !fundsFromBenefit(read) ||
+    takesBackOwnMoney(await cardMovesOf(transaction, found.outAccountId), found.outLineId)
+  ) {
     return null;
   }
 

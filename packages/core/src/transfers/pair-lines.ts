@@ -468,6 +468,43 @@ export async function linesWithSeveralCandidates(
 }
 
 /**
+ * Among `lineIds`, the lines whose other side may be on another of the user's accounts (#273):
+ * pairable as the automatic pairing reads them, so not said by the user to be no transfer, with at
+ * least one candidate. Money that comes back from one of the user's own accounts is a transfer, never
+ * a refund.
+ */
+export async function linesWithACandidate(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlySet<string>> {
+  if (lineIds.length === 0) {
+    return new Set();
+  }
+
+  const lines = await pairableLines(transaction, inArray(statementLine.id, [...lineIds]));
+
+  if (lines.length === 0) {
+    return new Set();
+  }
+
+  const pool = await pairableLines(
+    transaction,
+    or(
+      ...lines.map((line) =>
+        and(
+          eq(statementLine.amountMinor, -line.amountMinor),
+          bookedBetween(shiftDay(line.bookedOn, -POOL_DAYS), shiftDay(line.bookedOn, POOL_DAYS)),
+        ),
+      ),
+    ),
+  );
+
+  const candidates = candidateFinder(pool);
+
+  return new Set(lines.flatMap((line) => (candidates(line).length > 0 ? [line.id] : [])));
+}
+
+/**
  * Undoing an import (docs/data-model.md, "Undoing an import from v0.3"): the transfers of the lines
  * `lineIds` selects go with them, by their foreign keys; the sides the app made for those transfers
  * are deleted here, since no file will ever bring them back, and the other sides go back to the

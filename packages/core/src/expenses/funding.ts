@@ -38,6 +38,51 @@ export type FundingTarget = {
   readonly fundedByOthersMinor: number;
 };
 
+/** A transfer in or out of a benefit account, as its side there reads it (#273). */
+export type CardMove = {
+  /** Its side on the benefit account. */
+  readonly lineId: string;
+  readonly bookedOn: string;
+  /** Signed on the benefit account: positive in (a top-up), negative out. */
+  readonly amountMinor: number;
+  /** The kind of the account on its other side. */
+  readonly otherKind: AccountKind;
+  /** It funds an expense: a works council refund. */
+  readonly funds: boolean;
+};
+
+/** By day, money in before money out on a day, then by side. */
+const inDayOrder = (a: CardMove, b: CardMove) =>
+  a.bookedOn.localeCompare(b.bookedOn) ||
+  Number(b.amountMinor > 0) - Number(a.amountMinor > 0) ||
+  a.lineId.localeCompare(b.lineId);
+
+/**
+ * Whether the transfer out whose side on the benefit account is `lineId` takes back the user's own
+ * money (#273), replaying the card's transfers in day order: a top-up from an account of another
+ * kind puts the user's own money on the card; a transfer out to one, funding nothing, that what is
+ * left of it covers whole takes it back. Any other transfer out (one funding an expense, one beyond
+ * the top-ups left) is money from outside, which may be a works council refund. Payments with the
+ * card are left out: they spend what it holds, whoever put it there.
+ */
+export function takesBackOwnMoney(moves: ReadonlyArray<CardMove>, lineId: string): boolean {
+  let own = 0;
+
+  for (const move of moves.toSorted(inDayOrder)) {
+    const covered = !move.funds && move.amountMinor < 0 && own >= -move.amountMinor;
+
+    if (move.lineId === lineId) {
+      return covered;
+    }
+
+    if (move.otherKind !== "benefit") {
+      own += move.amountMinor > 0 || covered ? move.amountMinor : 0;
+    }
+  }
+
+  return false;
+}
+
 /** Whether the transfer goes from a benefit account to an account of another kind. */
 export const fundsFromBenefit = (transfer: FundingTransfer) =>
   transfer.outKind === "benefit" && transfer.inKind !== "benefit";
