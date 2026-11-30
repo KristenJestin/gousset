@@ -1,8 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { FUND_CANDIDATES, FUND_DAYS, fundDecision, fundingCandidates } from "./funding";
-import type { FundingTarget, FundingTransfer } from "./funding";
+import {
+  FUND_CANDIDATES,
+  FUND_DAYS,
+  fundDecision,
+  fundingCandidates,
+  takesBackOwnMoney,
+} from "./funding";
+import type { CardMove, FundingTarget, FundingTransfer } from "./funding";
 
 // Every amount, day and account here is invented: a works council account refunding 80.00 of a
 // sports club's 120.00 fee.
@@ -142,6 +148,104 @@ describe("the expenses a transfer is offered to fund", () => {
             .toSorted()
             .toReversed(),
         );
+      }),
+    );
+  });
+});
+
+/** A transfer of a meal card's, its side there numbered `index`: in when positive, out otherwise. */
+const move = (index: number, bookedOn: string, amountMinor: number): CardMove => ({
+  lineId: `0199b000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+  bookedOn,
+  amountMinor,
+  otherKind: "current",
+  funds: false,
+});
+
+const topUp = move(1, "2026-10-01", 10_000);
+const takenBack = move(2, "2026-10-20", -10_000);
+
+/** Whether `takenBack`, among `moves`, takes back the user's own money. */
+const takesBack = (moves: ReadonlyArray<CardMove>) => takesBackOwnMoney(moves, takenBack.lineId);
+
+describe("the user's own money taken back from a benefit card (#273)", () => {
+  test("a top-up from the user's account, taken back whole, is no works council refund", () => {
+    expect(takesBack([topUp, takenBack])).toBe(true);
+    expect(takesBack([takenBack, topUp])).toBe(true);
+  });
+
+  test("a transfer out with no top-up before it is money from outside", () => {
+    expect(takesBack([takenBack])).toBe(false);
+    expect(takesBack([{ ...topUp, bookedOn: "2026-10-21" }, takenBack])).toBe(false);
+  });
+
+  test("a top-up of the transfer's own day comes first", () => {
+    const sameDay = move(9, takenBack.bookedOn, 10_000);
+
+    expect(takesBack([sameDay, takenBack])).toBe(true);
+  });
+
+  test("a transfer out beyond what the top-ups left is money from outside", () => {
+    expect(takesBack([move(1, "2026-10-01", 5000), takenBack])).toBe(false);
+  });
+
+  test("a top-up is taken back once", () => {
+    const again = move(3, "2026-10-25", -10_000);
+
+    expect(takesBackOwnMoney([topUp, takenBack, again], takenBack.lineId)).toBe(true);
+    expect(takesBackOwnMoney([topUp, takenBack, again], again.lineId)).toBe(false);
+  });
+
+  test("a works council refund before it, or one it does not cover, takes back nothing", () => {
+    const funding = { ...move(3, "2026-10-10", -8000), funds: true };
+    const beyond = move(4, "2026-10-12", -12_000);
+
+    expect(takesBack([topUp, funding, beyond, takenBack])).toBe(true);
+  });
+
+  test("money from another benefit account is not the user's own", () => {
+    expect(takesBack([{ ...topUp, otherKind: "benefit" }, takenBack])).toBe(false);
+  });
+
+  test("whatever the order given, never more taken back than the top-ups put on the card", () => {
+    const moves = fc.array(
+      fc.record({
+        day: fc.integer({ min: 1, max: 9 }),
+        amountMinor: fc.integer({ min: -20_000, max: 20_000 }).filter((amount) => amount !== 0),
+        otherKind: fc.constantFrom("current" as const, "benefit" as const),
+        funds: fc.boolean(),
+      }),
+      { maxLength: 20 },
+    );
+
+    fc.assert(
+      fc.property(moves, (drawn) => {
+        const all = drawn.map((each, index) => ({
+          ...move(index, `2026-10-0${String(each.day)}`, each.amountMinor),
+          otherKind: each.otherKind,
+          funds: each.amountMinor < 0 && each.funds,
+        }));
+
+        const outs = all.filter((each) => each.amountMinor < 0);
+
+        for (const each of outs) {
+          expect(takesBackOwnMoney(all.toReversed(), each.lineId)).toBe(
+            takesBackOwnMoney(all, each.lineId),
+          );
+        }
+
+        const toppedUp = all.reduce(
+          (sum, each) =>
+            sum + (each.amountMinor > 0 && each.otherKind !== "benefit" ? each.amountMinor : 0),
+          0,
+        );
+
+        const takenBack = outs.reduce(
+          (sum, each) => sum + (takesBackOwnMoney(all, each.lineId) ? -each.amountMinor : 0),
+          0,
+        );
+
+        expect(takenBack).toBeLessThanOrEqual(toppedUp);
       }),
     );
   });

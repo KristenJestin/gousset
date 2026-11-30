@@ -2,6 +2,7 @@ import { Result } from "effect";
 
 import { shiftDay } from "../transfers/pairing";
 import { MAX_SHARES } from "../values";
+import { issuerKey, namesIssuer } from "./top-up-match";
 
 export { MAX_SHARES } from "../values";
 
@@ -144,6 +145,34 @@ export function sameMerchant(a: ProposalLine, b: ProposalLine): boolean {
     shorter.length >= MIN_KEY &&
     longer.includes(shorter)
   );
+}
+
+/** A line that may be the other side of a line coming back, and the names of its account. */
+export type OtherSide = ProposalLine & {
+  /** Its account's name and institution, which a label may name. */
+  readonly accountNames: ReadonlyArray<string | null>;
+};
+
+/**
+ * Whether a line coming back is money from one of the user's own accounts (#273), and so no refund:
+ * one of the lines that may be its transfer's other side is the same merchant's (`sameMerchant`),
+ * or on an account its texts (its label, its counterparty) name, by its name or its institution, as
+ * a top-up names its issuer. An opposite amount on another account alone is no proof: it may be
+ * there by chance.
+ */
+export function comesFromOwnAccount(
+  line: ProposalLine,
+  texts: ReadonlyArray<string | null>,
+  others: ReadonlyArray<OtherSide>,
+): boolean {
+  const named = (other: OtherSide) =>
+    other.accountNames.some((name) => {
+      const key = issuerKey(name);
+
+      return key !== null && namesIssuer(texts, key);
+    });
+
+  return others.some((other) => sameMerchant(line, other) || named(other));
 }
 
 /**
