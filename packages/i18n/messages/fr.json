@@ -291,6 +291,8 @@
   "accountRefusalExpiryBeforeCredit": "Un crédit ne peut pas expirer avant le jour où il a été crédité.",
   "accountRefusalBalanceCategoryUnknown": "Cette catégorie n'existe plus : choisissez-en une autre.",
   "accountRefusalBalanceCategoryArchived": "Cette catégorie est archivée : choisissez-en une en usage.",
+  "accountRefusalOwnEnvelopeNeedsSavings": "Une enveloppe à vous se place sur un compte d'épargne ou un compte-titres.",
+  "accountRefusalEnvelopeValuesNeedOne": "Un plafond ou une date clé demande une enveloppe fiscale.",
   "fieldBalanceCategory": "Catégorie",
   "fieldBalanceCategoryDescription": "Chaque solde noté fait un mouvement, rangé dans cette catégorie.",
   "accountBalanceCategoryNone": "Aucune",

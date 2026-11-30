@@ -48,6 +48,10 @@ export function accountRefusalMessage(code: string): string {
       return m.accountRefusalBalanceCategoryUnknown();
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
+    case "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES":
+      return m.accountRefusalOwnEnvelopeNeedsSavings();
+    case "ENVELOPE_VALUES_NEED_AN_ENVELOPE":
+      return m.accountRefusalEnvelopeValuesNeedOne();
     default:
       return m.errorUnknown();
   }

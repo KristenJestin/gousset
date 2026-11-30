@@ -72,6 +72,16 @@ export const ACCOUNTS: ExportTable = {
       name: "top_up_cap_minor",
       holds: "a benefit account: the most it pays a day, in minor units; empty when unknown",
     },
+    // Added by v0.6 (#253).
+    {
+      name: "contribution_cap_minor",
+      holds: "its envelope's cap on what may be paid in, in minor units; empty when it has none",
+    },
+    {
+      name: "envelope_key_date",
+      holds: "its envelope's key date (a PEA's five years, a life insurance's eight), if any",
+    },
+    { name: "envelope_name", holds: "the name you gave an envelope of your own (other)" },
   ],
 };
 
@@ -87,6 +97,11 @@ export const ACCOUNT_BALANCES: ExportTable = {
     { name: "balance_minor", holds: "the balance, in minor units of the account's currency" },
     { name: "source", holds: "statement (read from a file) or noted (entered by you)" },
     { name: "import_id", holds: "the import it was read from (imports.id)" },
+    // Added by v0.6 (#253).
+    {
+      name: "cash_only",
+      holds: "true for the value you noted of an investment account's cash alone (a euro fund)",
+    },
   ],
 };
 
