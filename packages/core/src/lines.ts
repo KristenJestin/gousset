@@ -7,6 +7,7 @@ import type { NamedMerchant } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
+import type { LineInstalment } from "./loans/loans";
 import type { Money } from "./month";
 import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
@@ -118,6 +119,11 @@ export type LineDetail = LineRow & {
   readonly expiresOn: string | null;
   /** Its receipts (#217), the first attached first: none for most lines. */
   readonly receipts: ReadonlyArray<Receipt>;
+  /**
+   * The loan's instalment it pays (#286): its schedule splits it, interest and insurance its
+   * expense, the capital the debt going down; null or left out for most lines.
+   */
+  readonly instalment?: LineInstalment | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   /** A held line: the line it looks like. */
   readonly duplicateOf: {
@@ -422,6 +428,7 @@ export const showLine = (owner: string, lineId: string) =>
       counterpartyIban: line.counterpartyIban,
       expiresOn: line.expiresOn,
       receipts: line.receipts,
+      instalment: line.instalment ?? null,
       source: line.source,
       duplicateOf:
         line.duplicateOf === null

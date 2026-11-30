@@ -57,6 +57,23 @@ describe("balanceAt", () => {
     expect(balanceAt(byBalance, 999, noted, "2026-10-30")).toBe(12_000);
     expect(balanceAt(byBalance, 999, noted, "2026-11-15")).toBe(13_000);
   });
+
+  test("reads a loan's schedule, whatever its mode, when it has one (#286)", () => {
+    const schedule = [
+      {
+        dueOn: "2026-03-10",
+        interestMinor: 20_700,
+        insuranceMinor: 2500,
+        capitalMinor: 40_800,
+        capitalLeftMinor: 11_959_200,
+      },
+    ];
+
+    const noted = [{ day: "2026-03-01", minor: -5000 }];
+
+    expect(balanceAt(byLines, -2500, noted, "2026-03-09", schedule)).toBe(-12_000_000);
+    expect(balanceAt(byBalance, 0, noted, "2026-03-10", schedule)).toBe(-11_959_200);
+  });
 });
 
 describe("balancesAfter", () => {

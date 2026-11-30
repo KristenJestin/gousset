@@ -4,6 +4,7 @@ import {
   entrySubject,
   instalmentPlan,
   lineAttachment,
+  loanInstalment,
   merchant,
   merchantAlias,
   merchantLogo,
@@ -475,6 +476,30 @@ test("a user never attaches a row to another user's row", async () => {
 
   expect(
     await data.refusal(alex, (transaction) => transaction.insert(instalmentPlan).values(theirPlan)),
+  ).toBe("23503");
+
+  // An instalment of a loan's schedule (#286) on the other user's account, or paid by their line.
+  const instalment = {
+    userId: alex,
+    dueOn: "2026-10-10",
+    interestMinor: 20_700,
+    insuranceMinor: 2500,
+    capitalMinor: 40_800,
+    capitalLeftMinor: 11_959_200,
+  };
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(loanInstalment).values({ ...instalment, accountId: theirAccount }),
+    ),
+  ).toBe("23503");
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(loanInstalment)
+        .values({ ...instalment, accountId: own.account, lineId: theirLine?.id ?? "" }),
+    ),
   ).toBe("23503");
 
   // A rule of one's own that attaches the other user's subject.

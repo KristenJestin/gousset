@@ -506,6 +506,30 @@ export const INSTALMENT_PLANS: ExportTable = {
   orderedBy: ["first_entry_id"],
 };
 
+export const LOAN_INSTALMENTS: ExportTable = {
+  table: "loan_instalment",
+  file: "loan-instalments",
+  holds: "each loan's amortization schedule, one row per instalment, and the line that paid it",
+  columns: [
+    ID,
+    OWNER,
+    { name: "account_id", holds: "the loan (accounts.id)" },
+    { name: "due_on", holds: "the day the instalment is due" },
+    { name: "interest_minor", holds: "its interest, in minor units of the loan's currency" },
+    { name: "insurance_minor", holds: "its insurance, in minor units of the loan's currency" },
+    { name: "capital_minor", holds: "the capital it repays, in minor units of the loan's currency" },
+    {
+      name: "capital_left_minor",
+      holds: "the capital still owed once it is paid, in minor units of the loan's currency",
+    },
+    {
+      name: "line_id",
+      holds: "the line that paid it, split by it (statement-lines.id); empty until found",
+    },
+    CREATED_AT,
+  ],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -527,6 +551,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SUBJECT_PAYBACKS,
   LINE_ATTACHMENTS,
   INSTALMENT_PLANS,
+  LOAN_INSTALMENTS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

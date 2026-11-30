@@ -982,3 +982,45 @@ export const instalmentPlan = pgTable.withRLS(
     ownRowsOnly("instalment_plan"),
   ],
 );
+
+/**
+ * A row of a loan's amortization schedule (#286): an instalment's day, its interest, insurance and
+ * capital, and the capital left after it, as the bank's table gives them. The schedule is the
+ * loan's balance on any day, and the line that paid an instalment (`line_id`, found by its account's
+ * currency, day and amount) is split by it: interest and insurance its expense, the capital the
+ * debt going down, attached here rather than as a `transfer`, whose sides are whole lines. Its line
+ * is cleared on its own column when the line goes (`on delete set null (line_id)`, which Drizzle
+ * cannot write: the key is in the custom migration `*_loan_instalment_isolation`).
+ */
+export const loanInstalment = pgTable.withRLS(
+  "loan_instalment",
+  {
+    id: id(),
+    userId: owner(),
+    accountId: uuid("account_id").notNull(),
+    dueOn: day("due_on").notNull(),
+    interestMinor: minor("interest_minor").notNull(),
+    insuranceMinor: minor("insurance_minor").notNull(),
+    capitalMinor: minor("capital_minor").notNull(),
+    capitalLeftMinor: minor("capital_left_minor").notNull(),
+    // The line that paid it, once matched; null until then.
+    lineId: uuid("line_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "loan_instalment_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    // One instalment a day per loan: a day names the row a line pays.
+    unique("loan_instalment_account_id_due_on_key").on(table.accountId, table.dueOn),
+    // A line pays one instalment at most.
+    uniqueIndex("loan_instalment_line_id_key").on(table.lineId),
+    check(
+      "loan_instalment_amounts",
+      sql`${table.interestMinor} >= 0 and ${table.insuranceMinor} >= 0 and ${table.capitalMinor} >= 0 and ${table.capitalLeftMinor} >= 0`,
+    ),
+    ownRowsOnly("loan_instalment"),
+  ],
+);

@@ -179,6 +179,23 @@ export type MonthRows = {
    * when left out.
    */
   readonly valueLines?: ReadonlyArray<MonthValueLine>;
+  /**
+   * The capital the lines paying a loan's instalments repaid (#286), booked in `transfers`'s range:
+   * set aside, never spent. None when left out.
+   */
+  readonly loanCapital?: ReadonlyArray<MonthLoanCapital>;
+};
+
+/** What a line paying a loan's instalment repaid of its capital (#286): no expense, set aside. */
+export type MonthLoanCapital = {
+  readonly lineId: string;
+  /** The account that paid it. */
+  readonly accountId: string;
+  /** The loan. */
+  readonly loanAccountId: string;
+  readonly bookedOn: string;
+  /** Positive, in the currency of the account that paid it. */
+  readonly capitalMinor: number;
 };
 
 /** A line that pays back a subject (#217), as the month's movements list it. */
@@ -272,8 +289,13 @@ export type MonthSummary = Against & {
   readonly averageSpent: Money | null;
   /** The month before's; null before the user's first entry. */
   readonly previousSpent: Money | null;
-  /** What moved, net, onto savings and investment accounts from accounts of any other kind. */
+  /**
+   * What moved, net, onto savings and investment accounts from accounts of any other kind, and the
+   * capital repaid on loans (#286).
+   */
   readonly setAside: Money;
+  /** Of set aside, the capital the instalments of loans with a schedule repaid (#286). */
+  readonly capitalRepaid: Money;
   /** Received less spent less set aside; negative when the month cost more than it brought. */
   readonly left: Money;
   /** The part of left on benefit accounts: never more than left, never less than nothing. */
@@ -803,12 +825,29 @@ function sumsOf(
   return sums;
 }
 
+/** The capital the instalments of loans repaid in the month (#286), by the paying line's day. */
+function capitalRepaidOf(reading: Reading): Map<string, number> {
+  const sums = new Map<string, number>();
+
+  for (const line of reading.rows.loanCapital ?? []) {
+    const payer = reading.accounts.get(line.accountId);
+
+    if (payer !== undefined && line.bookedOn.slice(0, 7) === reading.month) {
+      add(sums, payer.currency, line.capitalMinor);
+    }
+  }
+
+  return sums;
+}
+
 /**
  * What moved, net, between a savings or investment account and an account of any other kind, by
- * the booking day of the side on the savings or investment account: in counts, out counts against.
+ * the booking day of the side on the savings or investment account: in counts, out counts against;
+ * and the capital the instalments of loans repaid (#286, `capitalRepaidOf`), which the owner gets
+ * back as what they own, never spent.
  */
 function setAsideOf(reading: Reading): Map<string, number> {
-  const sums = new Map<string, number>();
+  const sums = new Map(capitalRepaidOf(reading));
 
   for (const transfer of reading.rows.transfers) {
     const out = reading.accounts.get(transfer.outAccountId);
@@ -974,6 +1013,7 @@ function summaryOf(reading: Reading): MonthSummary {
       ? money(spentIn(reading.previousMonth, reading.previousMonth), currency)
       : null,
     setAside: money(own(setAside), currency),
+    capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
     restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
     valueChanges: valueChangesOf(reading, "investment"),

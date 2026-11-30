@@ -242,7 +242,10 @@ function summaryOf(facts: AccountFacts, day: string): AccountSummary {
     group: groupOf(account.kind),
     currency: account.currency,
     mode: account.mode,
-    balance: money(balanceAt(account, facts.countedMinor, facts.noted, day), account.currency),
+    balance: money(
+      balanceAt(account, facts.countedMinor, facts.noted, day, facts.schedule),
+      account.currency,
+    ),
     statementsUntil: statementsUntil(facts),
     closedOn: account.closedOn,
   };
@@ -402,7 +405,10 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
       },
       day,
-      balance: money(balanceAt(account, found.countedMinor, found.noted, day), account.currency),
+      balance: money(
+        balanceAt(account, found.countedMinor, found.noted, day, found.schedule),
+        account.currency,
+      ),
       monthIn: money(monthInOut.inMinor, account.currency),
       monthOut: money(monthInOut.outMinor, account.currency),
       lines: page.lines.map((line, index) => ({
@@ -427,6 +433,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
           account.openingBalanceMinor + moves.beforeMinor,
           moves.moves,
           found.noted,
+          found.schedule,
         ),
       },
       check: checkOf(found),

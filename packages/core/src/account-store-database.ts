@@ -31,6 +31,8 @@ import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
 import { subjectsOfLines } from "./line-store-database";
+import { schedulesOf } from "./loans/loans";
+import type { ScheduleRow } from "./loans/schedule";
 import { classifyByMerchants } from "./merchants/default-classification";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
@@ -173,6 +175,11 @@ async function readFacts(transaction: UserTransaction, day: string) {
     ? await namedCategories(transaction)
     : new Map<string, BalanceCategory>();
 
+  // A loan's schedule (#286) is what it owes on any day, whatever its mode.
+  const schedules = accounts.some((row) => row.kind === "loan")
+    ? await schedulesOf(transaction)
+    : new Map<string, ReadonlyArray<ScheduleRow>>();
+
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const notedOf = new Map<string, Array<DayBalance>>();
@@ -227,6 +234,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
     noted: notedOf.get(row.id) ?? [],
+    schedule: row.kind === "loan" ? (schedules.get(row.id) ?? []) : [],
     statements: statementsOf(row.id),
     importedTo: importedOf.get(row.id) ?? null,
   }));

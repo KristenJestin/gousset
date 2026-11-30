@@ -33,10 +33,33 @@ export {
   NotLinked,
   ProposalChanged,
   RefundNotProposed,
+  ScheduleRefused,
   SettlementRefused,
   SplitRefused,
   TransferRefused,
 } from "./errors";
+
+export { loanSchedule, setLoanSchedule } from "./loans/loans";
+
+export type {
+  InstalmentLine,
+  LineInstalment,
+  LoanSchedule,
+  PaidSoFar,
+  ScheduledInstalment,
+} from "./loans/loans";
+
+export {
+  COLUMN_NAMES,
+  MAX_SCHEDULE_ROWS,
+  checkSchedule,
+  readSchedule,
+  scheduleOf,
+} from "./loans/schedule";
+
+export type { ScheduleColumn, ScheduleRow, WrittenRow } from "./loans/schedule";
+
+export { MATCH_DAYS } from "./loans/matching";
 
 export {
   Expenses,
@@ -131,6 +154,7 @@ export {
   attachSubject,
   createSubject,
   editSubject,
+  equityOf,
   listSubjects,
   refuseProposals,
   showSubject,

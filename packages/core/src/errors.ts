@@ -154,6 +154,33 @@ export class SplitRefused extends Schema.TaggedError<SplitRefused>()("SplitRefus
 }) {}
 
 /**
+ * A loan's amortization schedule cannot be read (#286), from its text or its rows: no row (`empty`),
+ * more than `MAX_SCHEDULE_ROWS` (`too_many`), a header that names no day, interest, capital or
+ * capital left (`columns`, `detail` naming the missing ones); at the data row `row` (1 for the first
+ * after the header): a day that is no date (`day`), an amount that cannot be read (`amount`, `detail`
+ * naming its column), a day that does not follow the row before (`order`), an instalment that is not
+ * its interest, insurance and capital (`sum`), a capital left that is not the one before less this
+ * row's capital (`capital_left`), or capital repaid beyond what was borrowed (`over_borrowed`). A
+ * schedule given to an account that is no loan (`not_a_loan`).
+ */
+export class ScheduleRefused extends Schema.TaggedError<ScheduleRefused>()("ScheduleRefused", {
+  reason: Schema.Literals([
+    "empty",
+    "too_many",
+    "columns",
+    "day",
+    "amount",
+    "order",
+    "sum",
+    "capital_left",
+    "over_borrowed",
+    "not_a_loan",
+  ]),
+  row: Schema.optional(Schema.Number),
+  detail: Schema.optional(Schema.String),
+}) {}
+
+/**
  * A month after the current one (`current`): what is detected of the subscriptions (#34) is read up
  * to today, and a month to come has nothing paid nor stopped yet; nor has it any figure (#32).
  */

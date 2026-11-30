@@ -12,6 +12,7 @@ import { AccountNotFound, LineNotFound, NotATransfer, TransferRefused } from "..
 import type { AccountKind } from "../account-values";
 import { isId } from "../imports/rows";
 import type { LineAccount } from "../lines";
+import { releaseInstalmentLines } from "../loans/loans";
 import type { Money } from "../month";
 import { today } from "../today";
 import { POOL_DAYS, linesWithSeveralCandidates, pairTransfers, pairableLines } from "./pair-lines";
@@ -386,6 +387,9 @@ async function pairInTransaction(
     }
   }
 
+  // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
+  await releaseInstalmentLines(transaction, owner, [line.id, other.id]);
+
   const [out, into] = line.amountMinor < 0 ? [line, other] : [other, line];
 
   const written = await transaction
@@ -480,6 +484,9 @@ async function pairWithAccountInTransaction(
   if ((await transferOfLine(transaction, line.id)) !== undefined) {
     return { refused: "already_paired", lineId };
   }
+
+  // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
+  await releaseInstalmentLines(transaction, owner, [line.id]);
 
   const [made] = await transaction
     .insert(statementLine)

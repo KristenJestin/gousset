@@ -22,6 +22,7 @@ import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong } from "./expenses/expenses";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
+import { instalmentsOfLines } from "./loans/loans";
 import { paybackSubjectsOfLines } from "./subjects/payback";
 import type { SubjectName } from "./subjects/counting";
 import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
@@ -377,6 +378,7 @@ async function show(
   const receipts = await receiptsOfLineIn(transaction, row.id);
   const merchants = await merchantsOfLines(transaction, [row]);
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
+  const instalments = await instalmentsOfLines(transaction, [row.id]);
 
   return {
     ...found(
@@ -387,6 +389,7 @@ async function show(
       subjects.get(row.id) ?? [],
       paybacks.get(row.id) ?? null,
     ),
+    instalment: instalments.get(row.id) ?? null,
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,

@@ -30,6 +30,7 @@ import {
   IMPORT_PROFILES,
   INSTALMENT_PLANS,
   LINE_ATTACHMENTS,
+  LOAN_INSTALMENTS,
   MERCHANTS,
   MERCHANT_ALIASES,
   RULES,
@@ -373,6 +374,21 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // An instalment of a loan's schedule (#286), no line found to pay it.
+  const instalments = [
+    row(LOAN_INSTALMENTS, {
+      id: nextId(),
+      user_id: OWNER,
+      account_id: accounts[0]?.id ?? null,
+      due_on: "2026-10-10",
+      interest_minor: 20_700,
+      insurance_minor: 2500,
+      capital_minor: 40_800,
+      capital_left_minor: 11_959_200,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
   const byTable = new Map<ExportTable, ReadonlyArray<ExportRow>>([
     [ACCOUNTS, accounts],
     [ACCOUNT_BALANCES, balances],
@@ -393,6 +409,7 @@ function madeUpExport(): ExportData {
     [SUBJECT_PAYBACKS, paybacks],
     [LINE_ATTACHMENTS, receipts],
     [INSTALMENT_PLANS, plans],
+    [LOAN_INSTALMENTS, instalments],
   ]);
 
   return {

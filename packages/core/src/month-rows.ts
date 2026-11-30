@@ -4,6 +4,7 @@ import {
   entry,
   entryPart,
   entrySubject,
+  loanInstalment,
   merchant,
   merchantAlias,
   statementImport,
@@ -249,6 +250,25 @@ export async function monthRowsIn(
       ),
     );
 
+  // The capital the lines paying a loan's instalments repaid in the month (#286): set aside.
+  const loanCapital = await transaction
+    .select({
+      lineId: statementLine.id,
+      accountId: statementLine.accountId,
+      loanAccountId: loanInstalment.accountId,
+      bookedOn: statementLine.bookedOn,
+      capitalMinor: loanInstalment.capitalMinor,
+    })
+    .from(loanInstalment)
+    .innerJoin(statementLine, eq(statementLine.id, loanInstalment.lineId))
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        gte(statementLine.bookedOn, scope.transfers.from),
+        lte(statementLine.bookedOn, scope.transfers.to),
+      ),
+    );
+
   const valueLines = valueRows.map((row): MonthValueLine => {
     const before = notedDays.filter(
       (noted) => noted.accountId === row.accountId && noted.day < row.day,
@@ -285,5 +305,6 @@ export async function monthRowsIn(
     paybacks,
     maybeRefunds: [...maybeRefunds],
     valueLines,
+    loanCapital,
   };
 }

@@ -26,6 +26,7 @@ import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { isId } from "../imports/rows";
 import type { LineAccount } from "../lines";
+import { schedulesOf } from "../loans/loans";
 import type { MerchantNotFound } from "../merchants/errors";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
@@ -207,6 +208,11 @@ export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loan" | "payback">
   readonly categories: ReadonlyArray<{ readonly category: LineCategory; readonly spent: Money }>;
   readonly accounts: ReadonlyArray<SubjectAccountBalance>;
   readonly loan: SubjectAccountBalance | null;
+  /**
+   * What it is worth to its owner (#286, `equityOf`): its value less what its loan still owes;
+   * null without a value, or with a loan in another currency than the value's.
+   */
+  readonly equity: Money | null;
   /** Its direct children, by name, each with what it cost in the period. */
   readonly children: ReadonlyArray<{
     readonly id: string;
@@ -508,7 +514,10 @@ async function listIn(
   };
 }
 
-/** Each account's balance today: kept by its lines, or by the balances noted. */
+/**
+ * Each account's balance today: kept by its lines, or by the balances noted; a loan with a schedule
+ * (#286), by what its schedule says is owed.
+ */
 async function balancesOf(
   transaction: UserTransaction,
   accounts: ReadonlyArray<AccountRow>,
@@ -551,6 +560,8 @@ async function balancesOf(
     )
     .orderBy(asc(accountBalance.day));
 
+  const schedules = await schedulesOf(transaction, ids);
+
   return accounts.map((each) => ({
     ...lineAccount(each),
     kind: each.kind,
@@ -561,6 +572,7 @@ async function balancesOf(
         counted.find((row) => row.accountId === each.id)?.minor ?? 0,
         noted.filter((row) => row.accountId === each.id),
         day,
+        each.kind === "loan" ? (schedules.get(each.id) ?? []) : [],
       ),
       each.currency,
     ),
@@ -920,6 +932,7 @@ async function showIn(
     categories,
     accounts: balances.filter((each) => linked.some((link) => link.id === each.id)),
     loan: balances.find((each) => each.id === loanRow?.id) ?? null,
+    equity: equityOf(record.value, balances.find((each) => each.id === loanRow?.id) ?? null),
     children,
     expenses: { latest, count: newestFirst.length },
     proposals:
@@ -930,6 +943,24 @@ async function showIn(
     otherRules: rules.others,
     payback,
   });
+}
+
+/**
+ * A subject's value less what its loan owes today (#286): its balance, negative, read from its
+ * schedule when it has one. The value alone without a loan; null without a value, or with a loan in
+ * another currency, never converted.
+ */
+export function equityOf(
+  value: Money | null,
+  loan: { readonly balance: Money } | null,
+): Money | null {
+  if (value === null || loan === null) {
+    return value;
+  }
+
+  return loan.balance.currency === value.currency
+    ? { minor: value.minor + loan.balance.minor, currency: value.currency }
+    : null;
 }
 
 /** What a subject's settings are once `edit` changed `row`'s (or a new one's, with no row). */

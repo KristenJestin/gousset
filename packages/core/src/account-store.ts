@@ -6,6 +6,7 @@ import type { AccountEnvelope, AccountKind, AccountMode, CreditOrder } from "./a
 import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
 import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
+import type { ScheduleRow } from "./loans/schedule";
 import type { SubjectName } from "./subjects/counting";
 
 /** An account's row, as the logic reads it. */
@@ -70,6 +71,8 @@ export type AccountFacts = {
   readonly countedMinor: number;
   /** The noted balances on or before the day, oldest first. */
   readonly noted: ReadonlyArray<DayBalance>;
+  /** A loan's schedule (#286), oldest first, which its balance reads; none when left out. */
+  readonly schedule?: ReadonlyArray<ScheduleRow>;
   /**
    * Every statement balance on or before the day, oldest first (of two on one day, the latest
    * import's), each with the counted lines summed up to its own day: the account page's check

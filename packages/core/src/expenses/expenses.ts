@@ -33,6 +33,7 @@ import {
 } from "../errors";
 import { isId } from "../imports/rows";
 import type { LineAccount } from "../lines";
+import { releaseInstalmentLines } from "../loans/loans";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import { today } from "../today";
@@ -1093,6 +1094,12 @@ export async function linkIn(
     }
   }
 
+  // A line that pays a loan's instalment of capital alone (#286) has no expense to link into: it
+  // gets its own back first, the user's link winning over the schedule.
+  if (by === "user" && (await entryIdsOf(transaction, target.id)).length === 0) {
+    await releaseInstalmentLines(transaction, owner, [target.id]);
+  }
+
   // The expenses themselves take turns too: two links into one expense through two of its lines,
   // or a link and an unlink, each read the net the other left.
   await lockEntries(transaction, [
@@ -1139,19 +1146,25 @@ export async function linkIn(
     return linkRefused("exceeds", line.id);
   }
 
+  // A line that pays a loan's instalment (#286) is its expense's whole again, once nothing refuses
+  // the link: the user's link wins over the schedule.
+  if (by === "user") {
+    await releaseInstalmentLines(transaction, owner, [line.id, target.id]);
+  }
+
   // The line's own entry goes, its part with it: the line is now the expense's. The transfers that
   // funded it fund that expense now (#29); an income is funded by none, and they fund nothing.
-  if (own.length > 0) {
-    const ownIds = own.map((each) => each.id);
+  const ownIds = await entryIdsOf(transaction, line.id);
 
+  if (ownIds.length > 0) {
     if (expense.kind === "expense") {
       await transaction
         .update(transfer)
         .set({ fundsEntryId: expense.id })
-        .where(inArray(transfer.fundsEntryId, ownIds));
+        .where(inArray(transfer.fundsEntryId, [...ownIds]));
     }
 
-    await transaction.delete(entry).where(inArray(entry.id, ownIds));
+    await transaction.delete(entry).where(inArray(entry.id, [...ownIds]));
   }
 
   await transaction.insert(entryPart).values({
