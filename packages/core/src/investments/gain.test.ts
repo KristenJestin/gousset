@@ -86,6 +86,8 @@ type Book = {
   readonly currency?: string;
   readonly mode?: "lines" | "balance";
   readonly opening?: DayAmount;
+  /** Its lines that are no operation nor transfer: interest, a bank's charge. */
+  readonly lines?: ReadonlyArray<DayAmount>;
 };
 
 /** An account's facts, as its read gathers them, from its operations and its values. */
@@ -110,6 +112,8 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
     };
   });
 
+  const lines = book.lines ?? [];
+  const linesMinor = lines.reduce((sum, each) => sum + each.minor, 0);
   const cash = book.operations.reduce((sum, each) => sum + each.amountMinor, opening.minor);
 
   const contributions = book.operations.flatMap((each) =>
@@ -118,9 +122,9 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
       : [],
   );
 
-  const looseFeesMinor = book.operations.reduce(
+  const otherMinor = book.operations.reduce(
     (sum, each) => (each.kind === "fee" && each.isin === null ? sum + each.amountMinor : sum),
-    0,
+    linesMinor,
   );
 
   return {
@@ -129,11 +133,11 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
     day,
     opening,
     contributions,
-    looseFeesMinor,
+    otherMinor,
     positions,
     total: accountTotal({
       currency,
-      cash: { minor: cash, currency },
+      cash: { minor: cash + linesMinor, currency },
       positions: positions.filter((each) => each.open),
     }),
   };
@@ -153,12 +157,24 @@ function heldOf(book: Book, isin: string): PositionReturns {
 }
 
 /** The rate told, or a failure that names why none was. */
-function rateOf(annualised: Annualised | { readonly none: string }): number {
+function rateOf(annualised: Annualised): number {
   if ("none" in annualised) {
     throw new Error(`No rate: ${annualised.none}`);
   }
 
   return annualised.rate;
+}
+
+/** Figures told, or why none are. */
+type Told = { readonly annualised: Annualised } | { readonly none: string };
+
+/** The rate the figures tell, or a failure that names why none is told. */
+function rateIn(figures: Told): number {
+  if ("none" in figures) {
+    throw new Error(`No figures: ${figures.none}`);
+  }
+
+  return rateOf(figures.annualised);
 }
 
 describe("an account's returns", () => {
@@ -171,10 +187,12 @@ describe("an account's returns", () => {
     expect(returns).toMatchObject({
       contributed: eur(100_000),
       byYear: [{ year: "2025", amount: eur(100_000) }],
-      gain: { total: eur(10_000), percent: 0.1, realised: eur(0), latent: eur(10_000) },
+      figures: {
+        gain: { total: eur(10_000), percent: 0.1, realised: eur(0), latent: eur(10_000) },
+      },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 9);
   });
 
   test("of regular deposits: each in its year, weighed by the time it was in", () => {
@@ -196,10 +214,12 @@ describe("an account's returns", () => {
         { year: "2025", amount: eur(100_000) },
         { year: "2026", amount: eur(100_000) },
       ],
-      gain: { total: eur(31_000), percent: 0.155, realised: eur(0), latent: eur(31_000) },
+      figures: {
+        gain: { total: eur(31_000), percent: 0.155, realised: eur(0), latent: eur(31_000) },
+      },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 9);
   });
 
   test("of a withdrawal: it comes off the contributions, the sale before it realises", () => {
@@ -221,11 +241,11 @@ describe("an account's returns", () => {
         { year: "2025", amount: eur(200_000) },
         { year: "2026", amount: eur(-110_000) },
       ],
-      gain: { total: eur(31_000), realised: eur(10_000), latent: eur(21_000) },
+      figures: { gain: { total: eur(31_000), realised: eur(10_000), latent: eur(21_000) } },
     });
 
-    expect("none" in returns.gain ? null : returns.gain.percent).toBeCloseTo(31 / 90, 9);
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+    expect("none" in returns.figures ? null : returns.figures.gain.percent).toBeCloseTo(31 / 90);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 9);
   });
 
   test("of a dividend: a realised gain of the account, and of its position", () => {
@@ -243,18 +263,20 @@ describe("an account's returns", () => {
 
     expect(returns).toMatchObject({
       contributed: eur(100_000),
-      gain: { total: eur(10_000), percent: 0.1, realised: eur(10_000), latent: eur(0) },
+      figures: {
+        gain: { total: eur(10_000), percent: 0.1, realised: eur(10_000), latent: eur(0) },
+      },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 9);
 
     // What it paid in comes off what the position took from the cash.
     expect(position).toMatchObject({
       invested: eur(90_000),
-      gain: { total: eur(10_000), realised: eur(10_000), latent: eur(0) },
+      figures: { gain: { total: eur(10_000), realised: eur(10_000), latent: eur(0) } },
     });
 
-    expect(rateOf(position.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(position.figures)).toBeCloseTo(0.1, 9);
   });
 
   test("of fees: those of a purchase are its cost, a custody fee is realised", () => {
@@ -273,17 +295,36 @@ describe("an account's returns", () => {
 
     expect(returns).toMatchObject({
       contributed: eur(100_000),
-      gain: { total: eur(11_000), percent: 0.11, realised: eur(-1000), latent: eur(12_000) },
+      figures: {
+        gain: { total: eur(11_000), percent: 0.11, realised: eur(-1000), latent: eur(12_000) },
+      },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.11, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.11, 9);
 
     expect(position).toMatchObject({
       invested: eur(100_000),
-      gain: { total: eur(12_000), percent: 0.12, realised: eur(0), latent: eur(12_000) },
+      figures: {
+        gain: { total: eur(12_000), percent: 0.12, realised: eur(0), latent: eur(12_000) },
+      },
     });
 
-    expect(rateOf(position.annualised)).toBeCloseTo(0.12, 9);
+    expect(rateIn(position.figures)).toBeCloseTo(0.12, 9);
+  });
+
+  test("of interest: a line that is no operation nor transfer is a realised gain", () => {
+    const returns = returnsOf({
+      operations: [deposit("2025-01-01", 100_000), purchase("2025-01-01", WORLD, "10", 100_000)],
+      lines: [{ day: "2025-12-31", minor: 1200 }],
+      values: [[WORLD, valued(110_000)]],
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      figures: {
+        gain: { total: eur(11_200), percent: 0.112, realised: eur(1200), latent: eur(10_000) },
+      },
+    });
   });
 
   test("of a loss: a gain and a return below zero", () => {
@@ -292,14 +333,11 @@ describe("an account's returns", () => {
       values: [[WORLD, valued(90_000)]],
     });
 
-    expect(returns.gain).toEqual({
-      total: eur(-10_000),
-      percent: -0.1,
-      realised: eur(0),
-      latent: eur(-10_000),
+    expect(returns.figures).toMatchObject({
+      gain: { total: eur(-10_000), percent: -0.1, realised: eur(0), latent: eur(-10_000) },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(-0.1, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(-0.1, 9);
   });
 
   test("count the opening balance as money in on its day", () => {
@@ -312,10 +350,10 @@ describe("an account's returns", () => {
     expect(returns).toMatchObject({
       contributed: eur(100_000),
       byYear: [{ year: "2025", amount: eur(100_000) }],
-      gain: { total: eur(10_000) },
+      figures: { gain: { total: eur(10_000) } },
     });
 
-    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 9);
   });
 
   test("give no percent when nothing net was put in", () => {
@@ -330,8 +368,31 @@ describe("an account's returns", () => {
 
     expect(returns).toMatchObject({
       contributed: eur(-50_000),
-      gain: { total: eur(50_000), percent: null, realised: eur(50_000), latent: eur(0) },
+      figures: {
+        gain: { total: eur(50_000), percent: null, realised: eur(50_000), latent: eur(0) },
+      },
     });
+  });
+
+  test("of an account emptied after 153 days: not annualised, nor is its position", () => {
+    const book: Book = {
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "10", 100_000),
+        sale("2025-06-03", WORLD, "10", 110_000),
+        withdrawal("2025-06-03", 110_000),
+      ],
+      day: "2026-06-01",
+    };
+
+    const short = { none: "tooShort", from: "2025-01-01", to: "2025-06-03" };
+
+    expect(returnsOf(book).figures).toMatchObject({
+      gain: { total: eur(10_000), realised: eur(10_000) },
+      annualised: short,
+    });
+
+    expect(heldOf(book, WORLD).figures).toMatchObject({ annualised: short });
   });
 
   test("are not annualised over less than a year, and say from when", () => {
@@ -340,8 +401,10 @@ describe("an account's returns", () => {
       values: [[WORLD, valued(105_000)]],
     });
 
-    expect(returns.gain).toMatchObject({ total: eur(5000) });
-    expect(returns.annualised).toEqual({ none: "tooShort", from: "2025-06-01", to: DAY });
+    expect(returns.figures).toMatchObject({
+      gain: { total: eur(5000) },
+      annualised: { none: "tooShort", from: "2025-06-01", to: DAY },
+    });
   });
 
   test("are not told without a value, and say which position keeps them from one", () => {
@@ -370,9 +433,9 @@ describe("an account's returns", () => {
       ],
     };
 
-    expect(returns).toMatchObject({ contributed: eur(100_000), gain: none, annualised: none });
-    expect(heldOf(book, BONDS).gain).toEqual({ none: "noPrice" });
-    expect(heldOf(book, TECH).gain).toEqual({ none: "otherCurrency", currency: "USD" });
+    expect(returns).toMatchObject({ contributed: eur(100_000), figures: none });
+    expect(heldOf(book, BONDS).figures).toEqual({ none: "noPrice" });
+    expect(heldOf(book, TECH).figures).toEqual({ none: "otherCurrency", currency: "USD" });
   });
 
   test("are not told when a position misses its earlier operations", () => {
@@ -384,15 +447,14 @@ describe("an account's returns", () => {
     const facts = factsOf(book);
     const none = { none: "incomplete", positions: facts.positions };
 
-    expect(accountReturns(facts)).toMatchObject({ gain: none, annualised: none });
-    expect(heldOf(book, WORLD).gain).toEqual({ none: "incomplete" });
+    expect(accountReturns(facts).figures).toEqual(none);
+    expect(heldOf(book, WORLD).figures).toEqual({ none: "incomplete" });
   });
 
   test("are not told for an account kept by a noted balance", () => {
     const returns = returnsOf({ operations: [deposit("2025-01-01", 100_000)], mode: "balance" });
 
-    expect(returns.gain).toEqual({ none: "keptByBalance" });
-    expect(returns.annualised).toEqual({ none: "keptByBalance" });
+    expect(returns.figures).toEqual({ none: "keptByBalance" });
   });
 });
 
@@ -411,10 +473,12 @@ describe("a position's returns", () => {
 
     expect(position).toMatchObject({
       invested: eur(-10_000),
-      gain: { total: eur(10_000), percent: null, realised: eur(10_000), latent: eur(0) },
+      figures: {
+        gain: { total: eur(10_000), percent: null, realised: eur(10_000), latent: eur(0) },
+      },
     });
 
-    expect(rateOf(position.annualised)).toBeCloseTo(0.1, 9);
+    expect(rateIn(position.figures)).toBeCloseTo(0.1, 9);
   });
 });
 
@@ -466,8 +530,8 @@ describe("the returns over all accounts", () => {
       },
     ]);
 
-    expect(rateOf(overall[0]?.annualised ?? { none: "missing" })).toBeCloseTo(0.1, 9);
-    expect(rateOf(overall[1]?.annualised ?? { none: "missing" })).toBeCloseTo(-0.1, 9);
+    expect(rateOf(overall[0]?.annualised ?? { none: "nothingPaidIn" })).toBeCloseTo(0.1, 9);
+    expect(rateOf(overall[1]?.annualised ?? { none: "nothingPaidIn" })).toBeCloseTo(-0.1, 9);
   });
 
   test("tell nothing of a currency none of whose accounts has a gain", () => {
@@ -505,37 +569,29 @@ function operationsOf(
     const isin = ISINS[which] ?? WORLD;
     const before = held.get(isin) ?? 0;
 
-    switch (kind) {
-      case "deposit": {
-        return [deposit(day, minor)];
-      }
+    if (kind === "purchase") {
+      held.set(isin, before + units);
 
-      case "withdrawal": {
-        return [withdrawal(day, minor)];
-      }
-
-      case "purchase": {
-        held.set(isin, before + units);
-
-        return [purchase(day, isin, String(units), minor)];
-      }
-
-      case "sale": {
-        const sold = Math.min(units, before);
-
-        held.set(isin, before - sold);
-
-        return sold === 0 ? [] : [sale(day, isin, String(sold), minor)];
-      }
-
-      case "dividend": {
-        return [dividend(day, isin, minor)];
-      }
-
-      case "fee": {
-        return [fee(day, minor, which === 0 ? null : isin)];
-      }
+      return [purchase(day, isin, String(units), minor)];
     }
+
+    if (kind === "sale") {
+      const sold = Math.min(units, before);
+
+      held.set(isin, before - sold);
+
+      return sold === 0 ? [] : [sale(day, isin, String(sold), minor)];
+    }
+
+    if (kind === "deposit" || kind === "withdrawal") {
+      return [kind === "deposit" ? deposit(day, minor) : withdrawal(day, minor)];
+    }
+
+    if (kind === "dividend") {
+      return [dividend(day, isin, minor)];
+    }
+
+    return [fee(day, minor, which === 0 ? null : isin)];
   });
 }
 
@@ -547,20 +603,24 @@ describe("an account's returns, whatever its operations", () => {
     });
 
     const openings = fc.integer({ min: 0, max: 1_000_000 });
+    const interests = fc.array(fc.integer({ min: -100_000, max: 100_000 }), { maxLength: 5 });
 
     fc.assert(
-      fc.property(steps, worths, openings, (each, worth, opening) => {
+      fc.property(steps, worths, openings, interests, (each, worth, opening, interest) => {
         const facts = factsOf({
           operations: operationsOf(each),
           values: ISINS.map((isin, index) => [isin, valued(worth[index] ?? 0)] as const),
           opening: { day: "2024-01-01", minor: opening },
+          lines: interest.map((minor) => ({ day: "2024-06-01", minor })),
         });
 
-        const { contributed, gain } = accountReturns(facts);
+        const { contributed, figures } = accountReturns(facts);
 
-        if ("none" in gain || "missing" in facts.total) {
+        if ("none" in figures || "missing" in facts.total) {
           throw new Error("Every position is valued and complete: the gain is told.");
         }
+
+        const { gain } = figures;
 
         expect(gain.total.minor).toBe(facts.total.withCash.minor - contributed.minor);
         expect(gain.realised.minor + gain.latent.minor).toBe(gain.total.minor);

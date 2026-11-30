@@ -22,15 +22,21 @@ import {
   memoryCategoryStore,
   memoryId,
   memoryLineStore,
+  parseDecimal,
+  positionOf,
+  positionReturns,
 } from "@gousset/core";
 import type {
+  AccountFlows,
   AccountRecord,
   CheckedOperation,
   HandPrice,
   MemoryRows,
   OperationRead,
   PositionDetail,
+  PositionOperation,
   PositionRead,
+  PositionReturns,
   PositionValue,
   SecurityRead,
 } from "@gousset/core";
@@ -133,6 +139,42 @@ const FETCHED = {
   stale: false,
 } satisfies PositionValue;
 
+/** A purchase or a sale, as a position reads it (#252). */
+const traded = (
+  kind: "purchase" | "sale",
+  bookedOn: string,
+  amountMinor: number,
+  units: string,
+): PositionOperation => ({
+  kind,
+  bookedOn,
+  lineId: `${kind} ${bookedOn}`,
+  amountMinor,
+  quantity: Result.getOrThrow(parseDecimal(units)),
+});
+
+/** The World Index ETF's purchases: 1 unit for 110.00 EUR, then 2.9791 for 335.99 EUR. */
+const WORLD_TRADES = [
+  traded("purchase", "2026-09-14", -11_000, "1"),
+  traded("purchase", "2026-10-14", -33_599, "2.9791"),
+];
+
+/** The Emerging Markets ETF's sale, with no purchase before it: incomplete. */
+const EMERGING_TRADES = [traded("sale", "2026-10-02", 9000, "1")];
+
+/** What the core gives a position of these operations at `value`, on `TODAY`. */
+const returnsAt = (
+  operations: ReadonlyArray<PositionOperation>,
+  value: PositionValue,
+): PositionReturns =>
+  positionReturns({
+    operations,
+    position: positionOf(operations),
+    value,
+    currency: "EUR",
+    day: TODAY,
+  });
+
 const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: PositionRead }> = [
   {
     accountId: pea.id,
@@ -144,6 +186,7 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       incomplete: true,
       open: true,
       value: { none: "noSymbol" },
+      returns: returnsAt(EMERGING_TRADES, { none: "noSymbol" }),
     },
   },
   {
@@ -156,17 +199,42 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       incomplete: false,
       open: true,
       value: FETCHED,
+      returns: returnsAt(WORLD_TRADES, FETCHED),
     },
   },
 ];
 
 /** The World Index ETF's position alone on the PEA, at `value`. */
 const worldAt = (value: PositionValue) =>
-  POSITIONS.flatMap((each) =>
-    each.position.security.id === WORLD.id
-      ? [{ ...each, position: { ...each.position, value } }]
-      : [],
-  );
+  POSITIONS.flatMap((each) => {
+    const returns = returnsAt(WORLD_TRADES, value);
+
+    return each.position.security.id === WORLD.id
+      ? [{ ...each, position: { ...each.position, value, returns } }]
+      : [];
+  });
+
+/** What the accounts' returns read beside their positions: the PEA's deposit of 1,000.00 EUR. */
+const FLOWS: ReadonlyArray<AccountFlows> = [
+  {
+    accountId: pea.id,
+    opening: { day: "2026-10-12", minor: 0 },
+    contributions: [{ day: "2026-10-12", minor: 100_000 }],
+    otherMinor: 0,
+  },
+  {
+    accountId: kept.id,
+    opening: { day: TODAY, minor: 500_000 },
+    contributions: [],
+    otherMinor: 0,
+  },
+  {
+    accountId: life.id,
+    opening: { day: TODAY, minor: 0 },
+    contributions: [],
+    otherMinor: 0,
+  },
+];
 
 let made = 0;
 
@@ -240,6 +308,8 @@ type Fake = {
   }>;
   /** The prices entered by hand. */
   readonly prices: Array<HandPrice>;
+  /** What the accounts' returns read beside their positions (#252). */
+  readonly flows: ReadonlyArray<AccountFlows>;
 };
 
 const newest = (a: OperationRead, b: OperationRead) =>
@@ -359,6 +429,7 @@ function investmentsOf(state: Fake) {
 
   return Layer.succeed(Investments, {
     positions: () => Effect.succeed(state.positions),
+    flows: () => Effect.succeed(state.flows),
     operations: (_owner, accountId, paging) => {
       if (!accounts.some((each) => each.id === accountId)) {
         return Effect.fail(new AccountNotFound({ accountId }));
@@ -511,6 +582,7 @@ function fake(change: Partial<Fake> = {}): Fake {
     operations: [deposit, purchase, dividend, soldOut],
     positions: POSITIONS,
     prices: [],
+    flows: FLOWS,
     ...change,
   };
 }

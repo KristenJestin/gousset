@@ -92,6 +92,17 @@ describe("the annualised return", () => {
     expect(rateOf([flow("2025-01-01", -100_000), flow("2026-01-01", 110_000)])).toBeGreaterThan(0);
   });
 
+  test("spans the days money was held: a value of nothing on the day read is no flow", () => {
+    // Emptied after 153 days, read a year later: still 153 days.
+    const emptied = annualisedReturn([
+      flow("2025-01-01", -100_000),
+      flow("2025-06-03", 110_000),
+      flow("2026-06-01", 0),
+    ]);
+
+    expect(emptied).toEqual({ none: "tooShort", from: "2025-01-01", to: "2025-06-03" });
+  });
+
   test("needs something paid in", () => {
     const none = annualisedReturn([flow("2025-01-01", 0), flow("2026-01-01", 110_000)]);
 
@@ -108,6 +119,17 @@ describe("the annualised return", () => {
     ]);
 
     expect(two).toEqual({ none: "noSingleRate" });
+  });
+
+  test("is not told when two rates lie close together", () => {
+    // Worth nothing at about 10.6 % and at about 11.4 %: closer than the coarse grid's step.
+    const close = annualisedReturn([
+      flow("2025-01-01", -8117),
+      flow("2026-01-01", 18_019),
+      flow("2027-01-01", -10_000),
+    ]);
+
+    expect(close).toEqual({ none: "noSingleRate" });
   });
 });
 

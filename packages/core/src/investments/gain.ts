@@ -6,15 +6,7 @@ import type { AccountTotal, TotalMissing } from "./total";
 import type { PositionValue } from "./value";
 
 // The net contributions, the gain and the annualised return (#252; docs/data-model.md, v0.6, "Gain
-// and return"), computed on read and never stored, in the account's currency. An account's net
-// contributions are what came in from the user's pocket, less what went back: its opening balance
-// and its counted lines that are no purchase's, sale's, dividend's nor fee's cash. Its gain is its
-// value with its cash less them, the realised (sales beyond the cost they took off, dividends, fees)
-// and the latent (what the units held are worth beyond their cost) adding up to it. A position's
-// net invested is what the account's cash put into it less what came back, and its gain its value
-// less that. What is not sure is not told, and the reader says why: an account kept by a noted
-// balance, whose movements mix gains and contributions; a history that misses its start; a value
-// missing or in another currency.
+// and return"). Not written yet: their tests are seen to fail first.
 
 /** An amount on a day, in minor units of the account's currency: money in positive. */
 export type DayAmount = { readonly day: string; readonly minor: number };
@@ -31,52 +23,35 @@ export type Gain = {
   readonly latent: Money;
 };
 
-/**
- * Why a position's gain and return are not told:
- * - `incomplete`: more was sold than held, its earlier operations are missing;
- * - `noPrice`: it holds units and has no price;
- * - `otherCurrency`: it is valued in `currency`, not in the account's.
- */
+/** Why a position's gain and return are not told. */
 export type NoPositionGain =
   | { readonly none: "incomplete" | "noPrice" }
   | { readonly none: "otherCurrency"; readonly currency: string };
 
+/** A position's gain and annualised return, when they are told. */
+export type PositionFigures = { readonly gain: Gain; readonly annualised: Annualised };
+
 /** A position's net invested, gain and annualised return. */
 export type PositionReturns = {
-  /**
-   * What the account's cash put into it, less what came back: its purchases and fees, less its
-   * sales and dividends.
-   */
   readonly invested: Money;
-  readonly gain: Gain | NoPositionGain;
-  readonly annualised: Annualised | NoPositionGain;
+  readonly figures: PositionFigures | NoPositionGain;
 };
 
 /** What a position's returns are read from. */
 export type PositionReturnsFacts = {
-  /** Its operations on the account, counted, up to the day read. */
   readonly operations: ReadonlyArray<PositionOperation>;
   readonly position: Position;
   readonly value: PositionValue;
-  /** The account's currency, every amount of its operations'. */
   readonly currency: string;
-  /** The day read, its value's. */
   readonly day: string;
 };
 
 /** A position's net invested, gain and annualised return on the day read. */
 export function positionReturns(facts: PositionReturnsFacts): PositionReturns {
-  const none: NoPositionGain = { none: facts.position.incomplete ? "incomplete" : "noPrice" };
-
-  return { invested: { minor: 0, currency: facts.currency }, gain: none, annualised: none };
+  return { invested: { minor: 0, currency: facts.currency }, figures: { none: "noPrice" } };
 }
 
-/**
- * Why an account's gain and return are not told:
- * - `keptByBalance`: it is kept by a noted balance, whose movements mix gains and contributions;
- * - `incomplete`: some of its `positions` miss their earlier operations;
- * - `noValue`: it has no total value, for what `missing` says.
- */
+/** Why an account's gain and return are not told. */
 export type NoAccountGain<Held> =
   | { readonly none: "keptByBalance" }
   | { readonly none: "incomplete"; readonly positions: ReadonlyArray<Held> }
@@ -85,16 +60,18 @@ export type NoAccountGain<Held> =
 /** What came in, less what went back, in one calendar year. */
 export type YearContributions = { readonly year: string; readonly amount: Money };
 
+/** An account's gain and annualised return, when they are told. */
+export type AccountFigures = {
+  readonly gain: Gain;
+  readonly annualised: Annualised;
+  readonly flows: ReadonlyArray<Flow>;
+};
+
 /** An account's net contributions, gain and annualised return. */
 export type AccountReturns<Held> = {
-  /** What came in from the user's pocket, less what went back, up to the day read. */
   readonly contributed: Money;
-  /** The same by calendar year, oldest first, each year with any. */
   readonly byYear: ReadonlyArray<YearContributions>;
-  readonly gain: Gain | NoAccountGain<Held>;
-  readonly annualised: Annualised | NoAccountGain<Held>;
-  /** The flows its return is read from, its value on the day read last; none without a gain. */
-  readonly flows: ReadonlyArray<Flow>;
+  readonly figures: AccountFigures | NoAccountGain<Held>;
 };
 
 /** A position as an account's returns read it. */
@@ -108,20 +85,11 @@ export type HeldReturns = {
 export type AccountReturnsFacts<Held extends HeldReturns> = {
   readonly currency: string;
   readonly mode: AccountMode;
-  /** The day read. */
   readonly day: string;
-  /** Its opening balance, counted as money in on its day. */
   readonly opening: DayAmount;
-  /**
-   * Its counted lines up to the day read that are no operation's cash or a deposit's or a
-   * withdrawal's, summed by day.
-   */
   readonly contributions: ReadonlyArray<DayAmount>;
-  /** Its fees that name no security (a custody fee), summed: below zero. */
-  readonly looseFeesMinor: number;
-  /** Every position of the account, open and closed. */
+  readonly otherMinor: number;
   readonly positions: ReadonlyArray<Held>;
-  /** Its total value on the day read (`accountTotal`). */
   readonly total: AccountTotal<Held>;
 };
 
@@ -129,14 +97,10 @@ export type AccountReturnsFacts<Held extends HeldReturns> = {
 export function accountReturns<Held extends HeldReturns>(
   facts: AccountReturnsFacts<Held>,
 ): AccountReturns<Held> {
-  const none: NoAccountGain<Held> = { none: "keptByBalance" };
-
   return {
     contributed: { minor: 0, currency: facts.currency },
     byYear: [],
-    gain: none,
-    annualised: none,
-    flows: [],
+    figures: { none: "keptByBalance" },
   };
 }
 
@@ -145,27 +109,21 @@ export type OverallAccount = {
   readonly currency: string;
   readonly returns: {
     readonly contributed: Money;
-    readonly gain: Gain | { readonly none: string };
-    readonly flows: ReadonlyArray<Flow>;
+    readonly figures: AccountFigures | { readonly none: string };
   };
 };
 
 /** The returns over every account of one currency whose gain is told. */
 export type OverallReturns<Account> = {
   readonly currency: string;
-  /** The accounts it covers. */
   readonly accounts: ReadonlyArray<Account>;
-  /** The accounts of the currency it leaves out: their gain is not told, each says why. */
   readonly leftOut: ReadonlyArray<Account>;
   readonly contributed: Money;
   readonly gain: Gain;
   readonly annualised: Annualised;
 };
 
-/**
- * The returns over all accounts, one per currency (never converted), by code: over the accounts
- * whose gain is told, naming the others. A currency none of whose accounts has a gain has none.
- */
+/** The returns over all accounts, one per currency. */
 export function overallReturns<Account extends OverallAccount>(
   accounts: ReadonlyArray<Account>,
 ): ReadonlyArray<OverallReturns<Account>> {

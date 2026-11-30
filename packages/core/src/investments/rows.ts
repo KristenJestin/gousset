@@ -12,6 +12,8 @@ import type { Money } from "../month";
 import type { FetchingState } from "../prices/settings";
 import { formatDecimal, parseDecimal } from "./decimal";
 import type { Decimal } from "./decimal";
+import { positionReturns } from "./gain";
+import type { DayAmount, PositionReturns } from "./gain";
 import { averageCost, isOpen, positionOf } from "./positions";
 import type { OperationKind, Position, PositionOperation } from "./positions";
 import { positionValue } from "./value";
@@ -48,6 +50,8 @@ export type PositionRead = {
   readonly open: boolean;
   /** Its value at its latest price on the day read, in the security's currency, or why none. */
   readonly value: PositionValue;
+  /** What the account's cash put into it, its gain and its annualised return (#252). */
+  readonly returns: PositionReturns;
 };
 
 /** An operation as the investments page and the MCP door read it, with its line's day and cash. */
@@ -175,6 +179,7 @@ export function positionReadOf(
   position: Position,
   currency: string,
   value: PositionValue,
+  returns: PositionReturns,
 ): PositionRead {
   const minorUnits = minorDigits(currency);
 
@@ -189,6 +194,7 @@ export function positionReadOf(
     incomplete: position.incomplete,
     open: isOpen(position),
     value,
+    returns,
   };
 }
 
@@ -372,14 +378,17 @@ export async function positionsIn(
   return [...held.values()]
     .map((each) => {
       const position = positionOf(each.operations);
+      const value = valueIn(facts, each.security, position, day, fetching);
+      const { currency, operations } = each;
 
       return {
         accountId: each.accountId,
         position: positionReadOf(
           each.security,
           position,
-          each.currency,
-          valueIn(facts, each.security, position, day, fetching),
+          currency,
+          value,
+          positionReturns({ operations, position, value, currency, day }),
         ),
       };
     })
@@ -388,6 +397,87 @@ export async function positionsIn(
         a.position.security.name.localeCompare(b.position.security.name) ||
         a.position.security.id.localeCompare(b.position.security.id),
     );
+}
+
+/** What an investment account's returns read beside its positions (#252). */
+export type AccountFlows = {
+  readonly accountId: string;
+  /** Its opening balance, on the day it was opened, else its first counted line's, else today. */
+  readonly opening: DayAmount;
+  /**
+   * Its counted lines up to the day read that are a deposit's or a withdrawal's cash or a side of a
+   * transfer, summed by day: money in from the user's pocket, or back to it.
+   */
+  readonly contributions: ReadonlyArray<DayAmount>;
+  /**
+   * Its other counted lines up to the day read that are no position's, summed: a fee that names no
+   * security, a line that is no operation nor transfer (interest, a bank's charge).
+   */
+  readonly otherMinor: number;
+};
+
+/** The line is a deposit's or a withdrawal's cash, or a side of a transfer. */
+const contribution = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} in ('deposit', 'withdrawal')) or ${transferSide})`;
+
+/** The line is a fee's cash that names no security, or no operation's cash nor a transfer's side. */
+const otherLine = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} = 'fee' and ${investmentOperation.securityId} is null) or (not exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id}) and not ${transferSide}))`;
+
+/** The sum of the amounts of the lines `kept` keeps, 0 for none. */
+function summedWhere(kept: SQL) {
+  const total = sql`coalesce(sum(${statementLine.amountMinor}) filter (where ${kept}), 0)`;
+
+  return sql<number>`${total}::bigint`.mapWith(Number);
+}
+
+/**
+ * What the returns of every investment account read beside its positions, on `day`
+ * (docs/data-model.md, v0.6, "Gain and return"): its opening balance and its day, its net
+ * contributions by day, its other lines that are no position's; its counted lines by `day` only.
+ */
+export async function flowsIn(
+  transaction: UserTransaction,
+  day: string,
+): Promise<ReadonlyArray<AccountFlows>> {
+  const accounts = await transaction
+    .select({
+      id: account.id,
+      openingMinor: account.openingBalanceMinor,
+      openedOn: account.openedOn,
+    })
+    .from(account)
+    .where(eq(account.kind, "investment"));
+
+  const days = await transaction
+    .select({
+      accountId: statementLine.accountId,
+      day: statementLine.bookedOn,
+      contributed: summedWhere(contribution),
+      other: summedWhere(otherLine),
+    })
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        eq(account.kind, "investment"),
+        eq(statementLine.state, "counted"),
+        lte(statementLine.bookedOn, day),
+      ),
+    )
+    .groupBy(statementLine.accountId, statementLine.bookedOn)
+    .orderBy(statementLine.bookedOn);
+
+  return accounts.map((each) => {
+    const own = days.filter((one) => one.accountId === each.id);
+
+    return {
+      accountId: each.id,
+      opening: { day: each.openedOn ?? own[0]?.day ?? day, minor: each.openingMinor },
+      contributions: own.flatMap((one) =>
+        one.contributed === 0 ? [] : [{ day: one.day, minor: one.contributed }],
+      ),
+      otherMinor: own.reduce((sum, one) => sum + one.other, 0),
+    };
+  });
 }
 
 /** Why an operation cannot go on an account: none of the user's, or no investment kept by lines. */

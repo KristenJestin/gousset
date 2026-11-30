@@ -25,9 +25,12 @@ import {
   SecurityNotOnAccount,
 } from "./errors";
 import type { InvalidIsin, InvalidQuantity, OperationRefused } from "./errors";
+import { accountReturns, overallReturns } from "./gain";
+import type { AccountReturns, OverallReturns } from "./gain";
 import { checkOperation } from "./operation-input";
 import type { CheckedOperation, OperationInput } from "./operation-input";
 import {
+  flowsIn,
   investmentAccountIn,
   operationOf,
   pairedLine,
@@ -37,12 +40,14 @@ import {
   selectOperations,
 } from "./rows";
 import type {
+  AccountFlows,
   AccountRefusal,
   AccountRefused,
   OperationRead,
   PositionRead,
   SecurityRead,
 } from "./rows";
+import { accountTotal } from "./total";
 
 // An investment account's positions and operations (#250; docs/data-model.md, v0.6), as the
 // investments page and the MCP door's `investments` tool both read and change them. An operation is
@@ -70,6 +75,16 @@ export type InvestmentAccount = {
   readonly cash: Money;
   /** Its open positions, by security name, at cost and at their value (#251). */
   readonly positions: ReadonlyArray<PositionRead>;
+  /** Its net contributions, gain and annualised return as of today (#252). */
+  readonly returns: AccountReturns<PositionRead>;
+};
+
+/** The investments page: every investment account, and the returns over them by currency. */
+export type InvestmentsOverview = {
+  /** Today, the day every figure is read on. */
+  readonly day: string;
+  readonly accounts: ReadonlyArray<InvestmentAccount>;
+  readonly overall: ReadonlyArray<OverallReturns<InvestmentAccount>>;
 };
 
 /** A page of an account's operations, newest first (booked on, then their line's id). */
@@ -117,6 +132,14 @@ export class Investments extends Context.Service<
       ReadonlyArray<{ readonly accountId: string; readonly position: PositionRead }>,
       Failure
     >;
+    /**
+     * What the returns of every investment account read beside its positions, as of `day` (#252):
+     * its opening balance, its net contributions by day, its other lines that are no position's.
+     */
+    readonly flows: (
+      owner: string,
+      day: string,
+    ) => Effect.Effect<ReadonlyArray<AccountFlows>, Failure>;
     /**
      * A page of an account's operations, newest first; `after` an operation's id from the page
      * before (one of no page gives an empty page). `AccountNotFound` for none of the user's.
@@ -653,6 +676,9 @@ export const investmentsLayer = Layer.effect(
           );
         }),
 
+      flows: (owner, day) =>
+        userData.transaction(owner, (transaction) => flowsIn(transaction, day)),
+
       operations: (owner, accountId, paging) =>
         Effect.gen(function* () {
           const page = yield* userData.transaction(owner, (transaction) =>
@@ -765,32 +791,58 @@ const refusal = (refused: AccountRefused) =>
 
 /**
  * The user's investment accounts, open and closed, each with its cash (its balance at the end of
- * today, as the accounts page computes it) and its open positions at cost, by security name.
+ * today, as the accounts page computes it), its open positions at cost and at value, by security
+ * name, and its returns (#252); and the returns over all of them, one per currency.
  */
-export const investmentAccounts = (owner: string) =>
+export const investmentsOverview = (owner: string) =>
   Effect.gen(function* () {
     const investments = yield* Investments;
     const listed = yield* listAccounts(owner);
-    const held = yield* investments.positions(owner, listed.day);
+    const { day } = listed;
+    const held = yield* investments.positions(owner, day);
+    const flows = yield* investments.flows(owner, day);
 
     const accounts = [...listed.groups.flatMap((group) => group.accounts), ...listed.closed].filter(
       (each) => each.kind === "investment",
     );
 
-    return accounts.map((each): InvestmentAccount => ({
-      id: each.id,
-      name: each.name,
-      institution: each.institution,
-      choice: each.choice,
-      currency: each.currency,
-      mode: each.mode,
-      closedOn: each.closedOn,
-      cash: each.balance,
-      positions: held.flatMap((one) =>
-        one.accountId === each.id && one.position.open ? [one.position] : [],
-      ),
-    }));
+    const read = accounts.map((each): InvestmentAccount => {
+      const all = held.flatMap((one) => (one.accountId === each.id ? [one.position] : []));
+      const positions = all.filter((position) => position.open);
+      const own = flows.find((one) => one.accountId === each.id);
+
+      // Its returns read every position it held, a closed one's realised gain among them.
+      const returns = accountReturns({
+        currency: each.currency,
+        mode: each.mode,
+        day,
+        opening: own?.opening ?? { day, minor: 0 },
+        contributions: own?.contributions ?? [],
+        otherMinor: own?.otherMinor ?? 0,
+        positions: all,
+        total: accountTotal({ currency: each.currency, cash: each.balance, positions }),
+      });
+
+      return {
+        id: each.id,
+        name: each.name,
+        institution: each.institution,
+        choice: each.choice,
+        currency: each.currency,
+        mode: each.mode,
+        closedOn: each.closedOn,
+        cash: each.balance,
+        positions,
+        returns,
+      };
+    });
+
+    return { day, accounts: read, overall: overallReturns(read) } satisfies InvestmentsOverview;
   });
+
+/** The user's investment accounts, as `investmentsOverview` reads them. */
+export const investmentAccounts = (owner: string) =>
+  Effect.map(investmentsOverview(owner), (overview) => overview.accounts);
 
 /** A page of an account's operations, newest first (`Investments.operations`). */
 export const investmentOperations = (
