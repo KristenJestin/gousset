@@ -1,0 +1,570 @@
+import { Result } from "effect";
+import fc from "fast-check";
+import { describe, expect, test } from "vite-plus/test";
+
+import { addDays } from "../balances";
+import { parseDecimal } from "./decimal";
+import { accountReturns, overallReturns, positionReturns } from "./gain";
+import type { AccountReturnsFacts, DayAmount, HeldReturns, PositionReturns } from "./gain";
+import { isOpen, positionOf } from "./positions";
+import type { OperationKind, PositionOperation } from "./positions";
+import type { Annualised } from "./returns";
+import { accountTotal } from "./total";
+import type { PositionValue } from "./value";
+
+// The net contributions, the gain and the annualised return (#252; docs/data-model.md, v0.6, "Gain
+// and return"), each case computed by hand: a single deposit, regular deposits, a withdrawal, a
+// dividend, fees, a loss, and what keeps a figure from being told. Every amount and ISIN is
+// invented.
+
+const DAY = "2026-01-01";
+const WORLD = "XX0000000002";
+const BONDS = "XX0000000010";
+const TECH = "XX0000000028";
+
+/** An operation of the account, naming its security's ISIN or none. */
+type Operation = PositionOperation & { readonly isin: string | null };
+
+let made = 0;
+
+function operation(
+  kind: OperationKind,
+  bookedOn: string,
+  amountMinor: number,
+  isin: string | null = null,
+  quantity: string | null = null,
+): Operation {
+  made += 1;
+
+  return {
+    kind,
+    bookedOn,
+    lineId: `line-${String(made).padStart(6, "0")}`,
+    amountMinor,
+    quantity: quantity === null ? null : Result.getOrThrow(parseDecimal(quantity)),
+    isin,
+  };
+}
+
+const deposit = (day: string, minor: number) => operation("deposit", day, minor);
+const withdrawal = (day: string, minor: number) => operation("withdrawal", day, -minor);
+
+const dividend = (day: string, isin: string, minor: number) =>
+  operation("dividend", day, minor, isin);
+
+const fee = (day: string, minor: number, isin: string | null = null) =>
+  operation("fee", day, -minor, isin);
+
+const purchase = (day: string, isin: string, units: string, minor: number) =>
+  operation("purchase", day, -minor, isin, units);
+
+const sale = (day: string, isin: string, units: string, minor: number) =>
+  operation("sale", day, minor, isin, units);
+
+/** A value of `minor`, at a price fetched on the day read. */
+const valued = (minor: number, currency = "EUR"): PositionValue => ({
+  value: { minor, currency },
+  price: { value: "1", currency },
+  day: DAY,
+  origin: "fetched",
+  stale: false,
+});
+
+const NO_PRICE = { none: "noPriceYet" } satisfies PositionValue;
+
+const eur = (minor: number) => ({ minor, currency: "EUR" });
+
+/** A position of the account, as the read gives it. */
+type Held = HeldReturns & { readonly isin: string; readonly value: PositionValue };
+
+/** What an account holds, and what the day read says of it. */
+type Book = {
+  readonly operations: ReadonlyArray<Operation>;
+  /** Each security's value on the day read, by ISIN; one left out has no price. */
+  readonly values?: ReadonlyArray<readonly [string, PositionValue]>;
+  readonly day?: string;
+  readonly currency?: string;
+  readonly mode?: "lines" | "balance";
+  readonly opening?: DayAmount;
+};
+
+/** An account's facts, as its read gathers them, from its operations and its values. */
+function factsOf(book: Book): AccountReturnsFacts<Held> {
+  const day = book.day ?? DAY;
+  const currency = book.currency ?? "EUR";
+  const values = new Map(book.values ?? []);
+  const opening = book.opening ?? { day, minor: 0 };
+  const isins = book.operations.flatMap((each) => (each.isin === null ? [] : [each.isin]));
+
+  const positions = [...new Set(isins)].map((isin): Held => {
+    const operations = book.operations.filter((each) => each.isin === isin);
+    const position = positionOf(operations);
+    const value = values.get(isin) ?? NO_PRICE;
+
+    return {
+      isin,
+      value,
+      incomplete: position.incomplete,
+      open: isOpen(position),
+      returns: positionReturns({ operations, position, value, currency, day }),
+    };
+  });
+
+  const cash = book.operations.reduce((sum, each) => sum + each.amountMinor, opening.minor);
+
+  const contributions = book.operations.flatMap((each) =>
+    each.kind === "deposit" || each.kind === "withdrawal"
+      ? [{ day: each.bookedOn, minor: each.amountMinor }]
+      : [],
+  );
+
+  const looseFeesMinor = book.operations.reduce(
+    (sum, each) => (each.kind === "fee" && each.isin === null ? sum + each.amountMinor : sum),
+    0,
+  );
+
+  return {
+    currency,
+    mode: book.mode ?? "lines",
+    day,
+    opening,
+    contributions,
+    looseFeesMinor,
+    positions,
+    total: accountTotal({
+      currency,
+      cash: { minor: cash, currency },
+      positions: positions.filter((each) => each.open),
+    }),
+  };
+}
+
+const returnsOf = (book: Book) => accountReturns(factsOf(book));
+
+/** The returns of the account's position of `isin`. */
+function heldOf(book: Book, isin: string): PositionReturns {
+  const found = factsOf(book).positions.find((each) => each.isin === isin);
+
+  if (found === undefined) {
+    throw new Error(`No position of ${isin}`);
+  }
+
+  return found.returns;
+}
+
+/** The rate told, or a failure that names why none was. */
+function rateOf(annualised: Annualised | { readonly none: string }): number {
+  if ("none" in annualised) {
+    throw new Error(`No rate: ${annualised.none}`);
+  }
+
+  return annualised.rate;
+}
+
+describe("an account's returns", () => {
+  test("of a single deposit: its gain, and 10 % a year when it is worth 10 % more", () => {
+    const returns = returnsOf({
+      operations: [deposit("2025-01-01", 100_000), purchase("2025-01-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(110_000)]],
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      byYear: [{ year: "2025", amount: eur(100_000) }],
+      gain: { total: eur(10_000), percent: 0.1, realised: eur(0), latent: eur(10_000) },
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+  });
+
+  test("of regular deposits: each in its year, weighed by the time it was in", () => {
+    // 1,000 a year for two years at 10 %: 1,000 × 1.1² + 1,000 × 1.1 = 2,310.
+    const returns = returnsOf({
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "10", 100_000),
+        deposit("2026-01-01", 100_000),
+        purchase("2026-01-01", WORLD, "10", 100_000),
+      ],
+      values: [[WORLD, valued(231_000)]],
+      day: "2027-01-01",
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(200_000),
+      byYear: [
+        { year: "2025", amount: eur(100_000) },
+        { year: "2026", amount: eur(100_000) },
+      ],
+      gain: { total: eur(31_000), percent: 0.155, realised: eur(0), latent: eur(31_000) },
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+  });
+
+  test("of a withdrawal: it comes off the contributions, the sale before it realises", () => {
+    // 20 units for 2,000; 10 sold for 1,100 and taken back a year later; 1,210 left a year after.
+    const returns = returnsOf({
+      operations: [
+        deposit("2025-01-01", 200_000),
+        purchase("2025-01-01", WORLD, "20", 200_000),
+        sale("2026-01-01", WORLD, "10", 110_000),
+        withdrawal("2026-01-01", 110_000),
+      ],
+      values: [[WORLD, valued(121_000)]],
+      day: "2027-01-01",
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(90_000),
+      byYear: [
+        { year: "2025", amount: eur(200_000) },
+        { year: "2026", amount: eur(-110_000) },
+      ],
+      gain: { total: eur(31_000), realised: eur(10_000), latent: eur(21_000) },
+    });
+
+    expect("none" in returns.gain ? null : returns.gain.percent).toBeCloseTo(31 / 90, 9);
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+  });
+
+  test("of a dividend: a realised gain of the account, and of its position", () => {
+    const book: Book = {
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "10", 100_000),
+        dividend("2026-01-01", WORLD, 10_000),
+      ],
+      values: [[WORLD, valued(100_000)]],
+    };
+
+    const returns = returnsOf(book);
+    const position = heldOf(book, WORLD);
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      gain: { total: eur(10_000), percent: 0.1, realised: eur(10_000), latent: eur(0) },
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+
+    // What it paid in comes off what the position took from the cash.
+    expect(position).toMatchObject({
+      invested: eur(90_000),
+      gain: { total: eur(10_000), realised: eur(10_000), latent: eur(0) },
+    });
+
+    expect(rateOf(position.annualised)).toBeCloseTo(0.1, 9);
+  });
+
+  test("of fees: those of a purchase are its cost, a custody fee is realised", () => {
+    // 10 units at 99.00 with 10.00 of fees; a custody fee of 10.00; the units worth 1,120.00.
+    const book: Book = {
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "10", 100_000),
+        fee("2025-07-01", 1000),
+      ],
+      values: [[WORLD, valued(112_000)]],
+    };
+
+    const returns = returnsOf(book);
+    const position = heldOf(book, WORLD);
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      gain: { total: eur(11_000), percent: 0.11, realised: eur(-1000), latent: eur(12_000) },
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.11, 9);
+
+    expect(position).toMatchObject({
+      invested: eur(100_000),
+      gain: { total: eur(12_000), percent: 0.12, realised: eur(0), latent: eur(12_000) },
+    });
+
+    expect(rateOf(position.annualised)).toBeCloseTo(0.12, 9);
+  });
+
+  test("of a loss: a gain and a return below zero", () => {
+    const returns = returnsOf({
+      operations: [deposit("2025-01-01", 100_000), purchase("2025-01-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(90_000)]],
+    });
+
+    expect(returns.gain).toEqual({
+      total: eur(-10_000),
+      percent: -0.1,
+      realised: eur(0),
+      latent: eur(-10_000),
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(-0.1, 9);
+  });
+
+  test("count the opening balance as money in on its day", () => {
+    const returns = returnsOf({
+      operations: [purchase("2025-01-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(110_000)]],
+      opening: { day: "2025-01-01", minor: 100_000 },
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      byYear: [{ year: "2025", amount: eur(100_000) }],
+      gain: { total: eur(10_000) },
+    });
+
+    expect(rateOf(returns.annualised)).toBeCloseTo(0.1, 9);
+  });
+
+  test("give no percent when nothing net was put in", () => {
+    const returns = returnsOf({
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "10", 100_000),
+        sale("2025-06-02", WORLD, "10", 150_000),
+        withdrawal("2025-06-03", 150_000),
+      ],
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(-50_000),
+      gain: { total: eur(50_000), percent: null, realised: eur(50_000), latent: eur(0) },
+    });
+  });
+
+  test("are not annualised over less than a year, and say from when", () => {
+    const returns = returnsOf({
+      operations: [deposit("2025-06-01", 100_000), purchase("2025-06-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(105_000)]],
+    });
+
+    expect(returns.gain).toMatchObject({ total: eur(5000) });
+    expect(returns.annualised).toEqual({ none: "tooShort", from: "2025-06-01", to: DAY });
+  });
+
+  test("are not told without a value, and say which position keeps them from one", () => {
+    const book: Book = {
+      operations: [
+        deposit("2025-01-01", 100_000),
+        purchase("2025-01-01", WORLD, "5", 50_000),
+        purchase("2025-01-01", BONDS, "5", 25_000),
+        purchase("2025-01-01", TECH, "5", 25_000),
+      ],
+      values: [
+        [WORLD, valued(55_000)],
+        [TECH, valued(30_000, "USD")],
+      ],
+    };
+
+    const facts = factsOf(book);
+    const returns = accountReturns(facts);
+    const [bonds, tech] = facts.positions.filter((each) => each.isin !== WORLD);
+
+    const none = {
+      none: "noValue",
+      missing: [
+        { position: bonds, reason: "noPrice" },
+        { position: tech, reason: "otherCurrency", currency: "USD" },
+      ],
+    };
+
+    expect(returns).toMatchObject({ contributed: eur(100_000), gain: none, annualised: none });
+    expect(heldOf(book, BONDS).gain).toEqual({ none: "noPrice" });
+    expect(heldOf(book, TECH).gain).toEqual({ none: "otherCurrency", currency: "USD" });
+  });
+
+  test("are not told when a position misses its earlier operations", () => {
+    const book: Book = {
+      operations: [deposit("2025-01-01", 100_000), sale("2025-03-02", WORLD, "10", 120_000)],
+      values: [[WORLD, valued(0)]],
+    };
+
+    const facts = factsOf(book);
+    const none = { none: "incomplete", positions: facts.positions };
+
+    expect(accountReturns(facts)).toMatchObject({ gain: none, annualised: none });
+    expect(heldOf(book, WORLD).gain).toEqual({ none: "incomplete" });
+  });
+
+  test("are not told for an account kept by a noted balance", () => {
+    const returns = returnsOf({ operations: [deposit("2025-01-01", 100_000)], mode: "balance" });
+
+    expect(returns.gain).toEqual({ none: "keptByBalance" });
+    expect(returns.annualised).toEqual({ none: "keptByBalance" });
+  });
+});
+
+describe("a position's returns", () => {
+  test("once it is closed, are what it realised, whatever its price", () => {
+    const position = heldOf(
+      {
+        operations: [
+          deposit("2025-01-01", 100_000),
+          purchase("2025-01-01", WORLD, "10", 100_000),
+          sale("2026-01-01", WORLD, "10", 110_000),
+        ],
+      },
+      WORLD,
+    );
+
+    expect(position).toMatchObject({
+      invested: eur(-10_000),
+      gain: { total: eur(10_000), percent: null, realised: eur(10_000), latent: eur(0) },
+    });
+
+    expect(rateOf(position.annualised)).toBeCloseTo(0.1, 9);
+  });
+});
+
+/** An account named for the returns over all accounts. */
+const named = (name: string, book: Book) => ({
+  name,
+  currency: book.currency ?? "EUR",
+  returns: returnsOf(book),
+});
+
+describe("the returns over all accounts", () => {
+  test("add up each currency's accounts, weigh their flows, name those left out", () => {
+    const pea = named("PEA", {
+      operations: [deposit("2025-01-01", 100_000), purchase("2025-01-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(110_000)]],
+    });
+
+    const securities = named("Securities account", {
+      operations: [deposit("2025-01-01", 50_000), purchase("2025-01-01", BONDS, "10", 50_000)],
+      values: [[BONDS, valued(55_000)]],
+    });
+
+    const unpriced = named("Life insurance", {
+      operations: [deposit("2025-01-01", 50_000), purchase("2025-01-01", TECH, "10", 50_000)],
+    });
+
+    const dollars = named("Broker in dollars", {
+      operations: [deposit("2025-01-01", 20_000), purchase("2025-01-01", TECH, "10", 20_000)],
+      values: [[TECH, valued(18_000, "USD")]],
+      currency: "USD",
+    });
+
+    const overall = overallReturns([pea, unpriced, dollars, securities]);
+
+    expect(overall).toMatchObject([
+      {
+        currency: "EUR",
+        accounts: [pea, securities],
+        leftOut: [unpriced],
+        contributed: eur(150_000),
+        gain: { total: eur(15_000), percent: 0.1, realised: eur(0), latent: eur(15_000) },
+      },
+      {
+        currency: "USD",
+        accounts: [dollars],
+        leftOut: [],
+        contributed: { minor: 20_000, currency: "USD" },
+        gain: { total: { minor: -2000, currency: "USD" }, percent: -0.1 },
+      },
+    ]);
+
+    expect(rateOf(overall[0]?.annualised ?? { none: "missing" })).toBeCloseTo(0.1, 9);
+    expect(rateOf(overall[1]?.annualised ?? { none: "missing" })).toBeCloseTo(-0.1, 9);
+  });
+
+  test("tell nothing of a currency none of whose accounts has a gain", () => {
+    const unpriced = {
+      currency: "EUR",
+      returns: returnsOf({ operations: [purchase("2025-01-01", TECH, "10", 50_000)] }),
+    };
+
+    expect(overallReturns([unpriced])).toEqual([]);
+  });
+});
+
+const KINDS = ["deposit", "withdrawal", "purchase", "sale", "dividend", "fee"] as const;
+const ISINS = [WORLD, BONDS, TECH];
+
+/** What happens on each day: a kind, one of three securities, units and an amount. */
+const steps = fc.array(
+  fc.tuple(
+    fc.constantFrom(...KINDS),
+    fc.integer({ min: 0, max: 2 }),
+    fc.integer({ min: 1, max: 100 }),
+    fc.integer({ min: 1, max: 1_000_000 }),
+  ),
+  { maxLength: 40 },
+);
+
+/** The operations the steps make, one a day, never selling more than is held. */
+function operationsOf(
+  each: ReadonlyArray<readonly [OperationKind, number, number, number]>,
+): ReadonlyArray<Operation> {
+  const held = new Map<string, number>();
+
+  return each.flatMap(([kind, which, units, minor], index): ReadonlyArray<Operation> => {
+    const day = addDays("2024-01-01", index);
+    const isin = ISINS[which] ?? WORLD;
+    const before = held.get(isin) ?? 0;
+
+    switch (kind) {
+      case "deposit": {
+        return [deposit(day, minor)];
+      }
+
+      case "withdrawal": {
+        return [withdrawal(day, minor)];
+      }
+
+      case "purchase": {
+        held.set(isin, before + units);
+
+        return [purchase(day, isin, String(units), minor)];
+      }
+
+      case "sale": {
+        const sold = Math.min(units, before);
+
+        held.set(isin, before - sold);
+
+        return sold === 0 ? [] : [sale(day, isin, String(sold), minor)];
+      }
+
+      case "dividend": {
+        return [dividend(day, isin, minor)];
+      }
+
+      case "fee": {
+        return [fee(day, minor, which === 0 ? null : isin)];
+      }
+    }
+  });
+}
+
+describe("an account's returns, whatever its operations", () => {
+  test("add up: the value less the net contributions, its realised and latent parts", () => {
+    const worths = fc.array(fc.integer({ min: 0, max: 100_000_000 }), {
+      minLength: 3,
+      maxLength: 3,
+    });
+
+    const openings = fc.integer({ min: 0, max: 1_000_000 });
+
+    fc.assert(
+      fc.property(steps, worths, openings, (each, worth, opening) => {
+        const facts = factsOf({
+          operations: operationsOf(each),
+          values: ISINS.map((isin, index) => [isin, valued(worth[index] ?? 0)] as const),
+          opening: { day: "2024-01-01", minor: opening },
+        });
+
+        const { contributed, gain } = accountReturns(facts);
+
+        if ("none" in gain || "missing" in facts.total) {
+          throw new Error("Every position is valued and complete: the gain is told.");
+        }
+
+        expect(gain.total.minor).toBe(facts.total.withCash.minor - contributed.minor);
+        expect(gain.realised.minor + gain.latent.minor).toBe(gain.total.minor);
+      }),
+    );
+  });
+});
