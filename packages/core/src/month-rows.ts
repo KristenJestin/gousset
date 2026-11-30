@@ -13,7 +13,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, lte, min, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, min, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { readAll } from "./category-store-database";
@@ -24,7 +24,7 @@ import type { MonthRows, MonthScope, MonthValueLine, StatementReach } from "./mo
 import { paidBackSubjectsIn } from "./subjects/payback";
 import { subjectNodesIn } from "./subjects/subjects";
 import { chargesIn } from "./subscriptions/charges";
-import { notAValueEntry } from "./value-entries";
+import { KEPT_APART, notAValueEntry } from "./value-entries";
 
 // The raw rows of a month (#32), read in one transaction of the user's (`MonthFacts`): what the
 // month's figures are computed from in `./month`. Every value goes in as a parameter.
@@ -117,8 +117,8 @@ export async function monthRowsIn(
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })
     .from(merchantAlias);
 
-  // A change in value is no entry of the month's (#270): the user's data starts with their first
-  // entry that is none, or a month of noted investment balances alone would count in averages.
+  // A change in value is no entry of the month's (#270, #285): the user's data starts with their
+  // first entry that is none, or a month of noted balances alone would count in averages.
   const [first] = await transaction
     .select({ day: min(entry.happenedOn) })
     .from(entry)
@@ -216,8 +216,9 @@ export async function monthRowsIn(
       ),
     );
 
-  // A balance noted on an investment account is a change in value, neither income nor expense
-  // (#270): its movement, over the entries' range, and the balances noted before, for its start.
+  // A balance noted on an investment account is a change in value, on a loan the debt changing,
+  // neither income nor expense (#270, #285): its movement, over the entries' range, and the
+  // balances noted before, for its start.
   const valueRows = await transaction
     .select({
       lineId: statementLine.id,
@@ -230,7 +231,7 @@ export async function monthRowsIn(
     .where(
       and(
         eq(statementLine.source, "balance"),
-        eq(account.kind, "investment"),
+        inArray(account.kind, [...KEPT_APART]),
         gte(statementLine.bookedOn, scope.entries.from),
         lte(statementLine.bookedOn, scope.entries.to),
       ),
@@ -243,7 +244,7 @@ export async function monthRowsIn(
     .where(
       and(
         eq(accountBalance.source, "noted"),
-        eq(account.kind, "investment"),
+        inArray(account.kind, [...KEPT_APART]),
         lte(accountBalance.day, scope.entries.to),
       ),
     );
