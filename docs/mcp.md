@@ -110,11 +110,12 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
 ### The budget
 
-Two guards, held by tests, say when the list grows too big to be read well:
+These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
 - the tool listing stays under 60,000 characters (Kris, 2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, and from 56,000);
-- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong.
+- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong;
+- the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
 
@@ -129,7 +130,7 @@ How the surface should grow without raising them again: [§6](#6-a-surface-that-
 
 ### Server instructions
 
-15. **Under 750 words (Kris, 2026-11-26), to fit subjects and investments**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), which tool answers what. A test checks that every tool they name exists.
+15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description: a text moves between the two, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
 
 ### Telemetry
 

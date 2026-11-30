@@ -195,8 +195,9 @@ The app serves MCP at `/mcp` (`docs/mcp.md`). For every change to its tools:
   where a repeat is harmless, `destructiveHint` on writes, `openWorldHint: false`.
 - **The guards**: at most 15 tools. The tool listing stays under 60,000 characters (Kris,
   2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of `docs/mcp.md` (section 6)
-  replace it. Every description under 4,000 characters. A guard that fails goes to the maintainer; **no description is trimmed to
-  make room for another**.
+  replace it. Every description under 4,000 characters. The server instructions under 3,500
+  characters, an index with one line per tool, within the 4,096 Claude Code keeps. A guard that
+  fails goes to the maintainer; **no description is trimmed to make room for another**.
 - **Results** text first, names rather than ids, under 20,000 characters, paged with the next
   call written in the result. **Errors** under 2,000 characters, saying what to do with a valid
   example, never a trace.

@@ -208,6 +208,42 @@ test("both protocol revisions list the same tools in the same order", async ({
   expect(modern.getInstructions()).toBe(session.client.getInstructions());
 });
 
+// Issue #326: Claude Code keeps the first 4,096 characters of the instructions; the index stays
+// within them, its last paragraph included, and names every tool of Gousset's.
+test("a real MCP client reads the new instructions on connecting, over both protocol revisions", async ({
+  userPage,
+  baseURL,
+  mcpClientId,
+}) => {
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page: userPage,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+    revision: "2025-11-25",
+  });
+
+  const modern = await session.connectAgain("2026-07-28");
+
+  for (const client of [session.client, modern]) {
+    const instructions = client.getInstructions() ?? "";
+
+    expect(instructions.length).toBeLessThan(3500);
+    expect(instructions).toMatch(/^Gousset is a self-hosted personal finance app\./);
+    expect(instructions).toContain("- `lines`: every line, searched by text, account, subject");
+    expect(instructions).toMatch(
+      /A write needs a connection allowed to write; a refusal says how to get it\.$/,
+    );
+
+    const tools = (await client.listTools()).tools.filter((tool) => tool.name !== "e2e_probe");
+
+    for (const tool of tools) {
+      expect(instructions, tool.name).toContain(`- \`${tool.name}\`: `);
+    }
+  }
+});
+
 test("an MCP client reads with read and write, and its write goes through", async ({
   userPage,
   baseURL,
