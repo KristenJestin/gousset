@@ -156,22 +156,25 @@ test.describe("HandPriceForm", () => {
     // Along the right edge, once in place.
     await expect.poll(async () => (await sheetEdges(sheet)).right).toBe(width);
 
-    const leaving = sheet.evaluate(
-      (node) =>
-        new Promise<string>((resolve) => {
-          const observer = new MutationObserver(() => {
-            if (node.hasAttribute("data-ending-style")) {
-              observer.disconnect();
-              resolve(getComputedStyle(node).transitionDuration);
-            }
-          });
+    // The watch is in place before Escape: the exit's mark would otherwise come before it.
+    const watch = await sheet.evaluateHandle((node) => ({
+      leaving: new Promise<string>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (node.hasAttribute("data-ending-style")) {
+            observer.disconnect();
+            resolve(getComputedStyle(node).transitionDuration);
+          }
+        });
 
-          observer.observe(node, { attributes: true, attributeFilter: ["data-ending-style"] });
-        }),
-    );
+        observer.observe(node, { attributes: true, attributeFilter: ["data-ending-style"] });
+      }),
+    }));
 
     await page.keyboard.press("Escape");
-    expect(Number.parseFloat(await leaving)).toBe(0.2);
+
+    const leaving = await watch.evaluate((held) => held.leaving);
+
+    expect(Number.parseFloat(leaving)).toBe(0.2);
     await expect(sheet).toBeHidden();
 
     await page.emulateMedia({ reducedMotion: "reduce" });
