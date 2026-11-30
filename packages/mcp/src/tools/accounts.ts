@@ -24,11 +24,13 @@ import type {
   AccountSummary,
   BalanceCategory,
   CategoryStore,
+  EnvelopeFigures,
   LineRow,
   LineStore,
   Money,
   StatementCheck,
   StatementsUntil,
+  TimeLeft,
 } from "@gousset/core";
 import {
   ACCOUNT_CHOICES,
@@ -149,6 +151,24 @@ const AccountsInput = Schema.Struct({
         'create, edit, a benefit account: the most it pays a day, a decimal; "" when unknown.',
     }),
   ),
+  envelope: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, a savings or securities account: the name of a tax envelope of the user\'s own ("LDDS"); "" for none. livret_a, pea and life_insurance are kinds, each with its envelope.',
+    }),
+  ),
+  contribution_cap: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, an account under an envelope: the most that may be paid in, a decimal; "" for none. Left out: the legal cap when the envelope is chosen (PEA 150,000, Livret A 22,950), else unchanged.',
+    }),
+  ),
+  envelope_key_date: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, under an envelope: its key date, YYYY-MM-DD, or "" for none. Left out: 5 years after opened_on for a PEA, 8 for life insurance.',
+    }),
+  ),
   category: Schema.optional(
     Schema.String.annotate({
       description:
@@ -196,15 +216,15 @@ const AccountsInput = Schema.Struct({
 
 type AccountsInput = typeof AccountsInput.Type;
 
-const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. \`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart. \`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when.
+const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. \`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart. \`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when. Both give an account's tax envelope: its cap, the room left under it, its key date and how far off.
 
 Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
 
-Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. On an investment account kept by its lines it notes its cash's value alone (a life insurance's euro fund), whose movement is the interest. A PEA, life insurance or Livret A gets its envelope's legal cap and key date unless \`contribution_cap\` or \`envelope_key_date\` says otherwise; a savings or securities account takes an \`envelope\` of the user's own. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
 
-Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit.
+Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit, an envelope's cap or key date on an account under none.
 
-Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
+Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"} · {"action":"edit","name":"PEA","contribution_cap":"150000","envelope_key_date":"2031-02-03"}`;
 
 /** `1,234.56 EUR`, with the currency's own minor units (`1,235 JPY`, `1.235 KWD`). */
 export function amount(money: Money): string {
@@ -263,10 +283,59 @@ function totalsText(totals: ReadonlyArray<Money>): string {
   return `Totals per currency, not converted: ${totals.map(amount).join("; ")}`;
 }
 
+const ENVELOPE_NAMES = {
+  pea: "PEA",
+  life_insurance: "life insurance",
+  livret_a: "Livret A",
+  other: "own",
+} as const satisfies { readonly [Envelope in EnvelopeFigures["envelope"]]: string };
+
+const unitText = (count: number, unit: string): string =>
+  `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+/** `4 years 2 months 19 days`, its zero parts left out. */
+function timeLeftText(left: TimeLeft): string {
+  const parts = [
+    [left.years, "year"],
+    [left.months, "month"],
+    [left.days, "day"],
+  ] as const;
+
+  return parts
+    .flatMap(([count, unit]) => (count === 0 ? [] : [unitText(count, unit)]))
+    .join(" ");
+}
+
+/** An account's tax envelope (#253): its cap and the room left, its key date and how far off. */
+function envelopeText(figures: EnvelopeFigures, currency: string): string {
+  const name =
+    figures.envelope === "other"
+      ? `"${figures.name ?? ""}", the user's own`
+      : ENVELOPE_NAMES[figures.envelope];
+
+  const counted = `${figures.measure === "deposits" ? "paid in" : "balance"} ${amount({ minor: figures.countedMinor, currency })}`;
+
+  const cap =
+    figures.capMinor === null || figures.roomMinor === null
+      ? `no cap (${counted})`
+      : `${amount({ minor: figures.roomMinor, currency })} left under its cap of ${amount({ minor: figures.capMinor, currency })} (${counted})`;
+
+  const until = figures.untilKey === null ? "" : `, in ${timeLeftText(figures.untilKey)}`;
+  const reached = figures.keyReached ? ", reached" : until;
+  const key = figures.keyDate === null ? "no key date" : `key date ${figures.keyDate}${reached}`;
+
+  return `Envelope: ${name}; ${cap}; ${key}.`;
+}
+
 function summaryLine(account: AccountSummary): string {
   const kept = account.mode === "balance" ? ", kept by a noted balance" : "";
 
-  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${amount(account.balance)}; ${statementsText(account.statementsUntil)}.`;
+  const envelope =
+    account.envelopeFigures === null
+      ? ""
+      : ` ${envelopeText(account.envelopeFigures, account.currency)}`;
+
+  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${amount(account.balance)}; ${statementsText(account.statementsUntil)}.${envelope}`;
 }
 
 function groupText(group: AccountGroupList): string {
@@ -703,6 +772,28 @@ const topUpCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
           top_up_cap: minorDigits(currency) === 0 ? "2,500" : "25.00",
         });
 
+/** An envelope's cap: left out, its rule's or unchanged; "", none; otherwise its minor units. */
+const contributionCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
+  input.contribution_cap === undefined
+    ? Effect.succeed(undefined)
+    : input.contribution_cap.trim() === ""
+      ? Effect.succeed(null)
+      : minorOf("contribution_cap", input.contribution_cap, currency, {
+          ...retry,
+          contribution_cap: minorDigits(currency) === 0 ? "150,000" : "150,000.00",
+        });
+
+/** Left out, undefined (the core decides); "", null (none); otherwise the text, trimmed. */
+function clearedByEmpty(written: string | undefined): string | null | undefined {
+  if (written === undefined) {
+    return undefined;
+  }
+
+  const trimmed = written.trim();
+
+  return trimmed === "" ? null : trimmed;
+}
+
 /** An amount a currency can hold, for the example of a refusal: JPY has no decimals. */
 const sampleAmount = (currency: string) => (minorDigits(currency) === 0 ? "-1,234" : "-1,234.56");
 
@@ -789,6 +880,17 @@ const SETTLEMENT_REFUSALS = {
     "settles_into must be one of the user's open current accounts, and not the card itself.",
 } as const;
 
+const ENVELOPE_REFUSALS = {
+  own_needs_savings_or_securities:
+    "An envelope of the user's own goes on a savings or securities account (kind savings or securities); a Livret A, a PEA and life insurance have theirs already: leave envelope out.",
+  no_envelope:
+    "contribution_cap and envelope_key_date belong to an account under a tax envelope: make it a livret_a, a pea or a life_insurance, or name an envelope of the user's own.",
+} as const;
+
+/** The call again, as an envelope refused for `reason` should have been written. */
+const envelopeRetry = (reason: keyof typeof ENVELOPE_REFUSALS, retry: Encoded): Encoded =>
+  reason === "no_envelope" ? { ...retry, envelope: "LDDS" } : { ...retry, kind: "savings" };
+
 const CARD_EXAMPLE: Encoded = {
   action: "create",
   name: "Deferred card",
@@ -816,6 +918,9 @@ function settingsText(detail: AccountDetail): string {
       ? [ORDER_TEXT[account.creditOrder], topUpText(account.topUpDays, account.topUpCap)]
       : []),
     ...(account.mode === "balance" ? [movementsText(account.balanceCategory)] : []),
+    ...(account.envelopeFigures === null
+      ? []
+      : [envelopeText(account.envelopeFigures, account.currency)]),
     `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
   ].join("\n");
 }
@@ -907,6 +1012,9 @@ const create = (owner: string, input: AccountsInput) =>
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        ownEnvelope: clearedByEmpty(input.envelope),
+        contributionCapMinor: yield* contributionCapOf(input, currency, retry),
+        envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
       },
       retry,
     );
@@ -920,6 +1028,8 @@ const create = (owner: string, input: AccountsInput) =>
           ),
         BalanceCategoryRefused: (refusal) =>
           categoryRefused(refusal.reason, { ...retry, category: input.category }),
+        EnvelopeRefused: (refusal) =>
+          refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
         QueryFailed: Effect.die,
       }),
     );
@@ -939,6 +1049,9 @@ const changesSomething = (input: AccountsInput) =>
     input.credit_order,
     input.top_up_days,
     input.top_up_cap,
+    input.envelope,
+    input.contribution_cap,
+    input.envelope_key_date,
     input.category,
     input.new_name,
     input.new_institution,
@@ -951,7 +1064,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, envelope, contribution_cap, envelope_key_date, category, new_name or new_institution.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -993,6 +1106,18 @@ const edit = (owner: string, input: AccountsInput) =>
       );
     }
 
+    // And an envelope's cap (#253).
+    if (
+      input.contribution_cap === undefined &&
+      found.contributionCapMinor !== null &&
+      minorDigits(currency) !== minorDigits(found.currency)
+    ) {
+      return yield* refuse(
+        `The envelope's cap of ${named(found)} is ${amount({ minor: found.contributionCapMinor, currency: found.currency })}, and ${currency} has other decimals: give contribution_cap in ${currency} with the new currency, or "" for none.`,
+        { ...retry, contribution_cap: minorDigits(currency) === 0 ? "150,000" : "150,000.00" },
+      );
+    }
+
     const openingBalanceMinor =
       input.opening_balance === undefined
         ? found.openingBalanceMinor
@@ -1020,6 +1145,10 @@ const edit = (owner: string, input: AccountsInput) =>
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        // Left out, the envelope's values stay, or take its rule's when it changes (#253).
+        ownEnvelope: clearedByEmpty(input.envelope),
+        contributionCapMinor: yield* contributionCapOf(input, currency, retry),
+        envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
       },
       retry,
     );
@@ -1040,6 +1169,8 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        EnvelopeRefused: (refusal) =>
+          refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
         QueryFailed: Effect.die,
       }),
     );
@@ -1142,7 +1273,7 @@ const note = (owner: string, input: AccountsInput) =>
         AccountNotFound: () => gone(name),
         AccountKeptByLines: () =>
           refuse(
-            `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance. Import its statement instead, or edit it to mode balance.`,
+            `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance (or as its cash's value on an investment account). Import its statement instead, or edit it to mode balance.`,
             { action: "edit", ...namedBy(found), mode: "balance" },
           ),
         BalanceAlreadyNoted: () =>
@@ -1170,16 +1301,18 @@ const note = (owner: string, input: AccountsInput) =>
 
     const search = `lines ${JSON.stringify({ action: "search", account: found.name, institution: found.institution ?? undefined, from: day, to: day })}`;
 
+    const worth = amount({ minor, currency: found.currency });
+
+    // An investment account kept by its lines: what is noted is its cash's value alone (#253).
+    const notedText =
+      found.kind === "investment" && found.mode === "lines"
+        ? `Noted: the cash alone of ${named(found)}, its euro fund, was worth ${worth} at the end of ${day}; its movement is the interest since the value before.`
+        : `Noted: ${named(found)} held ${worth} at the end of ${day}.`;
+
     return yield* writtenText(
       owner,
       found.id,
-      [
-        `Noted: ${named(found)} held ${amount({ minor, currency: found.currency })} at the end of ${day}.`,
-        movementText(
-          page.lines.find((line) => line.fromBalance),
-          search,
-        ),
-      ].join("\n"),
+      [notedText, movementText(page.lines.find((line) => line.fromBalance), search)].join("\n"),
     );
   });
 
