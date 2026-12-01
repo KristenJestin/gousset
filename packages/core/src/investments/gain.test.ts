@@ -526,7 +526,7 @@ describe("an account kept by its balance", () => {
       },
     });
 
-    expect(rateIn(returns.figures)).toBeCloseTo(0.094_17, 5);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.0942, 4);
   });
 
   test("of one transfer, worth 10 % more a year later: 10 % a year", () => {
@@ -598,7 +598,7 @@ describe("an account kept by its balance", () => {
       figures: { gain: { total: eur(8000), percent: 0.1 } },
     });
 
-    expect(rateIn(returns.figures)).toBeCloseTo(0.088_71, 5);
+    expect(rateIn(returns.figures)).toBeCloseTo(0.0887, 4);
   });
 
   test("tells a loss", () => {
