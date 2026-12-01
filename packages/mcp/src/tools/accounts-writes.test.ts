@@ -1556,3 +1556,56 @@ describe("the accounts tool, its banks", () => {
     );
   });
 });
+
+// #328: every action answers help; the bank actions come after the others, in the schema's order.
+describe("the accounts tool's help, its banks", () => {
+  const BANK_ACTIONS = [
+    "institutions",
+    "institution_edit",
+    "institution_merge",
+    "institution_delete",
+  ];
+
+  test("lists each bank action, one line each, after delete, to a read-only token", async () => {
+    const call = await connectBanks(reader);
+    const { text, isError } = await call({ action: "help" });
+
+    expect(isError, text).toBe(false);
+
+    const at = ["delete", ...BANK_ACTIONS].map((action) => text.indexOf(`\n- ${action}: `));
+
+    expect(at.every((index) => index > 0)).toBe(true);
+    expect(at).toStrictEqual(at.toSorted((left, right) => left - right));
+    expect(text).toContain(
+      "\n- institution_merge: moves the accounts of institution to into, which keeps its look, then deletes institution (writes).",
+    );
+  });
+
+  test("answers a bank action's detail and a valid call", async () => {
+    const call = await connectBanks(reader);
+    const { text, isError } = await call({ action: "help", about: "institution_merge" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toMatch(/^accounts institution_merge: moves the accounts of institution to into/);
+    expect(text).toContain("taking the other's colour or logo when it has none");
+    expect(text).toContain("a bank merged into itself");
+    expect(text).toMatch(
+      /\n\nA call: accounts \{"action":"institution_merge","institution":"NorthBank","into":"Northbank"\}$/,
+    );
+
+    const edit = await call({ action: "help", about: "institution_edit" });
+
+    expect(edit.text).toContain("256 KiB at most");
+    expect(edit.text).toContain("or automatic: chosen from its name");
+  });
+
+  test("names the bank actions among those about takes, in the schema's order", async () => {
+    const call = await connectBanks(reader);
+    const wrong = await call({ action: "help", about: "banks" });
+
+    expectRefusal(
+      wrong,
+      `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}.`,
+    );
+  });
+});

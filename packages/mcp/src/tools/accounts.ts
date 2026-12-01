@@ -2475,6 +2475,34 @@ export const accountsTool = defineTool<
         line: "removes for good an account made by mistake that holds nothing, only on the user's word (writes).",
         example: { action: "delete", name: "Livret A" },
       },
+      institutions: {
+        line: "the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included (reads).",
+        detail:
+          "No argument. Each bank comes with how many accounts are at it, the closed ones said apart, its look (its avatar's colour when one was chosen, and a logo when it has one) and the total of its open accounts at the end of today, per currency, never converted, loans included; the open accounts at no bank come last, with their total. A bank is made by an account's institution, on create or on edit with new_institution, the user's bank of that exact name, made when none has it; with no bank yet, the answer says so with that call. The other bank actions name a bank as this list writes it.",
+        example: { action: "institutions" },
+      },
+      institution_edit: {
+        line: "a bank's new_name (its accounts follow), color, logo, in one call (writes).",
+        detail: `institution names the bank as institutions lists it: its exact name, or another case when only one bank is so named. Give at least one of: new_name, the bank's new name (not blank, ${MAX_INSTITUTION_NAME} characters at most), which every account at it follows; color, the bank's avatar colour, one of ${LOOK_COLORS.join(", ")}, or automatic: chosen from its name; logo, its logo in base64, PNG, JPEG or WebP by its bytes, ${LOGO_KIB} KiB at most, shown beside each of its accounts, "" removes it and its initials are shown. The logo is checked before anything is written: a refused one changes nothing, and the refusal writes the call again without its base64. Refused, saying what to do: no institution, or nothing to change; an unknown bank (the answer lists the user's banks); a blank or too long new_name; a new_name another bank has already (the answer proposes institution_merge into it); a logo that is not base64, holds no byte, is over ${LOGO_KIB} KiB, or is neither PNG, JPEG nor WebP (SVG among them).`,
+        example: {
+          action: "institution_edit",
+          institution: "Northbank",
+          new_name: "North Bank",
+          color: "teal",
+        },
+      },
+      institution_merge: {
+        line: "moves the accounts of institution to into, which keeps its look, then deletes institution (writes).",
+        detail:
+          "For two spellings of one bank. institution is the bank merged away, into the bank kept, by name, each as institutions lists it. Every account at institution, open or closed, moves to into; into keeps its name, its colour and its logo, taking the other's colour or logo when it has none; then institution is deleted. The answer says how many accounts moved and what into now has. Refused, saying what to do: institution or into left out; an unknown bank (the answer lists the user's banks); a bank merged into itself; a bank just merged or deleted.",
+        example: { action: "institution_merge", institution: "NorthBank", into: "Northbank" },
+      },
+      institution_delete: {
+        line: "deletes a bank no account is at, open or closed (writes).",
+        detail:
+          'institution names the bank as institutions lists it. Only a bank no account is at, open or closed, is deleted, with its logo. Refused, saying what to do: no institution; an unknown bank (the answer lists the user\'s banks); a bank an account is at: merge it into another bank with institution_merge, its accounts moving there, or give each account another bank with edit and new_institution ("" for none) first.',
+        example: { action: "institution_delete", institution: "Lakeside Bank" },
+      },
     },
   },
   run: (input, caller) => {
