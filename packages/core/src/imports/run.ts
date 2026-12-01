@@ -491,9 +491,7 @@ export function runImport(
       importedOn: loaded.importedOn,
       // A broker's operations profile says nothing of it: only a statement's profile does.
       reachesImportDay:
-        csvProfile !== null &&
-        !readsOperations(csvProfile) &&
-        csvProfile.reachesImportDay === true,
+        csvProfile !== null && !readsOperations(csvProfile) && csvProfile.reachesImportDay === true,
     });
 
     yield* setStatus({
