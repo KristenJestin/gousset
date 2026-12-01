@@ -102,19 +102,19 @@ function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered) 
 
 const EVERY_ROW = new Set(["gym", "streamly", "bakery", "news", "shop", "homeware"]);
 
-/** What a server takes to answer. */
-function later() {
+/** What a server takes to answer, 300 ms unless said. */
+function later(ms = 300) {
   return new Promise<void>((resolve) => {
-    setTimeout(resolve, 300);
+    setTimeout(resolve, ms);
   });
 }
 
-/** An answer a server refuses, after 300 ms: the row comes back. */
+/** An answer a server refuses, after 2 s, long enough to see its row gone: the row comes back. */
 const refuse: Answered = () => ({
   label: "Not a subscription",
   leaves: true,
   onSelect: async () => {
-    await later();
+    await later(2000);
 
     return false;
   },
@@ -123,7 +123,7 @@ const refuse: Answered = () => ({
 /**
  * The list with its answers working: "Not a subscription", "Not an instalment plan" and "Take my
  * answer back" take the row away after 300 ms, as a server would; Corner Bakery's "Not a
- * subscription" is refused, and its row comes back.
+ * subscription" is refused after 2 s, and its row comes back.
  */
 function Answering({ shown = EVERY_ROW }: { shown?: ReadonlySet<string> }) {
   const [rows, setRows] = useState(shown);

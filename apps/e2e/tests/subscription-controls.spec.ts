@@ -195,6 +195,13 @@ async function openMenu(within: Locator, name: string) {
   return (item: string) => within.page().getByRole("menuitem", { name: item, exact: true });
 }
 
+/**
+ * A toast's words, in the notifications: ui-sdk's announcer, outside them, says the same words for
+ * screen readers.
+ */
+const toast = (page: Page, text: string) =>
+  page.getByRole("region", { name: "Notifications" }).getByText(text, { exact: true });
+
 /** Opens a row's menu and presses one of its items. */
 async function answer(within: Locator, name: string, item: string) {
   const itemOf = await openMenu(within, name);
@@ -228,7 +235,7 @@ test("a monthly series said to be no subscription leaves the subscriptions, and 
   await expect(gym).toContainText("Monthly");
   await answer(subscriptions, GYM.merchant, "Not a subscription");
   await expect(gym).toHaveCount(0);
-  await expect(page.getByText(GONE)).toBeVisible();
+  await expect(toast(page, GONE)).toBeVisible();
 
   // The same answer, read through MCP: October lists no subscription of the gym's any more.
   const session = await connectMcp({
@@ -270,7 +277,7 @@ test("a merchant said to be no subscription is proposed again from its page", as
 
   await visit(page, OCTOBER);
   await answer(await openBlock(page, BLOCK), GYM.merchant, "Not a subscription");
-  await expect(page.getByText(GONE)).toBeVisible();
+  await expect(toast(page, GONE)).toBeVisible();
 
   const said = "You said its payments are no subscription: they are never proposed as one.";
   const proposeAgain = page.getByRole("button", { name: "Propose them again" });
@@ -304,7 +311,7 @@ test("a series labelled 1/4 to 3/4 is proposed as a plan; confirmed with 4, it i
 
   await answer(october, SHOP.merchant, "Confirm, 4 instalments…");
   await confirmCount(page, 4);
-  await expect(page.getByText("Example Shop: paid in 4 instalments.")).toBeVisible();
+  await expect(toast(page, "Example Shop: paid in 4 instalments.")).toBeVisible();
   await expect(plan).toContainText("3 of 4 paid");
   await expect(plan).not.toContainText("Proposed");
 
@@ -434,7 +441,7 @@ for (const reduced of [false, true]) {
     const { whole, heights } = await heightsAsItLeaves(page, GYM.merchant, async () => {
       await notOne.click();
       // The answer's toast comes in the render that starts the row's exit.
-      await expect(page.getByText(GONE)).toBeAttached();
+      await expect(toast(page, GONE)).toBeAttached();
     });
 
     await expect(rowIn(october, "Subscriptions", GYM.merchant)).toHaveCount(0);
