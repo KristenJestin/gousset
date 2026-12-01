@@ -19,6 +19,7 @@ import type { UserData } from "@gousset/db/user-data";
 import { madeUpMonth } from "@gousset/fixture";
 import { Effect, Layer } from "effect";
 
+import { BALANCE_PEA, balancePea } from "../src/balance-pea";
 import { onPhone } from "../src/frame";
 import {
   addUser,
@@ -40,6 +41,8 @@ import { openUserData } from "../src/user-data";
 // price entered by hand, and the installation's price settings; the funds priced are invented, each
 // test's own, so that no other test's prices meet them. Issue #252: an account's net contributions,
 // gain and annualised return, and the returns over all accounts, against figures computed by hand.
+// Issue #370: the same figures for an account kept by its balance, from its transfers and its last
+// noted balance.
 
 let data: ReturnType<typeof openUserData>;
 
@@ -718,6 +721,35 @@ test("an account's gain and return match the hand-computed figures", async ({
   await expect(page.getByRole("region", { name: "Philémon securities" })).toContainText(
     "Nothing paid in",
   );
+});
+
+test("an account kept by its balance shows its gain and return from its transfers", async ({
+  page,
+  app,
+  user,
+}) => {
+  // Issue #370's invented PEA (`../src/balance-pea`): 24 transfers of 100.00 EUR in, a month apart
+  // from 1 January 2024, and 2,640.00 EUR noted on 1 January 2026. Net contributions 2,400.00 EUR,
+  // a gain of 240.00 EUR, 10.0% of them, and 9.4% a year (an XIRR computed apart: 9.417%).
+  const owner = await personOn(page, app, user, "barnabe", false);
+  const pea = await balancePea(data, owner);
+
+  await visit(page, `/investments?account=${pea}`);
+
+  const figures = page.getByRole("region", { name: BALANCE_PEA });
+
+  await expect(figures).toContainText("Value€2,640.00");
+  await expect(figures).toContainText("Net contributions€2,400.00");
+  await expect(figures).toContainText("2024: €1,200.00");
+  await expect(figures).toContainText("2025: €1,200.00");
+  await expect(figures).toContainText("Gain+€240.00");
+  await expect(figures).toContainText("+10.0%");
+  await expect(figures).toContainText(
+    "Kept by its balance: realised and latent are not told apart",
+  );
+  await expect(figures).toContainText("Annualised return+9.4%");
+  await expect(figures).toContainText("A year, since January 1, 2024");
+  await expectAccessible(page);
 });
 
 test("the administrator switches fetching off in settings, and a non-administrator cannot", async ({
