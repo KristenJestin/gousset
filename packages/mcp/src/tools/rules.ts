@@ -87,6 +87,13 @@ const RulesInput = Schema.Struct({
       }),
     ),
   ),
+  transfer: Schema.optional(
+    Schema.NullOr(
+      Schema.String.annotate({
+        description: `create, edit: in place of merchant, category and subject, the account kept by its balance (a PEA) its lines are transfers with: Gousset makes its side, as lines pair does. By name as accounts lists it; null clears. Example: ${JSON.stringify({ action: "create", conditions: [{ field: "label", operator: "contains", value: "TRANSFER TO NORTHBROKER" }], transfer: "PEA (NorthBroker)" })}`,
+      }),
+    ),
+  ),
   enabled: Schema.optional(Schema.Boolean),
   place: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_RULES }))),
   from_correction: Schema.optional(Schema.Boolean),
@@ -205,8 +212,11 @@ function conditionText(
 
 /** Why a rule's transfer account makes none now, in words. */
 const STOPPED = {
-  kept_by_lines: "kept by its lines now: it makes no transfer until it is kept by its balance again",
+  kept_by_lines:
+    "kept by its lines now: it makes no transfer until it is kept by its balance again",
   closed: "closed now: it makes no transfer until it is reopened",
+  deleted:
+    "as its account was deleted: it makes none until edit gives it one kept by its balance as transfer",
 } as const satisfies { readonly [Why in NonNullable<RuleTransferAccount["stopped"]>]: string };
 
 /** What a rule sets and attaches, in words. */
@@ -214,9 +224,10 @@ function effectText(rule: RuleSummary): string {
   const { category, subject, transfer } = rule;
 
   if (transfer !== null) {
+    const to = transfer.account === null ? "no account" : named(transfer.account);
     const stopped = transfer.stopped === null ? "" : `, ${STOPPED[transfer.stopped]}`;
 
-    return `transfer with ${named(transfer)}${stopped}`;
+    return `transfer with ${to}${stopped}`;
   }
 
   const set = [
@@ -471,10 +482,50 @@ function subjectOf(owner: string, name: string, encoded: Encoded) {
   );
 }
 
-/** Where a rule's merchant, category and subject come from: the caller's names. */
+/**
+ * The account named `name` for a rule's transfer: as accounts lists it, "PEA (NorthBroker)" too,
+ * its institution in brackets; or the refusal to give.
+ */
+function transferAccountOf(owner: string, name: string, encoded: Encoded) {
+  const written = name.trim();
+  const bracketed = /^(.+?) \(([^()]+)\)$/.exec(written);
+
+  const found = accountNamed(owner, written).pipe(
+    Effect.catchTag("AccountNameUnknown", (unknown) =>
+      bracketed === null
+        ? Effect.fail(unknown)
+        : accountNamed(owner, bracketed[1] ?? "", bracketed[2]),
+    ),
+  );
+
+  return found.pipe(
+    Effect.catchTags({
+      AccountNameUnknown: (unknown) =>
+        Effect.fail(
+          new ToolRefusal({
+            message:
+              unknown.accounts.length === 0
+                ? "The user has no account in Gousset yet: a transfer names one of theirs."
+                : `No account of the user's is named "${clip(written)}". Their accounts: ${unknown.accounts.map(named).join(", ")}. Name one as written here (any case).`,
+            example: `accounts ${JSON.stringify({ action: "list" })}`,
+          }),
+        ),
+      AccountNameAmbiguous: (ambiguous) =>
+        refuse(
+          `Several accounts of the user's are named "${clip(ambiguous.name)}": ${ambiguous.matches.map(named).join(", ")}. Name one with its institution in brackets, as written here.`,
+          {
+            ...encoded,
+            transfer: named(ambiguous.matches[0] ?? { name: written, institution: null }),
+          },
+        ),
+    }),
+  );
+}
+
+/** Where a rule's merchant, category, subject and transfer come from: the caller's names. */
 function effectOf(owner: string, input: RulesInput, encoded: Encoded) {
   return Effect.gen(function* () {
-    const { merchant, category, subject } = input;
+    const { merchant, category, subject, transfer } = input;
 
     const merchantId =
       merchant === undefined || merchant === null
@@ -493,7 +544,12 @@ function effectOf(owner: string, input: RulesInput, encoded: Encoded) {
         ? subject
         : (yield* subjectOf(owner, subject, encoded)).id;
 
-    return { merchantId, categoryId, subjectId };
+    const transferAccountId =
+      transfer === undefined || transfer === null
+        ? transfer
+        : (yield* transferAccountOf(owner, transfer, encoded)).id;
+
+    return { merchantId, categoryId, subjectId, transferAccountId };
   });
 }
 
@@ -558,7 +614,8 @@ function refusalsOf(input: RulesInput, encoded: Encoded, retry: Retry) {
         | "subject_archived"
         | "transfer_with_other"
         | "transfer_kept_by_lines"
-        | "transfer_closed";
+        | "transfer_closed"
+        | "transfer_account_missing";
     }) => {
       switch (refused.reason) {
         case "nothing_set": {
@@ -577,17 +634,24 @@ function refusalsOf(input: RulesInput, encoded: Encoded, retry: Retry) {
 
         case "transfer_kept_by_lines": {
           return refuse(
-            "That account is kept by its lines: its own statement has its side of a transfer, which the import pairs. Name an account kept by its balance, or classify the lines instead.",
-            LIST_CALL,
+            `"${clip(input.transfer ?? "")}" is kept by its lines: its own statement has its side of a transfer, which the import pairs. Name an account kept by its balance, or classify the lines instead.`,
+            { ...encoded, transfer: "PEA" },
           );
         }
 
         case "transfer_closed": {
           return Effect.fail(
             new ToolRefusal({
-              message: "That account is closed: no transfer goes to it now. Reopen it, or name an account in use.",
-              example: `accounts ${JSON.stringify({ action: "list" })}`,
+              message: `"${clip(input.transfer ?? "")}" is closed: no transfer goes to it now. Reopen it, or name an account in use.`,
+              example: `accounts ${JSON.stringify({ action: "reopen", name: input.transfer ?? "" })}`,
             }),
+          );
+        }
+
+        case "transfer_account_missing": {
+          return refuse(
+            "This rule makes transfers, and its account was deleted: it stays off until it is given another. Name an account kept by its balance as transfer, or give a category instead.",
+            { action: "edit", rule: input.rule ?? "", transfer: "PEA" },
           );
         }
 
@@ -670,6 +734,7 @@ function create(owner: string, input: RulesInput) {
       merchantId: effect.merchantId ?? null,
       categoryId: effect.categoryId ?? null,
       subjectId: effect.subjectId ?? null,
+      transferAccountId: effect.transferAccountId ?? null,
       createdFrom: input.from_correction === true ? "correction" : "user",
     });
 
@@ -700,6 +765,7 @@ function edit(owner: string, input: RulesInput) {
     input.merchant !== undefined ||
     input.category !== undefined ||
     input.subject !== undefined ||
+    input.transfer !== undefined ||
     input.enabled !== undefined;
 
   if (!changes && input.place === undefined) {
@@ -725,6 +791,7 @@ function edit(owner: string, input: RulesInput) {
         merchantId: effect.merchantId,
         categoryId: effect.categoryId,
         subjectId: effect.subjectId,
+        transferAccountId: effect.transferAccountId,
         enabled: input.enabled,
       });
     }
@@ -810,9 +877,11 @@ function appliedText(
   includeByHand: boolean,
   byHand: number,
 ): string {
+  const account = detail.transfer?.account ?? null;
+
   const now =
-    detail.transfer !== null
-      ? `a transfer with ${named(detail.transfer)}`
+    account !== null
+      ? `a transfer with ${named(account)}`
       : detail.subject === null
         ? "classified by the rule"
         : "classified by it or attached to its subject";

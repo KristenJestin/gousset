@@ -408,7 +408,10 @@ describe("a rule in words", () => {
       },
       merchant: null,
       category: null,
-      transfer: { id: "pea", name: "PEA", institution: "NorthBroker", stopped: null },
+      transfer: {
+        account: { id: "pea", name: "PEA", institution: "NorthBroker" },
+        stopped: null,
+      },
       appliedCount: 2,
     };
 
@@ -418,11 +421,25 @@ describe("a rule in words", () => {
 
     const stopped: RuleSummary = {
       ...pea,
-      transfer: { id: "pea", name: "PEA", institution: null, stopped: "kept_by_lines" },
+      transfer: {
+        account: { id: "pea", name: "PEA", institution: null },
+        stopped: "kept_by_lines",
+      },
     };
 
     expect(ruleText(stopped, accounts)).toContain(
       "then transfer with PEA, kept by its lines now: it makes no transfer until it is kept by its balance again.",
+    );
+
+    // Its account deleted, it is still a transfer's rule, with none.
+    const gone: RuleSummary = {
+      ...pea,
+      enabled: false,
+      transfer: { account: null, stopped: "deleted" },
+    };
+
+    expect(ruleText(gone, accounts)).toContain(
+      "then transfer with no account, as its account was deleted: it makes none until edit gives it one kept by its balance as transfer. Off.",
     );
   });
 
