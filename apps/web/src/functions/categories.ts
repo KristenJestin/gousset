@@ -4,6 +4,7 @@ import {
   createCategory as createCoreCategory,
   editCategory as editCoreCategory,
   listCategories,
+  markCategory as markCoreCategory,
   mergeCategory as mergeCoreCategory,
   restoreCategory as restoreCoreCategory,
 } from "@gousset/core";
@@ -147,6 +148,33 @@ export const editCategory = createServerFn({ method: "POST" })
       ),
     );
   });
+
+/**
+ * Marks a category as the one that takes the lines of an operation of its kind (#197), from the one
+ * that took them, or clears its mark (null). Gives how many entries still classified by default
+ * moved with the mark.
+ */
+export const markCategory = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        categoryId: CategoryId,
+        operation: Schema.NullOr(Schema.Literals(["loan", "fee", "interest"])),
+      }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      markCoreCategory(context.owner, data.categoryId, data.operation).pipe(
+        Effect.map((marked) => ({ ok: true as const, followed: marked.followed })),
+        Effect.catchTags({
+          CategoryNotFound: REFUSALS.CategoryNotFound,
+          CategoryRefused: REFUSALS.CategoryRefused,
+        }),
+      ),
+    ),
+  );
 
 /** Merges a category into another of its kind: its lines go there, and it is removed. */
 export const mergeCategory = createServerFn({ method: "POST" })
