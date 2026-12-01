@@ -6,9 +6,16 @@ import {
   importsLayer,
   inlineStatementReader,
   markFailed,
+  profileLibraryLayer,
   runImport,
 } from "@gousset/core";
-import type { Answers, ImportJobInput, ImportProgress, ImportSummary } from "@gousset/core";
+import type {
+  Answers,
+  ImportJobInput,
+  ImportProgress,
+  ImportSummary,
+  ProfileLibrary,
+} from "@gousset/core";
 import { account, statementImport, statementLine } from "@gousset/db/schema/ledger";
 import { writeStatement } from "@gousset/fixture";
 import type { Statement, StatementFormat } from "@gousset/fixture";
@@ -27,9 +34,14 @@ type StatementFile =
 /**
  * Imports run as the app runs them, without its queue: a file is kept as the upload keeps it, then
  * the import's job is run here, on the worker's database, by `@gousset/core` itself. What the job
- * queue adds (retries, progress) is the jobs spec's and the import screen's.
+ * queue adds (retries, progress) is the jobs spec's and the import screen's. The library of
+ * profiles is the one the app ships, unless a test gives another (#258: a version the app does not
+ * ship yet).
  */
-export function importsOn(data: UserDataAccess) {
+export function importsOn(
+  data: UserDataAccess,
+  library: Layer.Layer<ProfileLibrary> = profileLibraryLayer,
+) {
   // What the queue says of a job's end: over, unless a test says it still runs.
   let jobsOver = true;
 
@@ -48,8 +60,8 @@ export function importsOn(data: UserDataAccess) {
     isOver: () => Effect.sync(() => jobsOver),
   });
 
-  const imports = importsLayer.pipe(Layer.provide(Layer.mergeAll(data.layer, noQueue)));
-  const profiles = importProfilesLayer.pipe(Layer.provide(data.layer));
+  const imports = importsLayer.pipe(Layer.provide(Layer.mergeAll(data.layer, noQueue, library)));
+  const profiles = importProfilesLayer.pipe(Layer.provide(Layer.mergeAll(data.layer, library)));
 
   const withImports = <A, E>(work: (service: Imports["Service"]) => Effect.Effect<A, E>) =>
     Effect.runPromise(
@@ -79,7 +91,7 @@ export function importsOn(data: UserDataAccess) {
         owner,
         { importId, csvProfile: sent.get(importId)?.csvProfile ?? null },
         progress,
-      ).pipe(Effect.provide(Layer.mergeAll(data.layer, inlineStatementReader))),
+      ).pipe(Effect.provide(Layer.mergeAll(data.layer, inlineStatementReader, library))),
     );
 
   /** Keeps the file as the upload does, its job not run yet; the import's summary. */
@@ -103,7 +115,7 @@ export function importsOn(data: UserDataAccess) {
     resumeWith: (owner: string, importId: string, answers: Answers) =>
       withImports((service) => service.resume(owner, importId, answers)),
 
-    /** The profile an import's row says read its file: one of the user's, or a shipped one. */
+    /** The profile an import's row says read its file: one of the user's, or the library's key. */
     async profileOf(owner: string, importId: string) {
       const [row] = await data.asUser(owner, (transaction) =>
         transaction

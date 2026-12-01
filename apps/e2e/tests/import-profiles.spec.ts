@@ -1,4 +1,4 @@
-import { ProfileTooLong, TooManyProfiles } from "@gousset/core";
+import { LIBRARY, ProfileTooLong, TooManyProfiles, profileLibraryOf } from "@gousset/core";
 import type { ImportProfileEntry } from "@gousset/core";
 import { importProfile } from "@gousset/db/schema/ledger";
 import { encodeWindows1252 } from "@gousset/fixture";
@@ -11,8 +11,9 @@ import { expect, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #19: a user's CSV profiles, kept, shared as files and chosen by the import's job, on the
-// worker's database, through `@gousset/core` as the import screen and the job reach it. The
-// accounts and profiles belong to a user of this file's own.
+// worker's database, through `@gousset/core` as the import screen and the job reach it; and #258,
+// the library of profiles none reads until the user takes it, and its newer versions. The accounts
+// and profiles belong to a user of this file's own.
 
 /** How a profile reads a file: `@gousset/import`'s `CsvProfile`, as core lists it. */
 type CsvProfile = NonNullable<ImportProfileEntry["definition"]>;
@@ -81,8 +82,8 @@ const pipeExport = (fileName: string, day: string) => ({
 
 /**
  * An invented French export whose days are all the 12th or before: detection cannot tell the day
- * from the month. With the shipped French header, a shipped profile reads it; with another, the
- * import waits for the user.
+ * from the month, and the import waits for the user unless a profile of his recognises it. Its
+ * header may be the French style's Gousset shipped until 0.6, which its library keeps.
  */
 const frenchExport = (fileName: string, header: string) => ({
   fileName,
@@ -119,6 +120,7 @@ test("a profile saved from a preview reads the next file with its header, and th
         institution: "Example Credit Union",
         definition: pipeProfile,
         header: "day;money;what",
+        fromLibrary: null,
       }),
     ),
   );
@@ -142,40 +144,168 @@ test("a profile saved from a preview reads the next file with its header, and th
   });
 });
 
-test("a shipped profile reads a file in its style, the user's own first when it has the header", async () => {
-  const accountId = await imports.createAccount(owner, "French account");
-  const shipped = await imports.importFile(owner, accountId, frenchExport("a.csv", FRENCH_HEADER));
+test("no library profile reads a file until taken; taken, it reads it, the user's own first when it has the header", async ({
+  app,
+  user,
+}) => {
+  const own = await ownerOfItsOwn(app.baseURL, user, app.slot, "Gael");
+  const accountId = await imports.createAccount(own, "French account");
+  const waiting = await imports.importFile(own, accountId, frenchExport("a.csv", FRENCH_HEADER));
 
-  expect(shipped).toMatchObject({ status: "done", linesAdded: 2 });
-  expect(await imports.profileOf(owner, shipped.id)).toEqual({
-    profileId: null,
-    shippedProfile: "fr-debit-credit",
+  // Gousset ships no profile: the French style is the library's, and reads nothing on its own.
+  expect(waiting).toMatchObject({ status: "waiting", waitingFor: "profile" });
+
+  const fit = await imports.withProfiles((profiles) => profiles.forImport(own, waiting.id));
+
+  expect(fit.fitting).toEqual([]);
+  expect(fit.library).toContainEqual({
+    profile: expect.objectContaining({ source: "library", key: "fr-debit-credit", copies: 0 }),
+    by: "header",
   });
 
-  const french = await imports.withProfiles((profiles) =>
-    profiles.show(owner, { kind: "shipped", key: "fr-debit-credit" }),
+  const taken = saved(
+    await imports.withProfiles((profiles) => profiles.take(own, "fr-debit-credit")),
   );
 
-  const own = saved(
+  expect(taken).toMatchObject({
+    name: "French style: debit and credit columns",
+    header: "date;date de valeur;libellé;débit;crédit",
+    library: { key: "fr-debit-credit", version: 1, changed: false, newer: null },
+  });
+
+  const read = await imports.importFile(own, accountId, frenchExport("b.csv", FRENCH_HEADER));
+
+  expect(read).toMatchObject({ status: "done", linesAdded: 2 });
+  expect(await imports.profileOf(own, read.id)).toEqual({
+    profileId: taken.id,
+    shippedProfile: null,
+  });
+
+  // A profile of the user's own with the same header, saved since, comes first.
+  const mine = saved(
     await imports.withProfiles((profiles) =>
-      profiles.save(owner, {
+      profiles.save(own, {
         name: "My French bank",
         institution: null,
-        definition: french.definition ?? pipeProfile,
-        header: french.header,
+        definition: frenchDefinition(),
+        header: taken.header,
+        fromLibrary: null,
       }),
     ),
   );
 
-  const again = await imports.importFile(owner, accountId, frenchExport("b.csv", FRENCH_HEADER));
+  const again = await imports.importFile(own, accountId, frenchExport("c.csv", FRENCH_HEADER));
 
   expect(again).toMatchObject({ status: "done", linesDuplicate: 2 });
-  expect(await imports.profileOf(owner, again.id)).toEqual({
-    profileId: own.id,
+  expect(await imports.profileOf(own, again.id)).toEqual({
+    profileId: mine.id,
     shippedProfile: null,
   });
+});
 
-  await imports.withProfiles((profiles) => profiles.remove(owner, own.id));
+/** The library with its French style at version 2: what a later update would bring. */
+const LIBRARY_2 = LIBRARY.map((each) =>
+  each.key === "fr-debit-credit"
+    ? {
+        ...each,
+        version: 2,
+        profile: { ...each.profile, description: "Checked: an invented export, for a test." },
+      }
+    : each,
+);
+
+test("a copy never changed takes the library's newer version, said once; a changed one is told until the user chooses", async ({
+  app,
+  user,
+}) => {
+  const own = await ownerOfItsOwn(app.baseURL, user, app.slot, "Hana");
+
+  const unchanged = saved(
+    await imports.withProfiles((profiles) => profiles.take(own, "fr-debit-credit")),
+  );
+
+  const changed = async (name: string) =>
+    saved(
+      await imports.withProfiles((profiles) =>
+        profiles.save(own, {
+          name,
+          institution: null,
+          definition: { ...frenchDefinition(), skipRows: 2 },
+          header: null,
+          fromLibrary: "fr-debit-credit",
+        }),
+      ),
+    );
+
+  const kept = await changed("Changed, kept");
+  const updated = await changed("Changed, then updated");
+
+  expect(kept.library).toMatchObject({ version: 1, changed: true, newer: null });
+
+  // The update brings the library's version 2. A read writes nothing: it says what will be taken.
+  const later = importsOn(data, profileLibraryOf(LIBRARY_2));
+  const read = await later.withProfiles((profiles) => profiles.list(own));
+
+  const pending = read.find((entry) => entry.source === "stored" && entry.id === unchanged.id);
+
+  expect(pending).toMatchObject({
+    library: { version: 1, changed: false, newer: 2, updatedFrom: null },
+  });
+
+  // A write (an import's job, or the import screen showing what to say) brings it up to date.
+  await later.withProfiles((profiles) => profiles.refresh(own));
+
+  const listed = await later.withProfiles((profiles) => profiles.list(own));
+  const byId = (id: string) => listed.find((entry) => entry.source === "stored" && entry.id === id);
+
+  expect(byId(unchanged.id)).toMatchObject({
+    definition: expect.objectContaining({ description: "Checked: an invented export, for a test." }),
+    library: { version: 2, changed: false, newer: null, updatedFrom: 1 },
+  });
+  expect(byId(kept.id)).toMatchObject({
+    definition: expect.objectContaining({ skipRows: 2 }),
+    library: { version: 1, changed: true, newer: 2 },
+  });
+
+  const notices = await later.withProfiles((profiles) => profiles.notices(own));
+
+  const newer = notices.newer.map((each) => each.id).toSorted();
+
+  expect(notices.updated).toEqual([{ id: unchanged.id, name: unchanged.name, from: 1, to: 2 }]);
+  expect(newer).toEqual([kept.id, updated.id].toSorted());
+
+  // A read forgets nothing; said by a write, it is not said again.
+  const unread = await later.withProfiles((profiles) => profiles.notices(own));
+
+  expect(unread.updated).toHaveLength(1);
+
+  await later.withProfiles((profiles) => profiles.acknowledge(own, [unchanged.id]));
+
+  const again = await later.withProfiles((profiles) => profiles.notices(own));
+
+  expect(again.updated).toEqual([]);
+
+  await later.withProfiles((profiles) => profiles.keepOwn(own, kept.id));
+
+  const took = await later.withProfiles((profiles) => profiles.takeNewer(own, updated.id));
+
+  expect(took).toMatchObject({
+    definition: expect.objectContaining({ skipRows: 3 }),
+    library: { version: 2, changed: false, newer: null },
+  });
+
+  const after = await later.withProfiles((profiles) => profiles.notices(own));
+
+  expect(after).toEqual({ updated: [], newer: [] });
+
+  const keptAfter = await later.withProfiles((profiles) =>
+    profiles.show(own, { kind: "stored", id: kept.id }),
+  );
+
+  expect(keptAfter).toMatchObject({
+    definition: expect.objectContaining({ skipRows: 2 }),
+    library: { version: 1, changed: true, newer: null },
+  });
 });
 
 test("a file no profile knows is read as detection proposes, with no profile recorded", async () => {
@@ -193,7 +323,7 @@ test("a file no profile knows is read as detection proposes, with no profile rec
   });
 });
 
-test("resuming a waiting import with a shipped key or a stored id reads it with that profile", async () => {
+test("resuming a waiting import with a library key or a stored id reads it with that profile", async () => {
   const accountId = await imports.createAccount(owner, "Resumed account");
   const header = "Date;Valeur;Libellé;Débit;Crédit";
 
@@ -211,10 +341,11 @@ test("resuming a waiting import with a shipped key or a stored id reads it with 
 
   const first = await waitingFor("first.csv");
 
+  // The key of a profile shipped until 0.6, as a waiting import of then names it: the library's.
   await imports.resumeWith(owner, first, {
     accountId: null,
     csvProfile: null,
-    profile: { kind: "shipped", key: "fr-debit-credit" },
+    profile: { kind: "library", key: "fr-debit-credit" },
   });
   await imports.run(owner, first);
 
@@ -260,7 +391,7 @@ test("resuming a waiting import with a shipped key or a stored id reads it with 
   await imports.withProfiles((profiles) => profiles.remove(owner, own.id));
 });
 
-/** The French style's definition, as shipped. */
+/** The French style's definition, as shipped until 0.6. */
 function frenchDefinition(): CsvProfile {
   return {
     version: 1,
@@ -290,6 +421,7 @@ test("a profile is listed, renamed, exported, imported back and deleted", async 
         institution: "Example Savings Bank",
         definition: pipeProfile,
         header: null,
+        fromLibrary: null,
       }),
     ),
   );
@@ -319,10 +451,8 @@ test("a profile is listed, renamed, exported, imported back and deleted", async 
   const names = listed.map((entry) => `${entry.source} ${entry.name}`);
 
   expect(names).toEqual(expect.arrayContaining(["stored A copy", "stored Shared pipe export"]));
-  // The user's first, by name, then the shipped ones.
-  expect(names.indexOf("stored Shared pipe export")).toBeLessThan(
-    names.indexOf("shipped French style: debit and credit columns"),
-  );
+  // The user's only: the library's are listed apart, and none is shipped.
+  expect(listed.every((entry) => entry.source === "stored")).toBe(true);
 
   const refusedFile = await imports.withProfiles((profiles) =>
     Effect.flip(
@@ -363,7 +493,13 @@ test("the profiles that read an import come in the order the job tries them, the
   const save = async (name: string, header: string | null) =>
     saved(
       await imports.withProfiles((profiles) =>
-        profiles.save(own, { name, institution: null, definition: pipeProfile, header }),
+        profiles.save(own, {
+          name,
+          institution: null,
+          definition: pipeProfile,
+          header,
+          fromLibrary: null,
+        }),
       ),
     );
 
@@ -411,7 +547,13 @@ test("a user keeps fifty profiles at most: one more is refused, saved or importe
     ),
   );
 
-  const draft = { name: "One more", institution: null, definition: pipeProfile, header: null };
+  const draft = {
+    name: "One more",
+    institution: null,
+    definition: pipeProfile,
+    header: null,
+    fromLibrary: null,
+  };
 
   const refusedSave = await imports.withProfiles((profiles) =>
     Effect.flip(profiles.save(own, draft)),
@@ -445,7 +587,13 @@ test("a user keeps fifty profiles at most: one more is refused, saved or importe
 });
 
 test("a profile's name, institution, header and shared file are refused past their length", async () => {
-  const draft = { name: "Long", institution: null, definition: pipeProfile, header: null };
+  const draft = {
+    name: "Long",
+    institution: null,
+    definition: pipeProfile,
+    header: null,
+    fromLibrary: null,
+  };
 
   const refused = await imports.withProfiles((profiles) =>
     Effect.all([
