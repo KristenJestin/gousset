@@ -169,8 +169,11 @@ export default defineConfig({
       ...AGENT_TOOLING,
       "docs/**",
       "brand/**",
-      // Temporary (#209): the listing's measure before and after, removed before the merge.
+      // Temporary (#209): the listing's measure before and after, and tools/fmt-probe.test.ts's
+      // files, removed before the merge.
       "packages/mcp/src/guards.test.ts",
+      "packages/mcp/src/tools/accounts.ts",
+      "packages/mcp/src/tools/accounts-writes.test.ts",
     ],
     singleQuote: false,
     semi: true,
