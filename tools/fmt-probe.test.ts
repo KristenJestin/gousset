@@ -8,10 +8,7 @@ import { test } from "vite-plus/test";
 // formatting for one run. Removed with their entries in vite.config.ts.
 const ROOT = join(import.meta.dirname, "..");
 
-const FILES = [
-  "apps/e2e/tests/subjects-tasks-mcp.spec.ts",
-  "packages/mcp/src/guards.test.ts",
-];
+const FILES = ["apps/e2e/tests/subjects-tasks-mcp.spec.ts", "packages/mcp/src/guards.test.ts"];
 
 const diffOf = (file: string, index: number): string => {
   const copy = `tools/fmt-probe-copy-${index}${extname(file)}`;
