@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -22,12 +24,12 @@ import { goussetServer } from "./gousset";
 import { connectInProcess } from "./test-client";
 
 // The budget of docs/mcp.md ("The budget"). When a guard fails, nobody trims a description to make
-// room: the maintainer decides. The tool listing stays under 60,000 characters (Kris, 2026-11-30),
+// room: the maintainer decides. The tool listing stays under 66,000 characters (Kris, 2026-12-01),
 // so that v0.6 joins dev; per-tool guards replace it later (#260). The server instructions stay
 // under 3,500 characters (Kris, 2026-11-30): Claude Code keeps their first 4,096, and the rest
 // leaves room for a line per tool up to 15. In characters, because the cut is.
 const MAX_TOOLS = 15;
-const MAX_LISTING_CHARACTERS = 60_000;
+const MAX_LISTING_CHARACTERS = 66_000;
 const MAX_DESCRIPTION_CHARACTERS = 4000;
 const MAX_INSTRUCTION_CHARACTERS = 3500;
 
@@ -58,6 +60,8 @@ async function listing() {
               Layer.mock(Institutions, {}),
               Layer.mock(Subscriptions, {}),
               Layer.mock(MonthFacts, {}),
+              Layer.mock(Investments, {}),
+              Layer.mock(HandPrices, {}),
             ),
           ),
         ),
@@ -70,6 +74,23 @@ async function listing() {
 }
 
 describe("the budget", () => {
+  // Printed at each run, so that CI's log says how much room is left: the guards are rarely run by
+  // hand where the tools change, and a failure alone says nothing of the room before it.
+  test("prints its figures", async () => {
+    const tools = await listing();
+
+    const descriptions = tools.map(
+      (tool) => `${tool.name} ${tool.description?.length ?? 0}/${MAX_DESCRIPTION_CHARACTERS}`,
+    );
+
+    // oxlint-disable-next-line no-console -- the figures are meant for CI's log, read when a tool grows.
+    console.log(
+      `MCP budget: listing ${JSON.stringify(tools).length}/${MAX_LISTING_CHARACTERS}, instructions ${goussetServer.instructions.length}/${MAX_INSTRUCTION_CHARACTERS} characters, ${tools.length}/${MAX_TOOLS} tools, ${descriptions.join(", ")}`,
+    );
+
+    expect(tools.length).toBeGreaterThan(0);
+  });
+
   test(`at most ${MAX_TOOLS} tools`, async () => {
     expect((await listing()).length).toBeLessThanOrEqual(MAX_TOOLS);
   });

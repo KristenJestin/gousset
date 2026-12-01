@@ -190,6 +190,34 @@ test.describe("CsvPreview", () => {
     await expect(sheet).toBeHidden();
     await expect(trigger).toBeFocused();
   });
+
+  test("started from the library, says where the profile comes from under its row, still", async ({
+    page,
+  }) => {
+    await page.goto("/iframe.html?id=import-csv-preview--from-the-library&viewMode=story");
+
+    const preview = page.locator('[data-slot="csv-preview"]');
+    const origin = preview.locator('[data-slot="csv-preview-origin"]');
+
+    await expect(preview.getByRole("combobox", { name: "Start from the library" })).toBeVisible();
+    await expect(origin.getByRole("status")).toHaveText(/^From Gousset's library, version 1/);
+
+    // Under the profile's row, above the lines.
+    const row = await preview.getByRole("combobox", { name: "Read with" }).boundingBox();
+    const told = await origin.boundingBox();
+
+    const lines = await preview
+      .getByRole("table", { name: "The first lines of mealcard.csv" })
+      .boundingBox();
+
+    expect(row !== null && told !== null && row.y < told.y).toBe(true);
+    expect(told !== null && lines !== null && told.y < lines.y).toBe(true);
+
+    // Motion on, it neither fades nor slides: it is there at once, as under reduced motion.
+    await expect(origin).toHaveCSS("animation-name", "none");
+    await expect(origin).toHaveCSS("transition-duration", "0s");
+    await expect(origin).toHaveCSS("opacity", "1");
+  });
 });
 
 test.describe("CsvTestRead", () => {

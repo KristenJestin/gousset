@@ -44,6 +44,7 @@ import type {
   AccountSummary,
   BalanceCategory,
   CategoryStore,
+  EnvelopeFigures,
   FreedLine,
   InstitutionSummary,
   Institutions,
@@ -62,6 +63,7 @@ import type {
   ScheduledInstalment,
   StatementCheck,
   StatementsUntil,
+  TimeLeft,
 } from "@gousset/core";
 import {
   ACCOUNT_CHOICES,
@@ -112,7 +114,7 @@ const AccountsInput = Schema.Struct({
     "institution_delete",
   ]).annotate({
     description:
-      "See the description. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history. institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included. institution_edit (a write): a bank's new_name (its accounts follow), color, logo. institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution. institution_delete (a write): a bank no account is at, open or closed.",
+      "See the description. list and show give a tax envelope's cap, room left and key date. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history. institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included. institution_edit (a write): a bank's new_name (its accounts follow), color, logo. institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution. institution_delete (a write): a bank no account is at, open or closed.",
   }),
   name: Schema.optional(
     Schema.String.annotate({
@@ -198,6 +200,24 @@ const AccountsInput = Schema.Struct({
         'create, edit, a benefit account: the most it pays a day, a decimal; "" when unknown.',
     }),
   ),
+  envelope: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, a savings or securities account: the name of a tax envelope of the user\'s own ("LDDS"); "" for none. livret_a, pea and life_insurance are kinds, each with its envelope.',
+    }),
+  ),
+  contribution_cap: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, an account under an envelope: the most that may be paid in, a decimal; "" for the legal cap (PEA 150,000, Livret A 22,950; none otherwise). Left out: unchanged, the legal one for a new envelope.',
+    }),
+  ),
+  envelope_key_date: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for its rule (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, its rule for a new envelope.',
+    }),
+  ),
   issuer_aliases: Schema.optional(
     Schema.Array(Schema.String).annotate({
       description:
@@ -248,7 +268,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt.',
+        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt. On an investment account kept by its lines, its cash\'s value alone (a life insurance\'s euro fund), whose movement is its interest.',
     }),
   ),
   line: Schema.optional(
@@ -300,7 +320,7 @@ const GROUP_TITLES = {
   owed: "Owed",
 } as const satisfies { readonly [Group in AccountGroup]: string };
 
-const CHOICE_NAMES = {
+export const CHOICE_NAMES = {
   current: "current account",
   savings: "savings account",
   livret_a: "Livret A",
@@ -338,10 +358,83 @@ function totalsText(totals: ReadonlyArray<Money>): string {
   return `Totals per currency, not converted: ${totals.map(amount).join("; ")}`;
 }
 
+const ENVELOPE_NAMES = {
+  pea: "PEA",
+  life_insurance: "life insurance",
+  livret_a: "Livret A",
+  other: "own",
+} as const satisfies { readonly [Envelope in EnvelopeFigures["envelope"]]: string };
+
+const unitText = (count: number, unit: string): string =>
+  `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+/** `4 years 2 months 19 days`, its zero parts left out. */
+function timeLeftText(left: TimeLeft): string {
+  const parts = [
+    [left.years, "year"],
+    [left.months, "month"],
+    [left.days, "day"],
+  ] as const;
+
+  return parts.flatMap(([count, unit]) => (count === 0 ? [] : [unitText(count, unit)])).join(" ");
+}
+
+/** An account's tax envelope (#253): its cap and the room left, its key date and how far off. */
+export function envelopeText(figures: EnvelopeFigures, currency: string): string {
+  const name =
+    figures.envelope === "other"
+      ? `"${figures.name ?? ""}", the user's own`
+      : ENVELOPE_NAMES[figures.envelope];
+
+  return `Envelope: ${name}; ${capText(figures, currency)}; ${keyDateText(figures)}.`;
+}
+
+/** An envelope's cap and the room left under it, or why the room is not known. */
+function capText(figures: EnvelopeFigures, currency: string): string {
+  const cap = figures.capMinor === null ? null : amount({ minor: figures.capMinor, currency });
+
+  if (figures.countedMinor === null) {
+    const capped = cap === null ? "no cap" : `a cap of ${cap}`;
+
+    return `${capped}; room left unknown: kept by its balance, what was paid in is not known`;
+  }
+
+  const counted = `${figures.measure === "deposits" ? "paid in" : "balance"} ${amount({ minor: figures.countedMinor, currency })}`;
+
+  return cap === null || figures.roomMinor === null
+    ? `no cap (${counted})`
+    : `${amount({ minor: figures.roomMinor, currency })} left under its cap of ${cap} (${counted})`;
+}
+
+/** An envelope's key date, how long until it, and how far its age is from the opening to it. */
+function keyDateText(figures: EnvelopeFigures): string {
+  if (figures.keyDate === null) {
+    return "no key date";
+  }
+
+  if (figures.keyReached) {
+    return `key date ${figures.keyDate}, reached`;
+  }
+
+  const until = figures.untilKey === null ? "" : `, in ${timeLeftText(figures.untilKey)}`;
+
+  const share =
+    figures.ageShare === null
+      ? ""
+      : ` (${Math.round(figures.ageShare * 100)}% of the way from its opening)`;
+
+  return `key date ${figures.keyDate}${until}${share}`;
+}
+
 function summaryLine(account: AccountSummary): string {
   const kept = account.mode === "balance" ? ", kept by a noted balance" : "";
 
-  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${amount(account.balance)}; ${statementsText(account.statementsUntil)}.`;
+  const envelope =
+    account.envelopeFigures === null
+      ? ""
+      : ` ${envelopeText(account.envelopeFigures, account.currency)}`;
+
+  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${amount(account.balance)}; ${statementsText(account.statementsUntil)}.${envelope}`;
 }
 
 function groupText(group: AccountGroupList): string {
@@ -614,6 +707,11 @@ function showText(
 
   const credits = creditsText(detail);
 
+  const envelope =
+    account.envelopeFigures === null
+      ? []
+      : [envelopeText(account.envelopeFigures, account.currency)];
+
   const lines =
     detail.lines.length === 0
       ? ["No line yet."]
@@ -656,6 +754,7 @@ function showText(
       `Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`,
       ...settles,
       ...movements,
+      ...envelope,
     ].join("\n"),
     checkText(detail),
     ...(credits === null ? [] : [credits]),
@@ -1130,6 +1229,28 @@ const topUpCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
           top_up_cap: minorDigits(currency) === 0 ? "2,500" : "25.00",
         });
 
+/** An envelope's cap: left out, its rule's or unchanged; "", none; otherwise its minor units. */
+const contributionCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
+  input.contribution_cap === undefined
+    ? Effect.succeed(undefined)
+    : input.contribution_cap.trim() === ""
+      ? Effect.succeed(null)
+      : minorOf("contribution_cap", input.contribution_cap, currency, {
+          ...retry,
+          contribution_cap: minorDigits(currency) === 0 ? "150,000" : "150,000.00",
+        });
+
+/** Left out, undefined (the core decides); "", null (none); otherwise the text, trimmed. */
+function clearedByEmpty(written: string | undefined): string | null | undefined {
+  if (written === undefined) {
+    return undefined;
+  }
+
+  const trimmed = written.trim();
+
+  return trimmed === "" ? null : trimmed;
+}
+
 /** An amount a currency can hold, for the example of a refusal: JPY has no decimals. */
 const sampleAmount = (currency: string) => (minorDigits(currency) === 0 ? "-1,234" : "-1,234.56");
 
@@ -1216,6 +1337,17 @@ const SETTLEMENT_REFUSALS = {
     "settles_into must be one of the user's open current accounts, and not the card itself.",
 } as const;
 
+const ENVELOPE_REFUSALS = {
+  own_needs_savings_or_securities:
+    "An envelope of the user's own goes on a savings or securities account (kind savings or securities); a Livret A, a PEA and life insurance have theirs already: leave envelope out.",
+  no_envelope:
+    "contribution_cap and envelope_key_date belong to an account under a tax envelope: make it a livret_a, a pea or a life_insurance, or name an envelope of the user's own.",
+} as const;
+
+/** The call again, as an envelope refused for `reason` should have been written. */
+const envelopeRetry = (reason: keyof typeof ENVELOPE_REFUSALS, retry: Encoded): Encoded =>
+  reason === "no_envelope" ? { ...retry, envelope: "LDDS" } : { ...retry, kind: "savings" };
+
 /** A bank made with an account, its name too long (#209): core refuses it, blank being none. */
 const BANK_NAME_REFUSED = `A bank's name has ${MAX_INSTITUTION_NAME} characters at most. Give a shorter one, or a bank the user has, as institutions lists it.`;
 
@@ -1249,6 +1381,9 @@ function settingsText(detail: AccountDetail): string {
         ]
       : []),
     ...(account.mode === "balance" ? [movementsText(account.balanceCategory)] : []),
+    ...(account.envelopeFigures === null
+      ? []
+      : [envelopeText(account.envelopeFigures, account.currency)]),
     `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
   ].join("\n");
 }
@@ -1379,6 +1514,9 @@ const create = (owner: string, input: AccountsInput) =>
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
         issuerAliases: input.issuer_aliases,
+        ownEnvelope: clearedByEmpty(input.envelope),
+        contributionCapMinor: yield* contributionCapOf(input, currency, retry),
+        envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
       },
       retry,
     );
@@ -1392,6 +1530,8 @@ const create = (owner: string, input: AccountsInput) =>
           ),
         BalanceCategoryRefused: (refusal) =>
           categoryRefused(refusal.reason, { ...retry, category: input.category }),
+        EnvelopeRefused: (refusal) =>
+          refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
         InstitutionNameRefused: () =>
           refuse(BANK_NAME_REFUSED, {
             action: "create",
@@ -1419,6 +1559,9 @@ const changesSomething = (input: AccountsInput) =>
     input.top_up_days,
     input.top_up_cap,
     input.issuer_aliases,
+    input.envelope,
+    input.contribution_cap,
+    input.envelope_key_date,
     input.category,
     input.new_name,
     input.new_institution,
@@ -1431,7 +1574,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, category, new_name or new_institution.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -1502,6 +1645,11 @@ const edit = (owner: string, input: AccountsInput) =>
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
         issuerAliases: input.issuer_aliases,
+        // Left out, the envelope's values stay, or take its rule's when it changes; a new currency
+        // drops a cap of the old one (#253).
+        ownEnvelope: clearedByEmpty(input.envelope),
+        contributionCapMinor: yield* contributionCapOf(input, currency, retry),
+        envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
       },
       retry,
     );
@@ -1522,6 +1670,8 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        EnvelopeRefused: (refusal) =>
+          refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
         InstitutionNameRefused: () =>
           refuse(BANK_NAME_REFUSED, {
             action: "edit",
@@ -1683,7 +1833,7 @@ const note = (owner: string, input: AccountsInput) =>
         AccountNotFound: () => gone(name),
         AccountKeptByLines: () =>
           refuse(
-            `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance. Import its statement instead, or edit it to mode balance.`,
+            `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance (or as its cash's value on an investment account). Import its statement instead, or edit it to mode balance.`,
             { action: "edit", ...namedBy(found), mode: "balance" },
           ),
         QueryFailed: Effect.die,
@@ -1692,10 +1842,21 @@ const note = (owner: string, input: AccountsInput) =>
 
     const held = amount({ minor, currency: found.currency });
 
+    // An investment account kept by its lines: what is noted is its cash's value alone (#253).
+    const cashOnly = found.kind === "investment" && found.mode === "lines";
+
+    const notedText = cashOnly
+      ? `Noted: the cash alone of ${named(found)}, its euro fund, was worth ${held} at the end of ${day}; its movement is the interest since the value before.`
+      : `Noted: ${named(found)} held ${held} at the end of ${day}.`;
+
+    const correctedText = cashOnly
+      ? `Corrected: the cash alone of ${named(found)} was worth ${held} at the end of ${day}`
+      : `Corrected: ${named(found)} held ${held} at the end of ${day}`;
+
     const done =
       noted.replacedMinor === null
-        ? `Noted: ${named(found)} held ${held} at the end of ${day}.`
-        : `Corrected: ${named(found)} held ${held} at the end of ${day}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
+        ? notedText
+        : `${correctedText}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
 
     // The movement line Gousset made of it (#31), among that day's lines of the account.
     const page = yield* searchLines(owner, {
@@ -1714,13 +1875,14 @@ const note = (owner: string, input: AccountsInput) =>
     const search = `lines ${JSON.stringify({ action: "search", account: found.name, institution: found.institution ?? undefined, from: day, to: day })}`;
 
     // On an investment account, the movement is a change in value (#270), counted from the balance
-    // noted before, else from the account's opening.
+    // noted before, else from the account's opening; on one kept by its lines, the interest of its
+    // cash (#253), said with its category as any other movement.
     const before = yield* notedBefore(owner, found.id, day).pipe(
       Effect.catchTag("QueryFailed", Effect.die),
     );
 
     const value =
-      found.kind === "investment" || found.kind === "loan"
+      (found.kind === "investment" && !cashOnly) || found.kind === "loan"
         ? { kind: found.kind, account: named(found), since: before ?? found.openedOn }
         : null;
 

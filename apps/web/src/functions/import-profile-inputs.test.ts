@@ -34,7 +34,13 @@ const importable = (shared: typeof ImportProfileInput.Encoded) =>
   Exit.isSuccess(decodeImport(shared));
 
 describe("a CSV profile sent by the import screen", () => {
-  const draft = { name: "Example bank", institution: null, definition, header: "date;label" };
+  const draft = {
+    name: "Example bank",
+    institution: null,
+    definition,
+    header: "date;label",
+    fromLibrary: null,
+  };
 
   test("is taken with a name and an institution of 100 characters", () => {
     expect(savable({ ...draft, name: "n".repeat(100) })).toBe(true);

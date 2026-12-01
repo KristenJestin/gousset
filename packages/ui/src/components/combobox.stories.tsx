@@ -88,7 +88,7 @@ export const Disabled: Story = { args: { disabled: true, defaultValue: "health" 
 
 export const Small: Story = { args: { size: "sm" } };
 
-/** Chosen, its save still running: the loader in place of the arrows. */
+/** Chosen, its save still running (#238): busy, the loader in place of the arrows. */
 export const Pending: Story = { args: { value: "subscriptions", pending: true } };
 
 /** A save of 1.5 s from each choice: pending throughout, the loader from 300 ms. */

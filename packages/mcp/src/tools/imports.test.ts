@@ -6,6 +6,7 @@ import {
   FileUploadExpired,
   FileUploadIncomplete,
   FileUploadNotFound,
+  HandPrices,
   IMPORTS_LISTED,
   ImportBusy,
   ImportNotFound,
@@ -13,7 +14,10 @@ import {
   ImportUnavailable,
   Imports,
   Institutions,
+  Investments,
   Merchants,
+  ProfileNameMissing,
+  ProfileNotFound,
   MonthFacts,
   ReceiptStorage,
   RuleJobs,
@@ -26,11 +30,16 @@ import {
   memoryLineStore,
 } from "@gousset/core";
 import type {
+  Answers,
+  CsvPreview,
   FileUploadRequest,
   FileUploadStatus,
   ImportAccount,
   ImportProfileEntry,
   ImportSummary,
+  LibraryEntry,
+  LibraryNotices,
+  ProfileDraft,
   ProfilesForImport,
   Started,
   Undone,
@@ -38,6 +47,7 @@ import type {
   UploadChoices,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
+import { CsvDefinition } from "@gousset/import";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, test } from "vite-plus/test";
@@ -45,6 +55,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { goussetServer } from "../gousset";
 import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
+import { PROFILE_EXAMPLE, STATEMENT_EXAMPLE } from "./imports";
 import { callText, connectInProcess } from "../test-client";
 import type { Caller, Runner } from "../tool";
 
@@ -98,6 +109,8 @@ function summary(changes: Partial<ImportSummary> = {}): ImportSummary {
     linesAdded: 6,
     linesDuplicate: 0,
     linesHeld: 0,
+    reads: "statement",
+    profile: null,
     balanceIgnored: false,
     errorCode: null,
     jobId: "job-1",
@@ -121,8 +134,17 @@ type Fake = {
   sameFile: Started["sameFile"];
   startFailure: EmptyFile | FileTooLarge | UnknownFormat | null;
   undoCounts: Omit<Undone, "undone">;
-  /** The user's profiles and the shipped ones, as `ImportProfiles.list` gives them. */
+  /** The user's profiles, as `ImportProfiles.list` gives them. */
   profiles: ReadonlyArray<ImportProfileEntry>;
+  /** The library's profiles, as `ImportProfiles.library` gives them (#258). */
+  library: ReadonlyArray<LibraryEntry>;
+  /** What `ImportProfiles.notices` says. */
+  notices: LibraryNotices;
+  /** Each library key taken, and each copy whose newer version was taken (false) or kept over. */
+  taken: Array<string>;
+  /** The copies brought up to date that an answer said, and so forgot. */
+  acknowledged: Array<string>;
+  versionChoices: Array<{ id: string; keep: boolean }>;
   /** What `ImportProfiles.forImport` answers, by import id. */
   profilesFor: { [importId: string]: ProfilesForImport };
   /** What each file upload was made with. */
@@ -138,6 +160,13 @@ type Fake = {
     | null;
   /** What `uploadStatus` answers, by file upload id. */
   uploadStatuses: { [id: string]: FileUploadStatus };
+  /** What `csvPreview` answers for any import of the list, and each profile it was asked to read. */
+  preview: CsvPreview | null;
+  readWith: Array<CsvDefinition>;
+  /** Each profile `ImportProfiles.save` kept. */
+  saved: Array<ProfileDraft>;
+  /** Each import `resume` ran again, with its answers. */
+  resumed: Array<{ importId: string; answers: Answers }>;
 };
 
 function fake(changes: Partial<Fake> = {}): Fake {
@@ -157,12 +186,21 @@ function fake(changes: Partial<Fake> = {}): Fake {
       months: ["2026-10"],
     },
     profiles: [],
+    library: [],
+    notices: { updated: [], newer: [] },
+    taken: [],
+    acknowledged: [],
+    versionChoices: [],
     profilesFor: {},
     fileUploads: [],
     createFailure: null,
     uploadStarts: [],
     uploadFailure: null,
     uploadStatuses: {},
+    preview: null,
+    readWith: [],
+    saved: [],
+    resumed: [],
     ...changes,
   };
 }
@@ -178,6 +216,111 @@ const TOKEN =
 function profilesOf(state: Fake) {
   return Layer.mock(ImportProfiles, {
     list: () => Effect.succeed(state.profiles),
+    library: () => Effect.succeed(state.library),
+    notices: () => Effect.succeed(state.notices),
+    acknowledge: (_owner, profileIds) => {
+      state.acknowledged.push(...profileIds);
+
+      return Effect.void;
+    },
+    exportFile: (_owner, choice) => {
+      const found = state.library.find(
+        (each) => choice.kind === "library" && each.key === choice.key,
+      );
+
+      return found === undefined
+        ? Effect.fail(new ProfileNotFound({ profile: choice.kind === "library" ? choice.key : "" }))
+        : Effect.succeed({
+            fileName: `${found.key}.gousset-profile.json`,
+            content: `${JSON.stringify(found.definition, null, 2)}\n`,
+          });
+    },
+    take: (_owner, key) => {
+      const found = state.library.find((each) => each.key === key);
+
+      if (found === undefined) {
+        return Effect.fail(new ProfileNotFound({ profile: key }));
+      }
+
+      state.taken.push(key);
+
+      return Effect.succeed({
+        source: "stored",
+        id: idOf(710),
+        name: found.name,
+        institution: null,
+        kind: found.kind,
+        header: found.header,
+        definition: found.definition,
+        library: {
+          key,
+          name: found.name,
+          version: found.version,
+          changed: false,
+          newer: null,
+          updatedFrom: null,
+        },
+      });
+    },
+    takeNewer: (_owner, profileId) => {
+      state.versionChoices.push({ id: profileId, keep: false });
+
+      const found = state.profiles.find(
+        (each) => each.source === "stored" && each.id === profileId,
+      );
+
+      return found === undefined
+        ? Effect.fail(new ProfileNotFound({ profile: profileId }))
+        : Effect.succeed(found);
+    },
+    keepOwn: (_owner, profileId) => {
+      state.versionChoices.push({ id: profileId, keep: true });
+
+      const found = state.profiles.find(
+        (each) => each.source === "stored" && each.id === profileId,
+      );
+
+      return found === undefined
+        ? Effect.fail(new ProfileNotFound({ profile: profileId }))
+        : Effect.succeed(found);
+    },
+    save: (_owner, draft) => {
+      if (draft.name.trim() === "") {
+        return Effect.fail(new ProfileNameMissing());
+      }
+
+      state.saved.push(draft);
+
+      const origin =
+        draft.fromLibrary === null
+          ? undefined
+          : state.library.find((each) => each.key === draft.fromLibrary);
+
+      if (draft.fromLibrary !== null && origin === undefined) {
+        return Effect.fail(new ProfileNotFound({ profile: draft.fromLibrary }));
+      }
+
+      return Effect.succeed({
+        source: "stored",
+        id: idOf(700),
+        name: draft.name,
+        institution: null,
+        kind: "reads" in draft.definition ? "operations" : "statement",
+        header: draft.header,
+        definition: draft.definition,
+        library:
+          origin === undefined
+            ? null
+            : {
+                key: origin.key,
+                name: origin.name,
+                version: origin.version,
+                changed: true,
+                newer: null,
+                updatedFrom: null,
+              },
+      });
+    },
     forImport: (_owner, importId) => {
       const found = state.profilesFor[importId];
 
@@ -225,7 +368,11 @@ function importsOf(state: Fake) {
           ? Effect.succeed({ undone: { ...found, status: "undone" as const }, ...state.undoCounts })
           : Effect.fail(new ImportBusy({ importId, status: found.status })),
       ),
-    resume: (_owner, importId) => find(importId),
+    resume: (_owner, importId, answers) => {
+      state.resumed.push({ importId, answers });
+
+      return Effect.as(find(importId), state.settled ?? state.started);
+    },
     createUpload: (_owner, request) => {
       state.fileUploads.push(request);
 
@@ -261,7 +408,13 @@ function importsOf(state: Fake) {
     },
     accounts: () => Effect.succeed(state.accounts),
     csvQuestions: (_owner, importId) => Effect.fail(new ImportNotFound({ importId })),
-    csvPreview: (_owner, importId) => Effect.fail(new ImportNotFound({ importId })),
+    csvPreview: (_owner, importId, profile) => {
+      state.readWith.push(profile);
+
+      return state.preview === null
+        ? Effect.fail(new ImportNotFound({ importId }))
+        : Effect.as(find(importId), state.preview);
+    },
   });
 }
 
@@ -286,6 +439,8 @@ function runnerOf(state: Fake): Runner<GoussetServices> {
           Layer.mock(ReceiptStorage, {}),
           Layer.mock(Subscriptions, {}),
           Layer.mock(MonthFacts, {}),
+          Layer.mock(Investments, {}),
+          Layer.mock(HandPrices, {}),
           Layer.mock(Institutions, {}),
         ),
       ),
@@ -321,6 +476,8 @@ function runnerWithTime(state: Fake): Runner<GoussetServices> {
             Layer.mock(ReceiptStorage, {}),
             Layer.mock(Subscriptions, {}),
             Layer.mock(MonthFacts, {}),
+            Layer.mock(Investments, {}),
+            Layer.mock(HandPrices, {}),
             Layer.mock(Institutions, {}),
             TestClock.layer(),
           ),
@@ -359,7 +516,20 @@ function exampleOf(text: string) {
 }
 
 const Example = Schema.Struct({
-  action: Schema.Literals(["upload", "create_upload", "status", "list", "undo", "profiles"]),
+  action: Schema.Literals([
+    "upload",
+    "create_upload",
+    "status",
+    "list",
+    "undo",
+    "profiles",
+    "test_profile",
+    "save_profile",
+    "confirm",
+  ]),
+  profile_json: Schema.optional(Schema.String),
+  profile: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
   account: Schema.optional(Schema.String),
   format: Schema.optional(Schema.String),
   import: Schema.optional(Schema.String),
@@ -450,6 +620,37 @@ describe("imports upload", () => {
 
     expect(text).toContain("failed");
     expect(text).toContain("currency is not its account's");
+  });
+
+  test("a broker's operations are counted as operations, with the profile that read them", async () => {
+    const state = fake({
+      started: summary({
+        fileName: "fortuneo.csv",
+        format: "csv",
+        reads: "operations",
+        profile: "Fortuneo: history of operations",
+        linesRead: 6,
+        linesAdded: 4,
+        linesDuplicate: 2,
+      }),
+    });
+
+    const { text, isError } = await imports(state, upload());
+
+    expect(isError).toBe(false);
+    expect(text).toContain("Read as a broker's operations with Fortuneo: history of operations.");
+    expect(text).toContain("6 operations read: 4 added, 2 already known (duplicates).");
+    expect(text).not.toContain("held for review");
+  });
+
+  test("a broker's file on another account than an investment one says where it goes", async () => {
+    const state = fake({
+      started: summary({ status: "failed", errorCode: "NOT_AN_INVESTMENT_ACCOUNT", linesAdded: 0 }),
+    });
+
+    const { text } = await imports(state, upload());
+
+    expect(text).toContain("go only into an investment account kept by its lines");
   });
 
   test("an import still running after the wait says how to follow it", async () => {
@@ -998,6 +1199,7 @@ const RIVERSIDE: ImportProfileEntry = {
   kind: "statement",
   header: "date;date de valeur;libellé;débit;crédit",
   definition: DEBIT_CREDIT,
+  library: null,
 };
 
 const BROKEN: ImportProfileEntry = {
@@ -1008,31 +1210,56 @@ const BROKEN: ImportProfileEntry = {
   kind: "statement",
   header: null,
   definition: null,
+  library: null,
 };
 
-const US_STYLE: ImportProfileEntry = {
-  source: "shipped",
+const US_DEFINITION: CsvProfile = {
+  ...DEBIT_CREDIT,
+  separator: ",",
+  encoding: "utf8",
+  skipRows: 0,
+  dateFormat: "MM/DD/YYYY",
+  decimalMark: ".",
+  columns: { ...DEBIT_CREDIT.columns, valueOn: null, amount: { kind: "signed", column: 3 } },
+};
+
+/** A profile of the library (#258), as `ImportProfiles.library` lists it. */
+const US_STYLE: LibraryEntry = {
+  source: "library",
   key: "us-signed",
   name: "US style: one signed amount, month first",
   institution: null,
   kind: "statement",
   header: "date;description;amount;running bal.",
-  definition: {
-    ...DEBIT_CREDIT,
-    separator: ",",
-    encoding: "utf8",
-    skipRows: 0,
-    dateFormat: "MM/DD/YYYY",
-    decimalMark: ".",
-    columns: { ...DEBIT_CREDIT.columns, valueOn: null, amount: { kind: "signed", column: 3 } },
+  definition: US_DEFINITION,
+  version: 2,
+  checked: false,
+  description: "Guessed: a common style of US bank export, never checked on a real export.",
+  copies: 0,
+};
+
+/** The user's copy of it, taken at version 1 and changed since. */
+const US_COPY: ImportProfileEntry = {
+  source: "stored",
+  id: idOf(502),
+  name: "My US bank",
+  institution: null,
+  kind: "statement",
+  header: US_STYLE.header,
+  definition: { ...US_DEFINITION, skipRows: 1 },
+  library: {
+    key: "us-signed",
+    name: US_STYLE.name,
+    version: 1,
+    changed: true,
+    newer: 2,
+    updatedFrom: null,
   },
 };
 
-const SHIPPED: ReadonlyArray<ImportProfileEntry> = [US_STYLE];
-
 describe("imports profiles", () => {
-  test("lists the user's profiles and the shipped ones, by name, with what each reads", async () => {
-    const state = fake({ profiles: [RIVERSIDE, BROKEN, ...SHIPPED] });
+  test("lists the user's profiles, by name, with what each reads, and points to the library", async () => {
+    const state = fake({ profiles: [RIVERSIDE, BROKEN], library: [US_STYLE] });
     const { text, isError } = await imports(state, { action: "profiles" }, reader);
 
     expect(isError).toBe(false);
@@ -1040,11 +1267,61 @@ describe("imports profiles", () => {
       "- Riverside current account (Riverside Bank), the user's: separated by semicolons, encoded windows-1252, 3 lines skipped above a header row, dates DD/MM/YYYY, decimal comma, debit in column 4 and credit in column 5.",
     );
     expect(text).toContain("- Old card export, the user's: its definition can no longer be read");
-    expect(text).toContain(
-      "- US style: one signed amount, month first, shipped with Gousset: separated by commas, encoded utf8, a header row, dates MM/DD/YYYY, decimal point, one signed amount in column 3.",
-    );
+    expect(text).not.toContain("US style");
     expect(text).toContain('imports {"action":"profiles","import":"<a CSV import\'s id>"}');
+    expect(text).toContain(
+      `Gousset's library has ready-made profiles, none read until taken: imports {"action":"library"}`,
+    );
     expect(text).not.toContain(idOf(500));
+  });
+
+  test("says a copy of a library profile, its change and the library's newer version", async () => {
+    const state = fake({
+      profiles: [US_COPY],
+      notices: {
+        updated: [{ id: idOf(503), name: "PayPal activity", from: 1, to: 2 }],
+        newer: [{ id: idOf(502), name: "My US bank", version: 1, newer: 2 }],
+      },
+    });
+
+    const { text, isError } = await imports(state, { action: "profiles" }, reader);
+
+    expect(isError).toBe(false);
+    expect(text).toMatch(
+      /^Brought up to date from Gousset's library, never changed by the user: PayPal activity, from version 1 to 2\./,
+    );
+    expect(text).toContain(
+      "Gousset's library has a version 2 of My US bank, which the user changed after taking version 1.",
+    );
+    expect(text).toContain('imports {"action":"update_profile","profile":"My US bank"}');
+    expect(text).toContain('imports {"action":"keep_profile","profile":"My US bank"}');
+    expect(text).toContain(
+      "- My US bank, the user's, from the library (us-signed, version 1, changed by the user; the library has a version 2):",
+    );
+
+    // A read says it, and forgets nothing: only a write does.
+    expect(state.acknowledged).toEqual([]);
+  });
+
+  test("an import's answer says once the copies brought up to date, a write", async () => {
+    const state = fake({
+      notices: {
+        updated: [{ id: idOf(503), name: "PayPal activity", from: 1, to: 2 }],
+        newer: [],
+      },
+    });
+
+    const { text, isError } = await imports(state, {
+      action: "upload",
+      file_name: "october.xml",
+      content: "<Document/>",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).toMatch(
+      /^Brought up to date from Gousset's library, never changed by the user: PayPal activity, from version 1 to 2\.\n\nImported october\.xml/,
+    );
+    expect(state.acknowledged).toEqual([idOf(503)]);
   });
 
   test("says a profile whose export reaches the day it is imported (#264)", async () => {
@@ -1067,13 +1344,14 @@ describe("imports profiles", () => {
 
   test("says PayPal's activity is read by its columns' names, its completed rows only", async () => {
     const paypal: ImportProfileEntry = {
-      source: "shipped",
-      key: "paypal-activity",
+      source: "stored",
+      id: idOf(504),
       name: "PayPal activity",
       institution: null,
       kind: "statement",
       header: "date;time;timezone;name",
       definition: { ...DEBIT_CREDIT, separator: ",", layout: "paypal-activity" },
+      library: null,
     };
 
     const { text, isError } = await imports(
@@ -1084,13 +1362,13 @@ describe("imports profiles", () => {
 
     expect(isError).toBe(false);
     expect(text).toContain(
-      "- PayPal activity, shipped with Gousset: PayPal's activity export, its columns found by their names in English or French, the completed rows that moved the balance in the account's currency, a payment in another currency by its conversion; days and amounts read as the file writes them.",
+      "- PayPal activity, the user's: PayPal's activity export, its columns found by their names in English or French, the completed rows that moved the balance in the account's currency, a payment in another currency by its conversion; days and amounts read as the file writes them.",
     );
 
     // Its user chooses the export's columns: a file is PayPal's by the names of those it always has.
     expect(text).not.toContain("A CSV file whose header row is a profile's is read with it");
     expect(text).toContain(
-      "or, for PayPal activity, whose header row names PayPal's mandatory columns among any others.",
+      "or, for PayPal activity and a profile that finds its columns by their names, whose header row names those columns among any others.",
     );
 
     const fitting = await imports(
@@ -1101,6 +1379,7 @@ describe("imports profiles", () => {
             status: "done",
             used: paypal,
             fitting: [{ profile: paypal, by: "header" }],
+            library: [],
           },
         },
       }),
@@ -1110,18 +1389,12 @@ describe("imports profiles", () => {
 
     expect(fitting.isError).toBe(false);
     expect(fitting.text).toContain(
-      "- PayPal activity, shipped with Gousset: the file's header row names PayPal's mandatory columns.",
+      "- PayPal activity, the user's: the file's header row names PayPal's mandatory columns.",
     );
     expect(fitting.text).not.toContain("its header row is the file's");
   });
 
-  test("with an import, says which profiles read its file, and the one it used", async () => {
-    const [french] = SHIPPED;
-
-    if (french === undefined) {
-      throw new Error("No profile is shipped.");
-    }
-
+  test("with an import, says which profiles read its file, the library's that would, and the one it used", async () => {
     const state = fake({
       profilesFor: {
         [idOf(3)]: {
@@ -1130,9 +1403,9 @@ describe("imports profiles", () => {
           used: RIVERSIDE,
           fitting: [
             { profile: RIVERSIDE, by: "header" },
-            { profile: french, by: "header" },
             { profile: { ...BROKEN, definition: DEBIT_CREDIT }, by: "test-read" },
           ],
+          library: [{ profile: US_STYLE, by: "header" }],
         },
       },
     });
@@ -1144,32 +1417,44 @@ describe("imports profiles", () => {
     expect(text).toContain(
       "- Riverside current account (Riverside Bank), the user's: its header row is the file's.",
     );
-    expect(text).toContain(`- ${french.name}, shipped with Gousset: its header row is the file's.`);
     expect(text).toContain(
       "- Old card export, the user's: a test read of the file's first lines succeeds.",
+    );
+    expect(text).toContain("Gousset's library has profiles that would read it:");
+    expect(text).toContain(
+      `- ${US_STYLE.name}, in Gousset's library, not the user's until taken: its header row is the file's. Take it: imports {"action":"take_profile","profile":"us-signed"}`,
     );
     expect(text).toContain("This import read its file with Riverside current account.");
   });
 
-  test("with an import no profile reads, says the import screen proposes its columns", async () => {
+  test("with an import no profile reads, says the import screen proposes its columns, and the library", async () => {
     const state = fake({
       profilesFor: {
-        [idOf(4)]: { fileName: "odd.csv", status: "waiting", used: null, fitting: [] },
+        [idOf(4)]: {
+          fileName: "odd.csv",
+          status: "waiting",
+          used: null,
+          fitting: [],
+          library: [],
+        },
       },
     });
 
     const { text, isError } = await imports(state, { action: "profiles", import: idOf(4) });
 
     expect(isError).toBe(false);
-    expect(text).toContain("No profile reads odd.csv");
+    expect(text).toContain("No profile of the user's reads odd.csv");
     expect(text).toContain("import screen");
+    expect(text).toContain(
+      'No profile of Gousset\'s library reads it either: imports {"action":"library"}',
+    );
     expect(text).toContain("No profile has read it yet (it is waiting).");
   });
 
   test("with a done import that names no profile, says it may have used one deleted since", async () => {
     const state = fake({
       profilesFor: {
-        [idOf(5)]: { fileName: "gone.csv", status: "done", used: null, fitting: [] },
+        [idOf(5)]: { fileName: "gone.csv", status: "done", used: null, fitting: [], library: [] },
       },
     });
 
@@ -1177,8 +1462,124 @@ describe("imports profiles", () => {
 
     expect(isError).toBe(false);
     expect(text).toContain(
-      "This import names no profile Gousset still has: its columns were detected or confirmed on Gousset's import screen, or the profile it used was deleted since or is no longer shipped.",
+      "This import names no profile Gousset still has: its columns were detected or confirmed on Gousset's import screen, or the profile it used was deleted since.",
     );
+  });
+
+  test("with an import read by a library profile not taken, says so", async () => {
+    const state = fake({
+      profilesFor: {
+        [idOf(6)]: { fileName: "us.csv", status: "done", used: US_STYLE, fitting: [], library: [] },
+      },
+    });
+
+    const { text } = await imports(state, { action: "profiles", import: idOf(6) });
+
+    expect(text).toContain(
+      `This import read its file with ${US_STYLE.name}, from Gousset's library, without taking it.`,
+    );
+  });
+});
+
+describe("imports library", () => {
+  test("lists the library's profiles, each with its key, version, and checked or guessed", async () => {
+    const state = fake({ library: [{ ...US_STYLE, copies: 2 }] });
+    const { text, isError } = await imports(state, { action: "library" }, reader);
+
+    expect(isError).toBe(false);
+    expect(text).toContain(
+      "- US style: one signed amount, month first (us-signed), version 2, guessed, an account's statement, 2 profiles of the user's a copy of it: Guessed: a common style of US bank export, never checked on a real export.",
+    );
+    expect(text).toContain('imports {"action":"take_profile","profile":"fr-debit-credit"}');
+  });
+
+  test("shows one by its key or name, with its profile file", async () => {
+    const state = fake({ library: [US_STYLE] });
+
+    for (const profile of ["us-signed", "us STYLE: one signed amount, month first"]) {
+      const { text, isError } = await imports(state, { action: "library", profile }, reader);
+
+      expect(isError, text).toBe(false);
+      expect(text).toContain(
+        "It recognises the files whose header row is: date;description;amount;running bal.",
+      );
+      expect(text).toContain('"dateFormat": "MM/DD/YYYY"');
+      expect(text).toContain('imports {"action":"take_profile","profile":"us-signed"}');
+    }
+
+    const unknown = await imports(state, { action: "library", profile: "nope" }, reader);
+
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain(
+      "Gousset's library has no profile nope. Its profiles' keys: us-signed.",
+    );
+  });
+
+  test("take_profile copies one into the user's profiles, needing a connection allowed to write", async () => {
+    const state = fake({ library: [US_STYLE] });
+
+    const refused = await imports(state, { action: "take_profile", profile: "us-signed" }, reader);
+
+    expect(refused.isError).toBe(true);
+    expect(state.taken).toEqual([]);
+
+    const { text, isError } = await imports(state, {
+      action: "take_profile",
+      profile: "US style: one signed amount, month first",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(state.taken).toEqual(["us-signed"]);
+    expect(text).toContain(
+      "Took US style: one signed amount, month first from Gousset's library (version 2): it is now one of the user's profiles",
+    );
+  });
+
+  test("update_profile and keep_profile choose a changed copy's version, refused on another profile", async () => {
+    const state = fake({ profiles: [US_COPY, RIVERSIDE] });
+
+    const updated = await imports(state, { action: "update_profile", profile: "my us bank" });
+    const kept = await imports(state, { action: "keep_profile", profile: "My US bank" });
+
+    const other = await imports(state, {
+      action: "keep_profile",
+      profile: "Riverside current account",
+    });
+
+    expect(updated.isError, updated.text).toBe(false);
+    expect(updated.text).toContain("My US bank now reads as the library's version 2");
+    expect(kept.isError, kept.text).toBe(false);
+    expect(kept.text).toContain("Kept My US bank as the user changed it");
+    expect(state.versionChoices).toEqual([
+      { id: idOf(502), keep: false },
+      { id: idOf(502), keep: true },
+    ]);
+    expect(other.isError).toBe(true);
+    expect(other.text).toContain("The user has no copy of a library profile named Riverside");
+  });
+
+  test("a CSV waiting for its columns points to the library", async () => {
+    const waitingCsv = summary({
+      id: idOf(41),
+      fileName: "releve.csv",
+      format: "csv",
+      status: "waiting",
+      waitingFor: "profile",
+      linesRead: 0,
+      linesAdded: 0,
+    });
+
+    const { text, isError } = await imports(fake({ started: waitingCsv }), {
+      action: "upload",
+      file_name: "releve.csv",
+      content: "Date;Libellé\n",
+      account: "Current account",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("waits for its CSV columns to be confirmed");
+    expect(text).toContain('imports {"action":"library"}');
+    expect(text).toContain(`imports {"action":"profiles","import":"${idOf(41)}"}`);
   });
 
   test("a long list stays under the limit, in parts that write the next call", async () => {
@@ -1194,5 +1595,203 @@ describe("imports profiles", () => {
     expect(isError).toBe(false);
     expect(text.length).toBeLessThan(RESULT_LIMIT);
     expect(text).toContain('"cursor"');
+  });
+});
+
+describe("imports profiles written by an agent", () => {
+  const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CsvDefinition));
+
+  /** A broker's file waiting for its columns, in the user's PEA. */
+  const waiting = summary({
+    id: idOf(40),
+    fileName: "harbour.csv",
+    format: "csv",
+    status: "waiting",
+    waitingFor: "profile",
+    account: { id: idOf(902), name: "Harbour PEA" },
+    periodFrom: null,
+    periodTo: null,
+    linesRead: 0,
+    linesAdded: 0,
+  });
+
+  const reading: CsvPreview = {
+    rows: [
+      ["Day", "What", "ISIN", "Name", "Units", "Price", "Cash"],
+      ["01/12/2026", "Versement", "", "", "", "", "500,00"],
+    ],
+    header: "day;what;isin;name;units;price;cash",
+    currency: "EUR",
+    read: {
+      lines: [
+        { position: 1, bookedOn: "2026-12-01", label: "", amountMinor: 50_000, kind: "deposit" },
+      ],
+    },
+  };
+
+  const refusing: CsvPreview = {
+    ...reading,
+    read: {
+      refused: { error: "InvalidField", line: 2, column: 2, field: "kind", text: "Versement" },
+    },
+  };
+
+  const written = { import: idOf(40), profile_json: PROFILE_EXAMPLE };
+
+  test("its examples are profiles Gousset reads: a broker's operations and a statement", () => {
+    expect(decode(PROFILE_EXAMPLE)).toMatchObject({ version: 2, reads: "operations" });
+    expect(decode(STATEMENT_EXAMPLE)).toMatchObject({ version: 1 });
+  });
+
+  test("test_profile reads the waiting file with the profile written, its first row numbered", async () => {
+    const state = fake({ imports: [waiting], preview: reading });
+    const { text, isError } = await imports(state, { action: "test_profile", ...written }, reader);
+
+    expect(isError).toBe(false);
+    expect(text).toContain('First row: 1 "Day", 2 "What", 3 "ISIN"');
+    expect(text).toContain("- 2026-12-01, deposit, , 500.00 EUR");
+    expect(state.readWith).toEqual([decode(PROFILE_EXAMPLE)]);
+  });
+
+  test("test_profile says where the profile fails, and refuses JSON that is no profile", async () => {
+    const refused = await imports(fake({ imports: [waiting], preview: refusing }), {
+      action: "test_profile",
+      ...written,
+    });
+
+    const invalid = await imports(fake({ imports: [waiting], preview: reading }), {
+      action: "test_profile",
+      import: idOf(40),
+      profile_json: '{"version":2,"reads":"operations"}',
+    });
+
+    expect(refused.isError).toBe(false);
+    expect(refused.text).toContain(
+      'The profile does not read this file: InvalidField at line 2, column 2, field kind, value "Versement".',
+    );
+    expect(invalid.isError).toBe(true);
+    expect(invalid.text).toContain("profile_json is no profile Gousset reads");
+    expect(invalid.text.length).toBeLessThan(ERROR_LIMIT);
+    expect(exampleOf(invalid.text).profile_json).toBe(PROFILE_EXAMPLE);
+  });
+
+  test("save_profile keeps it with the file's header once it reads the file, never before", async () => {
+    const before = fake({ imports: [waiting], preview: refusing });
+
+    const refused = await imports(before, {
+      action: "save_profile",
+      name: "Harbour broker",
+      ...written,
+    });
+
+    const state = fake({ imports: [waiting], preview: reading });
+
+    const { text, isError } = await imports(state, {
+      action: "save_profile",
+      name: "Harbour broker",
+      ...written,
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(before.saved).toEqual([]);
+    expect(isError).toBe(false);
+    expect(state.saved).toEqual([
+      {
+        name: "Harbour broker",
+        institution: null,
+        definition: decode(PROFILE_EXAMPLE),
+        header: reading.header,
+        fromLibrary: null,
+      },
+    ]);
+    expect(text).toContain("Saved Harbour broker as the user's profile, for a broker's operations");
+    expect(text).toContain(
+      `imports {"action":"confirm","import":"${idOf(40)}","profile":"Harbour broker"}`,
+    );
+  });
+
+  test("save_profile and confirm need a connection allowed to write; test_profile reads", async () => {
+    const state = fake({ imports: [waiting], preview: reading });
+
+    const save = await imports(state, { action: "save_profile", name: "X", ...written }, reader);
+    const confirmed = await imports(state, { action: "confirm", ...written }, reader);
+
+    expect(save.isError).toBe(true);
+    expect(confirmed.isError).toBe(true);
+    expect(state.saved).toEqual([]);
+    expect(state.resumed).toEqual([]);
+  });
+
+  test("confirm imports the waiting file with a saved profile by its name, or one written", async () => {
+    const done = summary({
+      id: idOf(40),
+      fileName: "harbour.csv",
+      format: "csv",
+      reads: "operations",
+      profile: "Harbour broker",
+      account: { id: idOf(902), name: "Harbour PEA" },
+      linesRead: 1,
+      linesAdded: 1,
+    });
+
+    const stored: ImportProfileEntry = {
+      source: "stored",
+      id: idOf(700),
+      name: "Harbour broker",
+      institution: null,
+      kind: "operations",
+      header: reading.header,
+      definition: decode(PROFILE_EXAMPLE),
+      library: null,
+    };
+
+    const byName = fake({
+      imports: [waiting],
+      preview: reading,
+      settled: done,
+      profiles: [stored],
+    });
+
+    const named = await imports(byName, {
+      action: "confirm",
+      import: idOf(40),
+      profile: "harbour BROKER",
+    });
+
+    const byJson = fake({ imports: [waiting], preview: reading, settled: done });
+    const json = await imports(byJson, { action: "confirm", ...written });
+
+    expect(named.isError, named.text).toBe(false);
+    expect(named.text).toContain("Imported harbour.csv into Harbour PEA");
+    expect(named.text).toContain("Read as a broker's operations with Harbour broker.");
+    expect(byName.resumed).toEqual([
+      {
+        importId: idOf(40),
+        answers: { accountId: null, csvProfile: null, profile: { kind: "stored", id: idOf(700) } },
+      },
+    ]);
+    expect(json.isError, json.text).toBe(false);
+    expect(byJson.resumed[0]?.answers).toEqual({
+      accountId: null,
+      csvProfile: decode(PROFILE_EXAMPLE),
+      profile: null,
+    });
+  });
+
+  test("confirm refuses a profile that does not read the file, and an unknown name", async () => {
+    const unread = fake({ imports: [waiting], preview: refusing });
+    const refused = await imports(unread, { action: "confirm", ...written });
+
+    const unknown = await imports(fake({ imports: [waiting], preview: reading }), {
+      action: "confirm",
+      import: idOf(40),
+      profile: "Nobody's",
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("InvalidField at line 2, column 2");
+    expect(unread.resumed).toEqual([]);
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain("The user has no profile named Nobody's");
   });
 });

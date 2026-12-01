@@ -139,7 +139,7 @@ export function Combobox({
           <ComboboxInput
             aria-busy={pending || undefined}
             placeholder={placeholder}
-            className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground data-disabled:cursor-not-allowed"
+            className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground aria-busy:cursor-progress data-disabled:cursor-not-allowed"
           />
           <ComboboxTrigger
             aria-label={messages.showOptions}

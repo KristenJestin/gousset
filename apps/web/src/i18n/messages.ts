@@ -82,6 +82,10 @@ export function accountRefusalMessage(code: string, refusing?: RefusingReceipts)
       return m.accountRefusalBalanceCategoryUnknown();
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
+    case "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES":
+      return m.accountRefusalOwnEnvelopeNeedsSavings();
+    case "ENVELOPE_VALUES_NEED_AN_ENVELOPE":
+      return m.accountRefusalEnvelopeValuesNeedOne();
     case "BANK_NAME_BLANK":
       return m.bankRefusalNameBlank();
     case "BANK_NAME_TOO_LONG":
@@ -479,6 +483,65 @@ export function refusalMessage(
   field: RefusedField | undefined,
 ): string | undefined {
   return refusal?.field === field ? refusal?.message : undefined;
+}
+
+/**
+ * An operation's refusal (`OperationRefusalCode`), by its code; `isPrice` when an invalid quantity
+ * is the unit price typed, which may be zero.
+ */
+export function operationRefusalMessage(code: string, isPrice = false): string {
+  switch (code) {
+    case "ACCOUNT_NOT_FOUND":
+      return m.investmentsRefusalAccountNotFound();
+    case "NOT_AN_INVESTMENT_ACCOUNT":
+      return m.investmentsRefusalNotInvestment();
+    case "KEPT_BY_BALANCE":
+      return m.investmentsRefusalKeptByBalance();
+    case "OPERATION_NOT_FOUND":
+      return m.investmentsRefusalOperationNotFound();
+    case "INVALID_ISIN":
+      return m.investmentsRefusalInvalidIsin();
+    case "INVALID_QUANTITY":
+      return isPrice ? m.investmentsRefusalInvalidPrice() : m.investmentsRefusalInvalidQuantity();
+    case "SIGN":
+      return m.investmentsRefusalSign();
+    case "AMOUNT":
+      return m.investmentsRefusalAmount();
+    case "FEES":
+      return m.investmentsRefusalFees();
+    case "DAY":
+      return m.investmentsRefusalDay();
+    case "QUANTITY_REQUIRED":
+      return m.investmentsRefusalQuantityRequired();
+    case "QUANTITY_NOT_ALLOWED":
+      return m.investmentsRefusalQuantityNotAllowed();
+    case "SECURITY_REQUIRED":
+      return m.investmentsRefusalSecurityRequired();
+    case "SECURITY_NOT_ALLOWED":
+      return m.investmentsRefusalSecurityNotAllowed();
+    case "CURRENCY":
+      return m.investmentsRefusalCurrency();
+    default:
+      return m.errorUnknown();
+  }
+}
+
+/** A price entered by hand or deleted, refused (`PriceRefusalCode`), by its code. */
+export function priceRefusalMessage(code: string): string {
+  switch (code) {
+    case "SECURITY_NOT_FOUND":
+      return m.investmentsPriceRefusalSecurity();
+    case "DAY":
+      return m.investmentsRefusalDay();
+    case "FUTURE":
+      return m.investmentsPriceRefusalFuture();
+    case "INVALID_PRICE":
+      return m.investmentsPriceRefusalPrice();
+    case "PRICE_NOT_FOUND":
+      return m.investmentsPriceRefusalNotFound();
+    default:
+      return m.errorUnknown();
+  }
 }
 
 /** What a field that chooses a password says before a submit. */

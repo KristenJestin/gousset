@@ -1,4 +1,4 @@
-import type { CsvProfile } from "@gousset/import";
+import type { CsvDefinition, OperationKind } from "@gousset/import";
 
 // An import as the screen and the MCP door read it. Types and constants only, with no server
 // code: the browser imports this module (`@gousset/core/imports`).
@@ -40,11 +40,25 @@ export type ImportSummary = {
   readonly linesDuplicate: number;
   readonly linesHeld: number;
   /**
+   * What the file holds: an account's lines, or a broker's operations (v0.6), whose counts above
+   * count operations. Operations once its profile reads them or its lines are operations' cash.
+   */
+  readonly reads: "statement" | "operations";
+  /**
+   * The name of the profile that read its CSV file, the user's or a shipped one; `null` for
+   * another format, detection, a definition given by hand, or a profile deleted since.
+   */
+  readonly profile: string | null;
+  /**
    * The file stated a balance of zero that the account's lines contradict on its day: it looked
    * empty and was not recorded, so the account is not checked against it (#130).
    */
   readonly balanceIgnored: boolean;
-  /** Why it failed, as a code: a reader's error (`MalformedFile`), `CURRENCY_MISMATCH`… */
+  /**
+   * Why it failed, as a code: a reader's error (`MalformedFile`), `CURRENCY_MISMATCH`,
+   * `NOT_AN_INVESTMENT_ACCOUNT` (a broker's operations dropped on another account), an operation
+   * refused (`OperationRefused`, `InvalidIsin`, `InvalidQuantity`)…
+   */
   readonly errorCode: string | null;
   /** The job that runs it, for the screen to follow. */
   readonly jobId: string | null;
@@ -54,10 +68,16 @@ export type ImportSummary = {
 };
 
 /**
- * The most profiles a user keeps: the import tries each on every CSV file it reads, beside the
- * shipped ones, so their number bounds what an upload costs.
+ * The most profiles a user keeps: the import tries each on every CSV file it reads, so their number
+ * bounds what an upload costs.
  */
 export const MAX_PROFILES = 50;
+
+/**
+ * The most profiles an upload tries: a user's 50, and the copies of the five profiles shipped until
+ * 0.6 that the update gave him (#258), which may take him past 50, by five at most.
+ */
+export const MAX_PROFILES_TRIED = MAX_PROFILES + 5;
 
 /** The longest name or institution a profile takes, in characters. */
 export const MAX_PROFILE_NAME = 100;
@@ -68,15 +88,36 @@ export const MAX_PROFILE_HEADER = 10_000;
 /** The longest profile file taken to share a profile, in characters: one is under a kibibyte. */
 export const MAX_PROFILE_FILE = 64 * 1024;
 
-/** A profile chosen to read a CSV file: one of the user's, by id, or one shipped, by key. */
+/**
+ * A profile chosen to read a CSV file: one of the user's, by id, or one of the library, by key
+ * (#258), read without being taken.
+ */
 export type ProfileChoice =
   | { readonly kind: "stored"; readonly id: string }
-  | { readonly kind: "shipped"; readonly key: string };
+  | { readonly kind: "library"; readonly key: string };
 
 /**
- * An import profile, the user's own or one shipped with Gousset, as the screen lists it. `header` is
- * the normalised header row of the files it recognises (`normalizeHeader`), `null` for a profile
- * that recognises none (made from a file without a header, or imported from a file).
+ * What a copy of a library profile (#258) knows of it: its key, the version it was copied from,
+ * whether the user changed it since (its definition compared with the one copied, never a date),
+ * the library's newer version when there is one he has not chosen to keep his own over, and the
+ * version it was brought up to date from on its own when that was not said yet.
+ */
+export type LibraryLink = {
+  readonly key: string;
+  /** The library's name for it, `null` for a key the library no longer has. */
+  readonly name: string | null;
+  readonly version: number;
+  readonly changed: boolean;
+  /** A newer version than `version`, for a changed copy only: an unchanged one takes it alone. */
+  readonly newer: number | null;
+  readonly updatedFrom: number | null;
+};
+
+/**
+ * An import profile, the user's own or one of the library (#258), as the screen lists it. `header`
+ * is the normalised header row of the files it recognises (`normalizeHeader`), `null` for a profile
+ * that recognises none by its header (made from a file without a header, imported from a file, or
+ * finding its columns by their names).
  */
 export type ImportProfileEntry =
   | {
@@ -87,25 +128,63 @@ export type ImportProfileEntry =
       readonly kind: "statement" | "operations";
       readonly header: string | null;
       /** `null` when the stored definition no longer reads: the profile must be saved again. */
-      readonly definition: CsvProfile | null;
+      readonly definition: CsvDefinition | null;
+      /** `null` for a profile not taken from the library. */
+      readonly library: LibraryLink | null;
     }
   | {
-      readonly source: "shipped";
+      readonly source: "library";
       readonly key: string;
       readonly name: string;
       readonly institution: null;
-      readonly kind: "statement";
-      readonly header: string;
-      readonly definition: CsvProfile;
+      readonly kind: "statement" | "operations";
+      readonly header: string | null;
+      readonly definition: CsvDefinition;
+      readonly version: number;
+      /** Read on a real export, or guessed: the first word of `description`. */
+      readonly checked: boolean;
+      /** What it reads and where its knowledge comes from. */
+      readonly description: string;
+      /** How many of the user's profiles are copies of it. */
+      readonly copies: number;
     };
+
+/** A profile of the library, as the screen and the MCP door list it. */
+export type LibraryEntry = Extract<ImportProfileEntry, { source: "library" }>;
 
 /** A profile to save: its name, the institution it reads or `null`, how it reads, its header. */
 export type ProfileDraft = {
   readonly name: string;
   readonly institution: string | null;
-  readonly definition: CsvProfile;
+  /** A statement's or a broker's operations': the profile's kind follows it. */
+  readonly definition: CsvDefinition;
   /** The header of the file it was made on, normalised, so that the next one is recognised. */
   readonly header: string | null;
+  /**
+   * The key of the library profile it was started from, changed since or not: the saved profile is
+   * a copy of it, linked to its version (#258). `null` for one made by hand.
+   */
+  readonly fromLibrary: string | null;
+};
+
+/**
+ * What the screen and the MCP door say of the user's copies of library profiles (#258): those
+ * brought up to date on its own, said once; and the changed ones the library has a newer version
+ * of, said until the user takes it or keeps his own.
+ */
+export type LibraryNotices = {
+  readonly updated: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly from: number;
+    readonly to: number;
+  }>;
+  readonly newer: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly version: number;
+    readonly newer: number;
+  }>;
 };
 
 /** A profile as a file, to share it: the definition's JSON, under a name to save it as. */
@@ -124,15 +203,20 @@ export type ProfilesForImport = {
   /**
    * The profile the import read its file with, as its row records it: `null` when none did yet,
    * detection read it, a definition was given by hand, or the profile was deleted since (or its
-   * key is no longer shipped): a done import with none may have used any of these.
+   * key is no longer the library's): a done import with none may have used any of these.
    */
   readonly used: ImportProfileEntry | null;
   /**
-   * Those whose header is the file's, then those whose test read passes; within each, in the order
-   * an upload tries them: the user's, the most recently updated first, then the shipped ones. The
-   * first matched by its header is the one an upload of this file would read it with.
+   * The user's profiles whose header is the file's, then those whose test read passes; within
+   * each, in the order an upload tries them, the most recently updated first. The first matched by
+   * its header is the one an upload of this file would read it with.
    */
   readonly fitting: ReadonlyArray<ProfileFit>;
+  /**
+   * The library's profiles that would read it, the same way and in the library's order: none is
+   * tried by an upload until the user takes it (#258).
+   */
+  readonly library: ReadonlyArray<ProfileFit>;
 };
 
 /** A line of a test read, as the import would save it: its day, its label, its amount. */
@@ -143,6 +227,8 @@ export type CsvTestLine = {
   readonly label: string;
   /** In the minor units of the preview's `currency`. */
   readonly amountMinor: number;
+  /** A broker's operation's kind; `null` for a statement's line. */
+  readonly kind: OperationKind | null;
 };
 
 /**

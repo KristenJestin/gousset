@@ -15,7 +15,7 @@ import { openUserData } from "../src/user-data";
 // merchants, on a real database. And a user whose earlier import made a merchant of the deposit's
 // type, which they merged into another: the new deposit line joins the merchant kept, and none is
 // made of the type again (deleting such a merchant is merchant-delete.spec.ts, #333). Each test has
-// a user of its own.
+// a user of its own, who takes PayPal's profile from the library (#258) before importing.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
@@ -68,6 +68,9 @@ test("on the invented file: one line -9.31 EUR labelled Streamio, merchant Strea
   const person = await addUser(app.baseURL, user, personOfItsOwn("solveig"));
   const owner = await data.ownerOf(person.email);
   const paypal = await imports.createAccount(owner, "PayPal");
+
+  await imports.withProfiles((profiles) => profiles.take(owner, "paypal-activity"));
+
   const imported = await imports.importFile(owner, paypal, paypalSubscription);
 
   expect(imported.status).toBe("done");
@@ -122,6 +125,8 @@ test("a merchant an earlier import made of PayPal's deposit type, merged into an
   const person = await addUser(app.baseURL, user, personOfItsOwn("ysolde"));
   const owner = await data.ownerOf(person.email);
   const paypal = await imports.createAccount(owner, "PayPal");
+
+  await imports.withProfiles((profiles) => profiles.take(owner, "paypal-activity"));
 
   // As an import before #290 left them: a merchant of the deposit's type, and one of the user's.
   const made = await data.asUser(owner, async (transaction) => {

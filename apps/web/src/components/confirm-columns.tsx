@@ -3,16 +3,18 @@ import type {
   CsvPreview as Preview,
   ImportProfileEntry,
   ImportSummary as Import,
+  LibraryEntry,
   ProfileChoice,
 } from "@gousset/core/imports";
+import type { OperationKind, OperationsProfile } from "@gousset/import";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
 import { Button } from "@gousset/ui/components/button";
 import { Checkbox } from "@gousset/ui/components/checkbox";
+import { CsvKindWords } from "@gousset/ui/components/csv-kind-words";
 import { CsvMapping } from "@gousset/ui/components/csv-mapping";
 import { CsvPreview } from "@gousset/ui/components/csv-preview";
 import { CsvSettings } from "@gousset/ui/components/csv-settings";
-import type { CsvSettingsValue } from "@gousset/ui/components/csv-settings";
 import { CsvTestRead } from "@gousset/ui/components/csv-test-read";
 import type { CsvTestResult } from "@gousset/ui/components/csv-test-read";
 import { FileButton } from "@gousset/ui/components/file-button";
@@ -22,6 +24,7 @@ import { Select } from "@gousset/ui/components/select";
 import { Sheet } from "@gousset/ui/components/sheet";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { TextField } from "@gousset/ui/components/text-field";
+import { CSV_FIELDS, OPERATION_FIELDS } from "@gousset/ui/lib/csv-fields";
 import type { CsvField } from "@gousset/ui/lib/csv-fields";
 import { fileCellOf } from "@gousset/ui/lib/file-cell";
 import { formatMoney } from "@gousset/ui/lib/money";
@@ -34,27 +37,40 @@ import {
   importImportProfile,
   saveImportProfile,
 } from "@/functions/import-profiles";
-import { csvFieldNames, csvRefusalMessage, missingMessage } from "@/i18n/csv-preview";
+import {
+  csvFieldNames,
+  csvRefusalMessage,
+  missingMessage,
+  operationFieldNames,
+  operationKindName,
+} from "@/i18n/csv-preview";
 import { profileRefusalMessage } from "@/i18n/imports";
 import {
   byHand,
   DATE_FORMATS,
   dateExample,
+  kindWordsOf,
+  labelWithNameOf,
   mappingOf,
+  operationsMappingOf,
+  operationsProfileOf,
+  operationsSettingsOf,
   profileOf,
   remap,
   settingsOf,
   splittingProfile,
+  startedOperations,
   withSettings,
 } from "@/lib/csv-mapping";
-import type { CsvFileSettings } from "@/lib/csv-mapping";
+import type { CsvFileSettings, CsvSettingsForm, KindWord } from "@/lib/csv-mapping";
 import { downloadText } from "@/lib/download";
 import { whileBusy } from "@/lib/while-busy";
 import { importKeys, importQueries } from "@/queries/imports";
 
 // A CSV file the app could not read on its own (#19, #20): its card says so, with an action that
-// opens the side sheet (#210) where the user chooses a profile that reads it or maps each column,
-// adjusts the file's settings, sees a test read, saves the mapping as a profile, and imports.
+// opens the side sheet (#210) where the user chooses a profile that reads it (or one of the
+// library's, #258) or maps each column, of an account's lines or of a broker's operations, adjusts
+// the file's settings, sees a test read, saves the mapping as a profile, and imports.
 
 /** Where a file detection could not read at all starts: the usual settings, nothing mapped. */
 const BLANK: CsvFileSettings = {
@@ -69,15 +85,38 @@ const BLANK: CsvFileSettings = {
 /** The `Select` value of the profile mapped by hand, beside the profiles' own. */
 const BY_HAND = "hand";
 
+/** What a file holds: an account's lines, or a broker's operations (v0.6). */
+type Holds = "statement" | "operations";
+
+const OFFERED = { statement: CSV_FIELDS, operations: OPERATION_FIELDS } satisfies {
+  readonly [holds in Holds]: ReadonlyArray<CsvField>;
+};
+
+/** The same fields, for the lookup of each column when the kind of file changes. */
+const OFFERED_SETS = {
+  statement: new Set<CsvField>(CSV_FIELDS),
+  operations: new Set<CsvField>(OPERATION_FIELDS),
+} satisfies { readonly [holds in Holds]: ReadonlySet<CsvField> };
+
+/** The kinds a word of a broker's kind column can name, in the order the list offers them. */
+const KINDS: ReadonlyArray<OperationKind> = [
+  "purchase",
+  "sale",
+  "dividend",
+  "fee",
+  "deposit",
+  "withdrawal",
+];
+
 function choiceOf(entry: ImportProfileEntry): ProfileChoice {
   return entry.source === "stored"
     ? { kind: "stored", id: entry.id }
-    : { kind: "shipped", key: entry.key };
+    : { kind: "library", key: entry.key };
 }
 
 /** A profile as the list of profiles names it: its source and its id or key. */
 function valueOf(choice: ProfileChoice): string {
-  return choice.kind === "stored" ? `stored:${choice.id}` : `shipped:${choice.key}`;
+  return choice.kind === "stored" ? `stored:${choice.id}` : `library:${choice.key}`;
 }
 
 /** A profile file's name as the profile's: `my-bank.gousset-profile.json` is `my-bank`. */
@@ -158,7 +197,8 @@ function testResult(preview: Preview | null | undefined): CsvTestResult | null {
     lines: read.lines.map((line) => ({
       line: line.position,
       date: dayText(line.bookedOn),
-      label: line.label,
+      // A broker's operation says what it is before its text.
+      label: line.kind === null ? line.label : `${operationKindName(line.kind)} · ${line.label}`,
       amount: amountText(line.amountMinor, currency),
     })),
   };
@@ -184,106 +224,358 @@ export function ConfirmColumns({ summary, onOpen }: { summary: Import; onOpen: (
   );
 }
 
-/** The file's first rows as a table: its columns, named by its header row when it has one. */
-function tableOf(rows: Preview["rows"], headerRow: boolean) {
+/** The file's first rows as the preview shows them: its columns' names, and its lines. */
+type Table = {
+  readonly width: number;
+  /** The header row's cells as the file writes them; empty without a header row. */
+  readonly header: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<string>;
+  readonly lines: ReadonlyArray<ReadonlyArray<string>>;
+};
+
+function tableOf(rows: ReadonlyArray<ReadonlyArray<string>>, headerRow: boolean): Table {
   const width = Math.max(0, ...rows.map((row) => row.length));
-  const [first, ...rest] = rows;
+  const [first = [], ...rest] = rows;
+  const header = headerRow ? first : [];
 
   const columns = Array.from({ length: width }, (_, index) => {
-    const named = headerRow ? (first?.[index]?.trim() ?? "") : "";
+    const named = header[index]?.trim() ?? "";
 
     return named === "" ? m.importCsvColumn({ number: index + 1 }) : named;
   });
 
-  return { width, columns, lines: headerRow ? rest : rows };
-}
-
-/** After the profiles that read the file (`fits`), the other profiles that still read. */
-function othersThan(
-  fits: ReadonlyArray<ImportProfileEntry>,
-  profiles: ReadonlyArray<ImportProfileEntry>,
-): ReadonlyArray<ImportProfileEntry> {
-  const fitValues = new Set(fits.map((entry) => valueOf(choiceOf(entry))));
-
-  return profiles.filter(
-    (entry) => entry.definition !== null && !fitValues.has(valueOf(choiceOf(entry))),
-  );
+  return { width, header, columns, lines: headerRow ? rest : rows };
 }
 
 /**
- * The profile the file is read with, from the list (those that read it first, then the others), or
- * by hand; the one chosen exported to a file, or one imported from a file and read with from then
- * on.
+ * What the user makes of the file on the preview: its settings, what each column holds, the words
+ * of a broker's kind column, the profile chosen from the list, and the name it is saved under. A
+ * broker's operations profile chosen is read as it is (its columns at their places or found by
+ * their names) until the user changes a column or a word; a setting changed keeps it.
  */
-function ProfileChoices({
-  fits,
-  others,
-  readWith,
-  chosen,
-  onByHand,
-  onChoose,
-  onImported,
-  onRefused,
-}: {
-  fits: ReadonlyArray<ImportProfileEntry>;
-  others: ReadonlyArray<ImportProfileEntry>;
-  /** What the list names: the profile chosen, or the one whose layout still reads the file. */
-  readWith: ProfileChoice | null;
-  /** The profile chosen, which can be exported; `null` once a column or a setting changed. */
-  chosen: ProfileChoice | null;
-  onByHand: () => void;
-  onChoose: (entry: ImportProfileEntry) => void;
-  /** A profile file imported, now saved. */
-  onImported: (entry: ImportProfileEntry) => void;
-  /** Why a profile file could not be exported or imported, or `undefined` once it could. */
-  onRefused: (message: string | undefined) => void;
-}) {
+function useColumns(initialSettings: CsvFileSettings, initialMapping: ReadonlyArray<CsvField>) {
+  const [settings, setSettings] = useState(initialSettings);
+  const [mapping, setMapping] = useState(initialMapping);
+  const [holds, setHolds] = useState<Holds>("statement");
+  const [words, setWords] = useState<ReadonlyArray<KindWord>>([]);
+  // The profile chosen from the list, until the user changes a column or a setting.
+  const [chosen, setChosen] = useState<ProfileChoice | null>(null);
+  // The profile last chosen from the list: while it still reads the file its way, the list names it.
+  const [startedFrom, setStartedFrom] = useState<ProfileChoice | null>(null);
+  const [started, setStarted] = useState<OperationsProfile | null>(null);
+  // Whether the user says each row's broker's reference is unique: the import then keys by it.
+  const [referenceUnique, setReferenceUnique] = useState(false);
+  // Whether the label is read from the security's name column, as the profile mapped by hand from
+  // says: the preview shows that column as the name alone.
+  const [labelWithName, setLabelWithName] = useState(false);
+  // The name the mapping is saved under; started from a library profile, its name is offered.
+  const [name, setName] = useState("");
+
+  const draft =
+    holds === "statement"
+      ? profileOf(settings, mapping)
+      : started === null
+        ? operationsProfileOf(settings, mapping, words, referenceUnique, labelWithName)
+        : { profile: startedOperations(started, settings) };
+
+  const fromLibrary = startedFrom?.kind === "library" ? startedFrom.key : null;
+
+  /**
+   * Mapped by hand from now on: `shown`, the mapping as the preview shows it under the file's
+   * `header`, is the user's.
+   */
+  const byHandNow = (shown: ReadonlyArray<CsvField>, header: ReadonlyArray<string>) => {
+    setMapping(shown);
+    setSettings(byHand(settings));
+
+    if (started !== null) {
+      setLabelWithName(labelWithNameOf(started, header));
+    }
+
+    setStarted(null);
+    setChosen(null);
+  };
+
+  return {
+    settings,
+    holds,
+    words,
+    chosen,
+    draft,
+    referenceUnique,
+    name,
+    setName,
+    /**
+     * The library profile the user last started from (#258): a profile saved from here stays a
+     * copy of it, linked to its version, whatever was changed since.
+     */
+    fromLibrary,
+    /** The profile the list names: the one chosen, or the one still read its own way. */
+    readWith: chosen ?? (settings.layout === undefined && started === null ? null : startedFrom),
+    /** What each column holds, as the preview shows it under the file's header. */
+    shownMapping: (table: Table): ReadonlyArray<CsvField> =>
+      started === null ? mapping : operationsMappingOf(started, table.width, table.header),
+    byHandNow,
+    changeHolds: (next: Holds, shown: ReadonlyArray<CsvField>, header: ReadonlyArray<string>) => {
+      const offered = OFFERED_SETS[next];
+
+      setHolds(next);
+      // The fields both read (the days, the label, the amount) stay where they were.
+      byHandNow(
+        shown.map((field) => (offered.has(field) ? field : "ignored")),
+        header,
+      );
+    },
+    changeWords: (
+      next: ReadonlyArray<KindWord>,
+      shown: ReadonlyArray<CsvField>,
+      header: ReadonlyArray<string>,
+    ) => {
+      setWords(next);
+      byHandNow(shown, header);
+    },
+    changeSettings: (form: CsvSettingsForm) => {
+      setSettings(withSettings(settings, form));
+      setChosen(null);
+    },
+    /** A CSV declares no period: whether it reaches the import's day, which a profile keeps (#264). */
+    changeReachesImportDay: (reachesImportDay: boolean) => {
+      setSettings({ ...settings, reachesImportDay });
+      setChosen(null);
+    },
+    /** A profile chosen from the list keeps its columns, as a setting changed does. */
+    changeReferenceUnique: (next: boolean) => {
+      setReferenceUnique(next);
+      setStarted(started === null ? null : { ...started, referenceUnique: next });
+      setChosen(null);
+    },
+    /** Saved under its name: read with it from then on, the name cleared so as not to save it twice. */
+    saved: (choice: ProfileChoice) => {
+      setChosen(choice);
+      setName("");
+    },
+    startFrom: (entry: ImportProfileEntry, width: number) => {
+      const { definition } = entry;
+      const choice = choiceOf(entry);
+
+      if (definition !== null && "reads" in definition) {
+        setHolds("operations");
+        setSettings(operationsSettingsOf(definition));
+        setWords(definition.kinds.map(({ word, kind }) => ({ word, kind })));
+        setReferenceUnique(definition.referenceUnique);
+        setStarted(definition);
+      } else if (definition !== null) {
+        setHolds("statement");
+        setSettings(settingsOf(definition));
+        setMapping(mappingOf(definition, width));
+        setStarted(null);
+        setLabelWithName(false);
+      }
+
+      // Another library profile, or none: the name offered is that profile's, or none.
+      if ((choice.kind === "library" ? choice.key : null) !== fromLibrary) {
+        setName(choice.kind === "library" ? entry.name : "");
+      }
+
+      setChosen(choice);
+      setStartedFrom(choice);
+    },
+  };
+}
+
+type Columns = ReturnType<typeof useColumns>;
+
+/**
+ * Saving the mapping as a profile, exporting the profile chosen, importing a profile file: what
+ * each said, or why it was refused.
+ */
+function useProfileFiles(columns: Columns, header: string | null) {
   const queryClient = useQueryClient();
+  const [notice, setNotice] = useState<string>();
+  const [refused, setRefused] = useState<string>();
+
+  const refreshProfiles = () => queryClient.invalidateQueries({ queryKey: importKeys.profiles() });
+
+  return {
+    notice,
+    refused,
+    /**
+     * Saves the mapping under the name typed, and reads the file with it from then on: the profile
+     * saved, or `null` when refused (said under the name).
+     */
+    save: async (): Promise<ProfileChoice | null> => {
+      if (!("profile" in columns.draft)) {
+        return null;
+      }
+
+      const answer = await saveImportProfile({
+        data: {
+          name: columns.name,
+          institution: null,
+          definition: columns.draft.profile,
+          header,
+          fromLibrary: columns.fromLibrary,
+        },
+      });
+
+      if ("refused" in answer) {
+        setRefused(profileRefusalMessage(answer));
+
+        return null;
+      }
+
+      const saved = choiceOf(answer.saved);
+
+      setRefused(undefined);
+      columns.saved(saved);
+      setNotice(m.importCsvSaved({ name: answer.saved.name }));
+      await refreshProfiles();
+
+      return saved;
+    },
+    exportChosen: async () => {
+      if (columns.chosen === null) {
+        return;
+      }
+
+      const answer = await exportImportProfile({ data: { profile: columns.chosen } });
+
+      if ("refused" in answer) {
+        setRefused(profileRefusalMessage(answer));
+
+        return;
+      }
+
+      setRefused(undefined);
+      downloadText(answer.file.fileName, answer.file.content, "application/json");
+    },
+    importFile: async (file: File, width: number) => {
+      const content = await file.text();
+
+      if (content.length > MAX_PROFILE_FILE) {
+        setRefused(m.importRefusedProfileTooLong({ limit: MAX_PROFILE_FILE }));
+
+        return;
+      }
+
+      const answer = await importImportProfile({
+        data: { name: profileNameOf(file.name), institution: null, content },
+      });
+
+      if ("refused" in answer) {
+        setRefused(profileRefusalMessage(answer));
+
+        return;
+      }
+
+      setRefused(undefined);
+      columns.startFrom(answer.saved, width);
+      setNotice(m.importCsvImported({ name: answer.saved.name }));
+      await refreshProfiles();
+    },
+  };
+}
+
+/** A library profile as its list offers it: checked or guessed, and whether it reads the file. */
+function libraryLabel(entry: LibraryEntry, readsTheFile: boolean): string {
+  const known = entry.checked ? m.importCsvLibraryChecked() : m.importCsvLibraryGuessed();
+
+  if (readsTheFile) {
+    return m.importCsvLibraryEntryFits({ name: entry.name, known });
+  }
+
+  return entry.copies > 0
+    ? m.importCsvLibraryEntryTaken({ name: entry.name, known })
+    : m.importCsvLibraryEntry({ name: entry.name, known });
+}
+
+/**
+ * The library's profiles the list offers for a file (#258): those that read it first, then the
+ * others of what it holds; and the one the user started from, if any. Closed, the sheet reads
+ * nothing more of the file.
+ */
+function useLibrary(summary: Import, columns: Columns, open: boolean) {
+  const { data: fitting } = useQuery({ ...importQueries.profilesFor(summary.id), enabled: open });
+  const { data: library = [] } = useQuery(importQueries.library());
+
+  const fits = (fitting?.library ?? []).flatMap(({ profile }) =>
+    profile.source === "library" ? [profile] : [],
+  );
+
+  const fitKeys = new Set(fits.map((entry) => entry.key));
+
+  const others = library.filter((entry) => !fitKeys.has(entry.key) && entry.kind === columns.holds);
+
+  return {
+    offered: [...fits, ...others],
+    readsTheFile: (entry: LibraryEntry) => fitKeys.has(entry.key),
+    started: library.find((entry) => entry.key === columns.fromLibrary),
+  };
+}
+
+/** Which kind of file it is, the profile it is read with, and the profile files' actions. */
+function ProfileChoices({
+  summary,
+  open,
+  columns,
+  table,
+  shown,
+  onExport,
+  onImportFile,
+}: {
+  summary: Import;
+  /** Whether the sheet is open: closed, it reads nothing more of the file. */
+  open: boolean;
+  columns: Columns;
+  table: Table;
+  shown: ReadonlyArray<CsvField>;
+  onExport: () => Promise<void>;
+  onImportFile: (file: File) => Promise<void>;
+}) {
+  const { data: fitting } = useQuery({ ...importQueries.profilesFor(summary.id), enabled: open });
+  const { data: profiles = [] } = useQuery(importQueries.profiles());
+
+  // Those that read the file first, then the other profiles that still read.
+  const fits = (fitting?.fitting ?? []).map((fit) => fit.profile);
+  const fitValues = new Set(fits.map((entry) => valueOf(choiceOf(entry))));
+
+  const others = profiles.filter(
+    (entry) => entry.definition !== null && !fitValues.has(valueOf(choiceOf(entry))),
+  );
+
   const listed = [...fits, ...others];
+  const { readWith } = columns;
+  const library = useLibrary(summary, columns, open);
 
-  const exportProfile = async () => {
-    if (chosen === null) {
-      return;
-    }
-
-    const answer = await exportImportProfile({ data: { profile: chosen } });
-
-    if ("refused" in answer) {
-      onRefused(profileRefusalMessage(answer));
-
-      return;
-    }
-
-    onRefused(undefined);
-    downloadText(answer.file.fileName, answer.file.content, "application/json");
-  };
-
-  const importFile = async (file: File) => {
-    const content = await file.text();
-
-    if (content.length > MAX_PROFILE_FILE) {
-      onRefused(m.importRefusedProfileTooLong({ limit: MAX_PROFILE_FILE }));
-
-      return;
-    }
-
-    const answer = await importImportProfile({
-      data: { name: profileNameOf(file.name), institution: null, content },
-    });
-
-    if ("refused" in answer) {
-      onRefused(profileRefusalMessage(answer));
-
-      return;
-    }
-
-    onRefused(undefined);
-    onImported(answer.saved);
-    await queryClient.invalidateQueries({ queryKey: importKeys.profiles() });
-  };
+  // The library's profile started from, while it reads the file its way: the list names it.
+  const fromLibrary =
+    library.started === undefined
+      ? []
+      : [
+          {
+            value: valueOf(choiceOf(library.started)),
+            label: m.importCsvProfileLibrary({ name: library.started.name }),
+          },
+        ];
 
   return (
     <>
+      <Select
+        label={m.importCsvHolds()}
+        size="sm"
+        value={columns.holds}
+        items={[
+          { value: "statement", label: m.importCsvHoldsStatement() },
+          { value: "operations", label: m.importCsvHoldsOperations() },
+        ]}
+        onValueChange={(value) =>
+          columns.changeHolds(
+            value === "operations" ? "operations" : "statement",
+            shown,
+            table.header,
+          )
+        }
+      />
       <Select
         label={m.importCsvProfile()}
         size="sm"
@@ -295,52 +587,107 @@ function ProfileChoices({
             label: m.importCsvProfileFits({ name: entry.name }),
           })),
           ...others.map((entry) => ({ value: valueOf(choiceOf(entry)), label: entry.name })),
+          ...fromLibrary,
         ]}
         onValueChange={(value) => {
-          const entry = listed.find((each) => valueOf(choiceOf(each)) === value);
+          const entry = [...listed, ...library.offered].find(
+            (each) => valueOf(choiceOf(each)) === value,
+          );
 
           if (entry === undefined) {
-            onByHand();
+            columns.byHandNow(shown, table.header);
           } else {
-            onChoose(entry);
+            columns.startFrom(entry, table.width);
           }
         }}
       />
-      <Button variant="secondary" size="sm" disabled={chosen === null} onClick={exportProfile}>
+      <Select
+        label={m.importCsvLibrary()}
+        size="sm"
+        placeholder={m.importCsvLibraryPlaceholder()}
+        value={columns.fromLibrary}
+        items={library.offered.map((entry) => ({
+          value: entry.key,
+          label: libraryLabel(entry, library.readsTheFile(entry)),
+        }))}
+        onValueChange={(value) => {
+          const entry = library.offered.find((each) => each.key === value);
+
+          if (entry !== undefined) {
+            columns.startFrom(entry, table.width);
+          }
+        }}
+      />
+      <Button variant="secondary" size="sm" disabled={columns.chosen === null} onClick={onExport}>
         {m.importCsvExport()}
       </Button>
-      <FileButton size="sm" icon="import" accept=".json,application/json" onFile={importFile}>
+      <FileButton size="sm" icon="import" accept=".json,application/json" onFile={onImportFile}>
         {m.importCsvImportFile()}
       </FileButton>
     </>
   );
 }
 
-/** The test read of the file as mapped, or what the mapping still lacks for one. */
-function TestRead({
-  draft,
-  result,
+/**
+ * The words of a broker's kind column the user maps: those mapped, those its first lines write,
+ * and one a test read refused, so that a word further down the file is offered as soon as it is met.
+ */
+function KindWordsList({
+  columns,
+  table,
+  shown,
+  preview,
+  title,
 }: {
-  draft: ReturnType<typeof profileOf>;
-  result: CsvTestResult | null;
+  columns: Columns;
+  table: Table;
+  shown: ReadonlyArray<CsvField>;
+  preview: Preview | null | undefined;
+  title: string;
 }) {
-  return "missing" in draft ? (
-    <StatusMessage message={missingMessage(draft.missing)} />
-  ) : (
-    <CsvTestRead label={m.importCsvTestRead()} result={result} />
+  const kindAt = shown.indexOf("kind");
+
+  const refusal =
+    preview !== undefined && preview !== null && "refused" in preview.read
+      ? preview.read.refused
+      : null;
+
+  const refusedWord =
+    refusal?.error === "InvalidField" && refusal.field === "kind" && refusal.text !== null
+      ? [refusal.text]
+      : [];
+
+  const shownWords = kindWordsOf(columns.words, [
+    ...(kindAt === -1 ? [] : table.lines.map((row) => row[kindAt] ?? "")),
+    ...refusedWord,
+  ]);
+
+  return (
+    <CsvKindWords
+      label={title}
+      words={kindAt === -1 ? [] : shownWords}
+      kinds={KINDS.map((kind) => ({ value: kind, label: operationKindName(kind) }))}
+      unmapped={m.importCsvKindUnmapped()}
+      empty={m.importCsvKindsEmpty()}
+      onKindChange={(word, kind) =>
+        columns.changeWords(
+          shownWords.map((each) =>
+            each.word === word ? { word, kind: KINDS.find((one) => one === kind) ?? null } : each,
+          ),
+          shown,
+          table.header,
+        )
+      }
+      chooseLabel={(word) => m.importCsvKindChoose({ word })}
+    />
   );
 }
 
-/** How the file is read: its separator, encoding, rows skipped, header row, dates and decimals. */
-function FileSettings({
-  value,
-  onChange,
-}: {
-  value: CsvFileSettings;
-  onChange: (value: CsvSettingsValue) => void;
-}) {
-  const offered = DATE_FORMATS.some((format) => format === value.dateFormat);
-  const dateFormats = offered ? [...DATE_FORMATS] : [...DATE_FORMATS, value.dateFormat];
+/** The file's settings, each offered from its list; a profile's own date format beside them. */
+function FileSettings({ columns }: { columns: Columns }) {
+  const { settings } = columns;
+  const offered = DATE_FORMATS.some((format) => format === settings.dateFormat);
+  const dateFormats = offered ? [...DATE_FORMATS] : [...DATE_FORMATS, settings.dateFormat];
 
   return (
     <CsvSettings
@@ -372,8 +719,8 @@ function FileSettings({
           { value: ".", label: m.importCsvPoint() },
         ],
       }}
-      value={value}
-      onChange={onChange}
+      value={settings}
+      onChange={columns.changeSettings}
     />
   );
 }
@@ -396,6 +743,7 @@ export type ColumnsSheetProps = {
  *
  * Motion: the shared `Sheet`'s: it slides in from the right edge (from the bottom on a phone) in
  * 300 ms and back out in 200 ms, over the backdrop fading in 200 ms; cut under reduced motion.
+ * Where the profile comes from appears and goes at once, with or without motion.
  */
 export function ColumnsSheet({ summary, open, onOpenChange }: ColumnsSheetProps) {
   const { data: questions, isPending } = useQuery({
@@ -431,81 +779,31 @@ function ColumnsForm({
   initialSettings: CsvFileSettings;
   initialMapping: ReadonlyArray<CsvField>;
 }) {
-  const queryClient = useQueryClient();
-  const [settings, setSettings] = useState(initialSettings);
-  const [mapping, setMapping] = useState(initialMapping);
-  // The profile chosen from the list, until the user changes a column or a setting.
-  const [chosen, setChosen] = useState<ProfileChoice | null>(null);
-  // The profile last chosen from the list: while its layout still reads the file, the list names it.
-  const [startedFrom, setStartedFrom] = useState<ProfileChoice | null>(null);
-  const [name, setName] = useState("");
-  const [notice, setNotice] = useState<string>();
-  const [profileRefused, setProfileRefused] = useState<string>();
+  const columns = useColumns(initialSettings, initialMapping);
+  const { settings, holds, draft } = columns;
+  const read = "profile" in draft ? draft.profile : splittingProfile(settings);
+  // Closed, it reads nothing more: the import may have moved on.
+  const { data: preview } = useQuery({ ...importQueries.preview(summary.id, read), enabled: open });
+  const table = tableOf(preview?.rows ?? [], settings.headerRow);
+  const shown = columns.shownMapping(table);
+  const files = useProfileFiles(columns, preview?.header ?? null);
+  const { resume, refused } = useResume(summary);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   // Confirmed, the card's action is gone with the question: focus goes to the file's row.
   const [confirmed, setConfirmed] = useState(false);
-  const { resume, refused } = useResume(summary);
+  const result = "profile" in draft ? testResult(preview) : null;
+  const readable = result !== null && result.kind === "lines";
 
-  const draft = profileOf(settings, mapping);
-  const read = "profile" in draft ? draft.profile : splittingProfile(settings);
+  const kindsTitle = m.importCsvKindsTitle({
+    column: table.columns[shown.indexOf("kind")] ?? m.importCsvFieldKind(),
+  });
 
-  // Closed, it reads nothing more: the import may have moved on.
-  const { data: preview } = useQuery({ ...importQueries.preview(summary.id, read), enabled: open });
+  // No profile of the user's reads it (#258): the sheet says he maps it, or starts from the
+  // library.
   const { data: fitting } = useQuery({ ...importQueries.profilesFor(summary.id), enabled: open });
-  const { data: profiles = [] } = useQuery(importQueries.profiles());
-
-  const { width, columns, lines } = tableOf(preview?.rows ?? [], settings.headerRow);
-  const fits = (fitting?.fitting ?? []).map((fit) => fit.profile);
-  const others = othersThan(fits, profiles);
-
-  const startFrom = (entry: ImportProfileEntry) => {
-    if (entry.definition !== null) {
-      setSettings(settingsOf(entry.definition));
-      setMapping(mappingOf(entry.definition, width));
-    }
-
-    setChosen(choiceOf(entry));
-    setStartedFrom(choiceOf(entry));
-  };
-
-  const refreshProfiles = () => queryClient.invalidateQueries({ queryKey: importKeys.profiles() });
-
-  /**
-   * Saves the mapping under the name typed, and reads the file with it from then on: the profile
-   * saved, or `null` when refused (said under the name). The name is cleared, so that it is not
-   * saved twice.
-   */
-  const saveProfile = async (): Promise<ProfileChoice | null> => {
-    if (!("profile" in draft)) {
-      return null;
-    }
-
-    const answer = await saveImportProfile({
-      data: {
-        name,
-        institution: null,
-        definition: draft.profile,
-        header: preview?.header ?? null,
-      },
-    });
-
-    if ("refused" in answer) {
-      setProfileRefused(profileRefusalMessage(answer));
-
-      return null;
-    }
-
-    const saved = choiceOf(answer.saved);
-
-    setProfileRefused(undefined);
-    setChosen(saved);
-    setName("");
-    setNotice(m.importCsvSaved({ name: answer.saved.name }));
-    await refreshProfiles();
-
-    return saved;
-  };
+  const unread = fitting !== undefined && fitting !== null && fitting.fitting.length === 0;
+  const started = useLibrary(summary, columns, open).started;
 
   /**
    * Imports the file read this way: with the profile chosen, or else the mapping, saved first as a
@@ -516,14 +814,14 @@ function ColumnsForm({
       return;
     }
 
-    const naming = chosen === null && name.trim() !== "";
-    const saved = naming ? await saveProfile() : null;
+    const naming = columns.chosen === null && columns.name.trim() !== "";
+    const saved = naming ? await files.save() : null;
 
     if (naming && saved === null) {
       return;
     }
 
-    const profile = saved ?? chosen;
+    const profile = saved ?? columns.chosen;
 
     if (await resume(null, profile === null ? draft.profile : null, profile)) {
       setConfirmed(true);
@@ -531,14 +829,10 @@ function ColumnsForm({
     }
   };
 
-  const readWith = chosen ?? (settings.layout === undefined ? null : startedFrom);
-  const result = "profile" in draft ? testResult(preview) : null;
-  const readable = result !== null && result.kind === "lines";
-
   return (
     <Sheet
       title={m.importCsvSheetTitle({ file: summary.fileName })}
-      description={m.importCsvIntro()}
+      description={unread ? m.importCsvIntroNoProfile() : m.importCsvIntro()}
       size="xl"
       open={open}
       onOpenChange={onOpenChange}
@@ -556,82 +850,110 @@ function ColumnsForm({
       }
     >
       <CsvPreview
+        origin={
+          started === undefined ? undefined : (
+            <StatusMessage
+              message={m.importCsvFromLibrary({
+                version: String(started.version),
+                description: started.description,
+              })}
+            />
+          )
+        }
         profile={
           <ProfileChoices
-            fits={fits}
-            others={others}
-            readWith={readWith}
-            chosen={chosen}
-            onByHand={() => {
-              setSettings(byHand(settings));
-              setChosen(null);
-            }}
-            onChoose={startFrom}
-            onImported={(entry) => {
-              startFrom(entry);
-              setNotice(m.importCsvImported({ name: entry.name }));
-            }}
-            onRefused={setProfileRefused}
+            summary={summary}
+            open={open}
+            columns={columns}
+            table={table}
+            shown={shown}
+            onExport={files.exportChosen}
+            onImportFile={(file) => files.importFile(file, table.width)}
           />
         }
         mapping={
-          preview !== undefined && width === 0 ? (
+          preview !== undefined && table.width === 0 ? (
             <StatusMessage message={m.importCsvNoRows()} />
           ) : (
             <CsvMapping
               label={m.importCsvPreviewLabel({ file: summary.fileName })}
-              columns={columns}
-              rows={lines}
-              fields={csvFieldNames()}
-              mapping={mapping}
-              onMappingChange={(column, field) => {
-                setMapping(remap(mapping, column, field));
-                setSettings(byHand(settings));
-                setChosen(null);
-              }}
+              columns={table.columns}
+              rows={table.lines}
+              fields={holds === "operations" ? operationFieldNames() : csvFieldNames()}
+              offered={OFFERED[holds]}
+              mapping={shown}
+              onMappingChange={(column, field) =>
+                columns.byHandNow(remap(shown, column, field), table.header)
+              }
               chooseLabel={(column) => m.importCsvColumnHolds({ column })}
             />
           )
         }
+        kinds={
+          holds === "operations"
+            ? {
+                title: kindsTitle,
+                words: (
+                  <KindWordsList
+                    columns={columns}
+                    table={table}
+                    shown={shown}
+                    preview={preview}
+                    title={kindsTitle}
+                  />
+                ),
+              }
+            : undefined
+        }
+        options={
+          holds === "operations" && shown.includes("reference") ? (
+            <Checkbox
+              label={m.importCsvReferenceUnique()}
+              description={m.importCsvReferenceUniqueHint()}
+              checked={columns.referenceUnique}
+              onCheckedChange={columns.changeReferenceUnique}
+            />
+          ) : undefined
+        }
         settings={
           <>
-            <FileSettings
-              value={settings}
-              onChange={(value) => {
-                setSettings(withSettings(settings, value));
-                setChosen(null);
-              }}
-            />
-            {/* A CSV declares no period: the user says whether it reaches the import's day, and a
-                profile saved keeps it (#264). */}
-            <Checkbox
-              label={m.importCsvGoesUpTo({ day: importDayText(summary.createdAt) })}
-              description={m.importCsvGoesUpToHint()}
-              checked={settings.reachesImportDay === true}
-              onCheckedChange={(reachesImportDay) => {
-                setSettings({ ...settings, reachesImportDay });
-                setChosen(null);
-              }}
-            />
+            <FileSettings columns={columns} />
+            {/* A statement's CSV declares no period: the user says whether it reaches the import's
+                day, and a profile saved keeps it (#264). A broker's operations have no balance to
+                check it against. */}
+            {holds === "statement" ? (
+              <Checkbox
+                label={m.importCsvGoesUpTo({ day: importDayText(summary.createdAt) })}
+                description={m.importCsvGoesUpToHint()}
+                checked={settings.reachesImportDay === true}
+                onCheckedChange={columns.changeReachesImportDay}
+              />
+            ) : null}
           </>
         }
         testReadTitle={m.importCsvTestRead()}
-        testRead={<TestRead draft={draft} result={result} />}
+        testRead={
+          "missing" in draft ? (
+            <StatusMessage message={missingMessage(draft.missing)} />
+          ) : (
+            <CsvTestRead label={m.importCsvTestRead()} result={result} />
+          )
+        }
         save={
           <>
             <TextField
               label={m.importCsvSaveName()}
               size="sm"
               maxLength={MAX_PROFILE_NAME}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
+              value={columns.name}
+              onChange={(event) => columns.setName(event.currentTarget.value)}
             />
             <Button
               variant="secondary"
               size="sm"
               disabled={!readable || busy}
               loading={saving}
-              onClick={() => void whileBusy(setSaving, saveProfile)}
+              onClick={() => void whileBusy(setSaving, files.save)}
             >
               {m.importCsvSave()}
             </Button>
@@ -639,8 +961,8 @@ function ColumnsForm({
         }
         messages={
           <>
-            <StatusMessage message={notice} />
-            <FormMessage message={profileRefused ?? refused} />
+            <StatusMessage message={files.notice} />
+            <FormMessage message={files.refused ?? refused} />
           </>
         }
       />

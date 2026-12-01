@@ -1,20 +1,33 @@
 import type { BalanceCategory, CategoryTree, EntryKind } from "@gousset/core";
-import type { AccountChoice, AccountMode, CreditOrder } from "@gousset/core/account-values";
-import { ACCOUNT_CHOICES, IssuerAliases, MAX_TOP_UP_DAYS } from "@gousset/core/account-values";
+import type {
+  AccountChoice,
+  AccountInput,
+  AccountMode,
+  CreditOrder,
+} from "@gousset/core/account-values";
+import {
+  ACCOUNT_CHOICES,
+  IssuerAliases,
+  MAX_TOP_UP_DAYS,
+  storedAs,
+} from "@gousset/core/account-values";
+import { envelopeDefaults } from "@gousset/core/envelopes";
 import { m } from "@gousset/i18n/messages";
 import { BankField } from "@gousset/ui/components/bank-field";
 import type { BankFieldBank } from "@gousset/ui/components/bank-field";
 import { Button } from "@gousset/ui/components/button";
 import { Combobox } from "@gousset/ui/components/combobox";
 import { DatePicker } from "@gousset/ui/components/date-picker";
+import { EnvelopeFields, RuleValue } from "@gousset/ui/components/envelope-fields";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { Select } from "@gousset/ui/components/select";
 import type { ChoiceItem } from "@gousset/ui/components/select";
 import { Sheet } from "@gousset/ui/components/sheet";
 import { TextField } from "@gousset/ui/components/text-field";
+import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
-import { CURRENCY_CODES } from "@gousset/ui/lib/money";
+import { CURRENCY_CODES, formatMoney } from "@gousset/ui/lib/money";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
@@ -59,6 +72,15 @@ export type AccountFormValues = {
   topUpCapMinor: number | null;
   /** A benefit account: other names its issuer goes by on bank lines (#215). */
   issuerAliases: ReadonlyArray<string>;
+  /** A savings or securities account: the user's own envelope it is under; `null` for none. */
+  ownEnvelope: string | null;
+  /**
+   * Under an envelope (#253): the cap the account keeps of its own; `null` where it follows the
+   * envelope's rule (`envelopeDefaults`), as the account stores it.
+   */
+  contributionCapMinor: number | null;
+  /** Under an envelope: the key date the account keeps of its own; `null` follows the rule. */
+  envelopeKeyDate: string | null;
 };
 
 /** What a submit answers: the id of the account written (new, or the one edited), or a refusal. */
@@ -106,6 +128,79 @@ const CURRENCY_ITEMS: ReadonlyArray<ChoiceItem> = CURRENCY_CODES.map((code) => (
   label: code,
 }));
 
+/** Which of an envelope's fields a choice's form shows; `null` for a kind under none. */
+type ShownEnvelope = {
+  /** An envelope of the user's own, which they name: its cap and key date once it is named. */
+  readonly own: boolean;
+  readonly cap: boolean;
+  readonly keyDate: boolean;
+};
+
+/**
+ * A PEA: its cap and key date; life insurance: its key date, the law setting no cap; a Livret A:
+ * its cap, with no key date; a savings or securities account: an envelope of the user's own.
+ */
+const ENVELOPE_FIELDS = {
+  current: null,
+  savings: { own: true, cap: true, keyDate: true },
+  livret_a: { own: false, cap: true, keyDate: false },
+  card: null,
+  securities: { own: true, cap: true, keyDate: true },
+  pea: { own: false, cap: true, keyDate: true },
+  life_insurance: { own: false, cap: false, keyDate: true },
+  loan: null,
+  benefit: null,
+} as const satisfies { readonly [Choice in AccountChoice]: ShownEnvelope | null };
+
+/**
+ * An envelope's values as the form sends them (#253): only those whose field the choice shows, an
+ * envelope of the user's own once it is named; the others are left out, which keeps the account's
+ * own. A value `null` follows the envelope's rule.
+ */
+function envelopeInput(
+  values: AccountFormValues,
+): Pick<AccountInput, "ownEnvelope" | "contributionCapMinor" | "envelopeKeyDate"> {
+  const shown = ENVELOPE_FIELDS[values.choice];
+
+  if (shown === null) {
+    return {};
+  }
+
+  const named = !shown.own || values.ownEnvelope !== null;
+
+  return {
+    ownEnvelope: shown.own ? values.ownEnvelope : undefined,
+    contributionCapMinor: named && shown.cap ? values.contributionCapMinor : undefined,
+    envelopeKeyDate: named && shown.keyDate ? values.envelopeKeyDate : undefined,
+  };
+}
+
+/** What the cap's field says under it: the law's cap, on what is paid in or on the balance. */
+function capHint(choice: AccountChoice, rule: string | null): string {
+  if (choice === "savings" || choice === "securities") {
+    return m.fieldEnvelopeCapOwn();
+  }
+
+  if (rule === null) {
+    return m.fieldEnvelopeCapInEuros();
+  }
+
+  return choice === "livret_a"
+    ? m.fieldEnvelopeCapBalanceRule({ amount: rule })
+    : m.fieldEnvelopeCapRule({ amount: rule });
+}
+
+/** What the key date's field says under it: the rule's years, or a day of the user's own. */
+function keyDateHint(choice: AccountChoice): string {
+  if (choice === "pea") {
+    return m.fieldEnvelopeKeyDatePea();
+  }
+
+  return choice === "life_insurance"
+    ? m.fieldEnvelopeKeyDateLifeInsurance()
+    : m.fieldEnvelopeKeyDateOwn();
+}
+
 /** `AccountFormValues` as `createAccount` and `editAccount` take them (`AccountInput`'s shape). */
 export function accountFormInput(values: AccountFormValues) {
   return {
@@ -124,6 +219,7 @@ export function accountFormInput(values: AccountFormValues) {
     topUpDays: values.choice === "benefit" ? values.topUpDays : undefined,
     topUpCapMinor: values.choice === "benefit" ? values.topUpCapMinor : undefined,
     issuerAliases: values.choice === "benefit" ? values.issuerAliases : undefined,
+    ...envelopeInput(values),
   };
 }
 
@@ -232,10 +328,14 @@ export type AccountFormProps = {
  * the days its issuer takes to book a top-up and its daily cap (#28), and in both modes the other
  * names its issuer goes by on bank lines (#215); for an account kept by
  * its balance, the category its movements go to, among the categories it reads itself (the page's
- * loader reads them first). `key`d by the account's id (or "new") at the call site so that editing
- * another account starts from its own values. Motion: the shared `Sheet`'s, sliding in from its
- * edge over the backdrop, cut under reduced motion; the category field appears with no motion of
- * its own.
+ * loader reads them first); for a kind that can be under a tax envelope (#253), its section: a
+ * PEA's cap and key date, life insurance's key date, a Livret A's cap, filled in from the law
+ * (`envelopeDefaults`, the key date following the opening day) with "Back to the rule" once
+ * changed, or a savings or securities account's envelope of its own, its cap and key date once
+ * named. `key`d by the account's id (or "new") at the call site so that editing another account
+ * starts from its own values. Motion: the shared `Sheet`'s, sliding in from its edge over the
+ * backdrop, cut under reduced motion; the category field and the envelope's section appear with no
+ * motion of their own.
  */
 export function AccountForm({
   open,
@@ -276,9 +376,33 @@ export function AccountForm({
   const [aliasesText, setAliasesText] = useState(() => initial.issuerAliases.join(", "));
   const aliases = aliasesIn(aliasesText);
   const aliasesInvalid = !areIssuerAliases(aliases);
+  const [ownEnvelope, setOwnEnvelope] = useState(initial.ownEnvelope ?? "");
+  // An envelope's value follows its rule (the key date a new opening day) until it is changed.
+  const [capFollowsRule, setCapFollowsRule] = useState(initial.contributionCapMinor === null);
+  const [envelopeCapMinor, setEnvelopeCapMinor] = useState(initial.contributionCapMinor);
+  // The cap's field reads its value once: a new key draws it again with the rule's.
+  const [capField, setCapField] = useState(0);
+  const [keyDateFollowsRule, setKeyDateFollowsRule] = useState(initial.envelopeKeyDate === null);
+  const [keyDate, setKeyDate] = useState(initial.envelopeKeyDate);
   const [error, setError] = useState<string>();
   const [bankError, setBankError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const locale = usePageLanguage();
+  const shownEnvelope = ENVELOPE_FIELDS[choice];
+  const ownName = ownEnvelope.trim();
+  const named = shownEnvelope !== null && (!shownEnvelope.own || ownName !== "");
+  // A savings or securities account's own envelope has no rule: its values are none until given.
+  const rule = envelopeDefaults(storedAs(choice).envelope ?? "other", currency, openedOn);
+  const shownCap = capFollowsRule ? rule.capMinor : envelopeCapMinor;
+  const shownKeyDate = keyDateFollowsRule ? rule.keyDate : keyDate;
+  const capChanged = shownCap !== rule.capMinor;
+  const keyDateChanged = shownKeyDate !== rule.keyDate;
+  const envelopeCapInvalid = named && shownCap !== null && shownCap <= 0;
+
+  const ruleCap =
+    rule.capMinor === null
+      ? null
+      : formatMoney({ minor: rule.capMinor, currency }, { locale, whole: true });
 
   const choiceItems: ReadonlyArray<ChoiceItem> = ACCOUNT_CHOICES.map((value) => ({
     value,
@@ -305,10 +429,28 @@ export function AccountForm({
     label: account.name,
   }));
 
+  function capBackToRule() {
+    setCapFollowsRule(true);
+    setCapField(capField + 1);
+  }
+
   function onChoiceChange(value: string | null) {
     if (value !== null && isAccountChoice(value)) {
       setChoice(value);
+      // Another envelope, or none: its values start from its own rule.
+      capBackToRule();
+      setKeyDateFollowsRule(true);
     }
+  }
+
+  function onCapChange(minor: number | null) {
+    setCapFollowsRule(false);
+    setEnvelopeCapMinor(minor);
+  }
+
+  function onKeyDateChange(day: string | null) {
+    setKeyDateFollowsRule(false);
+    setKeyDate(day);
   }
 
   function onModeChange(value: string | null) {
@@ -330,7 +472,7 @@ export function AccountForm({
 
     const aliasesRefused = choice === "benefit" && aliasesInvalid;
 
-    if (openingBalanceInvalid || capInvalid || aliasesRefused) {
+    if (openingBalanceInvalid || capInvalid || aliasesRefused || envelopeCapInvalid) {
       return;
     }
 
@@ -353,6 +495,10 @@ export function AccountForm({
             ? topUpCapMinor
             : initial.topUpCapMinor,
         issuerAliases: aliases,
+        ownEnvelope: ownName === "" ? null : ownName,
+        // The rule's value is sent as `null`, which follows the rule; another as itself.
+        contributionCapMinor: capChanged ? shownCap : null,
+        envelopeKeyDate: keyDateChanged ? shownKeyDate : null,
       }),
     );
 
@@ -505,6 +651,51 @@ export function AccountForm({
           autoComplete="off"
         />
       ) : null}
+      {shownEnvelope === null ? null : (
+        <EnvelopeFields source={shownEnvelope.own ? "own" : "law"}>
+          {shownEnvelope.own ? (
+            <TextField
+              label={m.fieldOwnEnvelope()}
+              description={m.fieldOwnEnvelopeDescription()}
+              value={ownEnvelope}
+              onChange={(event) => setOwnEnvelope(event.target.value)}
+              autoComplete="off"
+            />
+          ) : null}
+          {named && shownEnvelope.cap ? (
+            <RuleValue
+              field={m.fieldEnvelopeCap()}
+              // An envelope of the user's own has no rule to go back to.
+              changed={!shownEnvelope.own && capChanged}
+              onBackToRule={capBackToRule}
+            >
+              <MoneyField
+                key={capField}
+                label={m.fieldEnvelopeCap()}
+                description={capHint(choice, ruleCap)}
+                currency={currency}
+                value={shownCap}
+                error={envelopeCapInvalid ? m.fieldEnvelopeCapInvalid() : undefined}
+                onValueChange={onCapChange}
+              />
+            </RuleValue>
+          ) : null}
+          {named && shownEnvelope.keyDate ? (
+            <RuleValue
+              field={m.fieldEnvelopeKeyDate()}
+              changed={!shownEnvelope.own && keyDateChanged}
+              onBackToRule={() => setKeyDateFollowsRule(true)}
+            >
+              <DatePicker
+                label={m.fieldEnvelopeKeyDate()}
+                description={keyDateHint(choice)}
+                value={shownKeyDate}
+                onValueChange={onKeyDateChange}
+              />
+            </RuleValue>
+          ) : null}
+        </EnvelopeFields>
+      )}
       <FormMessage message={error} />
     </Sheet>
   );

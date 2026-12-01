@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -54,6 +56,8 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
     Layer.mock(Institutions, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     TestClock.layer(),
   );
 
@@ -87,12 +91,12 @@ function exampleOf(text: string) {
 }
 
 describe("the subjects tool", () => {
-  test("comes last in the fixed order, writes, and says proposals wait for the user's yes", async () => {
+  test("comes after review in the fixed order, before investments, writes, and says proposals wait for the user's yes", async () => {
     const client = await connectInProcess(goussetServer, { run: onToday() }, reader, "2026-07-28");
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "subjects");
 
-    expect(tools.map((each) => each.name).at(-1)).toBe("subjects");
+    expect(tools.map((each) => each.name).slice(-3)).toEqual(["review", "subjects", "investments"]);
     expect(tool?.title).toBe("Subjects");
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,

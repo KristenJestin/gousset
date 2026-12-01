@@ -46,6 +46,8 @@ import {
 } from "./balances";
 import type { DayBalance, InstitutionGroup } from "./balances";
 import { creditsLeft, expiringOf } from "./credits";
+import { capMeasureOf, envelopeDefaults, envelopeFigures } from "./envelopes";
+import type { EnvelopeFigures } from "./envelopes";
 import {
   AccountAlreadyClosed,
   AccountKeptByLines,
@@ -57,6 +59,7 @@ import {
   BalanceCategoryRefused,
   CurrencyLocked,
   DayRangeRefused,
+  EnvelopeRefused,
   ExpiryBeforeCredit,
   NotACredit,
   SettlementRefused,
@@ -96,6 +99,8 @@ export type AccountSummary = {
   readonly balance: Money;
   readonly statementsUntil: StatementsUntil | null;
   readonly closedOn: string | null;
+  /** Under a tax envelope (#253): its cap, the room left, its key date; null under none. */
+  readonly envelopeFigures: EnvelopeFigures | null;
 };
 
 export type AccountGroupList = {
@@ -200,6 +205,15 @@ export type AccountDetail = {
     readonly topUpDays: number;
     /** Read for a benefit account: the most the card pays a day; null when unknown. */
     readonly topUpCap: Money | null;
+    /**
+     * Under an envelope (#253): the cap and the key date the account keeps of its own, as stored;
+     * null where it follows its envelope's rule, which `envelopeFigures` reads instead. The form
+     * reads them to tell a value of the account's from the rule's.
+     */
+    readonly envelopeOwn: {
+      readonly capMinor: number | null;
+      readonly keyDate: string | null;
+    };
     /** Read for a benefit account: other names its issuer goes by on bank lines (#215). */
     readonly issuerAliases: ReadonlyArray<string>;
   };
@@ -258,8 +272,57 @@ export function statementsUntil(
   return latest === undefined ? null : { day: latest.day, from: "statement_balance" };
 }
 
+/**
+ * What counts against an account's cap: its balance on a savings account; on an investment account
+ * what was paid in, its opening balance counted as paid in (at most: it may hold gains), unknown
+ * when it is kept by its balance, whose deposits nothing says.
+ */
+function countedAgainstCap(facts: AccountFacts, balanceMinor: number): number | null {
+  const { account } = facts;
+
+  if (capMeasureOf(account.kind) === "balance") {
+    return balanceMinor;
+  }
+
+  if (account.mode === "balance") {
+    return null;
+  }
+
+  return Math.max(account.openingBalanceMinor, 0) + facts.depositsMinor;
+}
+
+/**
+ * An account's envelope figures on `day`, its balance being `balanceMinor`; null under none. A cap
+ * or a key date it keeps null is its envelope's rule (`envelopeDefaults`).
+ */
+function envelopeFiguresOf(
+  facts: AccountFacts,
+  balanceMinor: number,
+  day: string,
+): EnvelopeFigures | null {
+  const { account } = facts;
+
+  if (account.envelope === null) {
+    return null;
+  }
+
+  const rule = envelopeDefaults(account.envelope, account.currency, account.openedOn);
+
+  return envelopeFigures({
+    envelope: account.envelope,
+    name: account.envelopeName,
+    kind: account.kind,
+    capMinor: account.contributionCapMinor ?? rule.capMinor,
+    keyDate: account.envelopeKeyDate ?? rule.keyDate,
+    openedOn: account.openedOn,
+    countedMinor: countedAgainstCap(facts, balanceMinor),
+    day,
+  });
+}
+
 function summaryOf(facts: AccountFacts, day: string): AccountSummary {
   const { account } = facts;
+  const balanceMinor = balanceAt(account, facts.countedMinor, facts.noted, day, facts.schedule);
 
   return {
     id: account.id,
@@ -272,12 +335,10 @@ function summaryOf(facts: AccountFacts, day: string): AccountSummary {
     group: groupOf(account.kind),
     currency: account.currency,
     mode: account.mode,
-    balance: money(
-      balanceAt(account, facts.countedMinor, facts.noted, day, facts.schedule),
-      account.currency,
-    ),
+    balance: money(balanceMinor, account.currency),
     statementsUntil: statementsUntil(facts),
     closedOn: account.closedOn,
+    envelopeFigures: envelopeFiguresOf(facts, balanceMinor, day),
   };
 }
 
@@ -437,6 +498,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         topUpDays: account.topUpDays,
         topUpCap:
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
+        envelopeOwn: { capMinor: account.contributionCapMinor, keyDate: account.envelopeKeyDate },
         issuerAliases: account.issuerAliases,
       },
       day,
@@ -594,6 +656,84 @@ function balanceCategoryOf(
   return Result.succeed(wanted);
 }
 
+/** An account's envelope and its values, as a write sets them (#253). */
+type EnvelopeSettings = {
+  readonly envelope: AccountEnvelope | null;
+  readonly envelopeName: string | null;
+  readonly contributionCapMinor: number | null;
+  readonly envelopeKeyDate: string | null;
+};
+
+const NO_ENVELOPE: EnvelopeSettings = {
+  envelope: null,
+  envelopeName: null,
+  contributionCapMinor: null,
+  envelopeKeyDate: null,
+};
+
+/** The kinds an envelope of the user's goes on: a savings or an investment account. */
+const OWN_ENVELOPE_KINDS: ReadonlySet<AccountKind> = new Set(["savings", "investment"]);
+
+/**
+ * A value an account keeps of its own, or null for its envelope's rule: one left out keeps the
+ * account's (`kept`, null when the envelope or, for a cap, the currency changes), one given that is
+ * the rule's is stored as null, so that it follows the rule (a new opening day).
+ */
+function ownValue<T>(given: T | null | undefined, kept: T | null, rule: T | null): T | null {
+  if (given === undefined) {
+    return kept;
+  }
+
+  return given === rule ? null : given;
+}
+
+/**
+ * The envelope an input puts the account under, and its values (docs/data-model.md, v0.6,
+ * "Envelopes"): the choice's own (PEA, life insurance, Livret A), or one of the user's on a savings
+ * or securities account (`other`, named). A cap or a key date stored null is the rule's, read as
+ * `envelopeDefaults` gives it (`envelopeFiguresOf`): an account made before v0.6 has its rule's
+ * values with nothing to fill. A value left out stays as the account has it, but the rule's when the
+ * envelope changes, and a cap from another currency is dropped. `current` is the account edited;
+ * null for a new one.
+ */
+function envelopeSettings(
+  input: AccountInput,
+  current: AccountRecord | null,
+): Result.Result<EnvelopeSettings, EnvelopeRefused> {
+  const stored = storedAs(input.choice);
+  const ownAllowed = stored.envelope === null && OWN_ENVELOPE_KINDS.has(stored.kind);
+
+  if (input.ownEnvelope !== undefined && input.ownEnvelope !== null && !ownAllowed) {
+    return Result.fail(new EnvelopeRefused({ reason: "own_needs_savings_or_securities" }));
+  }
+
+  const keptName = current?.envelope === "other" && ownAllowed ? current.envelopeName : null;
+  const ownName = input.ownEnvelope === undefined ? keptName : input.ownEnvelope;
+  const envelope = stored.envelope ?? (ownName === null ? null : "other");
+
+  if (envelope === null) {
+    const givesValues =
+      (input.contributionCapMinor ?? null) !== null || (input.envelopeKeyDate ?? null) !== null;
+
+    return givesValues
+      ? Result.fail(new EnvelopeRefused({ reason: "no_envelope" }))
+      : Result.succeed(NO_ENVELOPE);
+  }
+
+  const rule = envelopeDefaults(envelope, input.currency, input.openedOn ?? null);
+  const kept = current !== null && current.envelope === envelope ? current : null;
+
+  const keptCap =
+    kept !== null && kept.currency === input.currency ? kept.contributionCapMinor : null;
+
+  return Result.succeed({
+    envelope,
+    envelopeName: envelope === "other" ? ownName : null,
+    contributionCapMinor: ownValue(input.contributionCapMinor, keptCap, rule.capMinor),
+    envelopeKeyDate: ownValue(input.envelopeKeyDate, kept?.envelopeKeyDate ?? null, rule.keyDate),
+  });
+}
+
 /**
  * The bank an input names (#209), by name: one of the user's `banks` whatever its length, since the
  * migration copied each name as it was typed before banks had a limit; else one to make, refused
@@ -622,13 +762,14 @@ function settingsOf(
     readonly capMinor: number | null;
     readonly aliases: ReadonlyArray<string>;
   },
+  envelope: EnvelopeSettings,
 ) {
-  const { kind, envelope } = storedAs(input.choice);
+  const { kind } = storedAs(input.choice);
 
   return {
     name: input.name,
     kind,
-    envelope,
+    ...envelope,
     // By name (#209): the store links it to the institution of that very name, made when the user
     // has none. A blank one, or none, takes the account's bank away.
     institution,
@@ -649,8 +790,9 @@ function settingsOf(
  * Creates an account; a benefit account's credits are used oldest first unless the input says
  * otherwise. Fails with `SettlementRefused` when a card does not name one of the user's
  * open current accounts, or another kind names one, with `BalanceCategoryRefused` for a
- * category that is none of the user's, or archived, and with `InstitutionNameRefused` for a bank
- * to make over 100 characters.
+ * category that is none of the user's, or archived, with `EnvelopeRefused` for an envelope's
+ * values the choice cannot take (#253), and with `InstitutionNameRefused` for a bank to make over
+ * 100 characters. An envelope's values left out take its rule's.
  */
 export const createAccount = (owner: string, input: AccountInput) =>
   Effect.gen(function* () {
@@ -666,7 +808,10 @@ function decideNew(
   accounts: ReadonlyArray<AccountRecord>,
   categories: ReadonlyArray<ChoosableCategory>,
   banks: ReadonlyArray<string>,
-): Result.Result<NewAccount, SettlementRefused | BalanceCategoryRefused | InstitutionNameRefused> {
+): Result.Result<
+  NewAccount,
+  SettlementRefused | BalanceCategoryRefused | EnvelopeRefused | InstitutionNameRefused
+> {
   const bank = bankOf(input, banks);
 
   if (Result.isFailure(bank)) {
@@ -679,12 +824,22 @@ function decideNew(
     return Result.fail(settlesInto.failure);
   }
 
+  const envelope = envelopeSettings(input, null);
+
+  if (Result.isFailure(envelope)) {
+    return Result.fail(envelope.failure);
+  }
+
   return Result.map(balanceCategoryOf(input, categories, null), (category) => ({
-    ...settingsOf(input, bank.success, settlesInto.success, "oldest_first", category, {
-      days: DEFAULT_TOP_UP_DAYS,
-      capMinor: null,
-      aliases: [],
-    }),
+    ...settingsOf(
+      input,
+      bank.success,
+      settlesInto.success,
+      "oldest_first",
+      category,
+      { days: DEFAULT_TOP_UP_DAYS, capMinor: null, aliases: [] },
+      envelope.success,
+    ),
     closedOn: null,
   }));
 }
@@ -693,7 +848,7 @@ function decideNew(
  * Changes an account's settings, all at once, as the edit form sends them; a credit order left
  * out stays as it is. Fails with
  * `AccountNotFound`, `CurrencyLocked` (a new currency once the account has a line or a balance),
- * `SettlementRefused`, `BalanceCategoryRefused`, `InstitutionNameRefused` (a bank to make over 100
+ * `SettlementRefused`, `BalanceCategoryRefused`, `EnvelopeRefused`, `InstitutionNameRefused` (a bank to make over 100
  * characters; one the user has is kept, however long), or `MovementHoldsReceipts` (kept by its
  * lines, its movements would go with their receipts, #347). An account kept by its balance has its
  * movement lines made again in the same transaction: its opening balance, mode and category shape
@@ -714,6 +869,7 @@ function decideEdit(
   | CurrencyLocked
   | SettlementRefused
   | BalanceCategoryRefused
+  | EnvelopeRefused
   | InstitutionNameRefused
   | MovementHoldsReceipts
 > {
@@ -736,6 +892,12 @@ function decideEdit(
     return Result.fail(settlesInto.failure);
   }
 
+  const envelope = envelopeSettings(input, account);
+
+  if (Result.isFailure(envelope)) {
+    return Result.fail(envelope.failure);
+  }
+
   const bank = bankOf(input, banks);
 
   if (Result.isFailure(bank)) {
@@ -745,11 +907,19 @@ function decideEdit(
   const category = balanceCategoryOf(input, categories, account.balanceCategoryId);
 
   return Result.map(category, (chosen) =>
-    settingsOf(input, bank.success, settlesInto.success, account.creditOrder, chosen, {
-      days: account.topUpDays,
-      capMinor: account.topUpCapMinor,
-      aliases: account.issuerAliases,
-    }),
+    settingsOf(
+      input,
+      bank.success,
+      settlesInto.success,
+      account.creditOrder,
+      chosen,
+      {
+        days: account.topUpDays,
+        capMinor: account.topUpCapMinor,
+        aliases: account.issuerAliases,
+      },
+      envelope.success,
+    ),
   );
 }
 
@@ -884,25 +1054,28 @@ export const reopenAccount = (owner: string, accountId: string) =>
 /**
  * Notes the balance at the end of a day on an account kept by its balance: it makes the month's
  * movement, one line, an expense or an income in the account's category (#31), and the movement of
- * the next noted balance changes with it. One a day: a balance already noted that day is corrected
- * (#274), and the result gives the one it replaced. Fails with `AccountNotFound` or
- * `AccountKeptByLines`.
+ * the next noted balance changes with it. On an investment account kept by its lines, what is noted
+ * is the value of its cash alone (#253: a life insurance's euro fund), whose line is the gap since
+ * the value before, its interest. One a day: a balance, or a value of the cash, already noted that
+ * day is corrected (#274), and the result gives the one it replaced. Fails with `AccountNotFound`
+ * or `AccountKeptByLines` (any other account kept by its lines).
  */
 export const noteBalance = (owner: string, accountId: string, day: string, balanceMinor: number) =>
   Effect.gen(function* () {
     const store = yield* AccountStore;
 
     return yield* store.noteBalance(owner, accountId, (account) =>
-      account.mode === "balance"
+      account.mode === "balance" || account.kind === "investment"
         ? Result.succeed({ day, minor: balanceMinor })
         : Result.fail(new AccountKeptByLines({ accountId })),
     );
   });
 
 /**
- * Removes the balance noted on a day on an account kept by its balance (#274), with its movement;
- * the movement of the next noted balance then counts from the one before, or from the opening
- * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines`,
+ * Removes the balance noted on a day on an account kept by its balance (#274), or the value of the
+ * cash noted on an investment account kept by its lines (#253), with its movement; the movement of
+ * the next one then counts from the one before, or from the opening balance. Gives the balance
+ * removed. Fails with `AccountNotFound`, `AccountKeptByLines` (any other account kept by its lines),
  * `BalanceNotNoted`, or `MovementHoldsReceipts` while its movement holds a receipt, which would go
  * with it (#347).
  */
@@ -911,7 +1084,7 @@ export const removeBalance = (owner: string, accountId: string, day: string) =>
     const store = yield* AccountStore;
 
     return yield* store.removeBalance(owner, accountId, (account) =>
-      account.mode === "balance"
+      account.mode === "balance" || account.kind === "investment"
         ? Result.succeed(day)
         : Result.fail(new AccountKeptByLines({ accountId })),
     );

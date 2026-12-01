@@ -1,5 +1,6 @@
 // Gousset's logic, called alike by the web app's server functions, the MCP door and the jobs. The
-// browser imports `@gousset/core/values` and `@gousset/core/account-values` only.
+// browser imports `@gousset/core/values`, `@gousset/core/account-values` and
+// `@gousset/core/envelopes` only.
 export {
   AccountAlreadyClosed,
   AccountKeptByLines,
@@ -19,6 +20,7 @@ export {
   CategoryRefused,
   CurrencyLocked,
   DayRangeRefused,
+  EnvelopeRefused,
   ExpiryBeforeCredit,
   FundRefused,
   FutureMonthRefused,
@@ -284,6 +286,8 @@ export type {
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 
+export type { EnvelopeFigures, TimeLeft } from "./envelopes";
+
 export { creditsLeft, expiringOf } from "./credits";
 
 export type { CountedLine, CreditLeft, CreditOrder, CreditsLeft } from "./credits";
@@ -511,6 +515,10 @@ export type {
 
 export { ImportProfiles, importProfilesLayer } from "./imports/profiles";
 
+export { LIBRARY, ProfileLibrary, profileLibraryLayer, profileLibraryOf } from "./imports/library";
+
+export type { LibraryProfile } from "./imports/library";
+
 export { IMPORTS_LISTED, ImportJobs, Imports, importsLayer } from "./imports/imports";
 
 export type {
@@ -535,6 +543,7 @@ export {
   MAX_PROFILE_HEADER,
   MAX_PROFILE_NAME,
   MAX_PROFILES,
+  MAX_PROFILES_TRIED,
 } from "./imports/summary";
 
 export type {
@@ -546,6 +555,9 @@ export type {
   ImportStatus,
   ImportStep,
   ImportSummary,
+  LibraryEntry,
+  LibraryLink,
+  LibraryNotices,
   ProfileChoice,
   ProfileDraft,
   ProfileFile,
@@ -651,6 +663,197 @@ export {
 export type { LineTransfer, PairingSummary, TransferSide, Unpaired } from "./transfers/transfers";
 
 export { CARD_DAYS, TRANSFER_DAYS } from "./transfers/pairing";
+
+export {
+  DEFAULT_OPERATIONS_LISTED,
+  Investments,
+  MAX_OPERATIONS_LISTED,
+  correctInvestmentOperation,
+  deleteInvestmentOperation,
+  enterInvestmentOperation,
+  investmentAccounts,
+  investmentOperationOn,
+  investmentOperations,
+  investmentPosition,
+  investmentPositionByIsin,
+  investmentsLayer,
+  investmentsOverview,
+} from "./investments/investments";
+
+export type {
+  InvestmentAccount,
+  InvestmentsOverview,
+  OperationPage,
+  OperationPaging,
+  PositionDetail,
+} from "./investments/investments";
+
+export { investmentAccountIn } from "./investments/rows";
+
+export type {
+  AccountRefusal,
+  AccountRefused,
+  AccountFlows,
+  NamedSecurity,
+  OperationRead,
+  PositionRead,
+  SecurityRead,
+  UnitAmount,
+} from "./investments/rows";
+
+export {
+  InvalidIsin,
+  InvalidQuantity,
+  NotAnInvestmentAccount,
+  OperationNotFound,
+  OperationRefused,
+  SecurityNotFound,
+  SecurityNotOnAccount,
+} from "./investments/errors";
+
+export { MAX_SECURITY_NAME, checkOperation } from "./investments/operation-input";
+
+export type { CheckedOperation, OperationInput } from "./investments/operation-input";
+
+export { saveImportedOperations } from "./investments/import-operations";
+
+export type { ImportedOperation, SavedOperations } from "./investments/import-operations";
+
+export { operationDedupKeys } from "./imports/operation-keys";
+
+export type { KeyedOperation } from "./imports/operation-keys";
+
+export {
+  DECIMALS,
+  INTEGER_DIGITS,
+  compareDecimals,
+  formatDecimal,
+  parseDecimal,
+  productMinor,
+  toMinor,
+} from "./investments/decimal";
+
+export type { Decimal } from "./investments/decimal";
+
+export { isinCheckDigit, parseIsin } from "./investments/isin";
+
+export { averageCost, isOpen, positionOf } from "./investments/positions";
+
+export type { OperationKind, Position, PositionOperation } from "./investments/positions";
+
+export { INSIDE_KINDS, movesInside } from "./investments/cash";
+
+export { STALE_AFTER_DAYS, daysBetween, isStale, positionValue } from "./investments/value";
+
+export type {
+  DayPrice,
+  NoValue,
+  PositionValue,
+  PriceOrigin,
+  SymbolState,
+  ValueFacts,
+} from "./investments/value";
+
+export { accountTotal } from "./investments/total";
+
+export type { AccountTotal, TotalFacts, TotalMissing } from "./investments/total";
+
+export { accountReturns, overallReturns, positionReturns } from "./investments/gain";
+
+export type {
+  AccountFigures,
+  AccountReturns,
+  DayAmount,
+  Gain,
+  NoAccountGain,
+  NoPositionGain,
+  OverallReturns,
+  PositionFigures,
+  PositionReturns,
+  YearContributions,
+} from "./investments/gain";
+
+export { MIN_ANNUALISED_DAYS, annualisedReturn } from "./investments/returns";
+
+export type { Annualised, Flow, NoRate } from "./investments/returns";
+
+export {
+  HandPriceNotFound,
+  HandPriceRefused,
+  HandPrices,
+  checkHandPrice,
+  deleteHandPrice,
+  enterHandPrice,
+  handPricesLayer,
+} from "./investments/hand-prices";
+
+export type { HandPrice, HandPriceInput } from "./investments/hand-prices";
+
+export {
+  DEFAULT_PRICE_SOURCE,
+  PRICE_REQUEST_TIMEOUT_MS,
+  PRICE_SOURCES,
+  PriceHttp,
+  PriceSource,
+  PriceSourceDown,
+  PriceSourceIdSchema,
+  YAHOO,
+  fetchPriceHttp,
+} from "./prices/source";
+
+export type {
+  PriceQuote,
+  PriceRequest,
+  PriceResponse,
+  PriceSourceCalls,
+  PriceSourceId,
+} from "./prices/source";
+
+export {
+  YAHOO_HEADERS,
+  YAHOO_ORIGIN,
+  chartRequest,
+  searchRequest,
+  yahooPriceSource,
+} from "./prices/yahoo";
+
+export { fakePriceSource, noFakeCalls } from "./prices/fake";
+
+export type { FakeAnswers, FakeCalls } from "./prices/fake";
+
+export { PriceQuoteRefused, keptQuote } from "./prices/quote";
+
+export type { KeptQuote } from "./prices/quote";
+
+export { PriceStore } from "./prices/store";
+
+export type {
+  KnownSymbol,
+  PriceRunOutcome,
+  PriceSettings,
+  PriceSettingsChange,
+  StoredPrice,
+} from "./prices/store";
+
+export { databasePriceStore } from "./prices/store-database";
+
+export { memoryPriceStore, memoryPrices, symbolKey } from "./prices/store-memory";
+
+export type { MemoryPrice, MemoryPrices, MemorySymbol } from "./prices/store-memory";
+
+export { LOOKUP_AGAIN_DAYS, fetchPrices } from "./prices/fetch";
+
+export type { FetchSummary } from "./prices/fetch";
+
+export {
+  PriceFetching,
+  PriceSettingsInput,
+  changePriceSettings,
+  priceFetchingOf,
+  priceSettings,
+} from "./prices/settings";
+
+export type { FetchingState } from "./prices/settings";
 
 export { DataExport, dataExportLayer } from "./export/export";
 

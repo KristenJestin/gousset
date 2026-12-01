@@ -3,8 +3,16 @@
 // added later (docs/data-model.md, "What later milestones add") is one more entry here; the
 // end-to-end test of the export checks that every column of every user table is described.
 
-/** A column of an exported table: its name in the files, and what it holds. */
-export type ExportColumn = { readonly name: string; readonly holds: string };
+/**
+ * A column of an exported table: its name in the files, and what it holds. `exact`: a `numeric`
+ * (v0.6, a quantity or a unit price), written as its text, so that no reader of the JSON rounds it
+ * to a floating point number.
+ */
+export type ExportColumn = {
+  readonly name: string;
+  readonly holds: string;
+  readonly exact?: boolean;
+};
 
 /** A table of a user's data as an export writes it: `<file>.json` and `<file>.csv`. */
 export type ExportTable = {
@@ -79,6 +87,16 @@ export const ACCOUNTS: ExportTable = {
       name: "institution_id",
       holds: "the bank, broker or issuer (institutions.id) it is at; empty for none",
     },
+    // Added by v0.6 (#253), whose migrations come after the ones above.
+    {
+      name: "contribution_cap_minor",
+      holds: "its envelope's cap on what may be paid in, in minor units; empty when it has none",
+    },
+    {
+      name: "envelope_key_date",
+      holds: "its envelope's key date (a PEA's five years, a life insurance's eight), if any",
+    },
+    { name: "envelope_name", holds: "the name you gave an envelope of your own (other)" },
   ],
 };
 
@@ -112,6 +130,11 @@ export const ACCOUNT_BALANCES: ExportTable = {
     { name: "balance_minor", holds: "the balance, in minor units of the account's currency" },
     { name: "source", holds: "statement (read from a file) or noted (entered by you)" },
     { name: "import_id", holds: "the import it was read from (imports.id)" },
+    // Added by v0.6 (#253).
+    {
+      name: "cash_only",
+      holds: "true for the value you noted of an investment account's cash alone (a euro fund)",
+    },
   ],
 };
 
@@ -191,7 +214,10 @@ export const IMPORTS: ExportTable = {
     { name: "file_sha256", holds: "the file's SHA-256, in hexadecimal" },
     { name: "format", holds: "ofx, qfx, qif, camt053, mt940 or csv" },
     { name: "profile_id", holds: "the CSV profile that read it (import-profiles.id)" },
-    { name: "shipped_profile", holds: "or the key of a CSV profile shipped with Gousset" },
+    {
+      name: "shipped_profile",
+      holds: "or the key of a library profile it was read with without being taken (#258)",
+    },
     { name: "status", holds: "queued, reading, waiting, saving, done, failed or undone" },
     { name: "period_from", holds: "the first day the file covers" },
     { name: "period_to", holds: "the last day the file covers" },
@@ -230,6 +256,21 @@ export const IMPORT_PROFILES: ExportTable = {
     { name: "header", holds: "the file's header row, to recognise a file the profile reads" },
     CREATED_AT,
     UPDATED_AT,
+    // Added after the others (#258): the database keeps them last.
+    { name: "library_key", holds: "a copy of a profile of Gousset's library: that profile's key" },
+    { name: "library_version", holds: "the library's version it was copied from, or updated to" },
+    {
+      name: "library_definition",
+      holds: "the definition as copied: yours differing from it is a copy you changed",
+    },
+    {
+      name: "library_updated_from",
+      holds: "the version it was brought up to date from, until Gousset said so",
+    },
+    {
+      name: "library_kept_version",
+      holds: "the library's newer version you chose not to take for your changed copy",
+    },
   ],
 };
 
@@ -598,6 +639,77 @@ export const LOAN_INSTALMENTS: ExportTable = {
   ],
 };
 
+export const SECURITIES: ExportTable = {
+  table: "security",
+  file: "securities",
+  holds: "the securities you hold or held, one per ISIN, whichever account holds them",
+  columns: [
+    ID,
+    OWNER,
+    { name: "isin", holds: "its ISIN; empty for a holding without one" },
+    { name: "name", holds: "its name, as the broker or you gave it" },
+    { name: "currency", holds: "the ISO 4217 code it is quoted in" },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
+export const INVESTMENT_OPERATIONS: ExportTable = {
+  table: "investment_operation",
+  file: "investment-operations",
+  holds:
+    "what each line of an investment account was: a deposit, a withdrawal, a purchase, a sale, a dividend or a fee",
+  columns: [
+    ID,
+    OWNER,
+    {
+      name: "line_id",
+      holds: "its line (statement-lines.id), whose day and amount are the operation's",
+    },
+    { name: "kind", holds: "deposit, withdrawal, purchase, sale, dividend or fee" },
+    {
+      name: "security_id",
+      holds: "its security (securities.id); empty for a deposit, a withdrawal or a custody fee",
+    },
+    {
+      name: "quantity",
+      holds: "a purchase's or a sale's number of units, an exact decimal written as text",
+      exact: true,
+    },
+    {
+      name: "unit_price",
+      holds:
+        "a purchase's or a sale's price of one unit in the account's currency, as the broker wrote it, an exact decimal written as text",
+      exact: true,
+    },
+    {
+      name: "fees_minor",
+      holds: "its fees, or a dividend's withholding tax, in minor units of the account's currency",
+    },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
+export const SECURITY_MANUAL_PRICES: ExportTable = {
+  table: "security_manual_price",
+  file: "security-manual-prices",
+  holds: "the prices you entered by hand for your securities, one a day",
+  columns: [
+    ID,
+    OWNER,
+    { name: "security_id", holds: "the security it prices (securities.id)" },
+    { name: "day", holds: "the day of the price" },
+    {
+      name: "price",
+      holds: "the price of one unit in the security's currency, an exact decimal written as text",
+      exact: true,
+    },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -622,6 +734,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   INSTALMENT_PLANS,
   LOAN_INSTALMENTS,
   SUBJECT_LOANS,
+  SECURITIES,
+  INVESTMENT_OPERATIONS,
+  SECURITY_MANUAL_PRICES,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

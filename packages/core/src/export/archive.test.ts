@@ -1,4 +1,5 @@
-import { madeUpAccounts, madeUpMonth } from "@gousset/fixture";
+import { madeUpAccounts, madeUpMonth, madeUpSecurities } from "@gousset/fixture";
+import type { Line } from "@gousset/fixture";
 import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { strFromU8, strToU8, unzipSync } from "fflate";
@@ -30,11 +31,14 @@ import {
   IMPORT_PROFILES,
   INSTALMENT_PLANS,
   INSTITUTIONS,
+  INVESTMENT_OPERATIONS,
   LINE_ATTACHMENTS,
   LOAN_INSTALMENTS,
   MERCHANTS,
   MERCHANT_ALIASES,
   RULES,
+  SECURITIES,
+  SECURITY_MANUAL_PRICES,
   STATEMENT_LINES,
   SUBJECTS,
   SUBJECT_ACCOUNTS,
@@ -72,6 +76,12 @@ function row(table: ExportTable, values: ExportRow): ExportRow {
     table.columns.map((column) => [column.name, values[column.name] ?? null]),
   );
 }
+
+/** A purchase's, a sale's, a dividend's or a fee's cash: money moving inside its account (v0.6). */
+const movesInside = (line: Line) =>
+  line.operation !== null &&
+  line.operation.kind !== "deposit" &&
+  line.operation.kind !== "withdrawal";
 
 /** The shared made-up data of two months, as rows of a user's tables, as the seed writes it. */
 function madeUpExport(): ExportData {
@@ -195,8 +205,8 @@ function madeUpExport(): ExportData {
 
         lineIds.set(line.id, lineId);
 
-        // A side of a transfer has no entry: it is the transfer.
-        if (line.counterpartLineId === null) {
+        // A side of a transfer has no entry: it is the transfer; nor has an operation's cash.
+        if (line.counterpartLineId === null && !movesInside(line)) {
           const entryId = nextId();
 
           entries.push(
@@ -272,6 +282,59 @@ function madeUpExport(): ExportData {
       }
     }
   }
+
+  // The securities the PEA's operations name, and an operation beside each of its lines.
+  const securityIds = new Map(madeUpSecurities.map((each) => [each.isin, nextId()]));
+
+  const securities = madeUpSecurities.map((each) =>
+    row(SECURITIES, {
+      id: securityIds.get(each.isin) ?? null,
+      user_id: OWNER,
+      isin: each.isin,
+      name: each.name,
+      currency: each.currency,
+      created_at: "2026-09-28T10:00:00+00:00",
+      updated_at: "2026-09-28T10:00:00+00:00",
+    }),
+  );
+
+  // A price entered by hand (#251), an exact decimal written as its text.
+  const handPrices = madeUpSecurities.slice(0, 1).map((each) =>
+    row(SECURITY_MANUAL_PRICES, {
+      id: nextId(),
+      user_id: OWNER,
+      security_id: securityIds.get(each.isin) ?? null,
+      day: "2026-10-30",
+      price: "101.2575",
+      created_at: "2026-10-30T10:00:00+00:00",
+      updated_at: "2026-10-30T10:00:00+00:00",
+    }),
+  );
+
+  const operations = MONTHS.flatMap((month) =>
+    madeUpMonth(month).lines.flatMap((line) =>
+      line.operation === null
+        ? []
+        : [
+            row(INVESTMENT_OPERATIONS, {
+              id: nextId(),
+              user_id: OWNER,
+              line_id: lineIds.get(line.id) ?? null,
+              kind: line.operation.kind,
+              security_id:
+                line.operation.isin === null
+                  ? null
+                  : (securityIds.get(line.operation.isin) ?? null),
+              // Exact decimals, as the export writes them: their text.
+              quantity: line.operation.quantity,
+              unit_price: line.operation.unitPrice,
+              fees_minor: line.operation.feesMinor,
+              created_at: `${month}-28T10:00:00+00:00`,
+              updated_at: `${month}-28T10:00:00+00:00`,
+            }),
+          ],
+    ),
+  );
 
   const profiles = [
     row(IMPORT_PROFILES, {
@@ -457,6 +520,9 @@ function madeUpExport(): ExportData {
     [INSTALMENT_PLANS, plans],
     [LOAN_INSTALMENTS, instalments],
     [SUBJECT_LOANS, subjectLoans],
+    [SECURITIES, securities],
+    [INVESTMENT_OPERATIONS, operations],
+    [SECURITY_MANUAL_PRICES, handPrices],
   ]);
 
   return {

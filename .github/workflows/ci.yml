@@ -142,6 +142,7 @@ jobs:
               case "$file" in
                 packages/db/* | packages/auth/* | Dockerfile | docker-compose*.yml | \
                   tools/docker-entrypoint.sh | tools/check-image.sh | tools/check-upgrade.* | \
+                  tools/upgrade-rows.sh | \
                   packages/import/* | packages/core/src/imports/* | apps/web/src/jobs/* | \
                   apps/web/src/routes/api/imports.ts | packages/core/src/merchants/* | \
                   packages/core/src/balance-lines.ts | packages/core/src/balance-movements.ts | \

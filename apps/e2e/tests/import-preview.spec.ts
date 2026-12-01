@@ -50,7 +50,7 @@ async function importer(
   }
 }
 
-/** A header no shipped profile has: an upload cannot tell its profile, nor its days' order. */
+/** A header no profile of the library has: an upload cannot tell its profile, nor its days. */
 const HEADER = "Date;Valeur;Libellé;Débit;Crédit";
 
 /**
@@ -284,8 +284,8 @@ test("a profile exported as a file is imported back and reads the file", async (
   await visit(page, "/import");
   await previewOf(page, await frenchExport(testInfo, "shared.csv", "02"), "shared.csv");
 
-  // A shipped profile reads this style: chosen, then exported as a file.
-  await choose(page, "Read with", "French style: debit and credit columns");
+  // A profile of the library reads this style: chosen, then exported as a file.
+  await choose(page, "Start from the library", /^French style: debit and credit columns/);
   await expect(testRead(page)).toContainText("VIR SEPA DOMINIQUE EXEMPLE");
 
   const downloading = page.waitForEvent("download");
@@ -325,7 +325,7 @@ test("a profile exported as a file is imported back and reads the file", async (
   await animationsDone(page);
 });
 
-test("choosing a shipped profile reads a file in its style", async ({
+test("choosing a library profile reads a file in its style, without taking it", async ({
   app,
   user,
   page,
@@ -337,7 +337,7 @@ test("choosing a shipped profile reads a file in its style", async ({
   await visit(page, "/import");
   await previewOf(page, await frenchExport(testInfo, "shipped.csv", "03"), "shipped.csv");
 
-  await choose(page, "Read with", "French style: debit and credit columns");
+  await choose(page, "Start from the library", /^French style: debit and credit columns/);
   await expect(page.getByRole("combobox", { name: "What Débit holds" })).toHaveText("Debit");
   await expect(page.getByRole("combobox", { name: "What Crédit holds" })).toHaveText("Credit");
   await expect(testRead(page)).toContainText("−€18.40");
@@ -400,7 +400,9 @@ test("a CSV of unknown columns: the card shows its state and action, the sheet h
   const sheet = sheetOf(page, "sheet.csv");
 
   await expect(sheet).toHaveAttribute("data-side", onPhone(page) ? "bottom" : "right");
-  await expect(sheet.getByRole("combobox", { name: "Read with" })).toBeFocused();
+  // Its first field says what the file holds (v0.6), before the profile it is read with.
+  await expect(sheet.getByRole("combobox", { name: "The file holds" })).toBeFocused();
+  await expect(sheet.getByRole("combobox", { name: "Read with" })).toBeVisible();
   await expect(sheet.getByRole("table", { name: "The first lines of sheet.csv" })).toBeVisible();
   await expect(sheet.getByRole("heading", { name: "Test read" })).toBeVisible();
   await expect(sheet.getByRole("textbox", { name: "Name of the profile" })).toBeVisible();

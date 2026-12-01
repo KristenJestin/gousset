@@ -42,6 +42,12 @@ export type AccountRecord = {
   readonly topUpDays: number;
   /** Read for a benefit account only: the most the card pays a day, in minor units; null unknown. */
   readonly topUpCapMinor: number | null;
+  /** Under an envelope (#253): the most that may be paid in, in minor units; null for none. */
+  readonly contributionCapMinor: number | null;
+  /** Under an envelope: its key date (a PEA's five years); null for none. */
+  readonly envelopeKeyDate: string | null;
+  /** The name of an envelope of the user's (`other`); null for the others. */
+  readonly envelopeName: string | null;
   /**
    * Read for a benefit account only (#215): other names its issuer goes by on bank lines. An
    * `Array`, as the store writes it to Drizzle.
@@ -93,6 +99,12 @@ export type AccountFacts = {
   readonly balanceCategory: BalanceCategory | null;
   /** The sum of the counted lines booked on or before the day. */
   readonly countedMinor: number;
+  /**
+   * What was paid in up to the day (#253): the positive counted lines that are no movement of a
+   * noted balance and no purchase's, sale's, dividend's or fee's cash, summed. What counts
+   * against a PEA's cap.
+   */
+  readonly depositsMinor: number;
   /** The noted balances on or before the day, oldest first. */
   readonly noted: ReadonlyArray<DayBalance>;
   /** A loan's schedule (#286), oldest first, which its balance reads; none when left out. */

@@ -23,6 +23,7 @@ import { takeCategoryTurn } from "../category-turn";
 import { CategoryNotFound, CategoryRefused, LineNotFound } from "../errors";
 import { isId } from "../imports/rows";
 import { institutionNameOf } from "../institutions/columns";
+import { notOperationCash } from "../investments/cash";
 import { NEWEST_FIRST } from "../line-order";
 import { LogoMediaType, checkLogo, logoVersion, lookOf } from "../look";
 import type { Look, LookColor } from "../look";
@@ -386,7 +387,8 @@ const summaryOf = ({ color, logoSha, ...row }: SummaryRow): MerchantSummary => (
 
 /**
  * Recognises, in a transaction of `owner`'s, the merchant of every line (counted or held) whose
- * cleaned label names none yet: an existing merchant when the label matches one of its names, a
+ * cleaned label names none yet, but a purchase's, sale's, dividend's or fee's cash, which pays no
+ * merchant (v0.6): an existing merchant when the label matches one of its names, a
  * new one otherwise (`assignMerchants`). A cleaned label already known is never moved: what the
  * user split or merged stays. The entries of the lines it gave a merchant then go in that
  * merchant's default category (`./default-classification`). Safe to run at once in two
@@ -409,7 +411,9 @@ export async function recogniseIn(
       namesNoOne: statementLine.namesNoOne,
       discarded: sql<boolean>`${statementLine.state} = 'discarded'`,
     })
-    .from(statementLine);
+    .from(statementLine)
+    // A discarded line is read too: its label may say it names no one.
+    .where(notOperationCash);
 
   const aliases = await transaction
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })

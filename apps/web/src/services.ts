@@ -3,14 +3,20 @@ import {
   DatabaseAccountStore,
   DatabaseCategoryStore,
   DatabaseLineStore,
+  PriceFetching,
   Today,
   dataExportLayer,
+  databasePriceStore,
   expensesLayer,
+  handPricesLayer,
   importProfilesLayer,
   importsLayer,
   institutionsLayer,
+  investmentsLayer,
+  profileLibraryLayer,
   merchantsLayer,
   monthFactsLayer,
+  priceFetchingOf,
   subscriptionsLayer,
   transfersLayer,
 } from "@gousset/core";
@@ -19,9 +25,11 @@ import type {
   CategoryStore,
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   LineStore,
   Merchants,
   MonthFacts,
@@ -47,11 +55,12 @@ export const auth = createAuth(ENV, db);
 
 /**
  * What Gousset's logic needs: the user's accounts in the database, the imports (#20) and their
- * profiles (#19), the export (#22), every line searched across accounts (#21), the transfers
- * between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
+ * profiles (#19) and their library (#258), the export (#22), every line searched across accounts
+ * (#21), the transfers between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
- * from (#34), the rows of a month (#32), the receipts' directory (#217), and the banks the
- * accounts are at (#209).
+ * from (#34), the rows of a month (#32), the receipts' directory (#217), the banks the accounts
+ * are at (#209), the positions and operations of the investment accounts (#250), and the prices
+ * entered by hand (#251).
  */
 export type CoreServices =
   | AccountStore
@@ -68,7 +77,9 @@ export type CoreServices =
   | Subscriptions
   | MonthFacts
   | ReceiptStorage
-  | Institutions;
+  | Institutions
+  | Investments
+  | HandPrices;
 
 /**
  * Gousset's logic (`@gousset/core`) runs on one runtime for the whole process, so that the server
@@ -80,8 +91,8 @@ const core = ManagedRuntime.make(
     Layer.provide(DatabaseAccountStore, userData),
     Layer.provide(DatabaseLineStore, userData),
     Layer.provide(DatabaseCategoryStore, userData),
-    importsLayer.pipe(Layer.provide(Layer.mergeAll(userData, importJobs))),
-    importProfilesLayer.pipe(Layer.provide(userData)),
+    importsLayer.pipe(Layer.provide(Layer.mergeAll(userData, importJobs, profileLibraryLayer))),
+    importProfilesLayer.pipe(Layer.provide(Layer.mergeAll(userData, profileLibraryLayer))),
     dataExportLayer.pipe(Layer.provide(Layer.mergeAll(userData, receiptStorage))),
     transfersLayer.pipe(Layer.provide(userData)),
     merchantsLayer.pipe(Layer.provide(userData)),
@@ -91,9 +102,17 @@ const core = ManagedRuntime.make(
     expensesLayer.pipe(Layer.provide(userData)),
     subscriptionsLayer.pipe(Layer.provide(userData)),
     monthFactsLayer.pipe(Layer.provide(userData)),
+    investmentsLayer.pipe(Layer.provide(userData)),
+    handPricesLayer.pipe(Layer.provide(userData)),
     receiptStorage,
   ),
 );
+
+/**
+ * Whether prices are fetched, and from which source, read from the installation's settings as the
+ * app's role when a position is read: why a position has no price (#251).
+ */
+const fetching = priceFetchingOf(databasePriceStore(db));
 
 /**
  * Runs core logic for the current request. Core reads today from the server's own `today`, which
@@ -102,5 +121,7 @@ const core = ManagedRuntime.make(
 export function runCore<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
   const day = today(getCookie(E2E_DAY_COOKIE)).pipe(Effect.orDie);
 
-  return core.runPromise(Effect.provideService(effect, Today, { day }));
+  const dated = Effect.provideService(effect, Today, { day });
+
+  return core.runPromise(Effect.provideService(dated, PriceFetching, fetching));
 }

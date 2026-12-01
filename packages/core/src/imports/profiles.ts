@@ -2,19 +2,21 @@ import { account, importFile, importProfile, statementImport } from "@gousset/db
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import {
-  CsvProfile,
-  SHIPPED_PROFILES,
+  CsvDefinition,
   csvFile,
   headerMatches,
   matchCsvHeader,
   readCsvHeader,
-  shippedProfile,
+  readsOperations,
+  recognisesFiles,
   testReadCsv,
+  testReadOperations,
 } from "@gousset/import";
-import type { CsvFile, ShippedProfile } from "@gousset/import";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import type { CsvFile, LibraryProfile } from "@gousset/import";
+import { and, asc, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect";
 
+import { investmentAccountIn } from "../investments/rows";
 import {
   ImportNotFound,
   InvalidProfileFile,
@@ -24,10 +26,20 @@ import {
   ProfileUnreadable,
   TooManyProfiles,
 } from "./errors";
+import { ProfileLibrary } from "./library";
 import { isId } from "./rows";
-import { MAX_PROFILE_FILE, MAX_PROFILE_HEADER, MAX_PROFILE_NAME, MAX_PROFILES } from "./summary";
+import {
+  MAX_PROFILE_FILE,
+  MAX_PROFILE_HEADER,
+  MAX_PROFILE_NAME,
+  MAX_PROFILES,
+  MAX_PROFILES_TRIED,
+} from "./summary";
 import type {
   ImportProfileEntry,
+  LibraryEntry,
+  LibraryLink,
+  LibraryNotices,
   ProfileChoice,
   ProfileDraft,
   ProfileFile,
@@ -36,17 +48,28 @@ import type {
 } from "./summary";
 
 // Import profiles (#19, docs/data-model.md, "Import profiles"): the user's own, kept in
-// `import_profile`, and those shipped with Gousset (`@gousset/import`), listed together for the
-// import screen and the MCP door. A stored definition is decoded by `CsvProfile` on its way out:
-// one that no longer reads is listed as such, never thrown.
+// `import_profile`, for the import screen and the MCP door; and the library's (#258,
+// `ProfileLibrary`), which read no file until the user takes one, copying it into his own. A stored
+// definition is decoded by `CsvDefinition` on its way out (a statement's `CsvProfile` or a broker's
+// `OperationsProfile`): one that no longer reads is listed as such, never thrown.
+//
+// A copy of a library profile keeps its key, the version it was copied from and the definition as
+// copied. At a write (an import's job choosing a profile, or the import screen showing what to
+// say, `refresh`), a copy he never changed (its definition the one copied, compared in the shape
+// its schema writes, never by a date) whose library profile has a newer version takes it, and keeps
+// the version it came from until that is said (`acknowledge`); a changed copy is never overwritten:
+// the user takes the newer version or keeps his own. A read writes nothing: it says what a copy
+// will take.
 
 type StoredEntry = Extract<ImportProfileEntry, { source: "stored" }>;
 
-type ShippedEntry = Extract<ImportProfileEntry, { source: "shipped" }>;
+type Library = ReadonlyArray<LibraryProfile>;
 
-const decodeDefinition = Schema.decodeUnknownOption(CsvProfile);
+const decodeDefinition = Schema.decodeUnknownOption(CsvDefinition);
 
-const ProfileJson = Schema.fromJsonString(CsvProfile);
+const encodeDefinition = Schema.encodeSync(CsvDefinition);
+
+const ProfileJson = Schema.fromJsonString(CsvDefinition);
 
 const decodeFile = Schema.decodeUnknownExit(ProfileJson);
 
@@ -57,14 +80,61 @@ const storedColumns = {
   kind: importProfile.kind,
   header: importProfile.header,
   definition: importProfile.definition,
+  libraryKey: importProfile.libraryKey,
+  libraryVersion: importProfile.libraryVersion,
+  libraryDefinition: importProfile.libraryDefinition,
+  libraryUpdatedFrom: importProfile.libraryUpdatedFrom,
+  libraryKeptVersion: importProfile.libraryKeptVersion,
 };
 
-type StoredRow = Pick<
-  typeof importProfile.$inferSelect,
-  "id" | "name" | "institution" | "kind" | "header" | "definition"
->;
+type StoredRow = Pick<typeof importProfile.$inferSelect, keyof typeof storedColumns>;
 
-function storedEntry(row: StoredRow): StoredEntry {
+/** A definition as its schema writes it: two definitions that read alike give the same text. */
+const written = (definition: CsvDefinition) => JSON.stringify(encodeDefinition(definition));
+
+/**
+ * Whether a copy's definition is no longer the one it was copied with. One that no longer decodes,
+ * on either side, counts as changed: it is never overwritten.
+ */
+function changedSinceCopied(row: Pick<StoredRow, "definition" | "libraryDefinition">): boolean {
+  const now = decodeDefinition(row.definition);
+  const copied = decodeDefinition(row.libraryDefinition);
+
+  if (Option.isNone(now) || Option.isNone(copied)) {
+    return true;
+  }
+
+  return written(now.value) !== written(copied.value);
+}
+
+/** What a copy knows of the library profile it was copied from; `null` for one not copied. */
+function linkOf(row: StoredRow, library: Library): LibraryLink | null {
+  const { libraryKey: key, libraryVersion: version, libraryKeptVersion: kept } = row;
+
+  if (key === null || version === null) {
+    return null;
+  }
+
+  const found = library.find((each) => each.key === key);
+  const changed = changedSinceCopied(row);
+
+  // A changed copy is told until the user chooses; an unchanged one takes it at the next write.
+  const newer =
+    found !== undefined && found.version > version && (!changed || (kept ?? 0) < found.version)
+      ? found.version
+      : null;
+
+  return {
+    key,
+    name: found?.name ?? null,
+    version,
+    changed,
+    newer,
+    updatedFrom: row.libraryUpdatedFrom,
+  };
+}
+
+function storedEntry(row: StoredRow, library: Library): StoredEntry {
   return {
     source: "stored",
     id: row.id,
@@ -73,70 +143,172 @@ function storedEntry(row: StoredRow): StoredEntry {
     kind: row.kind,
     header: row.header,
     definition: Option.getOrNull(decodeDefinition(row.definition)),
+    library: linkOf(row, library),
   };
 }
 
-function shippedEntry(shipped: ShippedProfile): ShippedEntry {
+function libraryEntry(profile: LibraryProfile, copies: number): LibraryEntry {
   return {
-    source: "shipped",
-    key: shipped.key,
-    name: shipped.name,
+    source: "library",
+    key: profile.key,
+    name: profile.name,
     institution: null,
-    kind: shipped.kind,
-    header: shipped.header,
-    definition: shipped.profile,
+    kind: profile.reads,
+    header: profile.header,
+    definition: profile.profile,
+    version: profile.version,
+    checked: profile.checked,
+    description: profile.description,
+    copies,
   };
 }
 
-const SHIPPED_ENTRIES: ReadonlyArray<ShippedEntry> = SHIPPED_PROFILES.map(shippedEntry);
+/**
+ * Brings the user's copies of library profiles he never changed up to date with the library's
+ * newer versions, at a write: the definition, the version, the definition copied, and the version
+ * it came from, kept until said. Their header stays: it is the one of the files the user took it
+ * for (the library's, or his own file's when saved from a preview), which the newer version reads
+ * too. Their `updated_at` stays, so that they are tried in the same order.
+ */
+async function refreshCopies(transaction: UserTransaction, library: Library): Promise<void> {
+  const copies = await transaction
+    .select(storedColumns)
+    .from(importProfile)
+    .where(isNotNull(importProfile.libraryKey));
+
+  const stale = copies.flatMap((row) => {
+    const found = library.find((each) => each.key === row.libraryKey);
+
+    return found === undefined ||
+      row.libraryVersion === null ||
+      found.version <= row.libraryVersion ||
+      changedSinceCopied(row)
+      ? []
+      : [{ row, found }];
+  });
+
+  // A user has a handful of copies, and none is stale but after an update: one at a time.
+  for (const { row, found } of stale) {
+    await transaction
+      .update(importProfile)
+      .set({
+        definition: found.profile,
+        libraryDefinition: found.profile,
+        libraryVersion: found.version,
+        header: row.header ?? found.header,
+        libraryUpdatedFrom: row.libraryUpdatedFrom ?? row.libraryVersion,
+        libraryKeptVersion: null,
+        updatedAt: sql`${importProfile.updatedAt}`,
+      })
+      .where(eq(importProfile.id, row.id));
+  }
+}
 
 /** A profile that may read a file, and what an import records of it once it does. */
 export type ProfileCandidate = {
   readonly header: string | null;
-  readonly profile: CsvProfile;
+  readonly profile: CsvDefinition;
   readonly profileId: string | null;
-  readonly shippedProfile: string | null;
+  /** A library profile read without being taken: `import.shipped_profile` keeps its key. */
+  readonly libraryKey: string | null;
 };
 
 /**
- * The user's profiles that read statements, in the order a CSV file is matched against them: the
- * most recently updated first. At most `MAX_PROFILES`, which saving keeps them under: the limit
- * here bounds the profiles tried on a file even past two saves made at once.
+ * The user's profiles, statements' and brokers' operations' alike, in the order a CSV file is
+ * matched against them: the most recently updated first. At most `MAX_PROFILES_TRIED`: saving keeps
+ * them under `MAX_PROFILES`, and the update's copies (#258) under five more; the limit here bounds
+ * the profiles tried on a file even past two saves made at once.
  */
-const statementProfiles = (transaction: UserTransaction): Promise<ReadonlyArray<StoredRow>> =>
+const storedProfiles = (transaction: UserTransaction): Promise<ReadonlyArray<StoredRow>> =>
   transaction
     .select(storedColumns)
     .from(importProfile)
-    .where(eq(importProfile.kind, "statement"))
     .orderBy(desc(importProfile.updatedAt), desc(importProfile.id))
-    .limit(MAX_PROFILES);
+    .limit(MAX_PROFILES_TRIED);
 
 /**
- * The profiles a CSV statement is matched against, in order: the user's that read statements and
- * still decode, the most recently updated first, then the shipped ones.
+ * The profiles a CSV file is matched against, in order: the user's that still decode, the most
+ * recently updated first, his unchanged copies of library profiles brought up to date first. No
+ * profile of the library is tried until he takes it (#258).
  */
 export async function profileCandidates(
   transaction: UserTransaction,
+  library: Library,
 ): Promise<ReadonlyArray<ProfileCandidate>> {
-  const rows = await statementProfiles(transaction);
+  await refreshCopies(transaction, library);
 
-  const stored = rows.flatMap((row): Array<ProfileCandidate> => {
+  const rows = await storedProfiles(transaction);
+
+  return rows.flatMap((row): Array<ProfileCandidate> => {
     const definition = decodeDefinition(row.definition);
 
     return Option.isSome(definition)
-      ? [{ header: row.header, profile: definition.value, profileId: row.id, shippedProfile: null }]
+      ? [{ header: row.header, profile: definition.value, profileId: row.id, libraryKey: null }]
       : [];
   });
-
-  const shipped = SHIPPED_PROFILES.map((each): ProfileCandidate => ({
-    header: each.header,
-    profile: each.profile,
-    profileId: null,
-    shippedProfile: each.key,
-  }));
-
-  return [...stored, ...shipped];
 }
+
+/**
+ * Where an import's file goes, as far as which profiles may read it (#250): an investment account
+ * kept by its lines, the only one a broker's operations go into; another account; or none known
+ * yet (chosen by the user or found by the import).
+ */
+export type FileDestination = "investment" | "other" | "unknown";
+
+/** Where a file whose account is `accountId`, or none yet, goes. */
+export async function fileDestination(
+  transaction: UserTransaction,
+  accountId: string | null,
+): Promise<FileDestination> {
+  if (accountId === null) {
+    return "unknown";
+  }
+
+  const found = await investmentAccountIn(transaction, accountId);
+
+  if ("account" in found) {
+    return "investment";
+  }
+
+  return "missing" in found ? "unknown" : "other";
+}
+
+/**
+ * The profiles that may read a file going to `destination`, in the order they are tried. An
+ * operations profile finding its columns by names ("Date", "Amount") recognises a bank statement's
+ * header too: on an account that takes no operations, none is tried; with no account known, the
+ * statements' come first, so that a statement profile wins a file both recognise; on an investment
+ * account, all are, in their order.
+ */
+function forDestination<T>(
+  profiles: ReadonlyArray<T>,
+  readsOperationsOf: (profile: T) => boolean,
+  destination: FileDestination,
+): ReadonlyArray<T> {
+  switch (destination) {
+    case "investment": {
+      return profiles;
+    }
+
+    case "other": {
+      return profiles.filter((profile) => !readsOperationsOf(profile));
+    }
+
+    case "unknown": {
+      return [
+        ...profiles.filter((profile) => !readsOperationsOf(profile)),
+        ...profiles.filter(readsOperationsOf),
+      ];
+    }
+  }
+}
+
+/** The candidates tried on a file going to `destination` (`forDestination`). */
+export const candidatesFor = (
+  candidates: ReadonlyArray<ProfileCandidate>,
+  destination: FileDestination,
+): ReadonlyArray<ProfileCandidate> =>
+  forDestination(candidates, (candidate) => readsOperations(candidate.profile), destination);
 
 /**
  * The first candidate whose header the file has (`matchCsvHeader`), or `undefined`. The file is
@@ -196,24 +368,58 @@ type Failure = QueryFailed;
 /** Why a profile is not kept: no name, a text too long, or as many profiles kept as allowed. */
 type Refused = ProfileNameMissing | ProfileTooLong | TooManyProfiles;
 
-/** The user's import profiles and those shipped with Gousset, for the user `owner` of each call. */
+/** The user's import profiles and the library's, for the user `owner` of each call. */
 export class ImportProfiles extends Context.Service<
   ImportProfiles,
   {
-    /** The user's profiles, by name, then the shipped ones, in their order. */
+    /** The user's profiles, by name; a read: a copy says the newer version it will take. */
     readonly list: (owner: string) => Effect.Effect<ReadonlyArray<ImportProfileEntry>, Failure>;
+    /** The library's profiles, in its order, each with how many copies of it the user has. */
+    readonly library: (owner: string) => Effect.Effect<ReadonlyArray<LibraryEntry>, Failure>;
     readonly show: (
       owner: string,
       choice: ProfileChoice,
     ) => Effect.Effect<ImportProfileEntry, ProfileNotFound | Failure>;
     /**
-     * Saves a new profile of the user's, a statement's: from the import screen's preview, with the
+     * Saves a new profile of the user's: from the import screen's preview or the MCP door, with the
      * header of the file it was made on, so that the next file with that header is read with it.
+     * Started from a library profile (`fromLibrary`), it is a copy of it, changed or not.
      */
     readonly save: (
       owner: string,
       draft: ProfileDraft,
-    ) => Effect.Effect<ImportProfileEntry, Refused | Failure>;
+    ) => Effect.Effect<ImportProfileEntry, ProfileNotFound | Refused | Failure>;
+    /** Copies a profile of the library, as it is, into the user's: a copy he never changed. */
+    readonly take: (
+      owner: string,
+      key: string,
+    ) => Effect.Effect<ImportProfileEntry, ProfileNotFound | Refused | Failure>;
+    /**
+     * For a copy the user changed: takes the library's newer version in place of his changes, or
+     * keeps his own and is not told of that version again. Either does nothing to a copy with no
+     * newer version; a profile that is no copy is refused (`ProfileNotFound`).
+     */
+    readonly takeNewer: (
+      owner: string,
+      profileId: string,
+    ) => Effect.Effect<ImportProfileEntry, ProfileNotFound | Failure>;
+    readonly keepOwn: (
+      owner: string,
+      profileId: string,
+    ) => Effect.Effect<ImportProfileEntry, ProfileNotFound | Failure>;
+    /**
+     * What to say of his copies, writing nothing: those brought up to date on their own, until
+     * `acknowledge`d, and his changed ones whose library profile has a newer version, until he
+     * takes it or keeps his own.
+     */
+    readonly notices: (owner: string) => Effect.Effect<LibraryNotices, Failure>;
+    /** Brings his unchanged copies up to date with the library's newer versions: a write. */
+    readonly refresh: (owner: string) => Effect.Effect<void, Failure>;
+    /** Forgets that these copies were brought up to date, once said: a write. */
+    readonly acknowledge: (
+      owner: string,
+      profileIds: ReadonlyArray<string>,
+    ) => Effect.Effect<void, Failure>;
     readonly rename: (
       owner: string,
       profileId: string,
@@ -233,9 +439,10 @@ export class ImportProfiles extends Context.Service<
       choice: ProfileChoice,
     ) => Effect.Effect<ProfileFile, ProfileNotFound | ProfileUnreadable | Failure>;
     /**
-     * Saves a profile shared as a file (`exportFile`'s) under the name the user gives it. It
-     * recognises no file by its header until saved again from a preview. A file longer than
-     * `MAX_PROFILE_FILE` is refused before it is parsed.
+     * Saves a profile shared as a file (`exportFile`'s) under the name the user gives it, with no
+     * header: one that finds its columns by their names recognises any file whose header names
+     * them (`recognisesFiles`), one of places none until saved again from a preview. A file longer
+     * than `MAX_PROFILE_FILE` is refused before it is parsed.
      */
     readonly importFile: (
       owner: string,
@@ -254,9 +461,11 @@ export class ImportProfiles extends Context.Service<
       choice: ProfileChoice,
     ) => Effect.Effect<ProfileCandidate, ProfileNotFound | ProfileUnreadable | Failure>;
     /**
-     * Which profiles read a CSV import's file: those whose header is the file's, then those with no
-     * header whose test read of the file's top passes, each in the order an upload tries them
-     * (`ProfilesForImport`); and the profile the import used.
+     * Which profiles read a CSV import's file: of the user's, those that recognise its header
+     * (`headerMatches`), then those that recognise no file whose test read of the file's top
+     * passes, each among those an upload tries for the import's account and in their order
+     * (`candidatesFor`, `ProfilesForImport`); the library's that would, the same way; and the
+     * profile the import used.
      */
     readonly forImport: (
       owner: string,
@@ -265,10 +474,26 @@ export class ImportProfiles extends Context.Service<
   }
 >()("@gousset/core/ImportProfiles") {}
 
+/** How many copies of each library profile the user has, by key. */
+async function copiesByKey(transaction: UserTransaction): Promise<ReadonlyMap<string, number>> {
+  const rows = await transaction
+    .select({ key: importProfile.libraryKey, copies: count() })
+    .from(importProfile)
+    .where(isNotNull(importProfile.libraryKey))
+    .groupBy(importProfile.libraryKey);
+
+  return new Map(
+    rows.flatMap((row): Array<[string, number]> =>
+      row.key === null ? [] : [[row.key, row.copies]],
+    ),
+  );
+}
+
 /** One of the user's profiles, by id. */
 const findStored = (
   owner: string,
   profileId: string,
+  library: Library,
 ): Effect.Effect<StoredEntry, ProfileNotFound | Failure, UserData> =>
   Effect.gen(function* () {
     const userData = yield* UserData;
@@ -280,7 +505,7 @@ const findStored = (
             .from(importProfile)
             .where(eq(importProfile.id, profileId));
 
-          return row === undefined ? undefined : storedEntry(row);
+          return row === undefined ? undefined : storedEntry(row, library);
         })
       : undefined;
 
@@ -291,25 +516,38 @@ const findStored = (
     return found;
   });
 
+/** A profile of the library, by key, with how many copies of it the user has. */
+const findInLibrary = (
+  owner: string,
+  key: string,
+  library: Library,
+): Effect.Effect<LibraryEntry, ProfileNotFound | Failure, UserData> =>
+  Effect.gen(function* () {
+    const found = library.find((each) => each.key === key);
+
+    if (found === undefined) {
+      return yield* new ProfileNotFound({ profile: key });
+    }
+
+    const userData = yield* UserData;
+    const copies = yield* userData.transaction(owner, copiesByKey);
+
+    return libraryEntry(found, copies.get(key) ?? 0);
+  });
+
 /** A profile chosen by id or key, whether or not its definition still reads. */
 const showProfile = (
   owner: string,
   choice: ProfileChoice,
-): Effect.Effect<ImportProfileEntry, ProfileNotFound | Failure, UserData> => {
-  if (choice.kind === "stored") {
-    return findStored(owner, choice.id);
-  }
-
-  const shipped = shippedProfile(choice.key);
-
-  return shipped === undefined
-    ? Effect.fail(new ProfileNotFound({ profile: choice.key }))
-    : Effect.succeed(shippedEntry(shipped));
-};
+  library: Library,
+): Effect.Effect<ImportProfileEntry, ProfileNotFound | Failure, UserData> =>
+  choice.kind === "stored"
+    ? findStored(owner, choice.id, library)
+    : findInLibrary(owner, choice.key, library);
 
 /** A chosen profile and its definition, or why it has none. */
-const chosenDefinition = (owner: string, choice: ProfileChoice) =>
-  Effect.flatMap(showProfile(owner, choice), (entry) =>
+const chosenDefinition = (owner: string, choice: ProfileChoice, library: Library) =>
+  Effect.flatMap(showProfile(owner, choice, library), (entry) =>
     entry.definition === null
       ? Effect.fail(
           new ProfileUnreadable({ profile: choice.kind === "stored" ? choice.id : choice.key }),
@@ -319,24 +557,38 @@ const chosenDefinition = (owner: string, choice: ProfileChoice) =>
 
 /**
  * The definition of a profile chosen by id or key, and what an import records of it: refused for a
- * profile the user does not have, or one that no longer reads. `Imports.resume` reads with it.
+ * profile the user does not have, or one that no longer reads. `Imports.resume` reads with it; a
+ * waiting import resumed with the key of a profile shipped until 0.6 reads with the library's.
  */
 export const resolveProfile = (
   owner: string,
   choice: ProfileChoice,
-): Effect.Effect<ProfileCandidate, ProfileNotFound | ProfileUnreadable | Failure, UserData> =>
-  Effect.map(chosenDefinition(owner, choice), ({ entry, definition }) => ({
-    header: entry.header,
-    profile: definition,
-    profileId: entry.source === "stored" ? entry.id : null,
-    shippedProfile: entry.source === "shipped" ? entry.key : null,
-  }));
+): Effect.Effect<
+  ProfileCandidate,
+  ProfileNotFound | ProfileUnreadable | Failure,
+  UserData | ProfileLibrary
+> =>
+  Effect.gen(function* () {
+    const { profiles: library } = yield* ProfileLibrary;
+    const { entry, definition } = yield* chosenDefinition(owner, choice, library);
 
-/** `ImportProfiles` on the database (`UserData`). */
+    return {
+      header: entry.header,
+      profile: definition,
+      profileId: entry.source === "stored" ? entry.id : null,
+      libraryKey: entry.source === "library" ? entry.key : null,
+    };
+  });
+
+/** Where a profile saved comes from: a library profile's version, or nothing. */
+type Origin = { readonly key: string; readonly version: number; readonly copied: CsvDefinition };
+
+/** `ImportProfiles` on the database (`UserData`) and the library (`ProfileLibrary`). */
 export const importProfilesLayer = Layer.effect(
   ImportProfiles,
   Effect.gen(function* () {
     const userData = yield* UserData;
+    const { profiles: library } = yield* ProfileLibrary;
 
     const inTransaction = <A>(owner: string, work: (transaction: UserTransaction) => Promise<A>) =>
       userData.transaction(owner, work);
@@ -345,9 +597,18 @@ export const importProfilesLayer = Layer.effect(
       Effect.provideService(effect, UserData, userData);
 
     const definitionOf = (owner: string, choice: ProfileChoice) =>
-      withUserData(chosenDefinition(owner, choice));
+      withUserData(chosenDefinition(owner, choice, library));
 
-    const insert = (owner: string, draft: ProfileDraft) =>
+    /** The library's profile under `key`, as the version a copy is linked to. */
+    const originOf = (key: string): Effect.Effect<Origin, ProfileNotFound> => {
+      const found = library.find((each) => each.key === key);
+
+      return found === undefined
+        ? Effect.fail(new ProfileNotFound({ profile: key }))
+        : Effect.succeed({ key: found.key, version: found.version, copied: found.profile });
+    };
+
+    const insert = (owner: string, draft: ProfileDraft, origin: Origin | null) =>
       Effect.gen(function* () {
         const name = yield* nameOf(draft.name);
         const institution = yield* institutionOf(draft.institution);
@@ -370,9 +631,12 @@ export const importProfilesLayer = Layer.effect(
               userId: owner,
               name,
               institution,
-              kind: "statement",
+              kind: readsOperations(draft.definition) ? "operations" : "statement",
               definition: draft.definition,
               header,
+              libraryKey: origin?.key ?? null,
+              libraryVersion: origin?.version ?? null,
+              libraryDefinition: origin?.copied ?? null,
             })
             .returning(storedColumns);
 
@@ -387,8 +651,28 @@ export const importProfilesLayer = Layer.effect(
           return yield* Effect.die(new Error("The insert returned no row."));
         }
 
-        return storedEntry(inserted.row);
+        return storedEntry(inserted.row, library);
       });
+
+    /** One of the user's copies of a library profile, with its link, or `ProfileNotFound`. */
+    const findCopy = (owner: string, profileId: string) =>
+      Effect.flatMap(withUserData(findStored(owner, profileId, library)), (entry) =>
+        entry.library === null
+          ? Effect.fail(new ProfileNotFound({ profile: profileId }))
+          : Effect.succeed({ entry, link: entry.library }),
+      );
+
+    /** A copy as an update of it returned it, or `ProfileNotFound` when it went meanwhile. */
+    const updatedCopy = (
+      owner: string,
+      profileId: string,
+      update: (transaction: UserTransaction) => Promise<ReadonlyArray<StoredRow>>,
+    ) =>
+      Effect.flatMap(inTransaction(owner, update), ([row]) =>
+        row === undefined
+          ? Effect.fail(new ProfileNotFound({ profile: profileId }))
+          : Effect.succeed(storedEntry(row, library)),
+      );
 
     return {
       list: (owner) =>
@@ -398,15 +682,135 @@ export const importProfilesLayer = Layer.effect(
             .from(importProfile)
             .orderBy(asc(importProfile.name), asc(importProfile.id)),
         ).pipe(
-          Effect.map((rows): ReadonlyArray<ImportProfileEntry> => [
-            ...rows.map(storedEntry),
-            ...SHIPPED_ENTRIES,
-          ]),
+          Effect.map((rows): ReadonlyArray<ImportProfileEntry> =>
+            rows.map((row) => storedEntry(row, library)),
+          ),
         ),
 
-      show: (owner, choice) => withUserData(showProfile(owner, choice)),
+      library: (owner) =>
+        Effect.map(inTransaction(owner, copiesByKey), (copies) =>
+          library.map((profile) => libraryEntry(profile, copies.get(profile.key) ?? 0)),
+        ),
 
-      save: insert,
+      show: (owner, choice) => withUserData(showProfile(owner, choice, library)),
+
+      save: (owner, draft) =>
+        Effect.gen(function* () {
+          const origin = draft.fromLibrary === null ? null : yield* originOf(draft.fromLibrary);
+
+          return yield* insert(owner, draft, origin);
+        }),
+
+      take: (owner, key) =>
+        Effect.gen(function* () {
+          const origin = yield* originOf(key);
+          const found = library.find((each) => each.key === key);
+
+          return yield* insert(
+            owner,
+            {
+              name: found?.name ?? key,
+              institution: null,
+              definition: origin.copied,
+              header: found?.header ?? null,
+              fromLibrary: key,
+            },
+            origin,
+          );
+        }),
+
+      takeNewer: (owner, profileId) =>
+        Effect.gen(function* () {
+          const { entry, link } = yield* findCopy(owner, profileId);
+          const found = library.find((each) => each.key === link.key);
+
+          if (found === undefined || found.version <= link.version) {
+            return entry;
+          }
+
+          // The user's choice: tried first among his profiles from now on, as one saved is.
+          return yield* updatedCopy(owner, profileId, (transaction) =>
+            transaction
+              .update(importProfile)
+              .set({
+                definition: found.profile,
+                libraryDefinition: found.profile,
+                libraryVersion: found.version,
+                header: entry.header ?? found.header,
+                libraryUpdatedFrom: null,
+                libraryKeptVersion: null,
+              })
+              .where(eq(importProfile.id, profileId))
+              .returning(storedColumns),
+          );
+        }),
+
+      keepOwn: (owner, profileId) =>
+        Effect.gen(function* () {
+          const { entry, link } = yield* findCopy(owner, profileId);
+
+          // An unchanged copy takes the newer version on its own: there is nothing to keep.
+          if (link.newer === null || !link.changed) {
+            return entry;
+          }
+
+          // Nothing of how it reads changes: it is tried where it was.
+          return yield* updatedCopy(owner, profileId, (transaction) =>
+            transaction
+              .update(importProfile)
+              .set({
+                libraryKeptVersion: link.newer,
+                updatedAt: sql`${importProfile.updatedAt}`,
+              })
+              .where(eq(importProfile.id, profileId))
+              .returning(storedColumns),
+          );
+        }),
+
+      notices: (owner) =>
+        inTransaction(owner, async (transaction): Promise<LibraryNotices> => {
+          const copies = await transaction
+            .select(storedColumns)
+            .from(importProfile)
+            .where(isNotNull(importProfile.libraryKey))
+            .orderBy(asc(importProfile.name), asc(importProfile.id));
+
+          const updated = copies.flatMap(({ id, name, libraryUpdatedFrom, libraryVersion }) =>
+            libraryUpdatedFrom === null || libraryVersion === null
+              ? []
+              : [{ id, name, from: libraryUpdatedFrom, to: libraryVersion }],
+          );
+
+          // A changed copy's newer version only: an unchanged one takes it at the next write.
+          const newer = copies.flatMap((row) => {
+            const link = linkOf(row, library);
+
+            return link === null || link.newer === null || !link.changed
+              ? []
+              : [{ id: row.id, name: row.name, version: link.version, newer: link.newer }];
+          });
+
+          return { updated, newer };
+        }),
+
+      refresh: (owner) =>
+        inTransaction(owner, (transaction) => refreshCopies(transaction, library)),
+
+      acknowledge: (owner, profileIds) => {
+        // The copies said, by their ids: one brought up to date meanwhile is said next time.
+        const said = profileIds.filter(isId);
+
+        return said.length === 0
+          ? Effect.void
+          : Effect.asVoid(
+              inTransaction(owner, (transaction) =>
+                transaction
+                  .update(importProfile)
+                  .set({ libraryUpdatedFrom: null, updatedAt: sql`${importProfile.updatedAt}` })
+                  .where(inArray(importProfile.id, said)),
+              ),
+            );
+      },
 
       rename: (owner, profileId, name) =>
         Effect.gen(function* () {
@@ -428,7 +832,7 @@ export const importProfilesLayer = Layer.effect(
             return yield* new ProfileNotFound({ profile: profileId });
           }
 
-          return storedEntry(row);
+          return storedEntry(row, library);
         }),
 
       remove: (owner, profileId) =>
@@ -452,7 +856,7 @@ export const importProfilesLayer = Layer.effect(
       exportFile: (owner, choice) =>
         Effect.map(definitionOf(owner, choice), ({ entry, definition }) => ({
           fileName: fileNameOf(entry.name),
-          content: `${JSON.stringify(Schema.encodeSync(CsvProfile)(definition), null, 2)}\n`,
+          content: `${JSON.stringify(encodeDefinition(definition), null, 2)}\n`,
         })),
 
       importFile: (owner, shared) =>
@@ -469,15 +873,24 @@ export const importProfilesLayer = Layer.effect(
             return yield* new InvalidProfileFile({ problem: problem.slice(0, PROBLEM_LENGTH) });
           }
 
-          return yield* insert(owner, {
-            name: shared.name,
-            institution: shared.institution,
-            definition: decoded.value,
-            header: null,
-          });
+          return yield* insert(
+            owner,
+            {
+              name: shared.name,
+              institution: shared.institution,
+              definition: decoded.value,
+              header: null,
+              fromLibrary: null,
+            },
+            null,
+          );
         }),
 
-      resolve: (owner, choice) => withUserData(resolveProfile(owner, choice)),
+      resolve: (owner, choice) =>
+        resolveProfile(owner, choice).pipe(
+          Effect.provideService(UserData, userData),
+          Effect.provideService(ProfileLibrary, { profiles: library }),
+        ),
 
       forImport: (owner, importId) =>
         Effect.gen(function* () {
@@ -490,6 +903,7 @@ export const importProfilesLayer = Layer.effect(
               .select({
                 fileName: statementImport.fileName,
                 status: statementImport.status,
+                accountId: statementImport.accountId,
                 profileId: statementImport.profileId,
                 shippedProfile: statementImport.shippedProfile,
                 currency: account.currency,
@@ -504,48 +918,76 @@ export const importProfilesLayer = Layer.effect(
               return undefined;
             }
 
-            const stored = await statementProfiles(transaction);
+            const stored = await storedProfiles(transaction);
+            const copies = await copiesByKey(transaction);
+            const destination = await fileDestination(transaction, row.accountId);
 
-            return { row, stored: stored.map(storedEntry) };
+            return {
+              row,
+              stored: stored.map((each) => storedEntry(each, library)),
+              offered: library.map((profile) =>
+                libraryEntry(profile, copies.get(profile.key) ?? 0),
+              ),
+              destination,
+            };
           });
 
           if (found === undefined) {
             return yield* new ImportNotFound({ importId });
           }
 
-          const { row, stored } = found;
+          const { row, stored, offered, destination } = found;
 
-          // In the order an upload tries them (`profileCandidates`): at most fifty of the user's and
-          // the shipped ones, on a file decoded once, each reading its top only.
-          const entries: ReadonlyArray<ImportProfileEntry> = [...stored, ...SHIPPED_ENTRIES];
+          // In the order an upload tries them (`profileCandidates`, `candidatesFor`): at most
+          // fifty-five of the user's, then the library's apart, on a file decoded once, each reading
+          // its top only.
           const file = csvFile(row.content);
 
-          const tried = yield* Effect.forEach(entries, (entry) => fits(file, entry, row.currency));
-          const fitting = tried.flatMap((fit) => (fit === undefined ? [] : [fit]));
+          const tryEach = (entries: ReadonlyArray<ImportProfileEntry>) =>
+            Effect.map(
+              Effect.forEach(
+                forDestination(
+                  entries,
+                  (entry) => entry.definition !== null && readsOperations(entry.definition),
+                  destination,
+                ),
+                (entry) => fits(file, entry, row.currency),
+              ),
+              (tried) => {
+                const fitting = tried.flatMap((fit) => (fit === undefined ? [] : [fit]));
+
+                // A header match before a test read, as an upload reads a file by its header only.
+                return [
+                  ...fitting.filter((fit) => fit.by === "header"),
+                  ...fitting.filter((fit) => fit.by === "test-read"),
+                ];
+              },
+            );
+
+          const fitting = yield* tryEach(stored);
+          const fromLibrary = yield* tryEach(offered);
 
           const used =
-            entries.find(
-              (entry) =>
-                (entry.source === "stored" && entry.id === row.profileId) ||
-                (entry.source === "shipped" && entry.key === row.shippedProfile),
-            ) ?? null;
+            stored.find((entry) => entry.id === row.profileId) ??
+            offered.find((entry) => entry.key === row.shippedProfile) ??
+            null;
 
           return {
             fileName: row.fileName,
             status: row.status,
             used,
-            // A header match before a test read, as an upload reads a file by its header only.
-            fitting: [
-              ...fitting.filter((fit) => fit.by === "header"),
-              ...fitting.filter((fit) => fit.by === "test-read"),
-            ],
+            fitting,
+            library: fromLibrary,
           };
         }),
     };
   }),
 );
 
-/** How a profile reads a file: by its header, by a test read when it keeps none, or not at all. */
+/**
+ * How a profile reads a file: by its header, as an upload recognises it; by a test read when it
+ * recognises no file (`recognisesFiles`); or not at all.
+ */
 const fits = (
   file: CsvFile,
   entry: ImportProfileEntry,
@@ -557,7 +999,7 @@ const fits = (
     return Effect.succeed(undefined);
   }
 
-  if (entry.header !== null) {
+  if (recognisesFiles({ header: entry.header, profile: definition })) {
     return readCsvHeader(file, definition).pipe(
       Effect.match({
         onFailure: () => undefined,
@@ -569,7 +1011,11 @@ const fits = (
     );
   }
 
-  return testReadCsv(file, definition, currency).pipe(
+  const tried = readsOperations(definition)
+    ? Effect.asVoid(testReadOperations(file, definition, currency))
+    : Effect.asVoid(testReadCsv(file, definition, currency));
+
+  return tried.pipe(
     Effect.match({
       onFailure: () => undefined,
       onSuccess: () => ({ profile: entry, by: "test-read" }),

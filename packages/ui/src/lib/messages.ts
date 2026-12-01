@@ -341,6 +341,51 @@ function uiMessages(locale: Locale) {
       save: m.uiBanksSave({}, options),
       add: m.uiBanksAdd({}, options),
     },
+    /** `EnvelopeRules` and `EnvelopeFields`: an account's tax envelope, on its page and form. */
+    envelopes: {
+      /** What counts against the cap: the money paid in, or the balance. */
+      paidIn: m.uiEnvelopePaidIn({}, options),
+      balance: m.uiEnvelopeBalance({}, options),
+      countedOfCap: (counted: string, cap: string) =>
+        m.uiEnvelopeCountedOfCap({ counted, cap }, options),
+      capOf: (cap: string) => m.uiEnvelopeCapOf({ cap }, options),
+      left: (amount: string) => m.uiEnvelopeLeft({ amount }, options),
+      overCap: (amount: string) => m.uiEnvelopeOverCap({ amount }, options),
+      noCap: m.uiEnvelopeNoCap({}, options),
+      roomUnknown: m.uiEnvelopeRoomUnknown({}, options),
+      keyDate: m.uiEnvelopeKeyDate({}, options),
+      /** How long until the key date, its parts already written: "In 4 years and 3 months". */
+      until: (time: string) => m.uiEnvelopeUntil({ time }, options),
+      reached: m.uiEnvelopeReached({}, options),
+      openedOn: (day: string) => m.uiEnvelopeOpenedOn({ day }, options),
+      years: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeYearsOne({ count }, options)
+          : m.uiEnvelopeYearsOther({ count }, options),
+      months: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeMonthsOne({ count }, options)
+          : m.uiEnvelopeMonthsOther({ count }, options),
+      days: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiEnvelopeDaysOne({ count }, options)
+          : m.uiEnvelopeDaysOther({ count }, options),
+      twoParts: (first: string, second: string) => m.uiEnvelopeTwoParts({ first, second }, options),
+      /** What each envelope implies, under its figures. */
+      implies: {
+        pea: m.uiEnvelopeImpliesPea({}, options),
+        life_insurance: m.uiEnvelopeImpliesLifeInsurance({}, options),
+        livret_a: m.uiEnvelopeImpliesLivretA({}, options),
+        other: m.uiEnvelopeImpliesOther({}, options),
+      },
+      /** The form's section, and where its values come from. */
+      title: m.uiEnvelopeTitle({}, options),
+      aboutLaw: m.uiEnvelopeAboutLaw({}, options),
+      aboutOwn: m.uiEnvelopeAboutOwn({}, options),
+      backToRule: m.uiEnvelopeBackToRule({}, options),
+      /** The button's name, unique in the form: "Back to the rule (Cap)". */
+      backToRuleFor: (field: string) => m.uiEnvelopeBackToRuleFor({ field }, options),
+    },
     /** `RecurringCalendar`: what recurs this month, and the marks it draws. */
     recurring: {
       views: m.uiRecurringViews({}, options),
@@ -790,6 +835,106 @@ function uiMessages(locale: Locale) {
             : m.uiRulesProposalApplyOther({ count: written }, options),
         create: m.uiRulesProposalCreate({}, options),
       },
+    },
+    investments: {
+      /** The figures of an investment account, at cost until prices come (#251). */
+      cash: m.uiInvestmentsCash({}, options),
+      positionsAtCost: m.uiInvestmentsPositionsAtCost({}, options),
+      totalAtCost: m.uiInvestmentsTotalAtCost({}, options),
+      /** The positions' columns. */
+      position: m.uiInvestmentsPosition({}, options),
+      isin: m.uiInvestmentsIsin({}, options),
+      units: m.uiInvestmentsUnits({}, options),
+      averageCost: m.uiInvestmentsAverageCost({}, options),
+      cost: m.uiInvestmentsCost({}, options),
+      /** A position that sold more than it held (docs/data-model.md, v0.6). */
+      incomplete: m.uiInvestmentsIncomplete({}, options),
+      noPosition: m.uiInvestmentsNoPosition({}, options),
+      kinds: {
+        deposit: m.uiInvestmentsKindDeposit({}, options),
+        withdrawal: m.uiInvestmentsKindWithdrawal({}, options),
+        purchase: m.uiInvestmentsKindPurchase({}, options),
+        sale: m.uiInvestmentsKindSale({}, options),
+        dividend: m.uiInvestmentsKindDividend({}, options),
+        fee: m.uiInvestmentsKindFee({}, options),
+      },
+      /** A trade: "2.9791 units of World index ETF"; `count` reads the quantity's plural. */
+      unitsOf: (count: number, quantity: string, name: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiInvestmentsUnitsOfOne({ quantity, name }, options)
+          : m.uiInvestmentsUnitsOfOther({ quantity, name }, options),
+      /** A dividend's withholding tax, after its security. */
+      tax: (amount: string) => m.uiInvestmentsTax({ amount }, options),
+      /** A deposit or a withdrawal paired with the other account's line. */
+      betweenAccounts: m.uiInvestmentsBetweenAccounts({}, options),
+      noOperation: m.uiInvestmentsNoOperation({}, options),
+      showOlder: m.uiInvestmentsShowOlder({}, options),
+      correct: m.uiInvestmentsCorrect({}, options),
+      delete: m.uiInvestmentsDelete({}, options),
+      fields: {
+        kind: m.uiInvestmentsFieldKind({}, options),
+        day: m.uiInvestmentsFieldDay({}, options),
+        amount: m.uiInvestmentsFieldAmount({}, options),
+        amountPaid: m.uiInvestmentsFieldAmountPaid({}, options),
+        amountReceived: m.uiInvestmentsFieldAmountReceived({}, options),
+        amountDividend: m.uiInvestmentsFieldAmountDividend({}, options),
+        isin: m.uiInvestmentsFieldIsin({}, options),
+        isinHelp: m.uiInvestmentsFieldIsinHelp({}, options),
+        isinOptional: m.uiInvestmentsFieldIsinOptional({}, options),
+        securityName: m.uiInvestmentsFieldSecurityName({}, options),
+        securityNameHelp: m.uiInvestmentsFieldSecurityNameHelp({}, options),
+        quantity: m.uiInvestmentsFieldQuantity({}, options),
+        decimalHelp: m.uiInvestmentsFieldDecimalHelp({}, options),
+        unitPrice: m.uiInvestmentsFieldUnitPrice({}, options),
+        fees: m.uiInvestmentsFieldFees({}, options),
+        tax: m.uiInvestmentsFieldTax({}, options),
+      },
+      /** Under a trade's amount typed otherwise: what its quantity, price and fees give. */
+      computedPurchase: (amount: string) => m.uiInvestmentsComputedPurchase({ amount }, options),
+      computedSale: (amount: string) => m.uiInvestmentsComputedSale({ amount }, options),
+      /** A position's value at its latest price (#251), and the account's with its cash. */
+      value: m.uiInvestmentsValue({}, options),
+      valueNote: m.uiInvestmentsValueNote({}, options),
+      price: m.uiInvestmentsPrice({}, options),
+      asOf: m.uiInvestmentsAsOf({}, options),
+      /** Under the cost a position with no price is shown at, in its value's place. */
+      atCost: m.uiInvestmentsAtCost({}, options),
+      enteredByHand: m.uiInvestmentsEnteredByHand({}, options),
+      /** A price older than the days it stays fresh; always more than one day. */
+      stale: (days: number) => m.uiInvestmentsStale({ days }, options),
+      enterPrice: m.uiInvestmentsEnterPrice({}, options),
+      /** The button that opens a priced position's menu: its price's actions. */
+      priceActions: (name: string) => m.uiInvestmentsPriceActions({ name }, options),
+      deletePrice: m.uiInvestmentsDeletePrice({}, options),
+      savePrice: m.uiInvestmentsSavePrice({}, options),
+      priceDay: m.uiInvestmentsPriceDay({}, options),
+      priceDayHelp: m.uiInvestmentsPriceDayHelp({}, options),
+      priceUnit: m.uiInvestmentsPriceUnit({}, options),
+      priceUnitHelp: (currency: string) => m.uiInvestmentsPriceUnitHelp({ currency }, options),
+      /** The net contributions, the gain and the annualised return (#252). */
+      contributed: m.uiInvestmentsContributed({}, options),
+      contributedYear: (year: string, amount: string) =>
+        m.uiInvestmentsContributedYear({ year, amount }, options),
+      gain: m.uiInvestmentsGain({}, options),
+      gainParts: (realised: string, latent: string) =>
+        m.uiInvestmentsGainParts({ realised, latent }, options),
+      annualised: m.uiInvestmentsAnnualised({}, options),
+      rateSince: (day: string) => m.uiInvestmentsRateSince({ day }, options),
+      rate: (rate: string) => m.uiInvestmentsRate({ rate }, options),
+      overall: (currency: string) => m.uiInvestmentsOverall({ currency }, options),
+    },
+    /** The installation's price settings (#251), the administrator's to change. */
+    prices: {
+      fetch: m.uiPricesFetch({}, options),
+      fetchHelp: m.uiPricesFetchHelp({}, options),
+      source: m.uiPricesSource({}, options),
+      sourceHelp: m.uiPricesSourceHelp({}, options),
+      lastWorked: m.uiPricesLastWorked({}, options),
+      lastFailed: m.uiPricesLastFailed({}, options),
+      never: m.uiPricesNever({}, options),
+      failedNote: m.uiPricesFailedNote({}, options),
+      offNote: (days: number) => m.uiPricesOffNote({ days }, options),
+      readOnly: m.uiPricesReadOnly({}, options),
     },
     /** The subjects (#37): their tree, a subject's figures and proposals, and their sheet. */
     subjects: {

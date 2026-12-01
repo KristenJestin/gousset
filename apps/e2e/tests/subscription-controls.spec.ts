@@ -376,11 +376,16 @@ const FOLD_FRAMES = 40;
  * from whole to gone. Its content's (`clientHeight`), its border left out. The page's clock (fixed
  * by `fixDay`) is paused before `leave` and moved on one frame at a time, so that every frame of
  * the fold is run and read however slow the runner (#338); it runs again before this returns.
+ *
+ * On a phone the block's content is drawn twice: in the page, hidden there (`Folded`), and in the
+ * sheet that shows it. Only a row that is drawn (it has a box, even of no height) is read: the
+ * hidden copy's row, of no height from the start, is never the one the user sees fold.
  */
 async function heightsAsItLeaves(page: Page, name: string, leave: () => Promise<void>) {
   const read = `(() => {
     const rows = [...document.querySelectorAll('[data-slot="subscription-row"]')];
     const found = rows.find((element) =>
+      element.getClientRects().length > 0 &&
       (element.textContent ?? "").includes(${JSON.stringify(name)}),
     );
 

@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -71,6 +73,8 @@ describe("a call to the MCP door", () => {
                   Layer.mock(RuleJobs, {}),
                   Layer.mock(ReceiptStorage, {}),
                   Layer.mock(Subscriptions, {}),
+                  Layer.mock(Investments, {}),
+                  Layer.mock(HandPrices, {}),
                   Layer.mock(Institutions, {}),
                   // A month of nothing: the call reads it, and answers.
                   Layer.succeed(MonthFacts, {

@@ -113,7 +113,10 @@ test("imports a statement through the MCP client, then lists and undoes it", asy
 /** The id of the import an upload's answer names. */
 const importIdOf = (text: string) => /Import id: ([\da-f-]{36})/.exec(text)?.[1] ?? "";
 
-/** An invented export in the French style shipped with Gousset; its days leave detection unsure. */
+/**
+ * An invented export in the French style Gousset shipped until 0.6, which its library keeps; its
+ * days leave detection unsure.
+ */
 const frenchExport = encodeWindows1252(
   [
     "Relevé de compte",
@@ -126,7 +129,7 @@ const frenchExport = encodeWindows1252(
   ].join("\r\n"),
 );
 
-/** An invented export no shipped profile knows, which the user's own profile reads. */
+/** An invented export no library profile knows, which the user's own profile reads. */
 const ownExport = [
   "Day|Money|What",
   "2026-12-04|-12.50|EXAMPLE BAKERY",
@@ -134,7 +137,7 @@ const ownExport = [
   "",
 ].join("\n");
 
-test("reads CSV files with the user's profile and a shipped one, and says which profiles read them", async ({
+test("reads CSV files with the user's profile and one taken from the library, and says which profiles read them", async ({
   app,
   user,
   page,
@@ -211,15 +214,32 @@ test("reads CSV files with the user's profile and a shipped one, and says which 
   expect(listed.text).toContain(
     "- Broken export, the user's: its definition can no longer be read",
   );
-  expect(listed.text).toContain(
-    "- French style: debit and credit columns, shipped with Gousset: separated by semicolons, encoded windows-1252",
-  );
+  expect(listed.text).not.toContain("French style");
 
-  const french = await callText(session.client, "imports", {
+  // No profile of the user's reads the French style: the file waits for its columns.
+  const waiting = await callText(session.client, "imports", {
     action: "upload",
     file_name: "releve-decembre.csv",
     content_base64: Buffer.from(frenchExport).toString("base64"),
     account: ACCOUNT_NAME,
+  });
+
+  expect(waiting.isError, waiting.text).toBe(false);
+  expect(waiting.text).toContain("waits for its CSV columns to be confirmed");
+
+  const waitingId = /"import":"([\da-f-]{36})"/.exec(waiting.text)?.[1] ?? "";
+
+  const taken = await callText(session.client, "imports", {
+    action: "take_profile",
+    profile: "fr-debit-credit",
+  });
+
+  expect(taken.isError, taken.text).toBe(false);
+
+  const french = await callText(session.client, "imports", {
+    action: "confirm",
+    import: waitingId,
+    profile: "French style: debit and credit columns",
   });
 
   expect(french.isError, french.text).toBe(false);
@@ -227,12 +247,12 @@ test("reads CSV files with the user's profile and a shipped one, and says which 
 
   const frenchProfiles = await callText(session.client, "imports", {
     action: "profiles",
-    import: importIdOf(french.text),
+    import: waitingId,
   });
 
   expect(frenchProfiles.isError, frenchProfiles.text).toBe(false);
   expect(frenchProfiles.text).toContain(
-    "- French style: debit and credit columns, shipped with Gousset: its header row is the file's.",
+    "- French style: debit and credit columns, the user's, from the library (fr-debit-credit, version 1): its header row is the file's.",
   );
   expect(frenchProfiles.text).toContain(
     "This import read its file with French style: debit and credit columns.",

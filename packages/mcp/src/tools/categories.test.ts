@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -111,6 +113,8 @@ function onToday(rows: Map<string, MemoryCategoryRows>): Runner<GoussetServices>
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Institutions, {}),
     Layer.mock(Merchants, {}),
@@ -757,6 +761,7 @@ describe("the categories tool", () => {
       "rules",
       "review",
       "subjects",
+      "investments",
     ]);
     expect(tool?.title).toBe("Categories");
     expect(tool?.annotations).toEqual({

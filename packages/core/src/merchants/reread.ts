@@ -5,6 +5,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import { takeCategoryTurn } from "../category-turn";
+import { notOperationCash } from "../investments/cash";
 import { conditionMerchantsIn } from "../rules/rules";
 import { classifyByMerchants } from "./default-classification";
 import { giveKnownDefaultsIn } from "./known-merchants";
@@ -41,7 +42,8 @@ function chunked<T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
 /**
  * The cleaned labels that a line (counted or held) gave before (`before`: the operation prefixes,
  * or the English card forms) and none gives now: what recognition named a merchant from, which
- * names no line any longer.
+ * names no line any longer. A purchase's, sale's, dividend's or fee's cash is read by neither
+ * (v0.6).
  */
 async function staleAliases(
   transaction: UserTransaction,
@@ -53,7 +55,7 @@ async function staleAliases(
       counterpartyName: statementLine.counterpartyName,
     })
     .from(statementLine)
-    .where(ne(statementLine.state, "discarded"));
+    .where(and(ne(statementLine.state, "discarded"), notOperationCash));
 
   const given = new Set<string>();
   const former = new Set<string>();
@@ -245,7 +247,8 @@ export async function giveKnownMerchantDefaultsIn(
       counterpartyName: statementLine.counterpartyName,
     })
     .from(statementLine)
-    .where(ne(statementLine.state, "discarded"));
+    // An operation's cash names no merchant (v0.6), as recognition reads it.
+    .where(and(ne(statementLine.state, "discarded"), notOperationCash));
 
   const given = await giveKnownDefaultsIn(transaction, shopsOfLines(labels));
 

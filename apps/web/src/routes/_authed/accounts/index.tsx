@@ -74,6 +74,9 @@ const NEW_ACCOUNT: Omit<AccountFormValues, "currency"> = {
   topUpDays: DEFAULT_TOP_UP_DAYS,
   topUpCapMinor: null,
   issuerAliases: [],
+  ownEnvelope: null,
+  contributionCapMinor: null,
+  envelopeKeyDate: null,
 };
 
 /** An account's bank as its row draws it; undefined for none. */

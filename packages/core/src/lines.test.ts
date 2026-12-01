@@ -69,6 +69,9 @@ function accountOf(name: string, currency = "EUR"): AccountRecord {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
   };
 }

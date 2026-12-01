@@ -1,3 +1,4 @@
+import { investmentOperation } from "@gousset/db/schema/investments";
 import {
   account,
   accountBalance,
@@ -11,7 +12,20 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -88,6 +102,9 @@ const record = (row: AccountRow, institutions: InstitutionsById): AccountRecord 
   balanceCategoryId: row.balanceCategoryId,
   topUpDays: row.topUpDays,
   topUpCapMinor: row.topUpCapMinor,
+  contributionCapMinor: row.contributionCapMinor,
+  envelopeKeyDate: row.envelopeKeyDate,
+  envelopeName: row.envelopeName,
   issuerAliases: row.issuerAliases,
 });
 
@@ -162,12 +179,39 @@ async function readFacts(transaction: UserTransaction, day: string) {
     .where(and(eq(statementLine.state, "counted"), lte(statementLine.bookedOn, day)))
     .groupBy(statementLine.accountId);
 
+  // What was paid in (#253): money coming in that is neither a noted balance's movement nor the
+  // cash of a trade, a dividend or a fee, which move money inside an investment account.
+  const depositSums = await transaction
+    .select({ accountId: statementLine.accountId, minor: summed() })
+    .from(statementLine)
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        lte(statementLine.bookedOn, day),
+        gt(statementLine.amountMinor, 0),
+        ne(statementLine.source, "balance"),
+        notExists(
+          transaction
+            .select({ one: sql`1` })
+            .from(investmentOperation)
+            .where(
+              and(
+                eq(investmentOperation.lineId, statementLine.id),
+                inArray(investmentOperation.kind, ["purchase", "sale", "dividend", "fee"]),
+              ),
+            ),
+        ),
+      ),
+    )
+    .groupBy(statementLine.accountId);
+
   const balances = await transaction
     .select({
       accountId: accountBalance.accountId,
       day: accountBalance.day,
       minor: accountBalance.balanceMinor,
       source: accountBalance.source,
+      cashOnly: accountBalance.cashOnly,
     })
     .from(accountBalance)
     .where(lte(accountBalance.day, day))
@@ -214,6 +258,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
     : new Map<string, ReadonlyArray<ScheduleRow>>();
 
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
+  const depositsOf = new Map(depositSums.map((row) => [row.accountId, row.minor]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const notedOf = new Map<string, Array<DayBalance>>();
   // Per account, per day: of two statement balances on one day, the latest import's (`balances` is
@@ -226,7 +271,9 @@ async function readFacts(transaction: UserTransaction, day: string) {
 
       byDay.set(balance.day, balance.minor);
       statementMinorOf.set(balance.accountId, byDay);
-    } else {
+    } else if (!balance.cashOnly) {
+      // The value of an investment account's cash alone (#253) is no balance of the account: it
+      // makes its movement line (`./balance-lines`), which the balance counts.
       const noted = notedOf.get(balance.accountId) ?? [];
 
       noted.push({ day: balance.day, minor: balance.minor });
@@ -267,6 +314,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
     balanceCategory:
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
+    depositsMinor: depositsOf.get(row.id) ?? 0,
     noted: notedOf.get(row.id) ?? [],
     schedule: row.kind === "loan" ? (schedules.get(row.id) ?? []) : [],
     statements: statementsOf(row.id),
@@ -300,8 +348,16 @@ async function hasEntries(transaction: UserTransaction, accountId: string): Prom
   return line !== undefined || balance !== undefined;
 }
 
-/** The balance the account has noted on a day, if any: one a day. */
-async function notedOn(transaction: UserTransaction, accountId: string, day: string) {
+/**
+ * The balance the account has noted on a day, if any: one a day, and one value of its cash alone
+ * (`cashOnly`, #253), which an investment account kept by its lines notes.
+ */
+async function notedOn(
+  transaction: UserTransaction,
+  accountId: string,
+  day: string,
+  cashOnly: boolean,
+) {
   const [found] = await transaction
     .select({ id: accountBalance.id, minor: accountBalance.balanceMinor })
     .from(accountBalance)
@@ -310,6 +366,7 @@ async function notedOn(transaction: UserTransaction, accountId: string, day: str
         eq(accountBalance.accountId, accountId),
         eq(accountBalance.source, "noted"),
         eq(accountBalance.day, day),
+        eq(accountBalance.cashOnly, cashOnly),
       ),
     )
     .limit(1);
@@ -537,7 +594,14 @@ export const DatabaseAccountStore = Layer.effect(
           return transaction
             .select({ day: accountBalance.day, minor: accountBalance.balanceMinor })
             .from(accountBalance)
-            .where(and(eq(accountBalance.accountId, accountId), eq(accountBalance.source, "noted")))
+            .where(
+              and(
+                eq(accountBalance.accountId, accountId),
+                eq(accountBalance.source, "noted"),
+                // A value of an investment account's cash alone (#253) is none of its balances.
+                eq(accountBalance.cashOnly, false),
+              ),
+            )
             .orderBy(asc(accountBalance.day));
         }),
 
@@ -678,7 +742,9 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const noted = decided.success;
-              const taken = await notedOn(transaction, accountId, noted.day);
+              // On an account kept by its lines, what is noted is its cash's value alone (#253).
+              const cashOnly = found.mode === "lines";
+              const taken = await notedOn(transaction, accountId, noted.day, cashOnly);
 
               // A balance already noted that day is corrected in place (#274): its movement line
               // stays its own, and gets a new entry if its amount changes.
@@ -689,6 +755,7 @@ export const DatabaseAccountStore = Layer.effect(
                   day: noted.day,
                   balanceMinor: noted.minor,
                   source: "noted",
+                  cashOnly,
                 });
               } else {
                 await transaction
@@ -728,7 +795,7 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const day = decided.success;
-              const taken = await notedOn(transaction, accountId, day);
+              const taken = await notedOn(transaction, accountId, day, found.mode === "lines");
 
               if (taken === undefined) {
                 return Result.fail(new BalanceNotNoted({ accountId, day }));

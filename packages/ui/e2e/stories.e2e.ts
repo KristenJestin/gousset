@@ -90,6 +90,49 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "import-csv-preview--default" },
   // A CSV file's columns in their wide side sheet, opened from the file's card (#210).
   { id: "import-csv-preview--in-a-sheet", open: "click" },
+  // A broker's operations mapped by hand (#250): its kind words, and each row's reference unique.
+  { id: "import-csv-kind-words--default" },
+  { id: "import-csv-preview--operations-reference-unique" },
+  // Started from a profile of the library (#258): where it comes from, under the profile's row.
+  { id: "import-csv-preview--from-the-library" },
+  {
+    id: "import-csv-preview--from-the-library",
+    width: 390,
+    name: "import-csv-preview--from-the-library-phone",
+    fullPage: true,
+  },
+  // An investment account (#250): its figures, positions at cost (one incomplete), operations,
+  // and the form of an operation, its amount differing from what its figures give.
+  { id: "investments-investmentfigures--figures" },
+  { id: "investments-investmentfigures--positions-incomplete" },
+  { id: "investments-investmentfigures--operations" },
+  { id: "investments-investmentfigures--form-amount-differs" },
+  { id: "investments-investmentfigures--positions-phone", width: 390, fullPage: true },
+  // Its value at the latest prices (#251): the account's value told or not, the positions with a
+  // fresh price, a stale one, one entered by hand and one with no price, every reason for none,
+  // each position a card on a phone; the sheet that enters a price, from the right and from the
+  // bottom; the installation's price settings, failed, off and read only.
+  { id: "investments-investmentfigures--figures-value-missing" },
+  { id: "investments-investmentfigures--positions-prices" },
+  { id: "investments-investmentfigures--positions-prices-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--positions-no-price-reasons" },
+  { id: "investments-investmentfigures--hand-price" },
+  { id: "investments-investmentfigures--hand-price-phone", width: 390 },
+  // Its returns (#252, mockup A): the net contributions, the gain and the annualised return in the
+  // figures' row, told or not, on a desktop and on a phone; each position's gain; over all accounts.
+  { id: "investments-investmentfigures--figures-returns" },
+  { id: "investments-investmentfigures--figures-returns-not-told" },
+  // An account kept by its balance (#370): its gain not split into realised and latent, no line.
+  { id: "investments-investmentfigures--figures-returns-kept-by-balance" },
+  { id: "investments-investmentfigures--figures-returns-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--positions-gains" },
+  { id: "investments-investmentfigures--positions-gains-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--overall" },
+  { id: "investments-investmentfigures--overall-phone", width: 390 },
+  { id: "settings-pricesettings--failed" },
+  { id: "settings-pricesettings--off" },
+  { id: "settings-pricesettings--read-only" },
+  { id: "settings-pricesettings--phone", width: 390 },
   { id: "states-emptystate--in-a-block" },
   { id: "states-errorstate--beside-a-working-block" },
   // The review of a user with no line yet (#32): links to the first import and the accounts.
@@ -314,6 +357,13 @@ const SHOTS: ReadonlyArray<Shot> = [
     trigger: "Correct CB GREENMARKET 2110 RIVERTON",
     name: "operations-reviewproposal--correcting",
   },
+  // An account's tax envelope (#253): a PEA near its cap, a Livret A over it, on a desktop and a
+  // phone; the form's section, its cap changed from the law's.
+  { id: "accounts-enveloperules--pea-near-its-cap" },
+  { id: "accounts-enveloperules--livret-a-over-its-cap" },
+  { id: "accounts-enveloperules--phone", width: 390 },
+  { id: "forms-envelopefields--pea-changed" },
+  { id: "forms-envelopefields--phone", width: 390 },
   // Lines over several years (#288): a separator where each other year starts, the days of other
   // years with their year, on a desktop and on the narrowest phone.
   { id: "data-yearseparator--default" },

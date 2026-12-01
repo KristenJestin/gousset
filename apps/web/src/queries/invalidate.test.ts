@@ -14,6 +14,7 @@ import {
   invalidateSubjects,
   invalidateTouched,
 } from "./invalidate";
+import { investmentKeys } from "./investment-keys";
 import { lineKeys } from "./line-keys";
 import { merchantKeys } from "./merchant-keys";
 import { monthKeys } from "./month-keys";
@@ -41,6 +42,8 @@ const ACCOUNTS = accountKeys.list();
 const COUNTS = reviewKeys.startingPoints();
 const MERCHANTS = merchantKeys.list("");
 const MERCHANT = merchantKeys.detail("0b6e3f9a-4c2d-4e8b-9f1a-7d5c3b2e1a90");
+const INVESTMENTS = investmentKeys.list();
+const OPERATIONS = investmentKeys.operations("5c1d7e2a-3b4f-4a6c-8d9e-1f2a3b4c5d6e", null);
 
 /** A query of a month's, as a job's end reads it. */
 const touched = (month: string) => [...monthKeys.of(month), "e2e-touched"];
@@ -96,6 +99,15 @@ describe("invalidateTouched", () => {
     }
   });
 
+  test("reads the investments again: an import of a broker's operations moves positions and cash", async () => {
+    const client = clientWith([INVESTMENTS, OPERATIONS]);
+
+    await invalidateTouched(client, { months: ["2026-10"] });
+
+    expect(isInvalidated(client, INVESTMENTS)).toBe(true);
+    expect(isInvalidated(client, OPERATIONS)).toBe(true);
+  });
+
   test("reads the subjects again: an import's rules and a rule applied to the past attach them", async () => {
     const touchedOnes: ReadonlyArray<Touched> = [{ months: ["2026-10"] }, { everyMonth: true }];
     const page = subjectKeys.detail("5e4d3c2b-1a09-4f8e-8d7c-6b5a4f3e2d1c", 2026);
@@ -140,6 +152,15 @@ describe("invalidateAccounts", () => {
     for (const queryKey of [ACCOUNTS, SEARCH, COUNTS, subjects, ...MONTHS]) {
       expect(isInvalidated(client, queryKey), JSON.stringify(queryKey)).toBe(true);
     }
+  });
+
+  test("reads the investments again: they name the accounts and show their cash", async () => {
+    const client = clientWith([INVESTMENTS, OPERATIONS]);
+
+    await invalidateAccounts(client);
+
+    expect(isInvalidated(client, INVESTMENTS)).toBe(true);
+    expect(isInvalidated(client, OPERATIONS)).toBe(true);
   });
 });
 

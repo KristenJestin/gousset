@@ -62,6 +62,7 @@ const statementOf = (
   openingBalance: null,
   balance: null,
   account: null,
+  operations: null,
   period: null,
   ...rest,
 });

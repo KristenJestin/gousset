@@ -42,10 +42,11 @@ function latest(days: ReadonlyArray<string | null>): string | null {
  * latest (an OFX `DTEND` is often midnight the next day). What the file gives on a day is always
  * covered, its lines and its closing balance: a line booked ahead (a deferred card debit), and a
  * balance dated the user's day while the server's is still the day before. It never starts after
- * it ends. A file that declares nothing (QIF, CSV) covers its lines' days.
+ * it ends. A file that declares nothing (QIF, CSV, a broker's operations) covers its lines' days.
  */
 export function importPeriod(statement: ReadStatement, day: ImportDay): ImportPeriod {
-  const days = statement.lines.map((line) => line.bookedOn);
+  // A broker's file (v0.6) has no lines but its operations, each the day of a line.
+  const days = [...(statement.operations ?? []), ...statement.lines].map((each) => each.bookedOn);
   const opening = statement.openingBalance;
 
   const declared = latest([

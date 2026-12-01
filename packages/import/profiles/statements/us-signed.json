@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "Guessed: a common style of US bank export, shipped with Gousset until 0.6, never checked on a real export. Month first, one signed amount; the running balance is left aside.",
+  "separator": ",",
+  "encoding": "utf8",
+  "skipRows": 0,
+  "headerRow": true,
+  "dateFormat": "MM/DD/YYYY",
+  "decimalMark": ".",
+  "columns": {
+    "bookedOn": 1,
+    "valueOn": null,
+    "amount": {
+      "kind": "signed",
+      "column": 3
+    },
+    "label": 2,
+    "memo": null,
+    "bankId": null,
+    "currency": null
+  }
+}

@@ -48,6 +48,8 @@ export type AccountRefusalCode =
   | "EXPIRY_BEFORE_CREDIT"
   | "BALANCE_CATEGORY_UNKNOWN"
   | "BALANCE_CATEGORY_ARCHIVED"
+  | "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES"
+  | "ENVELOPE_VALUES_NEED_AN_ENVELOPE"
   | "BANK_NAME_BLANK"
   | "BANK_NAME_TOO_LONG"
   | "MOVEMENT_RECEIPTS";
@@ -74,6 +76,11 @@ const SETTLEMENT_CODES = {
 const BALANCE_CATEGORY_CODES = {
   unknown: "BALANCE_CATEGORY_UNKNOWN",
   archived: "BALANCE_CATEGORY_ARCHIVED",
+} as const;
+
+const ENVELOPE_CODES = {
+  own_needs_savings_or_securities: "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES",
+  no_envelope: "ENVELOPE_VALUES_NEED_AN_ENVELOPE",
 } as const;
 
 /** A bank's name refused when the bank is made with the account (#209), by its reason. */
@@ -130,6 +137,7 @@ export const createAccount = createServerFn({ method: "POST" })
         Effect.catchTags({
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
+          EnvelopeRefused: (refusal) => refused(ENVELOPE_CODES[refusal.reason]),
           InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
         }),
       ),
@@ -156,6 +164,7 @@ export const editAccount = createServerFn({ method: "POST" })
           CurrencyLocked: () => refused("CURRENCY_LOCKED"),
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
+          EnvelopeRefused: (refusal) => refused(ENVELOPE_CODES[refusal.reason]),
           InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
           MovementHoldsReceipts: receiptsKept,
         }),

@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -60,6 +62,9 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
     ...change,
   };
@@ -154,6 +159,8 @@ function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<Gousse
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
     // The banks' own actions are tried in accounts-writes.test.ts.
     Layer.mock(Institutions, {}),
@@ -1098,6 +1105,7 @@ describe("the accounts tool", () => {
       "rules",
       "review",
       "subjects",
+      "investments",
     ]);
     expect(tool?.title).toBe("Accounts");
     expect(tool?.description).toContain("it makes the day's movement line, in its `category`");

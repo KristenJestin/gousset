@@ -2,9 +2,11 @@ import {
   DataExport,
   Expenses,
   FundRefused,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   LinkRefused,
   Merchants,
   MonthFacts,
@@ -88,6 +90,9 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
     ...change,
   };
@@ -249,6 +254,8 @@ function onToday(
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Institutions, {}),
     transfers,
@@ -1368,6 +1375,7 @@ describe("the lines tool", () => {
       "rules",
       "review",
       "subjects",
+      "investments",
     ]);
     expect(tool?.title).toBe("Lines");
 

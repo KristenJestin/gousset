@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -56,6 +58,9 @@ function account(name: string, institution: string): AccountRecord {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
   };
 }
@@ -86,6 +91,8 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
     Layer.mock(Institutions, {}),
@@ -130,7 +137,12 @@ describe("the rules tool", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "rules");
 
-    expect(tools.map((each) => each.name).slice(-3, -1)).toEqual(["rules", "review"]);
+    expect(tools.map((each) => each.name).slice(-4)).toEqual([
+      "rules",
+      "review",
+      "subjects",
+      "investments",
+    ]);
     expect(tool?.title).toBe("Rules");
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,

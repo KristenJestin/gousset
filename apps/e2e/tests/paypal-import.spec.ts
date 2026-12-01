@@ -193,12 +193,17 @@ test("import an invented bank statement with two PayPal lines, then the invented
   // Before PayPal's side is in, the bank's PayPal lines are expenses, as on any account.
   expect(await entriesOf(owner, [funded, byCard])).toEqual([["expense"], ["expense"]]);
 
+  // PayPal's profile is the library's (#258): the user takes it, and it reads his export.
+  const taken = await imports.withProfiles((profiles) => profiles.take(owner, "paypal-activity"));
   const activity = await imports.importFile(owner, paypal, paypalActivity.english);
 
   expect(activity.status).toBe("done");
   expect(activity.linesRead).toBe(7);
   expect(activity.linesAdded).toBe(7);
-  expect((await imports.profileOf(owner, activity.id))?.shippedProfile).toBe("paypal-activity");
+  expect(await imports.profileOf(owner, activity.id)).toEqual({
+    profileId: taken.source === "stored" ? taken.id : "",
+    shippedProfile: null,
+  });
 
   const pixelPlay = await lineOf(owner, paypal, -1999);
   const fromBank = await lineOf(owner, paypal, 1999);
@@ -316,9 +321,9 @@ test("choose PayPal activity on the import screen for an export saved with semic
     timeout: 30_000,
   });
 
-  // PayPal's profile, then the file's separator: the rows read are PayPal's, the payment in
-  // dollars by its conversion, named by who was paid.
-  await choose(page, "Read with", /^PayPal activity/);
+  // PayPal's profile, from the library (#258), then the file's separator: the rows read are
+  // PayPal's, the payment in dollars by its conversion, named by who was paid.
+  await choose(page, "Start from the library", /^PayPal activity/);
   await choose(page, "Separator", "Semicolon (;)");
 
   const testRead = page.getByRole("region", { name: "Test read" });
@@ -438,11 +443,19 @@ test("an agent imports PayPal's activity through the MCP door, read by the PayPa
     clientId: mcpClientId,
   });
 
+  // PayPal's profile is the library's (#258): the agent takes it for the user.
+  const taken = await callText(session.client, "imports", {
+    action: "take_profile",
+    profile: "PayPal activity",
+  });
+
+  expect(taken.isError, taken.text).toBe(false);
+
   const listed = await callText(session.client, "imports", { action: "profiles" });
 
   expect(listed.isError, listed.text).toBe(false);
   expect(listed.text).toContain(
-    "- PayPal activity, shipped with Gousset: PayPal's activity export, its columns found by their names",
+    "- PayPal activity, the user's, from the library (paypal-activity, version 1): PayPal's activity export, its columns found by their names",
   );
 
   const statement = writeStatement("ofx", bankStatement);

@@ -6,6 +6,9 @@ import {
   formatMoney,
   formatMoneyInput,
   formatPercent,
+  formatQuantity,
+  formatRate,
+  formatUnitAmount,
   breakdownBars,
   isSteady,
   minorDigits,
@@ -164,6 +167,44 @@ describe("formatting money", () => {
   });
 });
 
+describe("quantities and unit prices of securities", () => {
+  it("writes a quantity exactly, with the locale's separators and no trailing zero", () => {
+    expect(formatQuantity("27.4", "en")).toBe("27.4");
+    expect(formatQuantity("2.9791", "fr")).toBe("2,9791");
+    expect(formatQuantity("1234.0347", "en")).toBe("1,234.0347");
+    expect(formatQuantity("0.0000000001", "en")).toBe("0.0000000001");
+    expect(formatQuantity("12", "en")).toBe("12");
+  });
+
+  it("writes an incomplete position's quantity below zero with a true minus", () => {
+    expect(formatQuantity("-1.5", "en")).toBe(`${MINUS}1.5`);
+  });
+
+  it("keeps every digit of any quantity Gousset holds", () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 0n, max: 10n ** 15n - 1n }),
+        fc.bigInt({ min: 1n, max: 10n ** 10n - 1n }),
+        (units, fraction) => {
+          const decimals = String(fraction).padStart(10, "0").replace(/0+$/, "");
+          const written = formatQuantity(`${String(units)}.${decimals}`, "en");
+
+          expect(written.replaceAll(",", "")).toBe(`${String(units)}.${decimals}`);
+        },
+      ),
+    );
+  });
+
+  it("writes a unit price with its currency, to the currency's decimals at least and four at most", () => {
+    expect(formatUnitAmount({ value: "142.27", currency: "EUR" }, "en")).toBe("€142.27");
+    expect(formatUnitAmount({ value: "142.2712345678", currency: "EUR" }, "en")).toBe("€142.2712");
+    expect(formatUnitAmount({ value: "112.45195", currency: "EUR" }, "en")).toBe("€112.452");
+    expect(formatUnitAmount({ value: "10", currency: "EUR" }, "fr")).toBe(
+      `10,00${NO_BREAK_SPACE}€`,
+    );
+  });
+});
+
 describe("comparing to a reference", () => {
   it("gives the change as an amount and a percentage", () => {
     expect(compare(eur(42_000), eur(40_000))).toEqual({ change: eur(2000), percent: 5 });
@@ -222,6 +263,14 @@ describe("comparing to a reference", () => {
     expect(formatPercent(0, { locale: "en", sign: "always" })).toBe("0%");
     expect(formatPercent(5, { locale: "fr", sign: "always" })).toBe(`+5${NO_BREAK_SPACE}%`);
     expect(formatPercent(-20, { locale: "en" })).toBe(`${MINUS}20%`);
+  });
+
+  it("writes a fraction as a percentage to one decimal, a gain's or a yearly rate", () => {
+    expect(formatRate(0.064, { locale: "en", sign: "always" })).toBe("+6.4%");
+    expect(formatRate(-0.0123, { locale: "en" })).toBe(`${MINUS}1.2%`);
+    expect(formatRate(0.1, { locale: "en" })).toBe("10.0%");
+    expect(formatRate(0.1, { locale: "fr", sign: "always" })).toBe(`+10,0${NO_BREAK_SPACE}%`);
+    expect(formatRate(1.5, { locale: "en", sign: "always" })).toBe("+150.0%");
   });
 });
 

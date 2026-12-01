@@ -403,7 +403,10 @@ writing (`AGENTS.md`, "Git and pull requests": his words quoted on each pull req
 it, with the cause and the other checks passed), for the pull requests into `next/x.y` until the
 landing; for v0.6: « Je lève upgrade pour les PR vers next/0.6 jusqu'à la réunion avec dev »
 (#334). Such a lifting ends with the landing: its pull request into `dev` passes `upgrade`, as
-every pull request and push after it does.
+every pull request and push after it does. **v0.6's lifting ends with its landing** (#393): that
+pull request merges only once `upgrade` passes on it, 0.5.1 updated to its tree, and no lifting
+holds after it. From then on `upgrade` is required again everywhere it runs, on pull requests and
+pushes alike: a failure there is fixed, or merged past only on the maintainer's new written words.
 
 ## Betas
 
@@ -508,7 +511,7 @@ of `packages/core/src/imports`, the app's jobs and its import route, #132), what
 read again (the merchants of `packages/core/src/merchants`, the balance lines of
 `packages/core/src/balance-lines.ts` and `balance-movements.ts`, the transfers of
 `packages/core/src/transfers`, #219) or the jobs themselves
-(`tools/check-image.sh`, `tools/check-upgrade.*`, the workflow): it takes the commit's image from
+(`tools/check-image.sh`, `tools/check-upgrade.*`, `tools/upgrade-rows.sh`, the workflow): it takes the commit's image from
 the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh project and volume:
 
 1. installs **the last release** (the highest tag `vX.Y.Z`, `--from` to choose another) with that
@@ -527,7 +530,9 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    reads it, then a second one of English card labels (`tools/check-upgrade.cards.ofx`, #243),
    whose merchant "Debit" she renames, then a third one of a well-known chain
    (`tools/check-upgrade.known.ofx`, #196), one of whose two lines she classifies by hand where the
-   release has entries;
+   release has entries, then an invented French export and an invented export of PayPal's activity
+   into her current account, each read with the profile the release ships for its style (#258: the
+   update gives her a copy of each as her own);
 3. stops the app, as an update does, and reads every row of every table of the `public` schema;
    from a release that has entries, every counted line with an amount must already have its one
    entry: invented data the release could not hold fails here, not as the update's fault;
@@ -542,10 +547,13 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`ALTER TABLE "t" ADD COLUMN "c"`, `CREATE TABLE "t"`), and in the rows a new migration
    declares it changes. A migration that must change rows (#132 decodes labels and computes their
    keys again) declares each change in `tools/check-upgrade.changes.json`, under its own name: the
-   table, the values that find the rows (`where`), the values they take (`set`), and why. Each
-   declaration must find a row of the release once its statement was imported, the rows after the
-   update must be exactly the rows before with the declared changes, and no other row may change:
-   a declaration says what changes, it never lets a table or a column change freely;
+   table, the values that find the rows (`where`), the values they take (`set`), and why. One that
+   inserts rows into an existing table declares each row it inserts, by some of its values
+   (`inserted`, where `"$camille"` stands for the user's id), and why. Each `where` must find a row
+   of the release once its statement was imported, each `inserted` exactly one row that came, the
+   rows after the update must be exactly the rows before with the declared changes and the declared
+   rows (`tools/upgrade-rows.sh`), and no other row may change or come: a declaration says what
+   changes, it never lets a table or a column change freely;
 6. starts the app: `/health` answers 200; once the boot's merchants and balances jobs have
    completed, the user's merchants (#24) and her noted balance's movement line (#31) are there, the
    line once: the boot makes them from a release older than 0.3.0, and from 0.3.0 the release's
@@ -572,7 +580,12 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`source = balance`) that the release did not hold, which the boot made, left out of the
    export's side;
 8. uploads the statement of step 2 again, through the updated app: **it adds nothing**, every line
-   found as a duplicate under the key the update gave it (`done 0 15`: nothing added, 15 found);
+   found as a duplicate under the key the update gave it (`done 0 15`: nothing added, 15 found); and,
+   when the release read her French and PayPal files with its shipped profiles (#258), **she has a
+   copy of each as her own, at the library's version 1**, and **her next files of those styles are
+   read with them**; her French copy, marked as taken from a version 0 and never changed, is
+   brought up to date by that upload and says from which version, while her PayPal one, marked so
+   too but changed, is left as she made it (what a later update bringing a newer version does);
 9. gives one of the user's merchants **a look** (#204), which no release up to 0.4.0 had: a
    logo uploaded through the updated app's own route (`/api/merchants/<id>/logo`) and a colour set
    through the tables' owner (no plain HTTP route sets it: a server function does); runs

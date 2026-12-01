@@ -248,11 +248,26 @@ export const account = pgTable.withRLS(
     // none. Its key (`on delete set null (institution_id)`, which Drizzle cannot write) is in the
     // custom migration `*_institutions_isolation`.
     institutionId: uuid("institution_id"),
+    // Added by v0.6 (#253): the envelope's own values, filled from its rules when it is chosen and
+    // changed by the user when the law changes; the name of an envelope of the user's (`other`).
+    contributionCapMinor: minor("contribution_cap_minor"),
+    envelopeKeyDate: day("envelope_key_date"),
+    envelopeName: text("envelope_name"),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),
     check("account_top_up_days_range", sql`${table.topUpDays} between 0 and 7`),
     check("account_top_up_cap_positive", sql`${table.topUpCapMinor} > 0`),
+    check("account_contribution_cap_positive", sql`${table.contributionCapMinor} > 0`),
+    check(
+      "account_envelope_values_need_one",
+      sql`${table.envelope} is not null
+        or (${table.contributionCapMinor} is null and ${table.envelopeKeyDate} is null)`,
+    ),
+    check(
+      "account_envelope_name_of_other",
+      sql`${table.envelopeName} is null or ${table.envelope} = 'other'`,
+    ),
     // A merge of categories moves it, and a deleted category clears it.
     index("account_balance_category_id_idx").on(table.balanceCategoryId),
     unique("account_user_id_iban_key").on(table.userId, table.iban),
@@ -279,11 +294,30 @@ export const importProfile = pgTable.withRLS(
     definition: jsonb("definition").notNull(),
     // The file's header row, normalised, to recognise a file the profile reads.
     header: text("header"),
+    // Added by #258: a copy of a profile of the library keeps its key, the version it was copied
+    // from, and the definition as copied, against which a change of the user's is told (compared,
+    // never dated).
+    libraryKey: text("library_key"),
+    libraryVersion: integer("library_version"),
+    libraryDefinition: jsonb("library_definition"),
+    // The version it was brought up to date from on its own, until the screen or the MCP door says
+    // so.
+    libraryUpdatedFrom: integer("library_updated_from"),
+    // The library's newer version the user chose not to take for his changed copy: not said again.
+    libraryKeptVersion: integer("library_kept_version"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     unique("import_profile_user_id_id_key").on(table.userId, table.id),
+    check(
+      "import_profile_library_whole",
+      sql`(${table.libraryKey} is null) = (${table.libraryVersion} is null) and (${table.libraryKey} is null) = (${table.libraryDefinition} is null)`,
+    ),
+    check(
+      "import_profile_library_notes",
+      sql`${table.libraryKey} is not null or (${table.libraryUpdatedFrom} is null and ${table.libraryKeptVersion} is null)`,
+    ),
     ownRowsOnly("import_profile"),
   ],
 );
@@ -300,8 +334,9 @@ export const statementImport = pgTable.withRLS(
     fileName: text("file_name").notNull(),
     fileSha256: text("file_sha256").notNull(),
     format: importFormat("format").notNull(),
-    // One of the user's CSV profiles (its foreign key is in the custom migration), or one shipped
-    // with Gousset, by its key.
+    // One of the user's CSV profiles (its foreign key is in the custom migration), or one of the
+    // library read without being taken, by its key: the keys of the profiles shipped until 0.6,
+    // which the library keeps (#258).
     profileId: uuid("profile_id"),
     shippedProfile: text("shipped_profile"),
     status: importStatus("status").default("queued").notNull(),
@@ -417,6 +452,9 @@ export const accountBalance = pgTable.withRLS(
     source: balanceSource("source").notNull(),
     // The import it was read from, for a statement's balance.
     importId: uuid("import_id"),
+    // Added by v0.6 (#253): a noted value of the account's cash alone (a life insurance's euro
+    // fund), on an investment account kept by its lines; what is noted otherwise is the balance.
+    cashOnly: boolean("cash_only").default(false).notNull(),
   },
   (table) => [
     // What a line made from a noted balance points to (v0.3, #31).
@@ -434,13 +472,19 @@ export const accountBalance = pgTable.withRLS(
     index("account_balance_account_id_day_idx").on(table.accountId, table.day),
     index("account_balance_import_id_idx").on(table.importId),
     // One noted balance a day: balance mode makes one line from each noted balance and the one
-    // before it, which two on a day would leave ambiguous.
+    // before it, which two on a day would leave ambiguous. A value of the cash alone (#253) is of
+    // another sort, read in the other mode only: one of each a day (the custom migration
+    // `*_envelopes_noted_a_day` changed the index).
     uniqueIndex("account_balance_one_noted_a_day")
-      .on(table.accountId, table.day)
+      .on(table.accountId, table.day, table.cashOnly)
       .where(sql`${table.source} = 'noted'`),
     check(
       "account_balance_statement_has_import",
       sql`(${table.source} = 'statement') = (${table.importId} is not null)`,
+    ),
+    check(
+      "account_balance_cash_only_noted",
+      sql`not ${table.cashOnly} or ${table.source} = 'noted'`,
     ),
     ownRowsOnly("account_balance"),
   ],

@@ -1,4 +1,10 @@
-import { IMPORT_STEPS, ImportJobInput, markFailed, runImport } from "@gousset/core";
+import {
+  IMPORT_STEPS,
+  ImportJobInput,
+  markFailed,
+  profileLibraryLayer,
+  runImport,
+} from "@gousset/core";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
 import { userData } from "../database.server";
@@ -46,7 +52,7 @@ export const importJob = defineJob({
           Effect.andThen(progress.step(step, counts)),
         ),
       ).pipe(
-        Effect.provide(Layer.mergeAll(userData, statementReader)),
+        Effect.provide(Layer.mergeAll(userData, statementReader, profileLibraryLayer)),
         Effect.tapError((failed) => (failed.retry ? ended(failed.code) : Effect.void)),
         Effect.mapError((failed) => new JobFailed({ code: failed.code, retry: failed.retry })),
         Effect.tapDefect(() => ended(FAILURES.unexpected)),

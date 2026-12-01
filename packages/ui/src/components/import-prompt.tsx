@@ -22,7 +22,9 @@ export type ImportPromptProps = {
  * What an import asks before it goes on, or why it failed, under its file's row on the import
  * screen: the message, the control that answers and the buttons on one inset line on a wide
  * screen, aligned and with no gap left under them; stacked on a phone, the main button first. It
- * draws its own inset; the page puts it under the row (`ImportFiles`' content), inside its form.
+ * draws its own inset; the page puts it under the row (`ImportFiles`' content), inside its form,
+ * or above the files for what the screen says of the user's profiles (#258: a library profile's
+ * newer version, and the choice it asks).
  *
  * The refusal's alert is always in the page, empty until a refusal comes, so that screen readers
  * announce it; it takes no line until then, so that no empty band sits under the question.

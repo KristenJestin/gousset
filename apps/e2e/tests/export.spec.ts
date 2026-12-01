@@ -58,6 +58,15 @@ async function personWithData(
 
 const Imports = Schema.Array(Schema.Struct({ id: Schema.String, file_sha256: Schema.String }));
 
+/** An operation's exact decimals: text, or nothing for a kind that has none. */
+const Operations = Schema.Array(
+  Schema.Struct({
+    kind: Schema.String,
+    quantity: Schema.NullOr(Schema.String),
+    unit_price: Schema.NullOr(Schema.String),
+  }),
+);
+
 const Merchants = Schema.Array(
   Schema.Struct({ id: Schema.String, color: Schema.NullOr(Schema.String) }),
 );
@@ -162,6 +171,21 @@ test("an export of the made-up data holds every row", async ({ app, user, page }
     }
   } finally {
     await data.close();
+  }
+
+  // A quantity and a unit price are exact decimals (v0.6): written as their text, never as a JSON
+  // number a reader would round.
+  const operations = Schema.decodeUnknownSync(Operations)(
+    JSON.parse(archive.text("investment-operations.json")),
+  );
+
+  const bought = operations.filter((row) => row.kind === "purchase");
+
+  expect(bought.length).toBeGreaterThan(0);
+
+  for (const row of bought) {
+    expect(row.quantity).toMatch(/^\d+\.\d+$/);
+    expect(row.unit_price).toMatch(/^\d+\.\d+$/);
   }
 
   // A merchant's colour (#204) is in its row; its logo's merchant is one of the merchants.

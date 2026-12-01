@@ -1,9 +1,11 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -176,6 +178,8 @@ function connect(given: Connection = {}) {
                           ),
                   }),
               }),
+              Layer.mock(Investments, {}),
+              Layer.mock(HandPrices, {}),
               Layer.succeed(Today, { day: Effect.succeed(TODAY) }),
             ),
           ),
@@ -415,6 +419,9 @@ function toReview(current: MonthAccount): MemoryLineRows {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
   };
 

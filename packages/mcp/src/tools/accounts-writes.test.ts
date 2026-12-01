@@ -1,6 +1,7 @@
 import {
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   InstitutionHasAccounts,
@@ -9,6 +10,7 @@ import {
   InstitutionNameTaken,
   InstitutionNotFound,
   Institutions,
+  Investments,
   MAX_SCHEDULE_TEXT,
   Merchants,
   MonthFacts,
@@ -59,6 +61,9 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: [],
     ...change,
   };
@@ -123,6 +128,8 @@ async function connect(
       Layer.mock(ReceiptStorage, {}),
       Layer.mock(Subscriptions, {}),
       Layer.mock(MonthFacts, {}),
+      Layer.mock(Investments, {}),
+      Layer.mock(HandPrices, {}),
       TestClock.layer(),
     ),
   );

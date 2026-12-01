@@ -11,7 +11,8 @@ import { openUserData } from "../src/user-data";
 // Issue #212, "How to verify": a current account opened that day, whose statement gives no time
 // and lists a debit before the credit that funded it. A day's credits come before its debits, so
 // no line shows a balance below zero, on the account's page and through the MCP door alike. The
-// statement is invented, in the French style shipped with Gousset. And a day split between two
+// statement is invented, in the French style Gousset shipped until 0.6, which its library keeps:
+// the user takes it first (#258). And a day split between two
 // pages, on the account's page and through MCP's `accounts` `show` and `lines` `search`: no line
 // skipped nor repeated, each balance right. Each test has a user of its own.
 
@@ -50,6 +51,8 @@ test("import the invented CSV; no line shows a negative balance after it", async
   const person = await addUser(app.baseURL, user, personOfItsOwn("octavie.day-order"));
   const owner = await data.ownerOf(person.email);
   const accountId = await imports.createAccount(owner, "Current account");
+
+  await imports.withProfiles((profiles) => profiles.take(owner, "fr-debit-credit"));
 
   const done = await imports.importFile(owner, accountId, {
     fileName: FILE_NAME,
@@ -109,6 +112,13 @@ test("import the invented CSV through the MCP door; no line shows a negative bal
     scope: "read write",
     clientId: mcpClientId,
   });
+
+  const taken = await callText(session.client, "imports", {
+    action: "take_profile",
+    profile: "fr-debit-credit",
+  });
+
+  expect(taken.isError, taken.text).toBe(false);
 
   const upload = await callText(session.client, "imports", {
     action: "upload",

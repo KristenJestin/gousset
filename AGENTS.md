@@ -197,8 +197,8 @@ The app serves MCP at `/mcp` (`docs/mcp.md`). For every change to its tools:
   actions, one line each; `{"action":"help","about":"<action or field>"}` answers that one's
   examples, edge cases and details, with the call to make. The framework answers it, a read for any
   token; a wrong argument's error names it.
-- **The guards**: at most 15 tools. The tool listing stays under 60,000 characters (Kris,
-  2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of `docs/mcp.md` (section 6)
+- **The guards**: at most 15 tools. The tool listing stays under 66,000 characters (Kris,
+  2026-12-01), so that v0.6 joins `dev`, until the per-tool guards of `docs/mcp.md` (section 6)
   replace it. Every description under 4,000 characters. The server instructions under 3,500
   characters, an index with one line per tool, within the 4,096 Claude Code keeps. A guard that
   fails goes to the maintainer; **no description is trimmed to make room for another**. **Moved,
@@ -312,7 +312,8 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
   commit whose push to `dev` did not pass it. A column or a table the new migrations add is
   expected by name (`ALTER TABLE "t" ADD COLUMN "c"`, `CREATE TABLE "t"`); a migration that must
   change rows declares each change in `tools/check-upgrade.changes.json` (which rows, the values
-  they take, why); any other difference fails it.
+  they take, why), and one that inserts rows into an existing table declares each row it inserts
+  (`inserted`: some of its values, why); any other difference fails it.
 
 ## How the work is organised
 

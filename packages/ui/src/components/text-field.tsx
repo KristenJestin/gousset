@@ -108,11 +108,13 @@ function FieldLabelPart({
   );
 }
 
+/**
+ * The help keeps its contrast when the control is disabled: unlike the label, it says what someone
+ * who cannot change the setting still needs to read (what the price source receives, #251).
+ */
 function FieldHelp({ description }: { description: string }) {
   return (
-    <FieldDescription className="text-xs text-muted-foreground data-disabled:opacity-50">
-      {description}
-    </FieldDescription>
+    <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription>
   );
 }
 

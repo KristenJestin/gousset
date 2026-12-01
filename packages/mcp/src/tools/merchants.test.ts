@@ -6,9 +6,11 @@ import {
   CategoryStore,
   DataExport,
   Expenses,
+  HandPrices,
   ImportProfiles,
   Imports,
   Institutions,
+  Investments,
   LineMerchantRefused,
   LineNotFound,
   MAX_MERCHANT_NAME,
@@ -611,6 +613,9 @@ function lineRowsOf(state: Store): MemoryLineRows {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    contributionCapMinor: null,
+    envelopeKeyDate: null,
+    envelopeName: null,
     issuerAliases: Array.of<string>(),
   } as const;
 
@@ -633,6 +638,8 @@ function runnerOf(state: Store): Runner<GoussetServices> {
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Investments, {}),
+    Layer.mock(HandPrices, {}),
     Layer.mock(Institutions, {}),
     merchantsOf(state),
   );
@@ -1947,6 +1954,7 @@ describe("the merchants tool", () => {
       "rules",
       "review",
       "subjects",
+      "investments",
     ]);
     expect(tool?.title).toBe("Merchants");
     expect(tool?.annotations).toEqual({

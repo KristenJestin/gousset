@@ -387,5 +387,29 @@
       "where": { "kind": "income", "name": "Other", "parent_id": null, "icon": null },
       "set": { "icon": "other" }
     }
+  ],
+  "20261201200016_import_profile_library_copies": [
+    {
+      "why": "#258: Camille read a French export with the shipped fr-debit-credit: a copy of it is one of her profiles",
+      "table": "import_profile",
+      "inserted": {
+        "user_id": "$camille",
+        "name": "French style: debit and credit columns",
+        "institution": null,
+        "kind": "statement",
+        "header": "date;date de valeur;libellé;débit;crédit"
+      }
+    },
+    {
+      "why": "#258: Camille read PayPal's activity with the shipped paypal-activity: a copy of it is one of her profiles",
+      "table": "import_profile",
+      "inserted": {
+        "user_id": "$camille",
+        "name": "PayPal activity",
+        "institution": null,
+        "kind": "statement",
+        "header": "date;time;timezone;name;type;status;currency;gross;fee;net;from email address;to email address;transaction id;reference txn id;receipt id"
+      }
+    }
   ]
 }
