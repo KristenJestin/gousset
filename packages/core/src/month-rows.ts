@@ -4,6 +4,7 @@ import {
   entry,
   entryPart,
   entrySubject,
+  loanInstalment,
   merchant,
   merchantAlias,
   statementImport,
@@ -13,7 +14,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray, lte, min, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lte, min, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { readAll } from "./category-store-database";
@@ -60,7 +61,9 @@ export async function monthRowsIn(
 
   const categories = await readAll(transaction);
 
-  // Each part once, with its entry and its line (`entry_user_id_happened_on_idx`).
+  // Each part once, with its entry and its line (`entry_user_id_happened_on_idx`). A part of
+  // nothing, the expense of a loan's instalment of capital alone (#286), spent nothing: no entry of
+  // the month's, of its averages nor of its rows.
   const parts = await transaction
     .select({
       entryId: entry.id,
@@ -78,7 +81,13 @@ export async function monthRowsIn(
     .from(entry)
     .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
-    .where(and(gte(entry.happenedOn, scope.entries.from), lte(entry.happenedOn, scope.entries.to)));
+    .where(
+      and(
+        gte(entry.happenedOn, scope.entries.from),
+        lte(entry.happenedOn, scope.entries.to),
+        gt(entryPart.amountMinor, 0),
+      ),
+    );
 
   const transfers = await transaction
     .select({
@@ -250,6 +259,27 @@ export async function monthRowsIn(
       ),
     );
 
+  // The capital the lines paying a loan's instalments repaid in the month (#286): set aside.
+  const loanCapital = await transaction
+    .select({
+      lineId: statementLine.id,
+      accountId: statementLine.accountId,
+      loanAccountId: loanInstalment.accountId,
+      bookedOn: statementLine.bookedOn,
+      capitalMinor: loanInstalment.capitalMinor,
+    })
+    .from(loanInstalment)
+    .innerJoin(account, eq(account.id, loanInstalment.accountId))
+    .innerJoin(statementLine, eq(statementLine.id, loanInstalment.lineId))
+    .where(
+      and(
+        eq(account.kind, "loan"),
+        eq(statementLine.state, "counted"),
+        gte(statementLine.bookedOn, scope.transfers.from),
+        lte(statementLine.bookedOn, scope.transfers.to),
+      ),
+    );
+
   const valueLines = valueRows.map((row): MonthValueLine => {
     const before = notedDays.filter(
       (noted) => noted.accountId === row.accountId && noted.day < row.day,
@@ -286,5 +316,6 @@ export async function monthRowsIn(
     paybacks,
     maybeRefunds: [...maybeRefunds],
     valueLines,
+    loanCapital,
   };
 }

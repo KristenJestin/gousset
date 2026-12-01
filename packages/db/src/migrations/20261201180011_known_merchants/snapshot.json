@@ -1,0 +1,109 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9c41d2e7-5b8a-4f36-a1d0-6e2f7b3c8a95",
+  "prevIds": ["b8d2e5f0-4a17-4c93-9e6b-0f3a7c1d5e28"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_user", "known_merchant_defaults_given"],
+      "writes": [
+        "s|col|public.auth_user.known_merchant_defaults_given",
+        "n|col|public.auth_user.known_merchant_defaults_given",
+        "e|col|public.auth_user.known_merchant_defaults_given"
+      ],
+      "reads": ["n|tbl|public.auth_user", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "category", "preset"],
+      "writes": [
+        "s|col|public.category.preset",
+        "n|col|public.category.preset",
+        "e|col|public.category.preset"
+      ],
+      "reads": ["n|tbl|public.category", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "category", "category_one_per_preset"],
+      "writes": [
+        "s|idx|public.category_one_per_preset",
+        "n|idx|public.category_one_per_preset",
+        "e|idx|public.category_one_per_preset",
+        "n|rel|public.category_one_per_preset"
+      ],
+      "reads": [
+        "n|tbl|public.category",
+        "n|sch|public",
+        "n|col|public.category.user_id",
+        "n|col|public.category.preset"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_user",
+        "name": "known_merchant_defaults_given",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "category",
+        "name": "preset",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "category",
+        "name": "category_one_per_preset",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "preset",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"preset\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

@@ -69,6 +69,11 @@ export const authUser = pgTable("auth_user", {
   // (migrations/*_merchant_card_labels_reread) leaves it false for a user made before, until the next
   // boot's merchants job reads theirs again, once (packages/core, merchants/reread.ts).
   merchantCardLabelsReread: boolean("merchant_card_labels_reread").default(true).notNull(),
+  // Whether the user's merchants of a well-known name were given their default category (#196):
+  // true for a user made since; its migration (migrations/*_known_merchants) leaves it false for a
+  // user made before, until the next boot's merchants job gives theirs, once (packages/core,
+  // merchants/known-merchants.ts).
+  knownMerchantDefaultsGiven: boolean("known_merchant_defaults_given").default(true).notNull(),
 });
 
 export const authSession = pgTable(

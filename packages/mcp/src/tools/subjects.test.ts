@@ -456,6 +456,7 @@ const detail: SubjectDetail = {
   categories: [{ category: fuel, spent: EUR(9700) }],
   accounts: [],
   loan: null,
+  equity: null,
   children: [
     {
       id: "hut",
@@ -613,6 +614,35 @@ describe("a subject's page in words", () => {
     expect(text).toContain(
       "State: partly paid back. Of what came back, 740.00 EUR pays back subjects within it, by lines of their own: Home > Repairs > Roof 700.00 EUR (2 lines); Home > Repairs > Roof > Gutter 40.00 EUR (1 line). Show one to read its lines.",
     );
+  });
+
+  test("gives a subject bought with a loan its equity: its value less the loan's capital left", () => {
+    const text = showText(
+      {
+        ...detail,
+        value: EUR(30_000_000),
+        loan: {
+          id: "mortgage",
+          name: "Mortgage",
+          institution: "Northbank",
+          kind: "loan",
+          closedOn: null,
+          balance: EUR(-11_959_200),
+        },
+        equity: EUR(18_040_800),
+      },
+      "House",
+    );
+
+    expect(text).toContain("Value: 300,000.00 EUR.");
+    expect(text).toContain("Equity (value less the loan's capital left): 180,408.00 EUR.");
+  });
+
+  test("gives no equity for a subject without a loan: its value says it", () => {
+    const text = showText({ ...detail, value: EUR(30_000_000), equity: EUR(30_000_000) }, "House");
+
+    expect(text).toContain("Value: 300,000.00 EUR.");
+    expect(text).not.toContain("Equity");
   });
 
   // #300: a group's page leads with its subjects within, before its months and its categories.

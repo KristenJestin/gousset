@@ -247,6 +247,12 @@ export const CATEGORIES: ExportTable = {
       name: "color",
       holds: "the key of the colour it is shown in; empty: its parent's, or none at the top",
     },
+    // Added after the colour (#196).
+    {
+      name: "preset",
+      holds:
+        "the child of the default set it is (supermarket, energy, streaming…): the well-known merchants go in it by default; empty for none",
+    },
   ],
 };
 
@@ -292,7 +298,8 @@ export const ENTRY_PARTS: ExportTable = {
     },
     {
       name: "amount_minor",
-      holds: "how much of the line, positive, in minor units of its account's currency",
+      holds:
+        "how much of the line, positive (0 for a loan's instalment of capital alone), in minor units of its account's currency",
     },
   ],
 };
@@ -520,6 +527,33 @@ export const INSTALMENT_PLANS: ExportTable = {
   orderedBy: ["first_entry_id"],
 };
 
+export const LOAN_INSTALMENTS: ExportTable = {
+  table: "loan_instalment",
+  file: "loan-instalments",
+  holds: "each loan's amortization schedule, one row per instalment, and the line that paid it",
+  columns: [
+    ID,
+    OWNER,
+    { name: "account_id", holds: "the loan (accounts.id)" },
+    { name: "due_on", holds: "the day the instalment is due" },
+    { name: "interest_minor", holds: "its interest, in minor units of the loan's currency" },
+    { name: "insurance_minor", holds: "its insurance, in minor units of the loan's currency" },
+    {
+      name: "capital_minor",
+      holds: "the capital it repays, in minor units of the loan's currency",
+    },
+    {
+      name: "capital_left_minor",
+      holds: "the capital still owed once it is paid, in minor units of the loan's currency",
+    },
+    {
+      name: "line_id",
+      holds: "the line that paid it, split by it (statement-lines.id); empty until found",
+    },
+    CREATED_AT,
+  ],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -541,6 +575,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SUBJECT_PAYBACKS,
   LINE_ATTACHMENTS,
   INSTALMENT_PLANS,
+  LOAN_INSTALMENTS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

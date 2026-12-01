@@ -1,13 +1,14 @@
 import { account, entry, entryPart, entrySubject, statementLine } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, exists, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
 
 import { costsOf } from "./counting";
 import type { CostPart, SubjectCost } from "./counting";
 
 /**
  * The expenses attached to any of `subjectIds` (every subject when null), happened up to `day`,
- * each at its net cost per currency, with the subjects among those it is attached to.
+ * each at its net cost per currency, with the subjects among those it is attached to. A part of
+ * nothing, the expense of a loan's instalment of capital alone (#286), costs nothing and is left out.
  */
 export async function costsIn(
   transaction: UserTransaction,
@@ -52,6 +53,7 @@ export async function costsIn(
       and(
         eq(entry.kind, "expense"),
         lte(entry.happenedOn, day),
+        gt(entryPart.amountMinor, 0),
         exists(
           transaction
             .select({ one: sql`1` })

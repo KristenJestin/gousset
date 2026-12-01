@@ -26,6 +26,7 @@ import {
 import type {
   BenefitLine,
   MonthAccount,
+  MonthLoanCapital,
   MonthMerchant,
   MonthPart,
   MonthPayback,
@@ -62,6 +63,7 @@ type Draft = {
   paybacks: Array<MonthPayback>;
   maybeRefunds: Array<string>;
   valueLines: Array<MonthValueLine>;
+  loanCapital?: Array<MonthLoanCapital>;
 };
 
 let made = 0;
@@ -1541,5 +1543,62 @@ describe("a noted loan balance is the debt changing (#285)", () => {
       debtChanges: [{ amount: eur(-1500), since: "2026-02-10", notedOn: "2026-03-10" }],
     });
     expect(following.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
+  });
+});
+
+describe("a loan's instalment split by its schedule (#286)", () => {
+  test("the review of 2026-03 says Spent 232.00 EUR, the 408.00 EUR of capital set aside", async () => {
+    const rows = draft();
+    const current = account(rows, "Current account", "current");
+    const loan = account(rows, "Home loan", "loan");
+    const mortgage = category(rows, "expense", "Mortgage interest and insurance");
+
+    // ECH PRET 0001234, -640.00 EUR: its expense is the interest and insurance, 232.00 EUR.
+    const { lineId } = entry(rows, {
+      category: mortgage,
+      account: current,
+      day: "2026-03-10",
+      minor: 23_200,
+      label: "ECH PRET 0001234",
+    });
+
+    rows.loanCapital = [
+      {
+        lineId,
+        accountId: current.id,
+        loanAccountId: loan.id,
+        bookedOn: "2026-03-10",
+        capitalMinor: 40_800,
+      },
+    ];
+
+    const summary = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    expect(summary).toMatchObject({
+      spent: eur(23_200),
+      setAside: eur(40_800),
+      capitalRepaid: eur(40_800),
+      left: eur(-64_000),
+    });
+  });
+
+  test("capital repaid in another month is not set aside in this one", async () => {
+    const rows = draft();
+    const current = account(rows, "Current account", "current");
+    const loan = account(rows, "Home loan", "loan");
+
+    rows.loanCapital = [
+      {
+        lineId: "line-elsewhere",
+        accountId: current.id,
+        loanAccountId: loan.id,
+        bookedOn: "2026-04-10",
+        capitalMinor: 40_871,
+      },
+    ];
+
+    const summary = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    expect(summary).toMatchObject({ setAside: eur(0), capitalRepaid: eur(0) });
   });
 });

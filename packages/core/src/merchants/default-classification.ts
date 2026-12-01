@@ -7,7 +7,7 @@ import {
   statementLine,
 } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import type { EntryKind } from "../category-store";
 import type { CategoryOperation } from "../default-categories";
@@ -99,6 +99,12 @@ export type DefaultScope =
 
 /** How many entry ids one update names. */
 const CHUNK = 500;
+
+/**
+ * An entry no line paying a loan's instalment pays (#286): the schedule placed it, in the category
+ * marked for loans or as a rule left it, and no default moves it again.
+ */
+const paysNoInstalment = sql`not exists (select 1 from entry_part p inner join loan_instalment i on i.line_id = p.line_id where p.entry_id = ${entry.id})`;
 
 /**
  * Puts the user's entries still classified by default in their merchant's default category, or
@@ -230,6 +236,7 @@ async function classifyByDefaults(
           and(
             inArray(entry.id, ids.slice(start, start + CHUNK)),
             eq(entry.classifiedBy, "default"),
+            paysNoInstalment,
           ),
         );
     }

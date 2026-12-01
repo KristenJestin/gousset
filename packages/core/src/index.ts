@@ -34,10 +34,38 @@ export {
   NotLinked,
   ProposalChanged,
   RefundNotProposed,
+  ScheduleRefused,
   SettlementRefused,
   SplitRefused,
   TransferRefused,
 } from "./errors";
+
+export { READ_ROWS_SHOWN, loanSchedule, readLoanSchedule, setLoanSchedule } from "./loans/loans";
+
+export type {
+  FreedLine,
+  InstalmentLine,
+  LineInstalment,
+  LoanSchedule,
+  PaidSoFar,
+  ReadInstalment,
+  ScheduleRead,
+  ScheduleSet,
+  ScheduledInstalment,
+} from "./loans/loans";
+
+export {
+  COLUMN_NAMES,
+  MAX_SCHEDULE_ROWS,
+  MAX_SCHEDULE_TEXT,
+  checkSchedule,
+  readSchedule,
+  scheduleOf,
+} from "./loans/schedule";
+
+export type { ScheduleColumn, ScheduleRow, WrittenRow } from "./loans/schedule";
+
+export { MATCH_DAYS } from "./loans/matching";
 
 export {
   Expenses,
@@ -134,6 +162,7 @@ export {
   createSubject,
   deleteSubject,
   editSubject,
+  equityOf,
   listSubjects,
   refuseProposals,
   showSubject,

@@ -41,6 +41,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
+import { instalmentText } from "./lines";
 
 // The lines tool through the official client, on in-memory stores of made-up lines, as a token
 // allowed to read only.
@@ -1399,5 +1400,30 @@ describe("the lines tool", () => {
       idempotentHint: true,
       openWorldHint: false,
     });
+  });
+});
+
+// A loan's schedule splits the line that pays an instalment (#286): `show` says how, from what the
+// database reads (the memory store keeps no schedule; tried end to end, loan-schedule-mcp.spec).
+const inEuros = (minor: number) => ({ minor, currency: "EUR" });
+
+describe("a line paying a loan's instalment, in words", () => {
+  test("says the loan, the day due, its expense and the capital set aside", () => {
+    const text = instalmentText({
+      loan: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
+      dueOn: "2026-03-10",
+      interest: inEuros(20_700),
+      insurance: inEuros(2500),
+      capital: inEuros(40_800),
+    });
+
+    expect(text).toEqual([
+      "Pays the instalment of Home loan (Riverside Bank) due 2026-03-10: interest 207.00 EUR, insurance 25.00 EUR (its expense), capital 408.00 EUR (the debt going down, set aside).",
+    ]);
+  });
+
+  test("says nothing of a line that pays none", () => {
+    expect(instalmentText(null)).toEqual([]);
+    expect(instalmentText(undefined)).toEqual([]);
   });
 });

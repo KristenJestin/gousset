@@ -124,7 +124,7 @@ const MerchantsInput = Schema.Struct({
   category: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it.',
+        'create, edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it. A well-known merchant (a supermarket chain, a phone operator…) comes with one from the list Gousset ships; setting or clearing it replaces it for good.',
     }),
   ),
   clear_category: Schema.optional(

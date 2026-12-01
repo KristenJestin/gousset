@@ -29,6 +29,7 @@ import { balanceAt, looksEmpty } from "../balances";
 import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines } from "../entries";
 import { matchTopUpsIn } from "../expenses/top-ups";
+import { matchLoanInstalments } from "../loans/loans";
 import { recogniseIn } from "../merchants/merchants";
 import { applyRulesToImport } from "../rules/rules";
 import { ImportFailed } from "./errors";
@@ -593,6 +594,10 @@ export function runImport(
       // A benefit card's line and the bank line its issuer charged the rest to are one expense
       // (#28), once the rules have classified each.
       await matchTopUpsIn(transaction, owner);
+
+      // A line that pays an instalment of a loan's schedule is split by it (#286): interest and
+      // insurance its expense, the capital the debt going down.
+      await matchLoanInstalments(transaction);
 
       const of = (state: string) => states.find((row) => row.state === state)?.lines ?? 0;
       const added = of("counted");

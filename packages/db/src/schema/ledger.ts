@@ -612,6 +612,10 @@ export const category = pgTable.withRLS(
     // (packages/core, `category-looks.ts`), drawn by packages/ui. Null: its parent's, or none at
     // the top.
     color: text("color"),
+    // Added with the well-known merchants (#196), after the colour: the child of the default set it
+    // is (packages/core, `CategoryPreset`), whatever the user named it since; a well-known merchant
+    // gets it as its default category. Null for any other.
+    preset: text("preset"),
   },
   (table) => [
     unique("category_user_id_id_key").on(table.userId, table.id),
@@ -619,6 +623,10 @@ export const category = pgTable.withRLS(
     uniqueIndex("category_one_per_operation")
       .on(table.userId, table.kind, table.operation)
       .where(sql`${table.operation} is not null`),
+    // One category of each preset.
+    uniqueIndex("category_one_per_preset")
+      .on(table.userId, table.preset)
+      .where(sql`${table.preset} is not null`),
     // What the kept references point to: a child shares its parent's kind, an entry its category's.
     unique("category_user_id_id_kind_key").on(table.userId, table.id, table.kind),
     // Two top-level categories of a kind cannot share a name either.
@@ -673,7 +681,11 @@ export const entry = pgTable.withRLS(
   ],
 );
 
-/** A part of a line paying an entry, or refunding it; positive, the role says which way. */
+/**
+ * A part of a line paying an entry, or refunding it; positive, the role says which way. Nothing only
+ * for the expense of a loan's instalment of capital alone (#286), which packages/core alone writes:
+ * the check allows it since `*_entry_part_amount_not_negative`.
+ */
 export const entryPart = pgTable.withRLS(
   "entry_part",
   {
@@ -697,7 +709,7 @@ export const entryPart = pgTable.withRLS(
       foreignColumns: [statementLine.userId, statementLine.id],
     }).onDelete("cascade"),
     index("entry_part_line_id_idx").on(table.lineId),
-    check("entry_part_amount_positive", sql`${table.amountMinor} > 0`),
+    check("entry_part_amount_not_negative", sql`${table.amountMinor} >= 0`),
     ownRowsOnly("entry_part"),
   ],
 );
@@ -991,5 +1003,47 @@ export const instalmentPlan = pgTable.withRLS(
     }).onDelete("cascade"),
     check("instalment_plan_count", sql`${table.count} between 2 and 36`),
     ownRowsOnly("instalment_plan"),
+  ],
+);
+
+/**
+ * A row of a loan's amortization schedule (#286): an instalment's day, its interest, insurance and
+ * capital, and the capital left after it, as the bank's table gives them. The schedule is the
+ * loan's balance on any day, and the line that paid an instalment (`line_id`, found by its account's
+ * currency, day and amount) is split by it: interest and insurance its expense, the capital the
+ * debt going down, attached here rather than as a `transfer`, whose sides are whole lines. Its line
+ * is cleared on its own column when the line goes (`on delete set null (line_id)`, which Drizzle
+ * cannot write: the key is in the custom migration `*_loan_instalment_isolation`).
+ */
+export const loanInstalment = pgTable.withRLS(
+  "loan_instalment",
+  {
+    id: id(),
+    userId: owner(),
+    accountId: uuid("account_id").notNull(),
+    dueOn: day("due_on").notNull(),
+    interestMinor: minor("interest_minor").notNull(),
+    insuranceMinor: minor("insurance_minor").notNull(),
+    capitalMinor: minor("capital_minor").notNull(),
+    capitalLeftMinor: minor("capital_left_minor").notNull(),
+    // The line that paid it, once matched; null until then.
+    lineId: uuid("line_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "loan_instalment_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    // One instalment a day per loan: a day names the row a line pays.
+    unique("loan_instalment_account_id_due_on_key").on(table.accountId, table.dueOn),
+    // A line pays one instalment at most.
+    uniqueIndex("loan_instalment_line_id_key").on(table.lineId),
+    check(
+      "loan_instalment_amounts",
+      sql`${table.interestMinor} >= 0 and ${table.insuranceMinor} >= 0 and ${table.capitalMinor} >= 0 and ${table.capitalLeftMinor} >= 0`,
+    ),
+    ownRowsOnly("loan_instalment"),
   ],
 );

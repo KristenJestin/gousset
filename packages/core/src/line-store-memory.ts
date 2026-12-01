@@ -35,6 +35,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly subjects?: ReadonlyArray<SubjectName>;
   /** Maybe a refund the user has not answered (#208): the database computes it on read. */
   readonly maybeRefund?: boolean;
+  /** It pays a loan's instalment (#286): its entry is split by the schedule, not to review. */
+  readonly paysInstalment?: boolean;
   /** The lines proposed with it as refunds of one expense (#207), as the database reads them. */
   readonly refundsWith?: ReadonlyArray<string>;
 };
@@ -81,7 +83,9 @@ function matches(
       (query.state === "held" &&
         state === "counted" &&
         (query.alsoLineIds.includes(line.id) ||
-          (line.classifiedBy === "default" && (line.role ?? "payment") === "payment")))) &&
+          (line.classifiedBy === "default" &&
+            (line.role ?? "payment") === "payment" &&
+            line.paysInstalment !== true)))) &&
     line.bookedOn <= query.to &&
     (query.onlyLineIds === undefined || query.onlyLineIds.includes(line.id)) &&
     (query.from === null || line.bookedOn >= query.from) &&
