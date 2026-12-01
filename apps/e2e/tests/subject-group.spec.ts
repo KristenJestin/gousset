@@ -252,11 +252,7 @@ async function sample(page: Page, reader: string) {
 for (const reduced of [false, true]) {
   const how = reduced ? "cut under reduced motion" : "in full";
 
-  test(`motion: a group's bars move to the period chosen; ${how}`, async ({
-    page,
-    app,
-    user,
-  }) => {
+  test(`motion: a group's bars move to the period chosen; ${how}`, async ({ page, app, user }) => {
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(app, user, `subject-group-motion-${String(reduced)}`);

@@ -131,9 +131,7 @@ test('subjects list and show: "Vehicles" is a group with Van and Old hatchback a
   const list = await callSubjects(client, { action: "list" });
 
   expect(list.isError).toBe(false);
-  expect(list.text).toContain(
-    "\n- Vehicles (a group of 2 subjects, its figure counting theirs): ",
-  );
+  expect(list.text).toContain("\n- Vehicles (a group of 2 subjects, its figure counting theirs): ");
   expect(list.text).toContain(
     `\n- Vehicles > Old hatchback: nothing in ${YEAR}, last expense ${last}\n`,
   );
