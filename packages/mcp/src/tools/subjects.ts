@@ -77,7 +77,7 @@ const SubjectsInput = Schema.Struct({
     "delete",
   ]).annotate({
     description:
-      "delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
+      "See the description. delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
   }),
   subject: Schema.optional(
     Schema.String.annotate({

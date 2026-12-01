@@ -40,8 +40,7 @@ const Kind = Schema.Literals(["expense", "income"]);
 
 const CategoriesInput = Schema.Struct({
   action: Schema.Literals(["list", "create", "edit", "merge", "archive"]).annotate({
-    description:
-      "list: every category, two levels per kind. create: a new one. edit: rename, move, or change its benchmark, icon or colour. merge: move every entry of one into another, then delete it. archive: hide one from choices, keeping its history (restore: true brings it back).",
+    description: "See the description.",
   }),
   kind: Schema.optional(
     Kind.annotate({

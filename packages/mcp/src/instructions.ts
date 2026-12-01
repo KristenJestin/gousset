@@ -31,4 +31,4 @@ Which tool answers what (each tool's description says its actions):
 - \`review\`: what imports left undecided, line by line, each proposal to accept or correct. Any other change to a line: \`lines\`.
 - \`subjects\`: what the money was spent for, nested, with its cost and who pays it back. For "what did the van cost this year?".
 
-Results are text, with names rather than ids. A long result comes in parts, its last line the next call to make. An error says what to do and gives a valid call. A write needs a connection allowed to write; a refusal says how to get it.`;
+Results are text, with names rather than ids. A long result comes in parts, its last line the next call to make: the cursor argument every tool takes is only for reading on, given as that call writes it. An error says what to do and gives a valid call. A write needs a connection allowed to write; a refusal says how to get it.`;

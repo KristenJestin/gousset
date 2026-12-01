@@ -72,11 +72,11 @@ function compactSchema(value: Schema.Json): Schema.Json {
   return kept;
 }
 
-/** The pagination argument every tool accepts (results.ts). */
-const CURSOR_PROPERTY = {
-  type: "string",
-  description: "Only to read on: the cursor a previous result's next call gives.",
-};
+/**
+ * The pagination argument every tool accepts (results.ts). It is described once, in the server
+ * instructions' paragraph on long results, rather than in every tool's schema (#327).
+ */
+const CURSOR_PROPERTY = { type: "string" };
 
 /**
  * A tool's input schema as `tools/list` shows it: the Effect schema's JSON Schema, compacted,

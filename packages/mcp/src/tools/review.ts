@@ -34,8 +34,7 @@ const MAX_LINES = 50;
 
 const ReviewInput = Schema.Struct({
   action: Schema.Literals(["list", "accept", "correct"]).annotate({
-    description:
-      "list: the lines to review with their proposals. accept: does a line's proposal (writes). correct: puts a line in category instead (writes).",
+    description: "See the description.",
   }),
   line: Schema.optional(
     Schema.String.annotate({
