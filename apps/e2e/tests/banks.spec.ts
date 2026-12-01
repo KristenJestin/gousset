@@ -346,7 +346,7 @@ test("Merging a bank in Settings moves its accounts to the bank kept and removes
   await addAccounts(owner, [
     { name: "Everyday account", kind: "current", bank: northbank, openingMinor: 120_000 },
     { name: "Rainy day pot", kind: "savings", bank: twin, openingMinor: 30_000 },
-    { name: "Old savings", kind: "savings", bank: twin, openingMinor: 5_000 },
+    { name: "Old savings", kind: "savings", bank: twin, openingMinor: 5000 },
     { name: "Joint account", kind: "current", bank: riverside, openingMinor: 25_000 },
   ]);
 
