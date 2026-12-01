@@ -266,8 +266,16 @@ describe("markInstalmentPlan", () => {
     const none = await run(markInstalmentPlan(OWNER, "Bigshop", "2026-08-05", null), BIGSHOP);
 
     expect(Exit.isSuccess(none) && none.value).toMatchObject({ answer: "none", count: null });
-    // No plan: it stays the subscription that stopped.
+    // No plan: it stays the subscription that stopped, which says the user's answer (#324).
     expect(await stoppedOf()).toEqual([4972]);
+
+    const november = await run(monthSubscriptions(OWNER, "2026-11"), BIGSHOP);
+    const read = Exit.isSuccess(november) ? november.value : undefined;
+
+    expect(read?.stopped.map((each) => each.refusedPlan)).toEqual([true]);
+    expect(read?.recurring.map((each) => [each.usualMinor, each.refusedPlan])).toEqual([
+      [699, false],
+    ]);
 
     const cleared = await run(clearInstalmentPlan(OWNER, "Bigshop", "2026-09-05"), BIGSHOP);
 
