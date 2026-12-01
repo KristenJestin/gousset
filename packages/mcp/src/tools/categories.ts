@@ -843,7 +843,7 @@ export const categoriesTool = defineTool<CategoriesInput, CategoriesCall, Catego
         example: { action: "create", name: "Water", parent: "Housing" },
       },
       edit: {
-        line: "renames, moves, or sets a benchmark, an icon or a colour (writes).",
+        line: "renames, moves, or sets a benchmark, an icon, a colour or the bank's lines it takes (operation) (writes).",
         example: {
           action: "edit",
           category: "Groceries > Bakery",
