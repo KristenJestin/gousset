@@ -6,10 +6,12 @@ import type {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   LineStore,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -29,16 +31,18 @@ import { merchantsTool } from "./tools/merchants";
 import { monthTool } from "./tools/month";
 import { reviewTool } from "./tools/review";
 import { rulesTool } from "./tools/rules";
+import { subjectsTool } from "./tools/subjects";
 
 /**
  * The services Gousset's tools need (the user's accounts, the imports and their profiles, the
  * export, every line searched across accounts, the transfers between accounts, the merchants, the
  * categories, the rules' database and job, the expenses made of several lines, the charges
- * subscriptions are detected from, the rows of a month, the investments, and the prices entered
- * by hand).
+ * subscriptions are detected from, the rows of a month, the receipts' files, the banks the
+ * accounts are at, the investments, and the prices entered by hand).
  */
 export type GoussetServices =
   | AccountStore
+  | Institutions
   | Imports
   | ImportProfiles
   | DataExport
@@ -51,6 +55,7 @@ export type GoussetServices =
   | Expenses
   | Subscriptions
   | MonthFacts
+  | ReceiptStorage
   | Investments
   | HandPrices;
 
@@ -68,6 +73,7 @@ export const goussetTools: ReadonlyArray<Tool<GoussetServices>> = [
   categoriesTool,
   rulesTool,
   reviewTool,
+  subjectsTool,
   investmentsTool,
 ];
 

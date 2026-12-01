@@ -66,12 +66,23 @@ export type SheetProps = {
    * backdrop, Escape, the close button, Cancel), so that the answer lands on the form that sent it.
    */
   sending?: boolean;
+  /**
+   * Where focus goes once it closes, for a form whose answer may take its opener away. A selector,
+   * tried before what opened it (an empty state's button, replaced by what the form made): nothing
+   * found, focus goes back to what opened it, as without it. Or the element that stands for what
+   * goes on, instead of what opened it (a file's columns confirmed, its card's button gone with the
+   * question: the file's row).
+   */
+  finalFocus?: string | (() => HTMLElement | null);
   /** The element that opens it, forwarding its props and ref (a `Button`); or control `open`. */
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Its width on a wide screen: `md` 440 px, `lg` 512 px for a form of rows (a rule). */
-  size?: "md" | "lg";
+  /**
+   * Its width on a wide screen: `md` 440 px, `lg` 512 px for a form of rows (a rule), `xl` 768 px
+   * for a form around a table of columns side by side (a CSV file's first lines).
+   */
+  size?: "md" | "lg" | "xl";
   /**
    * False: a sheet mounted open shows in its place at once, its backdrop too, instead of sliding
    * in; it still leaves by sliding out. For a sheet the server's page already meant to show (a
@@ -102,6 +113,7 @@ export function Sheet({
   onSubmit,
   onInput,
   sending = false,
+  finalFocus,
   trigger,
   open,
   onOpenChange,
@@ -134,6 +146,7 @@ export function Sheet({
       size={size}
       appear={appear}
       sending={sending}
+      finalFocus={finalFocus}
       startsOnField={onSubmit !== undefined}
     >
       <SheetHeader title={title} description={description} sending={sending} />
@@ -154,7 +167,7 @@ export function Sheet({
 
 export type SheetFrameProps = Pick<
   SheetProps,
-  "trigger" | "open" | "onOpenChange" | "size" | "appear" | "sending"
+  "trigger" | "open" | "onOpenChange" | "size" | "appear" | "sending" | "finalFocus"
 > & {
   /** The whole sheet: its `SheetHeader`, then its `SheetBody`. */
   children: ReactNode;
@@ -176,6 +189,7 @@ export function SheetFrame({
   size = "md",
   appear = true,
   sending = false,
+  finalFocus,
   startsOnField = false,
 }: SheetFrameProps) {
   const wide = useWideScreen();
@@ -198,10 +212,12 @@ export function SheetFrame({
       <DialogContent
         ref={content}
         initialFocus={startsOnField ? FIRST_FIELD : startOn}
+        finalFocus={finalFocus}
         data-side={wide ? "right" : "bottom"}
         className={cn(
           sheetClasses,
           size === "lg" && "md:w-lg",
+          size === "xl" && "md:w-3xl",
           !appear && "data-starting-style:translate-none!",
         )}
       >

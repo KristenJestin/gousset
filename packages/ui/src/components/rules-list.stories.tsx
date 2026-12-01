@@ -1,7 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 
-import { LONG_RULES, RULES, RULE_ACCOUNTS, manyRules } from "../stories/made-up-rules";
+import {
+  LONG_RULES,
+  RULES,
+  RULE_ACCOUNTS,
+  RULE_MERCHANTS,
+  SUBJECT_RULES,
+  labelContains,
+  manyRules,
+} from "../stories/made-up-rules";
 import { InFrench } from "../stories/in-french";
 import { RulesList, RulesListSkeleton } from "./rules-list";
 import type { RulesListRow } from "./rules-list";
@@ -38,6 +46,7 @@ function Reordering({ rules }: { rules: ReadonlyArray<RulesListRow> }) {
         label="Rules, in the order they are tried"
         rules={rows}
         accounts={RULE_ACCOUNTS}
+        merchants={RULE_MERCHANTS}
         onOpen={setOpened}
         onMove={move}
         openId={opened}
@@ -53,7 +62,8 @@ function Reordering({ rules }: { rules: ReadonlyArray<RulesListRow> }) {
  * The rules of the settings (docs/wireframes, screen 9, block 2): rules as sentences, "if…
  * then…", in the order they are tried (the first that applies wins), with how many lines each
  * classified. A rule turned off is faded and says "Off"; a rule whose category was archived says so
- * beside it. Pressing a rule opens it; its arrows move it one place up or down. On a phone, "then"
+ * beside it. A rule that attaches a subject says it last, "for Van" (#37), and a merchant's
+ * condition names the merchant. Pressing a rule opens it; its arrows move it one place up or down. On a phone, "then"
  * goes under the sentence.
  *
  * Loading: `RulesListSkeleton`, the same rows at the same heights.
@@ -92,6 +102,51 @@ export const ArchivedCategory: Story = {
     rules: RULES.map((rule) =>
       rule.id === "rule-loan" ? { ...rule, categoryArchived: true } : rule,
     ),
+  },
+};
+
+/**
+ * Rules that attach a subject: on a merchant alone, beside a category, and one whose subject was
+ * archived since, which says so.
+ */
+export const Subjects: Story = { args: { rules: [...SUBJECT_RULES, ...RULES.slice(0, 2)] } };
+
+/**
+ * Rules whose lines are transfers with an account kept by its balance (#214): one that makes them,
+ * one whose account is kept by its lines since, one whose account was deleted, each saying so.
+ */
+export const Transfers: Story = {
+  args: {
+    rules: [
+      {
+        id: "rule-pea",
+        conditions: labelContains("INSTANT TRANSFER TO NORTHBROKER"),
+        merchant: null,
+        category: null,
+        transfer: { account: "PEA", stopped: null },
+        enabled: true,
+        used: 3,
+      },
+      {
+        id: "rule-old-pea",
+        conditions: labelContains("OLDBROKER"),
+        merchant: null,
+        category: null,
+        transfer: { account: "Old PEA", stopped: "kept_by_lines" },
+        enabled: true,
+        used: 11,
+      },
+      {
+        id: "rule-gone",
+        conditions: labelContains("SAVINGS TRANSFER"),
+        merchant: null,
+        category: null,
+        transfer: { account: null, stopped: "deleted" },
+        enabled: false,
+        used: 5,
+      },
+      ...RULES.slice(0, 2),
+    ],
   },
 };
 

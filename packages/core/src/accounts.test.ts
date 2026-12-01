@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, test } from "vite-plus/test";
@@ -8,12 +9,14 @@ import type { MemoryRows } from "./account-store-memory";
 import type { AccountStore } from "./account-store";
 import { ACCOUNT_CHOICES, AccountInput, choiceOf, storedAs } from "./account-values";
 import type { AccountChoice } from "./account-values";
+import { InstitutionNameRefused } from "./institutions/errors";
 import {
   closeAccount,
   createAccount,
   editAccount,
   listAccounts,
   noteBalance,
+  removeBalance,
   reopenAccount,
   setCreditExpiry,
   showAccount,
@@ -58,6 +61,7 @@ function accountOf(
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -183,6 +187,39 @@ describe("listAccounts", () => {
   });
 });
 
+type ShownLine = {
+  readonly id: string;
+  readonly bookedOn: string;
+  readonly afterMinor: number;
+};
+
+/** Every line of an account's pages of `limit`, newest first, with the balance after each. */
+const everyLine = (accountId: string, limit: number) =>
+  Effect.gen(function* () {
+    const shown: Array<ShownLine> = [];
+    let before: string | undefined;
+
+    for (let pages = 0; pages < 100; pages += 1) {
+      const detail = yield* showAccount(ADA, accountId, { limit, before });
+
+      shown.push(
+        ...detail.lines.map((each) => ({
+          id: each.id,
+          bookedOn: each.bookedOn,
+          afterMinor: each.balanceAfter?.minor ?? 0,
+        })),
+      );
+
+      if (detail.olderBefore === null) {
+        return shown;
+      }
+
+      before = detail.olderBefore;
+    }
+
+    return shown;
+  });
+
 describe("showAccount", () => {
   const current = accountOf("Current account", "current", { openingBalanceMinor: 10_000 });
 
@@ -247,6 +284,80 @@ describe("showAccount", () => {
 
     expect(second.lines.map((each) => each.balanceAfter?.minor)).toEqual([14_000, 9000]);
     expect(second.olderBefore).toBeNull();
+  });
+
+  // #212: a statement with no time of day lists a debit before the credit that funded it.
+  test("puts a day's credits before its debits, so the day's balance never dips below zero", async () => {
+    const opened = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [opened],
+        lines: [
+          line(opened.id, "2026-03-12", -15_000, "PLAN TRANSFER"),
+          line(opened.id, "2026-03-12", 18_000, "INSTANT TRANSFER FROM MY BANK"),
+        ],
+      },
+      showAccount(ADA, opened.id),
+    );
+
+    expect(detail.lines.map((each) => [each.amount.minor, each.balanceAfter?.minor])).toEqual([
+      [-15_000, 3000],
+      [18_000, 18_000],
+    ]);
+  });
+
+  test("pages give each line once, a day's credits first, no balance lower than the day's ends", async () => {
+    // Few days, so that many lines share one.
+    const anyLine = fc.record({
+      day: fc.constantFrom("2026-11-01", "2026-11-02", "2026-11-03"),
+      amountMinor: fc.integer({ min: -5000, max: 5000 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(anyLine, { maxLength: 30 }),
+        fc.integer({ min: 1, max: 7 }),
+        fc.integer({ min: -10_000, max: 10_000 }),
+        async (drawn, limit, openingBalanceMinor) => {
+          const account = accountOf("Current account", "current", { openingBalanceMinor });
+          const lines = drawn.map((each) => line(account.id, each.day, each.amountMinor));
+          const shown = await inOrder({ accounts: [account], lines }, everyLine(account.id, limit));
+
+          const oldestFirst = lines.toSorted(
+            (a, b) =>
+              a.bookedOn.localeCompare(b.bookedOn) ||
+              Number(a.amountMinor < 0) - Number(b.amountMinor < 0) ||
+              a.id.localeCompare(b.id),
+          );
+
+          let running = openingBalanceMinor;
+
+          const expected = oldestFirst.map((each) => {
+            running += each.amountMinor;
+
+            return { id: each.id, afterMinor: running };
+          });
+
+          const replayed = shown.toReversed();
+
+          expect(replayed.map(({ id, afterMinor }) => ({ id, afterMinor }))).toEqual(expected);
+
+          // Inside a day, no balance is lower than both the one before the day and its end's.
+          let before = openingBalanceMinor;
+
+          for (const [index, each] of replayed.entries()) {
+            const end = replayed.findLast((other) => other.bookedOn === each.bookedOn);
+
+            expect(each.afterMinor).toBeGreaterThanOrEqual(Math.min(before, end?.afterMinor ?? 0));
+
+            if (replayed[index + 1]?.bookedOn !== each.bookedOn) {
+              before = each.afterMinor;
+            }
+          }
+        },
+      ),
+    );
   });
 
   test("agrees with the statement when the app counts the same at the end of its day", async () => {
@@ -521,19 +632,86 @@ describe("writes", () => {
     const outcome = await inOrder(
       { accounts: [loan, current] },
       Effect.gen(function* () {
-        yield* noteBalance(ADA, loan.id, "2026-10-31", -8_950_000);
-
-        const twice = yield* Effect.flip(noteBalance(ADA, loan.id, "2026-10-31", -8_900_000));
+        const first = yield* noteBalance(ADA, loan.id, "2026-10-31", -8_950_000);
         const byLines = yield* Effect.flip(noteBalance(ADA, current.id, "2026-10-31", 0));
         const list = yield* listAccounts(ADA);
 
-        return { twice, byLines, list };
+        return { first, byLines, list };
       }),
     );
 
-    expect(outcome.twice._tag).toBe("BalanceAlreadyNoted");
+    expect(outcome.first).toEqual({ day: "2026-10-31", minor: -8_950_000, replacedMinor: null });
     expect(outcome.byLines._tag).toBe("AccountKeptByLines");
     expect(outcome.list.groups[3]?.totals).toEqual([{ minor: -8_950_000, currency: "EUR" }]);
+  });
+
+  test("a second balance on a noted day replaces it, and a noted balance can be removed", async () => {
+    const book = accountOf("Savings book", "savings", {
+      mode: "balance",
+      openingBalanceMinor: 200_000,
+    });
+
+    const outcome = await inOrder(
+      { accounts: [book] },
+      Effect.gen(function* () {
+        yield* noteBalance(ADA, book.id, "2026-06-30", 0);
+        yield* noteBalance(ADA, book.id, "2026-10-31", 171_000);
+
+        const corrected = yield* noteBalance(ADA, book.id, "2026-06-30", 170_000);
+        const afterCorrection = yield* listAccounts(ADA);
+        const removed = yield* removeBalance(ADA, book.id, "2026-10-31");
+        const again = yield* Effect.flip(removeBalance(ADA, book.id, "2026-10-31"));
+        const afterRemoval = yield* listAccounts(ADA);
+
+        return { corrected, afterCorrection, removed, again, afterRemoval };
+      }),
+    );
+
+    expect(outcome.corrected).toEqual({ day: "2026-06-30", minor: 170_000, replacedMinor: 0 });
+    expect(outcome.afterCorrection.groups[2]?.accounts[0]?.balance.minor).toBe(171_000);
+    expect(outcome.removed).toEqual({ day: "2026-10-31", minor: 171_000 });
+    expect(outcome.again._tag).toBe("BalanceNotNoted");
+    expect(outcome.afterRemoval.groups[2]?.accounts[0]?.balance.minor).toBe(170_000);
+  });
+
+  test("the account's page reads every noted balance, one noted after today too", async () => {
+    const book = accountOf("Savings book", "savings", { mode: "balance" });
+
+    const detail = await inOrder(
+      {
+        accounts: [book],
+        balances: [
+          { accountId: book.id, day: "2026-12-31", minor: 3000, source: "noted" },
+          { accountId: book.id, day: "2026-10-31", minor: 2000, source: "noted" },
+          { accountId: book.id, day: "2026-11-01", minor: 9999, source: "statement" },
+        ],
+      },
+      showAccount(ADA, book.id),
+    );
+
+    // Today is 2026-11-23: the balance is October's, and the dialog still knows December's.
+    expect(detail.balance.minor).toBe(2000);
+    expect(detail.noted).toEqual([
+      { day: "2026-10-31", minor: 2000 },
+      { day: "2026-12-31", minor: 3000 },
+    ]);
+  });
+
+  test("refuses to remove a balance from an account kept by its lines, or an unknown one", async () => {
+    const current = accountOf("Current account", "current");
+
+    const outcome = await inOrder(
+      { accounts: [current] },
+      Effect.gen(function* () {
+        const byLines = yield* Effect.flip(removeBalance(ADA, current.id, "2026-10-31"));
+        const unknown = yield* Effect.flip(removeBalance(ADA, memoryId(), "2026-10-31"));
+
+        return { byLines, unknown };
+      }),
+    );
+
+    expect(outcome.byLines._tag).toBe("AccountKeptByLines");
+    expect(outcome.unknown._tag).toBe("AccountNotFound");
   });
 });
 
@@ -698,6 +876,20 @@ describe("benefit accounts", () => {
     expect(() => input("benefit", { topUpCapMinor: 0 })).toThrow();
   });
 
+  test("an issuer's other names are trimmed, and refused with a comma, too short or too many (#215)", () => {
+    const trimmed = input("benefit", { issuerAliases: [" MealPass ", "Meal Pass"] });
+
+    expect(trimmed.issuerAliases).toEqual(["MealPass", "Meal Pass"]);
+    expect(() => input("benefit", { issuerAliases: ["Meal, Pass"] })).toThrow(/no comma/);
+    expect(() => input("benefit", { issuerAliases: ["M P"] })).toThrow(/at least 3 letters/);
+
+    expect(() =>
+      input("benefit", {
+        issuerAliases: Array.from({ length: 11 }, (_, index) => `Brand ${index}`),
+      }),
+    ).toThrow(/10 other names at most/);
+  });
+
   test("an edit that leaves out the category keeps it, and null clears it", async () => {
     const card = accountOf("Gift card", "benefit", {
       mode: "balance",
@@ -815,6 +1007,183 @@ describe("benefit accounts", () => {
   });
 });
 
+describe("banks (#209)", () => {
+  test("an account names its bank: the institution of that very name is reused, else one is made", async () => {
+    const current = accountOf("Current account", "current");
+    const livret = input("savings", { name: "Livret", institution: "  Riverside Bank " });
+    const brokerage = input("securities", { name: "Brokerage", institution: "Harbor Broker" });
+    // Only alike: a bank of its own, which the user merges by hand, never Gousset.
+    const spare = input("current", { name: "Spare", institution: "riverside bank" });
+    const cash = input("current", { name: "Cash" });
+
+    const list = await inOrder(
+      { accounts: [current] },
+      Effect.gen(function* () {
+        for (const each of [livret, brokerage, spare, cash]) {
+          yield* createAccount(ADA, each);
+        }
+
+        return yield* listAccounts(ADA);
+      }),
+    );
+
+    const all = list.groups.flatMap((group) => group.accounts);
+    const named = (name: string) => all.find((each) => each.name === name);
+    const riverside = named("Current account")?.institutionId ?? null;
+
+    expect(riverside).not.toBeNull();
+    expect(named("Livret")?.institution).toBe("Riverside Bank");
+    expect(named("Livret")?.institutionId).toBe(riverside);
+    expect(named("Brokerage")?.institution).toBe("Harbor Broker");
+    expect(named("Brokerage")?.institutionId).not.toBe(riverside);
+    expect(named("Brokerage")?.institutionLook).toEqual({ color: null, logo: null });
+    expect(named("Spare")?.institution).toBe("riverside bank");
+    expect(named("Spare")?.institutionId).not.toBe(riverside);
+    expect(named("Cash")).toMatchObject({
+      institution: null,
+      institutionId: null,
+      institutionLook: null,
+    });
+    expect(new Set(all.map((each) => each.institutionId)).size).toBe(4);
+  });
+
+  test("an edit moves an account to another bank by name, and a blank one takes its bank away", async () => {
+    const current = accountOf("Current account", "current");
+    const savings = accountOf("Savings", "savings", { institution: "Northbank" });
+    const toNorthbank = input("current", { institution: "Northbank" });
+    const toNone = input("current", { institution: "  " });
+
+    const outcome = await inOrder(
+      { accounts: [current, savings] },
+      Effect.gen(function* () {
+        const moved = yield* editAccount(ADA, current.id, toNorthbank);
+        const together = yield* listAccounts(ADA);
+        const removed = yield* editAccount(ADA, current.id, toNone);
+        const apart = yield* listAccounts(ADA);
+
+        return { moved, together, removed, apart };
+      }),
+    );
+
+    const idsOf = (list: typeof outcome.together) =>
+      list.groups.flatMap((group) => group.accounts.map((each) => each.institutionId));
+
+    const banks = outcome.apart.byInstitution.map((group) => group.institution?.name ?? null);
+
+    expect(outcome.moved.institution).toBe("Northbank");
+    expect(new Set(idsOf(outcome.together)).size).toBe(1);
+    expect(outcome.removed.institution).toBeNull();
+    expect(idsOf(outcome.apart)).toContain(null);
+    expect(banks).toEqual(["Northbank", null]);
+  });
+
+  test("a bank's name over 100 characters is kept when the user has that bank, and refused for a new one", async () => {
+    // Copied as it was typed before #209, when a bank's name had no limit: 120 characters.
+    const hills = " and Hills".repeat(7);
+    const long = `Riverside Cooperative Bank of the Northern Valleys${hills}`;
+    const current = accountOf("Current account", "current", { institution: long });
+    const renamed = input("current", { name: "Everyday", institution: long });
+    const longer = input("current", { name: "Everyday", institution: `${long} Two` });
+
+    const outcome = await inOrder(
+      { accounts: [current] },
+      Effect.gen(function* () {
+        const edited = yield* editAccount(ADA, current.id, renamed);
+        const made = yield* createAccount(ADA, { ...renamed, name: "Spare" });
+        const moved = yield* Effect.flip(editAccount(ADA, current.id, longer));
+        const created = yield* Effect.flip(createAccount(ADA, { ...longer, name: "Spare" }));
+        const list = yield* listAccounts(ADA);
+
+        return { edited, made, moved, created, list };
+      }),
+    );
+
+    const banks = outcome.list.byInstitution.map((group) => group.institution?.name ?? null);
+
+    expect(long).toHaveLength(120);
+    expect(outcome.edited).toMatchObject({ name: "Everyday", institution: long });
+    expect(outcome.made.institution).toBe(long);
+    expect(outcome.moved).toBeInstanceOf(InstitutionNameRefused);
+    expect(outcome.moved).toMatchObject({ reason: "too_long" });
+    expect(outcome.created).toBeInstanceOf(InstitutionNameRefused);
+    expect(outcome.created).toMatchObject({ reason: "too_long" });
+    // One bank still, the one the user had: nothing was made of the refused names.
+    expect(banks).toEqual([long]);
+  });
+
+  test("the list groups the open accounts by bank, each with its look and its totals per currency", async () => {
+    const harbor = memoryId();
+    const current = accountOf("Current account", "current", { openingBalanceMinor: 100_000 });
+
+    const mortgage = accountOf("Mortgage", "loan", {
+      mode: "balance",
+      openingBalanceMinor: -9_000_000,
+    });
+
+    const pea = accountOf("PEA", "pea", {
+      institution: "Harbor Broker",
+      openingBalanceMinor: 250_000,
+    });
+
+    const brokerage = accountOf("US brokerage", "securities", {
+      institution: "Harbor Broker",
+      currency: "USD",
+      openingBalanceMinor: 1_000_000,
+    });
+
+    const cash = accountOf("Cash", "current", { institution: null, openingBalanceMinor: 4000 });
+
+    const old = accountOf("Old savings", "savings", {
+      institution: "Northbank",
+      closedOn: "2025-06-30",
+      openingBalanceMinor: 99,
+    });
+
+    const list = await inOrder(
+      {
+        accounts: [current, mortgage, pea, brokerage, cash, old],
+        institutions: [
+          { id: harbor, name: "Harbor Broker", color: "teal", logoSha: "ab".repeat(32) },
+        ],
+      },
+      listAccounts(ADA),
+    );
+
+    expect(
+      list.byInstitution.map((group) => [
+        group.institution?.name ?? null,
+        group.accounts.map((each) => each.name),
+        group.totals,
+      ]),
+    ).toEqual([
+      [
+        "Harbor Broker",
+        ["PEA", "US brokerage"],
+        [
+          { minor: 250_000, currency: "EUR" },
+          { minor: 1_000_000, currency: "USD" },
+        ],
+      ],
+      // A loan's debt counts in its bank's total.
+      ["Riverside Bank", ["Current account", "Mortgage"], [{ minor: -8_900_000, currency: "EUR" }]],
+      [null, ["Cash"], [{ minor: 4000, currency: "EUR" }]],
+    ]);
+    expect(list.byInstitution[0]?.institution).toEqual({
+      id: harbor,
+      name: "Harbor Broker",
+      look: { color: "teal", logo: "abababababababab" },
+    });
+
+    const shownPea = list.groups[2]?.accounts.find((each) => each.name === "PEA");
+
+    expect(shownPea?.institutionLook).toEqual({ color: "teal", logo: "abababababababab" });
+    // Its accounts closed, Northbank has no group; its account stays with the closed ones.
+    expect(list.closed.map((each) => [each.name, each.institution])).toEqual([
+      ["Old savings", "Northbank"],
+    ]);
+  });
+});
+
 describe("AccountInput", () => {
   const decode = Schema.decodeUnknownExit(AccountInput);
 
@@ -837,5 +1206,11 @@ describe("AccountInput", () => {
     expect(decode({ ...base, openedOn: "2026-02-30" })._tag).toBe("Failure");
     expect(decode({ ...base, openedOn: "31/10/2026" })._tag).toBe("Failure");
     expect(decode({ ...base, openedOn: "2026-10-31" })._tag).toBe("Success");
+  });
+
+  test("trims a bank's name, whatever its length: only a bank made is held to 100 characters (#209)", () => {
+    expect(input("current", { institution: "  Northbank " }).institution).toBe("Northbank");
+    expect(decode({ ...base, institution: "N".repeat(100) })._tag).toBe("Success");
+    expect(decode({ ...base, institution: "N".repeat(120) })._tag).toBe("Success");
   });
 });

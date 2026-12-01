@@ -10,6 +10,7 @@ import type {
   LineRow,
   LineTransfer as Transfer,
   QueuedLine,
+  SubjectList,
   TransferFunding,
   TransferSide,
 } from "@gousset/core";
@@ -24,6 +25,7 @@ import type { ExpenseLineView } from "@gousset/ui/components/line-expense";
 import { LineFundedBy, LineFunds } from "@gousset/ui/components/line-funding";
 import type { FundedExpenseView } from "@gousset/ui/components/line-funding";
 import { LineMerchant } from "@gousset/ui/components/line-merchant";
+import { LinePayback } from "@gousset/ui/components/line-payback";
 import {
   LineTransfer,
   LineTransferCandidates,
@@ -37,6 +39,8 @@ import { CategoryPicker } from "@gousset/ui/components/category-picker";
 import { OperationsList, OperationsListSkeleton } from "@gousset/ui/components/operations-list";
 import type { OperationRow } from "@gousset/ui/components/operations-list";
 import { ReviewAnnouncer } from "@gousset/ui/components/review-proposal";
+import { LineSubjects } from "@gousset/ui/components/subject-chips";
+import type { SubjectChipView } from "@gousset/ui/components/subject-chips";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney, minorDigits, toDecimalString } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
@@ -49,6 +53,8 @@ import { Schema } from "effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { AppLink } from "@/components/app-link";
+import { LineReceiptsOf } from "@/components/line-receipts";
 import { LineReview, proposalText } from "@/components/line-review";
 import { ProposedRule } from "@/components/proposed-rule";
 import type { ProposedRuleSets } from "@/components/proposed-rule";
@@ -57,8 +63,10 @@ import {
   classifyLine,
   fundLine,
   linkLine,
+  linkLines,
   pairLine,
   pairLineWithAccount,
+  refuseRefund,
   splitLine,
   unfundLine,
   unlinkLine,
@@ -66,11 +74,17 @@ import {
 } from "@/functions/lines";
 import type { ExpenseRefusalCode, FundRefusalCode, TransferRefusalCode } from "@/functions/lines";
 import { assignLineMerchant } from "@/functions/merchants";
-import { categoryRefusalMessage, merchantRefusalMessage } from "@/i18n/messages";
-import { dayRange, longDay, shortDay, shortDays } from "@/lib/account-day";
+import { setExpenseSubject } from "@/functions/subjects";
+import {
+  categoryRefusalMessage,
+  merchantRefusalMessage,
+  subjectRefusalMessage,
+} from "@/i18n/messages";
+import { dayRange, longDay, otherYear, shortDay, shortDays } from "@/lib/account-day";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
+import { merchantAvatar } from "@/lib/merchant-logo";
 import {
   OperationsSearch,
   filtersKey,
@@ -78,12 +92,15 @@ import {
   lineFiltersOf,
   searchOf,
 } from "@/lib/operations-search";
+import { subjectChoices } from "@/lib/subjects";
 import { accountQueries } from "@/queries/accounts";
 import { categoryQueries, invalidateCategories } from "@/queries/categories";
 import { invalidateTouched } from "@/queries/invalidate";
 import { lineQueries } from "@/queries/lines";
 import { merchantQueries } from "@/queries/merchants";
+import { receiptQueries } from "@/queries/receipts";
 import { reviewQueries } from "@/queries/review";
+import { invalidateSubjects, subjectQueries } from "@/queries/subjects";
 import { appHotkeys } from "@/shortcuts";
 
 /** How long the search's words and the amounts wait for the typing to stop before they apply. */
@@ -107,10 +124,13 @@ export const Route = createFileRoute("/_authed/operations")({
     await loadBlocks([
       queryClient.ensureInfiniteQueryData(lineQueries.search(filters)).then(noop),
       queryClient.ensureQueryData(accountQueries.list()).then(noop),
+      // The subject filter is drawn with the page, among the others (#37).
+      queryClient.ensureQueryData(subjectQueries.list()).then(noop),
       ...(deps.line === undefined
         ? []
         : [
             queryClient.ensureQueryData(lineQueries.detail(deps.line)).then(noop),
+            queryClient.ensureQueryData(receiptQueries.limits()).then(noop),
             // Who it paid, and whether it asks (#30), drawn with it.
             queryClient.ensureQueryData(lineQueries.merchant(deps.line)).then(noop),
             // The open line's category is chosen among them.
@@ -180,6 +200,7 @@ function useFilterBar(applied: OperationsFilterValues) {
   const change = (values: OperationsFilterValues) => {
     const typed =
       values.accountId === draft.accountId &&
+      values.subjectId === draft.subjectId &&
       values.from === draft.from &&
       values.to === draft.to &&
       values.toReview === draft.toReview &&
@@ -307,6 +328,7 @@ function useReviewMode({ applied, loaded, total, openId, detailRead, openLine }:
       queryClient.ensureQueryData(lineQueries.detail(id)),
       queryClient.ensureQueryData(lineQueries.merchant(id)),
       queryClient.ensureQueryData(reviewQueries.line(id)),
+      queryClient.ensureQueryData(receiptQueries.limits()),
     ]);
 
   const goTo = async (id: string) => {
@@ -378,15 +400,16 @@ function useReviewMode({ applied, loaded, total, openId, detailRead, openLine }:
 function announcementOf(
   queued: QueuedLine | undefined,
   locale: string,
+  currentMonth: string,
   nameOf: (account: LineAccount) => string,
 ) {
   return queued === undefined
     ? undefined
     : m.reviewAnnounce({
-        day: shortDay(queued.line.bookedOn, locale),
+        day: shortDay(queued.line.bookedOn, locale, currentMonth),
         label: lineLabel(queued.line),
         amount: formatMoney(queued.line.amount, { locale }),
-        proposal: proposalText(queued.proposal, locale, nameOf),
+        proposal: proposalText(queued.proposal, locale, currentMonth, nameOf),
       });
 }
 
@@ -394,15 +417,17 @@ function Operations() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const locale = usePageLanguage();
+  const { currentMonth } = Route.useRouteContext();
   const applied = filtersOf(search);
   const { draft, change } = useFilterBar(applied);
   const { lines, pages, refusal, failed, total, none } = useShownLines(applied);
   const { data: accounts } = useQuery(accountQueries.list());
+  const { data: subjects } = useQuery(subjectQueries.list());
   const nameOf = accountNames(accounts);
-  const dayOf = shortDays(locale);
+  const dayOf = shortDays(locale, currentMonth);
 
   const loaded = pages.flatMap((page) =>
-    page.lines.map((line): OperationRow => toRow(line, dayOf, nameOf)),
+    page.lines.map((line): OperationRow => toRow(line, currentMonth, dayOf, nameOf)),
   );
 
   const openId = search.line;
@@ -449,7 +474,7 @@ function Operations() {
   }
 
   return (
-    <Page title={m.operationsTitle()}>
+    <Page title={m.operationsTitle()} fill>
       <OperationsLayout
         filters={
           <FilterBar
@@ -457,6 +482,7 @@ function Operations() {
             onChange={change}
             refusal={refusal}
             accounts={accountChoices(accounts, nameOf)}
+            subjects={filterSubjects(subjects)}
             count={shownTotal}
             locale={locale}
           />
@@ -479,7 +505,9 @@ function Operations() {
               label={m.operationsTitle()}
               emptyText={m.operationsNoMatch()}
               locale={locale}
+              withAvatars
               withCategory
+              withSubjects
               foldingId={foldingId}
             />
           )
@@ -498,6 +526,7 @@ function Operations() {
                     label={lineLabel(open.line)}
                     nameOf={nameOf}
                     locale={locale}
+                    currentMonth={currentMonth}
                     onReviewed={reviewedLine}
                   />
                 )
@@ -526,19 +555,28 @@ function Operations() {
           onApplied={(jobId) => setRuleJobs([...ruleJobs, jobId])}
         />
       )}
-      <ReviewAnnouncer message={announcementOf(queued?.queued, locale, nameOf)} />
+      <ReviewAnnouncer message={announcementOf(queued?.queued, locale, currentMonth, nameOf)} />
     </Page>
   );
 }
 
-/** The open line's detail, once read: the detail opens whole, its sheet never empty. */
+/**
+ * The open line's detail, once read with what a receipt may be (#217): the detail opens whole, its
+ * sheet never empty, and never grows once drawn.
+ */
 function useOpenedLine(openId: string | undefined) {
   const { data: opened } = useQuery({
     ...lineQueries.detail(openId ?? ""),
     enabled: openId !== undefined,
   });
 
-  return openId !== undefined && opened?.ok === true ? opened : undefined;
+  // Unread limits would draw the receipts after the sheet; failed, it opens without them.
+  const { isPending: limitsPending } = useQuery({
+    ...receiptQueries.limits(),
+    enabled: openId !== undefined,
+  });
+
+  return openId !== undefined && opened?.ok === true && !limitsPending ? opened : undefined;
 }
 
 type FilterBarProps = {
@@ -547,12 +585,21 @@ type FilterBarProps = {
   /** Why the server refused the applied filters, said under the field it is about. */
   refusal: ReturnType<typeof useShownLines>["refusal"];
   accounts: ReturnType<typeof accountChoices>;
+  subjects: ReturnType<typeof filterSubjects>;
   count: number | undefined;
   locale: string;
 };
 
 /** The filters of the list, a refused amount or period said under its field. */
-function FilterBar({ draft, onChange, refusal, accounts, count, locale }: FilterBarProps) {
+function FilterBar({
+  draft,
+  onChange,
+  refusal,
+  accounts,
+  subjects,
+  count,
+  locale,
+}: FilterBarProps) {
   const amountError = refusal === "AMOUNT_INVALID" ? m.operationsAmountRefused() : undefined;
 
   return (
@@ -561,6 +608,7 @@ function FilterBar({ draft, onChange, refusal, accounts, count, locale }: Filter
         values={draft}
         onChange={onChange}
         accounts={accounts}
+        subjects={subjects}
         minError={draft.min.trim() === "" ? undefined : amountError}
         maxError={draft.max.trim() === "" ? undefined : amountError}
         count={count}
@@ -575,18 +623,37 @@ function FilterBar({ draft, onChange, refusal, accounts, count, locale }: Filter
 
 function toRow(
   line: LineRow,
+  currentMonth: string,
   dayOf: (day: string) => string,
   nameOf: (account: LineAccount) => string,
 ): OperationRow {
   return {
     id: line.id,
     day: dayOf(line.bookedOn),
+    year: otherYear(line.bookedOn, currentMonth),
     label: lineLabel(line),
     account: nameOf(line.account),
     amount: line.amount,
     toReview: line.toReview,
-    category: line.category === null ? undefined : categoryPath(line.category),
+    // A payback line is classified by its subject (#217), as a transfer's side by its transfer.
+    category:
+      line.payback !== null
+        ? m.operationsPaysBack({ subject: line.payback.name })
+        : line.category === null
+          ? undefined
+          : categoryPath(line.category),
+    subjects: line.subjects,
+    avatar: line.merchant === null ? undefined : merchantAvatar(line.merchant),
+    categoryIcon: line.category?.icon ?? null,
+    categoryColor: line.category?.color ?? null,
+    maybeRefund: line.maybeRefund,
+    refundsWith: line.refundsWith,
   };
+}
+
+/** Every subject, archived ones too, to keep one's lines (#37), by its path in tree order. */
+function filterSubjects(list: SubjectList | undefined) {
+  return subjectChoices(list, false).map((each) => ({ value: each.id, label: each.name }));
 }
 
 /** A line's label; the movement a noted balance makes has none of its own: the app names it. */
@@ -657,7 +724,16 @@ function LineCategoryPicker({
 
   const categories = listed
     ? offered
-    : [...offered, { id: current.id, name: categoryPath(current), children: [] }];
+    : [
+        ...offered,
+        {
+          id: current.id,
+          name: categoryPath(current),
+          icon: current.icon,
+          color: current.color,
+          children: [],
+        },
+      ];
 
   async function choose(categoryId: string) {
     if (categoryId === chosen) {
@@ -675,7 +751,9 @@ function LineCategoryPicker({
 
     if (!answer.ok) {
       setChosen(before);
-      notify.failed({ description: categoryRefusalMessage(answer.code) });
+      notify.failed({
+        description: categoryRefusalMessage(answer.code, null, line.payback?.name),
+      });
 
       return;
     }
@@ -760,6 +838,7 @@ function LineMerchantOf({ line, onRuleJob }: { line: Line; onRuleJob: (jobId: st
     <>
       <LineMerchant
         merchant={merchant?.name ?? null}
+        avatar={merchant === null || asks ? undefined : merchantAvatar(merchant)}
         intermediary={intermediary?.name ?? null}
         asks={asks}
         // An intermediary is never who was paid: the server refuses it.
@@ -776,6 +855,72 @@ function LineMerchantOf({ line, onRuleJob }: { line: Line; onRuleJob: (jobId: st
         />
       )}
     </>
+  );
+}
+
+/** A call that failed outright, as a refusal the detail can say. */
+const SUBJECT_FAILED = { ok: false as const, code: "UNKNOWN", limit: null };
+
+/**
+ * The open line's subjects (#37): an expense of its own only, neither an income, a transfer, a held
+ * line nor a split one (its shares have theirs, changed by its split). A subject added or removed
+ * shows at once; refused, the chips go back and the reason is said under them. Done, the lines,
+ * the subjects and the months are read again: the row's chips follow without reopening.
+ */
+function LineSubjectsOf({ expenses }: { expenses: LineExpenses }) {
+  const queryClient = useQueryClient();
+  const { data: list } = useQuery(subjectQueries.list());
+  const [only, ...others] = expenses.expenses;
+  const [error, setError] = useState<string>();
+  // What a change waiting for the server shows, until the line is read again.
+  const [pending, setPending] = useState<ReadonlyArray<SubjectChipView>>();
+  const [read, setRead] = useState(only?.subjects);
+
+  if (only?.subjects !== read) {
+    setRead(only?.subjects);
+    setPending(undefined);
+  }
+
+  if (only === undefined || others.length > 0 || only.kind !== "expense") {
+    return null;
+  }
+
+  const expense = only;
+  const chosen = pending ?? expense.subjects;
+  const choices = subjectChoices(list, true);
+
+  async function change(subjectId: string, remove: boolean) {
+    const added = choices.find((each) => each.id === subjectId);
+
+    if (remove) {
+      setPending(chosen.filter((each) => each.id !== subjectId));
+    } else if (added !== undefined) {
+      setPending([...chosen, added]);
+    }
+
+    const answer = await setExpenseSubject({
+      data: { subjectId, entryId: expense.id, remove },
+    }).catch(() => SUBJECT_FAILED);
+
+    if (!answer.ok) {
+      setPending(undefined);
+      setError(subjectRefusalMessage(answer.code));
+
+      return;
+    }
+
+    setError(undefined);
+    await invalidateSubjects(queryClient);
+  }
+
+  return (
+    <LineSubjects
+      chosen={chosen}
+      choices={choices}
+      onAdd={(id) => void change(id, false)}
+      onRemove={(id) => void change(id, true)}
+      error={error}
+    />
   );
 }
 
@@ -835,6 +980,10 @@ function transferRefusal(code: TransferRefusalCode): string {
 
     case "OTHER_CURRENCY": {
       return m.operationsTransferOtherCurrency();
+    }
+
+    case "PAYBACK": {
+      return m.operationsRefusedPayback();
     }
   }
 }
@@ -913,11 +1062,12 @@ function FundingOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
 
   const view = (expense: FundedExpense): FundedExpenseView => ({
     id: expense.line.lineId,
-    day: shortDay(expense.happenedOn, locale),
+    day: shortDay(expense.happenedOn, locale, currentMonth),
     category: categoryPath(expense.category),
     label: expense.line.label,
     net: expense.net,
@@ -951,6 +1101,7 @@ function FundingOf({
     <LineFunds
       funds={funding.funds === null ? undefined : view(funding.funds)}
       candidates={funding.candidates.map(view)}
+      ownMoney={funding.ownMoney}
       onOpenExpense={onOpen}
       onFund={(expenseLineId) => run(() => fundLine({ data: { lineId: line.id, expenseLineId } }))}
       onUnfund={async () => {
@@ -986,11 +1137,12 @@ function TransferOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
 
   const view = (side: TransferSide): TransferSideView => ({
     id: side.id,
-    day: shortDay(side.bookedOn, locale),
+    day: shortDay(side.bookedOn, locale, currentMonth),
     label: side.label,
     account: nameOf(side.account),
     amount: side.amount,
@@ -1167,12 +1319,32 @@ function expenseRefusal(code: ExpenseRefusalCode | "FAILED"): string {
       return m.operationsLinkRefusedOther();
     }
 
+    case "LINE_PAYBACK": {
+      return m.operationsRefusedPayback();
+    }
+
     case "SPLIT_REFUSED": {
       return m.operationsSplitRefused();
     }
 
+    case "SPLIT_SUBJECT_UNKNOWN": {
+      return m.operationsSplitRefusedSubjectUnknown();
+    }
+
+    case "SPLIT_SUBJECT_ARCHIVED": {
+      return m.operationsSplitRefusedSubjectArchived();
+    }
+
+    case "SPLIT_SUBJECT_INCOME": {
+      return m.operationsSplitRefusedSubjectIncome();
+    }
+
     case "NOT_LINKED": {
       return m.operationsExpenseNotLinked();
+    }
+
+    case "REFUND_NOT_PROPOSED": {
+      return m.operationsRefundNotProposed();
     }
 
     case "FAILED": {
@@ -1181,9 +1353,41 @@ function expenseRefusal(code: ExpenseRefusalCode | "FAILED"): string {
   }
 }
 
+/** Where a refusal is said: under its share when it names one (#37), under the actions otherwise. */
+function placedRefusal(code: ExpenseRefusalCode, index: number | null) {
+  const message = expenseRefusal(code);
+
+  return index === null
+    ? { error: message, share: undefined }
+    : { error: undefined, share: { index, message } };
+}
+
+/**
+ * The shares a split starts from: the line's split, each share with its subjects, or its one
+ * category with the whole amount and its expense's subjects (#37).
+ */
+function splitStart(expenses: LineExpenses, whole: { minor: number }) {
+  const [only, ...others] = expenses.expenses;
+
+  if (only === undefined) {
+    return [];
+  }
+
+  if (others.length === 0) {
+    return [{ categoryId: only.category.id, minor: whole.minor, subjects: only.subjects }];
+  }
+
+  return expenses.expenses.map((each) => ({
+    categoryId: each.category.id,
+    minor: each.net.minor,
+    subjects: each.subjects,
+  }));
+}
+
 /**
  * The open line's expense (#27): the expense of several lines it is part of, with "Separate this
- * line"; its split; the expenses it may refund, each linked once the user confirms; "Link to an
+ * line"; its split; the expenses it may refund, each linked once the user confirms, or "Not a
+ * refund" (#208), which makes it an ordinary income at once; "Link to an
  * expense" for a line alone, and "Split" for a line that is no part of an expense of several lines.
  * Nothing for a line with no entry (held, of no amount, a side of a transfer). Done, the lines, the
  * months and the categories are read again.
@@ -1202,8 +1406,12 @@ function ExpenseOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
+  // A split's refusal about one of its shares, said under it (#37).
+  const [shareError, setShareError] = useState<{ index: number; message: string }>();
   const [search, setSearch] = useState("");
+  const { data: subjectList } = useQuery(subjectQueries.list());
   // The link dialog's lines are searched once it opens, not for every line shown.
   const [linking, setLinking] = useState(false);
   const kind = line.amount.minor < 0 ? "expense" : "income";
@@ -1216,7 +1424,7 @@ function ExpenseOf({
 
   const view = (part: ExpensePart): ExpenseLineView => ({
     id: part.lineId,
-    day: shortDay(part.bookedOn, locale),
+    day: shortDay(part.bookedOn, locale, currentMonth),
     label: part.label,
     account: nameOf(part.account),
     amount: part.amount,
@@ -1228,20 +1436,26 @@ function ExpenseOf({
       invalidateCategories(queryClient),
     ]);
 
-  /** Runs a change: true once done, the refusal shown otherwise. */
+  /** Runs a change: true once done, the refusal shown otherwise, under its share when it names one. */
   const run = async (
-    change: () => Promise<{ ok: true } | { ok: false; code: ExpenseRefusalCode }>,
+    change: () => Promise<
+      { ok: true } | { ok: false; code: ExpenseRefusalCode; index: number | null }
+    >,
   ) => {
     try {
       const answer = await change();
 
       if (!answer.ok) {
-        setError(expenseRefusal(answer.code));
+        const placed = placedRefusal(answer.code, answer.index);
+
+        setError(placed.error);
+        setShareError(placed.share);
 
         return false;
       }
 
       setError(undefined);
+      setShareError(undefined);
       await changed();
 
       return true;
@@ -1267,10 +1481,12 @@ function ExpenseOf({
   const funded = only.fundings.length > 0;
   const digits = minorDigits(line.amount.currency);
   const whole = { minor: Math.abs(line.amount.minor), currency: line.amount.currency };
+  // Only an expense's shares have subjects, chosen among those in use (#37).
+  const shareSubjects = kind === "expense" ? subjectChoices(subjectList, true) : undefined;
 
   const candidates = found.map((row): ExpenseLineView => ({
     id: row.id,
-    day: shortDay(row.bookedOn, locale),
+    day: shortDay(row.bookedOn, locale, currentMonth),
     label: row.label,
     account: nameOf(row.account),
     amount: row.amount,
@@ -1296,6 +1512,7 @@ function ExpenseOf({
                 id: each.id,
                 category: categoryPath(each.category),
                 amount: each.net,
+                subjects: each.subjects,
               }))
             : undefined
         }
@@ -1303,7 +1520,15 @@ function ExpenseOf({
           ...view(proposal.line),
           category: categoryPath(proposal.category),
           net: proposal.net,
+          together: proposal.together.map(view),
         }))}
+        openLine={{
+          id: line.id,
+          day: shortDay(line.bookedOn, locale, currentMonth),
+          label: line.label,
+          account: nameOf(line.account),
+          amount: whole,
+        }}
         onOpenLine={onOpen}
         onUnlink={
           together
@@ -1312,9 +1537,22 @@ function ExpenseOf({
               }
             : undefined
         }
-        onConfirmRefund={async (intoId) => {
-          await linkTo(intoId);
+        maybeRefund={expenses.maybeRefund}
+        onConfirmRefund={async (intoId, others) => {
+          // With the other refunds of that purchase the user kept (#207), all linked or none.
+          if (others.length === 0) {
+            await linkTo(intoId);
+          } else {
+            await run(() => linkLines({ data: { lineIds: [line.id, ...others], intoId } }));
+          }
         }}
+        onRefuseRefund={
+          expenses.proposals.length === 0
+            ? undefined
+            : async () => {
+                await run(() => refuseRefund({ data: { lineId: line.id } }));
+              }
+        }
         actions={
           <>
             {/* A line joins an expense from its own: alone, neither linked nor split. */}
@@ -1333,15 +1571,10 @@ function ExpenseOf({
               <SplitLine
                 total={whole}
                 categories={tree === undefined ? [] : choicesOf(tree, kind)}
-                initial={
-                  split
-                    ? expenses.expenses.map((each) => ({
-                        categoryId: each.category.id,
-                        minor: each.net.minor,
-                      }))
-                    : [{ categoryId: only.category.id, minor: whole.minor }]
-                }
+                initial={splitStart(expenses, whole)}
                 max={MAX_SHARES}
+                subjects={shareSubjects}
+                lineSubjects={line.subjects}
                 onSplit={(shares) =>
                   run(() =>
                     splitLine({
@@ -1350,12 +1583,14 @@ function ExpenseOf({
                         shares: shares.map((share) => ({
                           categoryId: share.categoryId,
                           amount: toDecimalString(share.minor, digits),
+                          subjectIds: share.subjectIds,
                         })),
                       },
                     }),
                   )
                 }
                 error={error}
+                shareError={shareError}
                 locale={locale}
               />
             )}
@@ -1368,7 +1603,7 @@ function ExpenseOf({
         <LineFundedBy
           fundings={only.fundings.map((funding) => ({
             id: funding.outLineId,
-            day: shortDay(funding.bookedOn, locale),
+            day: shortDay(funding.bookedOn, locale, currentMonth),
             label: funding.label,
             account: nameOf(funding.account),
             amount: funding.amount,
@@ -1409,6 +1644,7 @@ function OpenLine({
   /** A rule its correction proposed was applied to the past: its job. */
   onRuleJob: (jobId: string) => void;
 }) {
+  const { currentMonth } = Route.useRouteContext();
   const twin = line.duplicateOf;
   const source = line.import;
 
@@ -1421,6 +1657,7 @@ function OpenLine({
         )
       }
       merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
+      subjects={<LineSubjectsOf expenses={expenses} />}
       label={lineLabel(line)}
       amount={line.amount}
       account={nameOf(line.account)}
@@ -1435,7 +1672,7 @@ function OpenLine({
         twin === null
           ? undefined
           : m.operationsLooksLike({
-              day: shortDay(twin.bookedOn, locale),
+              day: shortDay(twin.bookedOn, locale, currentMonth),
               label: twin.label,
               amount: formatMoney(twin.amount, { locale }),
             })
@@ -1452,15 +1689,25 @@ function OpenLine({
       }
       origin={line.fromBalance ? m.operationsMadeFromBalance() : undefined}
       transfer={
-        <TransferOf
-          line={line}
-          transfer={transfer}
-          funding={expenses.funding}
-          balanceAccounts={transfer.paired === null ? balanceAccounts : []}
-          nameOf={nameOf}
-          locale={locale}
-          onOpen={onOpen}
-        />
+        line.payback === null ? (
+          <TransferOf
+            line={line}
+            transfer={transfer}
+            funding={expenses.funding}
+            balanceAccounts={transfer.paired === null ? balanceAccounts : []}
+            nameOf={nameOf}
+            locale={locale}
+            onOpen={onOpen}
+          />
+        ) : (
+          <LinePayback
+            subject={
+              <AppLink to="/subjects/$subjectId" params={{ subjectId: line.payback.id }}>
+                {line.payback.name}
+              </AppLink>
+            }
+          />
+        )
       }
       expense={
         <ExpenseOf
@@ -1470,6 +1717,12 @@ function OpenLine({
           locale={locale}
           onOpen={onOpen}
         />
+      }
+      receipts={
+        // A balance's movement takes no receipt (#347): one attached before stays shown, to delete.
+        line.fromBalance && line.receipts.length === 0 ? undefined : (
+          <LineReceiptsOf key={line.id} lineId={line.id} receipts={line.receipts} />
+        )
       }
       onClose={onClose}
       locale={locale}

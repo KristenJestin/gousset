@@ -1,0 +1,106 @@
+# The tests in quarantine (AGENTS.md, "Testing"): tagged `@quarantine`, which every run of ci.yml
+# leaves out, the required `e2e` among them. On each push to dev, and by hand: each one run
+# $REPEAT times in every project, and the summary says which pass again every time, so that their
+# fix can take them out. A workflow of its own, apart from ci.yml's run of the push, which
+# release.yml requires whole: it neither blocks nor delays a release, and no ruleset requires it.
+# No retry. It fails only when Playwright could not run them, never because a quarantined test
+# fails.
+#
+# Actions are pinned by commit, the version beside it (as in ci.yml).
+name: quarantine
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quarantine:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gousset
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_VERSION: "26"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gousset
+      E2E_QUARANTINE: only
+      REPEAT: "5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      # No system package from apt (ci.yml's e2e-shard says why).
+      - name: Playwright's browsers
+        run: pnpm --dir apps/e2e exec playwright install chromium firefox
+      - name: Build
+        run: pnpm run build
+      # A quarantined test that fails is what this job expects: the results are read below.
+      - name: The tests in quarantine, ${{ env.REPEAT }} times each in every project
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/quarantine.json
+        run: pnpm e2e --repeat-each="$REPEAT" --pass-with-no-tests --reporter=list,json || true
+      - name: Which pass again
+        env:
+          RESULTS: ${{ runner.temp }}/quarantine.json
+        run: |
+          if [ ! -s "$RESULTS" ]; then
+            echo "::error::Playwright wrote no results: the tests in quarantine did not run."; exit 1
+          fi
+          if [ "$(jq '.errors | length' "$RESULTS")" -ne 0 ]; then
+            jq -r '.errors[].message' "$RESULTS" | head -n 40
+            echo "::error::Playwright could not run the tests in quarantine."; exit 1
+          fi
+          # Per test: its runs passed in each project where it ran (one skipped there, a phone's
+          # test on a desktop, is left out), and whether it passed every one of them.
+          rows=$(jq -c '
+            [.. | objects | select(has("specs")) | .specs[] as $spec | $spec.tests[]
+              | select(.status != "skipped")
+              | {test: "\($spec.file):\($spec.line) \($spec.title)", project: .projectName,
+                 passed: (if .status == "expected" then 1 else 0 end)}]
+            | group_by(.test)
+            | map({test: .[0].test, again: all(.passed == 1),
+                projects: (group_by(.project)
+                  | map("\(.[0].project) \(map(.passed) | add)/\(length)") | join(", "))})' "$RESULTS")
+          {
+            echo "### The tests in quarantine, run $REPEAT times in each project"
+            if [ "$(jq length <<< "$rows")" -eq 0 ]; then
+              echo "None: no test is in quarantine."
+            else
+              echo "| Test | Passed, by project | Passes again |"
+              echo "| --- | --- | --- |"
+              jq -r '.[] | "| \(.test) | \(.projects) | \(if .again then "yes" else "no" end) |"' <<< "$rows"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | select(.again) | "::notice::Passes again, every run: \(.test) (\(.projects)). Its fix takes it out of quarantine."' <<< "$rows"
+          jq -r '.[] | select(.again | not) | "Still failing: \(.test) (\(.projects))"' <<< "$rows"
+      - name: Keep the traces and videos
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quarantine
+          path: |
+            apps/e2e/test-results
+            apps/e2e/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14

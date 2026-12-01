@@ -5,11 +5,14 @@ import {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   LinkRefused,
   Merchants,
   MonthFacts,
   NotLinked,
+  ReceiptStorage,
+  RefundNotProposed,
   RuleJobs,
   Subscriptions,
   TransferRefused,
@@ -25,6 +28,7 @@ import type {
   CategoryRecord,
   Expense,
   FundedExpense,
+  LineExpenses,
   LineTransfer,
   MemoryCategoryRows,
   MemoryLineDetail,
@@ -40,6 +44,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
+import { instalmentText } from "./lines";
 
 // The lines tool through the official client, on in-memory stores of made-up lines, as a token
 // allowed to read only.
@@ -64,6 +69,8 @@ const lineCategory = (category: CategoryRecord) => ({
   name: category.name,
   parentName: null,
   kind: category.kind,
+  icon: null,
+  color: null,
 });
 
 function account(name: string, change: Partial<AccountRecord> = {}): AccountRecord {
@@ -86,6 +93,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -193,7 +201,7 @@ const NO_TRANSFER = Layer.mock(Transfers, {
 // A line paid through an intermediary (#30), apart from `ROWS` so that their searches stay as they
 // are; who was paid behind it is tried end to end (intermediaries-mcp.spec).
 const paypal = line(current.id, "2026-11-05", -1999, "CB PAYPAL *PIXELPLAY 05/11");
-const PAYPAL = { id: memoryId(), name: "PayPal" };
+const PAYPAL = { id: memoryId(), name: "PayPal", look: { color: null, logo: null } };
 
 const WITH_PAYPAL: MemoryLineRows = {
   ...ROWS,
@@ -215,7 +223,14 @@ const PAID = Layer.mock(Merchants, {
  * expenses-mcp.spec).
  */
 const NO_EXPENSE = Layer.mock(Expenses, {
-  ofLine: () => Effect.succeed({ expenses: [], role: null, proposals: [], funding: null }),
+  ofLine: () =>
+    Effect.succeed({
+      expenses: [],
+      role: null,
+      proposals: [],
+      maybeRefund: false,
+      funding: null,
+    }),
 });
 
 function onToday(
@@ -241,6 +256,8 @@ function onToday(
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
+    Layer.mock(ReceiptStorage, {}),
+    Layer.mock(Institutions, {}),
     transfers,
     expenses,
     TestClock.layer(),
@@ -355,6 +372,27 @@ describe("lines search", () => {
     const { text } = await lines({ action: "search", text: "example corp" });
 
     expect(handlesOf(text)).toEqual([salary.id]);
+  });
+
+  test("names each line's subjects, by name, and nothing for a line of none", async () => {
+    const forVan = line(current.id, "2026-10-20", -5200, "CB FUELSTOP 2010 RIVERTON", {
+      subjects: [
+        { id: memoryId(), name: "Van" },
+        { id: memoryId(), name: "Alps 2026" },
+      ],
+    });
+
+    const { text, isError } = await lines(
+      { action: "search", text: "fuelstop" },
+      { ...ROWS, lines: [salary, fuel, cafe, heldCafe, interest, deposit, future, forVan] },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("(booked on, account: amount, label, category, subjects if any;");
+    expect(text).toContain(
+      `"CB FUELSTOP 2010 RIVERTON"; subjects: Van, Alps 2026; line: ${forVan.id}`,
+    );
+    expect(text).toContain(`"CB FUELSTOP 0412 RIVERTON", in Other; line: ${fuel.id}`);
   });
 
   test("compares amounts with the absolute amount in each account's currency", async () => {
@@ -798,7 +836,14 @@ const giftCard = account("Gift card", {
 /** The movement Gousset made of a balance noted on the gift card: no label of its own. */
 const movement = line(giftCard.id, "2026-10-31", -9000, "", {
   source: "balance",
-  category: { id: memoryId(), name: "Meal vouchers", parentName: "Food", kind: "expense" },
+  category: {
+    id: memoryId(),
+    name: "Meal vouchers",
+    parentName: "Food",
+    kind: "expense",
+    icon: null,
+    color: null,
+  },
 });
 
 const KEPT: MemoryLineRows = {
@@ -980,10 +1025,14 @@ const fundedFuel: Expense = {
     },
   ],
   funded: { minor: 3000, currency: "EUR" },
+  subjects: [],
 };
 
-/** A call on `PERKS` as a writer, the logic answering as a works council refund's side would. */
-async function refundCall(args: Arguments, funded = false) {
+/**
+ * A call on `PERKS` as a writer, the logic answering as a works council refund's side would; or,
+ * with `ownMoney`, as the user's own money taken back from the card (#273).
+ */
+async function refundCall(args: Arguments, funded = false, ownMoney = false) {
   const calls: Array<string> = [];
 
   const expenses = Layer.mock(Expenses, {
@@ -992,9 +1041,14 @@ async function refundCall(args: Arguments, funded = false) {
         expenses: [],
         role: null,
         proposals: [],
+        maybeRefund: false,
         funding:
           lineId === perksOut.id
-            ? { funds: funded ? fuelExpense : null, candidates: funded ? [] : [fuelExpense] }
+            ? {
+                funds: funded ? fuelExpense : null,
+                candidates: funded ? [] : [fuelExpense],
+                ownMoney,
+              }
             : null,
       }),
     link: (_owner, lineId) => Effect.fail(new LinkRefused({ reason: "transfer", lineId })),
@@ -1009,7 +1063,13 @@ async function refundCall(args: Arguments, funded = false) {
     unfund: (_owner, transferLineId) => {
       calls.push(`unfund ${transferLineId}`);
 
-      return Effect.succeed({ expenses: [], role: null, proposals: [], funding: null });
+      return Effect.succeed({
+        expenses: [],
+        role: null,
+        proposals: [],
+        maybeRefund: false,
+        funding: null,
+      });
     },
   });
 
@@ -1071,12 +1131,215 @@ describe("lines and works council refunds", () => {
     expect(unfunded.text).toContain("Unfunded: the line stays a side of its transfer");
   });
 
+  test("show of the user's own money taken back proposes nothing, but says how to fund", async () => {
+    const { text, isError } = await refundCall({ action: "show", line: perksOut.id }, false, true);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "The user's own money taken back from a benefit account, which its top-ups cover: a transfer, no works council refund, so no expense is proposed.",
+    );
+    expect(text).not.toContain("works council refund (a transfer");
+    expect(text).not.toContain(fuel.label);
+    expect(writtenCall(text, "Should it fund one after all, the user says which: ")).toEqual({
+      action: "link",
+      line: perksOut.id,
+      into: "<a payment's handle>",
+    });
+  });
+
   test("refuses a funding past the expense's cost, with a valid call", async () => {
     const refused = await refundCall({ action: "link", line: perksOut.id, into: salary.id });
 
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("would fund more than the expense");
     await expectValidExample(refused.text, PERKS);
+  });
+});
+
+// Maybe a refund (#208): a 90.00 purchase at PixelPlay, then 30.00 coming back from it, not answered
+// yet. What the database does is tried end to end (maybe-refund-mcp.spec); here, what `lines` says
+// and which of the logic's calls it makes.
+const pixelplay = line(current.id, "2026-10-03", -9000, "CARD PIXELPLAY STORE");
+
+const pixelBack = line(current.id, "2026-10-04", 3000, "CARD PIXELPLAY STORE", {
+  category: lineCategory(otherIncome),
+  classifiedBy: "default",
+  maybeRefund: true,
+});
+
+const PIXEL: MemoryLineRows = { ...ROWS, lines: [salary, fuel, pixelplay, pixelBack] };
+
+const pixelProposal = {
+  line: {
+    lineId: pixelplay.id,
+    bookedOn: pixelplay.bookedOn,
+    label: pixelplay.label,
+    account: { id: current.id, name: current.name, institution: current.institution },
+    amount: { minor: 9000, currency: "EUR" },
+  },
+  category: lineCategory(otherExpense),
+  net: { minor: 9000, currency: "EUR" },
+  together: [],
+};
+
+const pixelIncome: Expense = {
+  id: memoryId(),
+  kind: "income",
+  happenedOn: pixelBack.bookedOn,
+  category: lineCategory(otherIncome),
+  classifiedBy: "default",
+  payments: [
+    {
+      ...pixelProposal.line,
+      lineId: pixelBack.id,
+      bookedOn: pixelBack.bookedOn,
+      amount: { minor: 3000, currency: "EUR" },
+    },
+  ],
+  refunds: [],
+  net: { minor: 3000, currency: "EUR" },
+  fundings: [],
+  funded: { minor: 0, currency: "EUR" },
+  subjects: [],
+};
+
+/** A call on `PIXEL`, the logic answering as for a line that may be a refund; `rule`: a rule's. */
+async function pixelCall(args: Arguments, caller = writer, rule = false) {
+  const calls: Array<string> = [];
+
+  const ofLine = (lineId: string): LineExpenses => ({
+    expenses: lineId === pixelBack.id ? [pixelIncome] : [],
+    role: lineId === pixelBack.id ? "payment" : null,
+    proposals: lineId === pixelBack.id ? [pixelProposal] : [],
+    maybeRefund: lineId === pixelBack.id && !rule,
+    funding: null,
+  });
+
+  const expenses = Layer.mock(Expenses, {
+    ofLine: (_owner, lineId) => Effect.succeed(ofLine(lineId)),
+    refuseRefund: (_owner, lineId) => {
+      calls.push(`refuse ${lineId}`);
+
+      return lineId === pixelBack.id
+        ? Effect.succeed({ ...ofLine(lineId), proposals: [], maybeRefund: false })
+        : Effect.fail(new RefundNotProposed({ lineId }));
+    },
+  });
+
+  const client = await connectInProcess(
+    goussetServer,
+    { run: onToday(PIXEL, new Map(), NO_TRANSFER, expenses) },
+    caller,
+    "2025-11-25",
+  );
+
+  const result = await client.callTool({ name: "lines", arguments: args });
+  const [first] = result.content ?? [];
+
+  return {
+    text: first?.type === "text" ? first.text : "",
+    isError: result.isError === true,
+    calls,
+  };
+}
+
+describe("lines and maybe refunds", () => {
+  test("search flags a line that may be a refund, and only that one", async () => {
+    const { text, isError } = await pixelCall({ action: "search", text: "pixelplay" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      `- 2026-10-04, Current account (Riverside Bank): 30.00 EUR, "CARD PIXELPLAY STORE", in Other, maybe a refund, not counted as income until the user answers; line: ${pixelBack.id}`,
+    );
+    expect(text).toContain(
+      `- 2026-10-03, Current account (Riverside Bank): -90.00 EUR, "CARD PIXELPLAY STORE"; line: ${pixelplay.id}`,
+    );
+    expect(handlesOf(text)).toEqual([pixelBack.id, pixelplay.id]);
+  });
+
+  test("show says it is no income until answered, and writes both answers", async () => {
+    const { text, isError } = await pixelCall({ action: "show", line: pixelBack.id }, reader);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Maybe a refund: this line may cancel all or part of an expense (a purchase cancelled, an order returned). Never applied unasked: the user confirms or refuses. Not counted as income until the user answers: confirmed, it is linked as a refund; refused, it is an ordinary income.",
+    );
+    expect(text).toContain(
+      `- 90.00 EUR on 2026-10-03, Current account (Riverside Bank), "CARD PIXELPLAY STORE"; line: ${pixelplay.id}, in Other, costing 90.00 EUR`,
+    );
+    expect(writtenCall(text, "Confirm one with: ")).toEqual({
+      action: "link",
+      line: pixelBack.id,
+      into: pixelplay.id,
+    });
+    expect(writtenCall(text, "If it is no refund: ")).toEqual({
+      action: "refuse_refund",
+      line: pixelBack.id,
+    });
+  });
+
+  test("show of a rule's line keeps its proposals, but never says it is no income", async () => {
+    const { text } = await pixelCall({ action: "show", line: pixelBack.id }, reader, true);
+
+    expect(text).toContain("Maybe a refund: this line may cancel all or part of an expense");
+    expect(text).not.toContain("Not counted as income");
+    expect(writtenCall(text, "If it is no refund: ")).toEqual({
+      action: "refuse_refund",
+      line: pixelBack.id,
+    });
+  });
+
+  test("refuse_refund makes it an ordinary income, never proposed again", async () => {
+    const { text, isError, calls } = await pixelCall({
+      action: "refuse_refund",
+      line: pixelBack.id,
+    });
+
+    expect(isError, text).toBe(false);
+    expect(calls).toEqual([`refuse ${pixelBack.id}`]);
+    expect(text).toContain(
+      'No refund: the line of 2026-10-04, 30.00 EUR, "CARD PIXELPLAY STORE", is an ordinary income now, in Other: counted as received in its month. It will not be proposed as a refund again.',
+    );
+    expect(writtenCall(text, "Should it be a refund after all, link it by hand: ")).toEqual({
+      action: "link",
+      line: pixelBack.id,
+      into: "<a payment's handle>",
+    });
+  });
+
+  test("refuse_refund refuses a line with no refund proposed, saying what to do with a valid call", async () => {
+    const { text, isError } = await pixelCall({ action: "refuse_refund", line: pixelplay.id });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("No refund is proposed for the line");
+    expect(writtenCall(text, "A valid call: ")).toEqual({ action: "show", line: pixelplay.id });
+    await expectValidExample(text, PIXEL);
+  });
+
+  test("refuse_refund refuses an unknown handle and a missing one, with a valid call", async () => {
+    const wrong: ReadonlyArray<Arguments> = [
+      { action: "refuse_refund", line: "not-a-line" },
+      { action: "refuse_refund" },
+    ];
+
+    for (const args of wrong) {
+      const { text, isError, calls } = await pixelCall(args);
+
+      expect(isError, text).toBe(true);
+      expect(calls).toEqual([]);
+      await expectValidExample(text, PIXEL);
+    }
+  });
+
+  test("refuse_refund needs the write scope, and says how to get it", async () => {
+    const { text, isError, calls } = await pixelCall(
+      { action: "refuse_refund", line: pixelBack.id },
+      reader,
+    );
+
+    expect(isError).toBe(true);
+    expect(text).toContain("choose Read and write on Gousset's consent page");
+    expect(calls).toEqual([]);
   });
 });
 
@@ -1111,14 +1374,45 @@ describe("the lines tool", () => {
       "categories",
       "rules",
       "review",
+      "subjects",
       "investments",
     ]);
     expect(tool?.title).toBe("Lines");
 
-    // classify and to_review, as they are: what a caller needs to call them right.
+    // classify and to_review, as they are: what a caller needs to call them right, in the
+    // description or, since #329, in the help of each action and field.
     const description = tool?.description ?? "";
 
-    for (const said of [
+    const topics = [
+      "search",
+      "show",
+      "pair",
+      "classify",
+      "unpair",
+      "link",
+      "unlink",
+      "split",
+      "refuse_refund",
+      "delete_receipt",
+      "to_review",
+      "category",
+      "kind",
+    ];
+
+    const answers = await Promise.all(
+      topics.map((about) =>
+        client.callTool({ name: "lines", arguments: { action: "help", about } }),
+      ),
+    );
+
+    const said = [
+      description,
+      ...answers.flatMap((answer) =>
+        (answer.content ?? []).map((part) => (part.type === "text" ? part.text : "")),
+      ),
+    ].join("\n");
+
+    for (const text of [
       '"transfer", "expense" or "income"',
       'its one child; "Parent > Child" names a child',
       "Without `category`, the kind's fallback",
@@ -1131,8 +1425,13 @@ describe("the lines tool", () => {
       '{"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}',
       '{"action":"pair","line":"<a handle search gave>","account":"Gift card"}',
     ]) {
-      expect(description, said).toContain(said);
+      expect(said, text).toContain(text);
     }
+
+    // refuse_refund (#208), in its help since #329.
+    expect(said).toContain(
+      "refuse_refund: a line coming back that show proposes as a refund is none",
+    );
 
     expect(description).not.toContain("(Other)");
     expect(tool?.annotations).toEqual({
@@ -1141,5 +1440,30 @@ describe("the lines tool", () => {
       idempotentHint: true,
       openWorldHint: false,
     });
+  });
+});
+
+// A loan's schedule splits the line that pays an instalment (#286): `show` says how, from what the
+// database reads (the memory store keeps no schedule; tried end to end, loan-schedule-mcp.spec).
+const inEuros = (minor: number) => ({ minor, currency: "EUR" });
+
+describe("a line paying a loan's instalment, in words", () => {
+  test("says the loan, the day due, its expense and the capital set aside", () => {
+    const text = instalmentText({
+      loan: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
+      dueOn: "2026-03-10",
+      interest: inEuros(20_700),
+      insurance: inEuros(2500),
+      capital: inEuros(40_800),
+    });
+
+    expect(text).toEqual([
+      "Pays the instalment of Home loan (Riverside Bank) due 2026-03-10: interest 207.00 EUR, insurance 25.00 EUR (its expense), capital 408.00 EUR (the debt going down, set aside).",
+    ]);
+  });
+
+  test("says nothing of a line that pays none", () => {
+    expect(instalmentText(null)).toEqual([]);
+    expect(instalmentText(undefined)).toEqual([]);
   });
 });

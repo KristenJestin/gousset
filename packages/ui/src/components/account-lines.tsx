@@ -7,11 +7,19 @@ import { Button } from "./button";
 import { Chip } from "./chip";
 import { FormMessage } from "./form-message";
 import { Skeleton, SkeletonFrame } from "./skeleton";
+import { SubjectChips } from "./subject-chips";
+import type { SubjectChipView } from "./subject-chips";
+import { YearSeparator } from "./year-separator";
 
 export type AccountLineRow = {
   id: string;
-  /** Already worded ("31 Oct."). */
+  /** Already worded ("Oct 31", or "Oct 31, 2024" in another year than the current one). */
   day: string;
+  /**
+   * Its year when it is not the current one ("2024", #288): where the lines cross into another
+   * year, a `YearSeparator` says it over the first of them.
+   */
+  year?: string;
   label: string;
   /** A short tag beside the label, already worded ("+ €28 MealCard"). */
   tag?: string;
@@ -20,6 +28,8 @@ export type AccountLineRow = {
   amount: Money;
   /** The account's balance once this line is counted; left out on an account kept by its balance. */
   balanceAfter?: Money;
+  /** What its expense is for (#37), by name; shown with `withSubjects`. */
+  subjects?: ReadonlyArray<SubjectChipView>;
 };
 
 export type AccountLinesProps = {
@@ -33,12 +43,29 @@ export type AccountLinesProps = {
   olderError?: string;
   /** The page's own words for an empty account; a general sentence otherwise. */
   emptyText?: string;
+  /**
+   * A subjects column (docs/wireframes, screen 7, #37), each row's `subjects` as chips, while the
+   * list is at least 576 px wide.
+   */
+  withSubjects?: boolean;
   locale?: string;
 };
 
+/** How many subject chips a line draws before "+N". */
+const LINE_SUBJECTS = 2;
+
 /**
- * An account's lines (docs/wireframes, screen 7, block 5): the day, the label, the amount and the
- * balance once it is counted, newest first. `onShowOlder` adds a button under the list.
+ * An account's lines (docs/wireframes, screen 7, block 5): the day, the label, its subjects
+ * (`withSubjects`), the amount and the balance once it is counted, newest first. `onShowOlder`
+ * adds a button under the list. A narrow list (a phone) gives up the subjects, as the operations
+ * do.
+ *
+ * Years (#288): a line of another year than the current one says its year in its day, the day
+ * column 96 px wide to hold it; where the lines cross into another year, a `YearSeparator` over the
+ * first of them says which, never focused, read by no screen reader (each day says it).
+ *
+ * Motion: none of its own; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
+ * cut under reduced motion. A year's separator has none.
  */
 export function AccountLines({
   rows,
@@ -46,6 +73,7 @@ export function AccountLines({
   loadingOlder,
   olderError,
   emptyText,
+  withSubjects = false,
   locale,
 }: AccountLinesProps) {
   const messages = useUiMessages();
@@ -61,29 +89,38 @@ export function AccountLines({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col gap-3", withSubjects && "@container")}>
       <ul data-slot="account-lines" className="flex flex-col divide-y">
-        {rows.map((row) => (
+        {rows.map((row, index) => (
           <li
             key={row.id}
-            className={cn(
-              "flex h-12 items-center gap-3 text-sm",
-              row.muted && "text-muted-foreground",
-            )}
+            className={cn("flex flex-col text-sm", row.muted && "text-muted-foreground")}
           >
-            <span className="w-16 shrink-0 text-muted-foreground">{row.day}</span>
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="truncate">{row.label}</span>
-              {row.tag === undefined ? null : <Chip>{row.tag}</Chip>}
-            </span>
-            <span className="w-24 shrink-0 text-right">
-              <Amount value={row.amount} size="sm" locale={writtenIn} />
-            </span>
-            <span className="w-24 shrink-0 text-right text-muted-foreground">
-              {row.balanceAfter === undefined ? null : (
-                <Amount value={row.balanceAfter} size="sm" locale={writtenIn} roll={false} />
-              )}
-            </span>
+            {row.year === undefined || row.year === rows[index - 1]?.year ? null : (
+              <YearSeparator year={row.year} />
+            )}
+            <div className="flex h-12 items-center gap-3">
+              <span data-slot="account-line-day" className="w-24 shrink-0 text-muted-foreground">
+                {row.day}
+              </span>
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="truncate">{row.label}</span>
+                {row.tag === undefined ? null : <Chip>{row.tag}</Chip>}
+              </span>
+              {withSubjects ? (
+                <span className="hidden w-40 shrink-0 @xl:flex">
+                  <SubjectChips subjects={row.subjects ?? []} limit={LINE_SUBJECTS} />
+                </span>
+              ) : null}
+              <span className="w-24 shrink-0 text-right">
+                <Amount value={row.amount} size="sm" locale={writtenIn} />
+              </span>
+              <span className="w-24 shrink-0 text-right text-muted-foreground">
+                {row.balanceAfter === undefined ? null : (
+                  <Amount value={row.balanceAfter} size="sm" locale={writtenIn} roll={false} />
+                )}
+              </span>
+            </div>
           </li>
         ))}
       </ul>

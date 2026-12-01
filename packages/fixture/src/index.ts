@@ -37,7 +37,7 @@ export type { StatementFile, StatementFormat } from "./statements/formats";
 
 export { csvSamples } from "./statements/csv-samples";
 
-export { paypalActivity } from "./statements/paypal";
+export { paypalActivity, paypalSubscription } from "./statements/paypal";
 
 export {
   BROKER_ISINS,

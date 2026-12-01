@@ -1,4 +1,4 @@
-import { account, statementLine } from "@gousset/db/schema/ledger";
+import { account, statementLine, subjectPayback } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
@@ -11,8 +11,10 @@ import { dropEntriesOfTransferSides, entriesForLines } from "../entries";
 import { AccountNotFound, LineNotFound, NotATransfer, TransferRefused } from "../errors";
 import type { AccountKind } from "../account-values";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { operationCash } from "../investments/cash";
 import type { LineAccount } from "../lines";
+import { releaseInstalmentLines } from "../loans/loans";
 import type { Money } from "../month";
 import { today } from "../today";
 import { POOL_DAYS, linesWithSeveralCandidates, pairTransfers, pairableLines } from "./pair-lines";
@@ -132,7 +134,7 @@ const lineColumns = {
   state: statementLine.state,
   source: statementLine.source,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   kind: account.kind,
   currency: account.currency,
   operationCash,
@@ -335,6 +337,19 @@ function refusalOf(
   return undefined;
 }
 
+/** The first of `lineIds` that pays back a subject (#217), if any. */
+async function paybackAmong(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<string | undefined> {
+  const found = await transaction
+    .select({ lineId: subjectPayback.lineId })
+    .from(subjectPayback)
+    .where(inArray(subjectPayback.lineId, [...lineIds]));
+
+  return lineIds.find((id) => found.some((each) => each.lineId === id));
+}
+
 async function pairInTransaction(
   transaction: UserTransaction,
   owner: string,
@@ -377,11 +392,21 @@ async function pairInTransaction(
     return { refused: refused.reason, lineId: refused.lineId };
   }
 
+  // A line that pays back a subject is classified by it (#217): no transfer's side.
+  const paidBack = await paybackAmong(transaction, [line.id, other.id]);
+
+  if (paidBack !== undefined) {
+    return { refused: "payback", lineId: paidBack };
+  }
+
   for (const side of [line, other]) {
     if ((await transferOfLine(transaction, side.id)) !== undefined) {
       return { refused: "already_paired", lineId: side.id };
     }
   }
+
+  // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
+  await releaseInstalmentLines(transaction, [line.id, other.id]);
 
   const [out, into] = line.amountMinor < 0 ? [line, other] : [other, line];
 
@@ -441,42 +466,56 @@ function accountRefusalOf(
   return line.currency === target.currency ? undefined : "other_currency";
 }
 
-async function pairWithAccountInTransaction(
+/** An account a line may be paired with, whose side the app makes there. */
+type SideAccount = {
+  readonly id: string;
+  readonly mode: "lines" | "balance";
+  readonly currency: string;
+};
+
+/** The user's accounts among `accountIds`, as a pairing with an account reads them. */
+function sideAccounts(
   transaction: UserTransaction,
-  owner: string,
-  lineId: string,
-  accountId: string,
-  day: string,
-): Promise<Outcome<LineTransfer> | { readonly noAccount: string }> {
-  // The account's movements are made again below (`../balance-lines`).
-  await takeCategoryTurn(transaction, owner);
+  accountIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<SideAccount>> {
+  const ids = [...new Set(accountIds)].filter(isId);
 
-  const [line] = await readLines(transaction, [lineId], day);
-
-  if (line === undefined) {
-    return { missing: lineId };
-  }
-
-  const [target] = isId(accountId)
-    ? await transaction
+  return ids.length === 0
+    ? Promise.resolve([])
+    : transaction
         .select({ id: account.id, mode: account.mode, currency: account.currency })
         .from(account)
-        .where(eq(account.id, accountId))
-    : [];
+        .where(inArray(account.id, ids));
+}
 
-  if (target === undefined) {
-    return { noAccount: accountId };
-  }
-
+/**
+ * Makes `target`'s side of `line` (`source = counterpart`), the same day, of the opposite amount,
+ * and pairs the two, by the user or by a rule (#214); why it cannot, otherwise. The caller drops the
+ * sides' entries and makes the account's movements again.
+ */
+async function makeAccountSide(
+  transaction: UserTransaction,
+  owner: string,
+  line: ReadLine,
+  target: SideAccount,
+  pairedBy: "rule" | "user",
+): Promise<TransferRefused["reason"] | undefined> {
   const refused = accountRefusalOf(line, target);
 
   if (refused !== undefined) {
-    return { refused, lineId };
+    return refused;
+  }
+
+  if ((await paybackAmong(transaction, [line.id])) !== undefined) {
+    return "payback";
   }
 
   if ((await transferOfLine(transaction, line.id)) !== undefined) {
-    return { refused: "already_paired", lineId };
+    return "already_paired";
   }
+
+  // A line that pays a loan's instalment (#286) leaves it: the user said it is a transfer.
+  await releaseInstalmentLines(transaction, [line.id]);
 
   const [made] = await transaction
     .insert(statementLine)
@@ -499,7 +538,7 @@ async function pairWithAccountInTransaction(
 
   const written = await transaction
     .insert(transfer)
-    .values({ userId: owner, outLineId: outId, inLineId: inId, pairedBy: "user" })
+    .values({ userId: owner, outLineId: outId, inLineId: inId, pairedBy })
     .onConflictDoNothing()
     .returning({ id: transfer.id });
 
@@ -507,20 +546,103 @@ async function pairWithAccountInTransaction(
   if (written.length === 0) {
     await transaction.delete(statementLine).where(eq(statementLine.id, made.id));
 
-    return { refused: "already_paired", lineId };
+    return "already_paired";
   }
 
-  // The user said what the line is: the monthly review no longer lists it.
+  // The user, or their rule, said what the line is: the monthly review no longer lists it.
   await transaction
     .update(statementLine)
     .set({ reviewState: "done", transferRefused: false })
     .where(inArray(statementLine.id, [line.id, made.id]));
+
+  return undefined;
+}
+
+async function pairWithAccountInTransaction(
+  transaction: UserTransaction,
+  owner: string,
+  lineId: string,
+  accountId: string,
+  day: string,
+): Promise<Outcome<LineTransfer> | { readonly noAccount: string }> {
+  // The account's movements are made again below (`../balance-lines`).
+  await takeCategoryTurn(transaction, owner);
+
+  const [line] = await readLines(transaction, [lineId], day);
+
+  if (line === undefined) {
+    return { missing: lineId };
+  }
+
+  const [target] = await sideAccounts(transaction, [accountId]);
+
+  if (target === undefined) {
+    return { noAccount: accountId };
+  }
+
+  const refused = await makeAccountSide(transaction, owner, line, target, "user");
+
+  if (refused !== undefined) {
+    return { refused, lineId };
+  }
 
   // A transfer is never an expense nor an income (#23); the account's movements count it (#31).
   await dropEntriesOfTransferSides(transaction, owner);
   await remakeBalanceLines(transaction, owner);
 
   return { done: await lineTransfer(transaction, line, day) };
+}
+
+/**
+ * Pairs each line of `pairs` with its account kept by its balance, as a rule does (#214): each one
+ * as `Transfers.pairWithAccount` pairs a line, `paired_by = rule`, whatever its day; one it refuses
+ * is left as it is. The sides' entries are dropped and the movements made again once, in the
+ * caller's transaction. The ids of the lines paired.
+ */
+export async function pairWithAccountsByRule(
+  transaction: UserTransaction,
+  owner: string,
+  pairs: ReadonlyArray<{ readonly lineId: string; readonly accountId: string }>,
+): Promise<ReadonlySet<string>> {
+  const paired = new Set<string>();
+
+  if (pairs.length === 0) {
+    return paired;
+  }
+
+  // The account's movements are made again below (`../balance-lines`).
+  await takeCategoryTurn(transaction, owner);
+
+  const lines = await readLines(
+    transaction,
+    pairs.map((each) => each.lineId),
+    "9999-12-31",
+  );
+
+  const targets = await sideAccounts(
+    transaction,
+    pairs.map((each) => each.accountId),
+  );
+
+  for (const pair of pairs) {
+    const line = lines.find((each) => each.id === pair.lineId);
+    const target = targets.find((each) => each.id === pair.accountId);
+
+    if (
+      line !== undefined &&
+      target !== undefined &&
+      (await makeAccountSide(transaction, owner, line, target, "rule")) === undefined
+    ) {
+      paired.add(line.id);
+    }
+  }
+
+  if (paired.size > 0) {
+    await dropEntriesOfTransferSides(transaction, owner);
+    await remakeBalanceLines(transaction, owner);
+  }
+
+  return paired;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 
 import { memoryId } from "./account-store-memory";
-import { CategoryStore } from "./category-store";
+import { CategoryStore, lineCategoryOf } from "./category-store";
 import type {
   CategoryRecord,
   CategoryStep,
@@ -10,8 +10,9 @@ import type {
   LineCategory,
   MonthlySpending,
 } from "./category-store";
+import type { CategoryOperation } from "./default-categories";
 import { CategoryNotFound, LineNotFound } from "./errors";
-import { defaultCategoryMoves } from "./merchants/default-classification";
+import { defaultCategoryMoves, markMoves } from "./merchants/default-classification";
 import type { DefaultEntry, MerchantDefault } from "./merchants/default-classification";
 import { MerchantNotFound } from "./merchants/errors";
 
@@ -34,6 +35,10 @@ export type MemoryEntry = {
   readonly categoryId: string;
   readonly classifiedBy: "default" | "rule" | "user";
   readonly parts: ReadonlyArray<MemoryPart>;
+  /** The operation its lines' prefix says (#194); none when left out. */
+  readonly operation?: CategoryOperation | null;
+  /** A line paying it pays a loan's instalment (#286). */
+  readonly instalment?: boolean;
 };
 
 /** A merchant, with the category its entries go in by default, and the lines its labels name. */
@@ -97,8 +102,18 @@ function classifiedBy(
 export type MemoryCategoryRows = {
   categories: Array<CategoryRecord>;
   entries: Array<MemoryEntry>;
-  /** The lines that exist, by id, with their amount, and whether each is a side of a transfer. */
-  lines: Array<{ readonly id: string; readonly amountMinor: number; readonly paired?: boolean }>;
+  /**
+   * The lines that exist, by id, with their amount, whether each is a side of a transfer, and
+   * whether it may be a refund the user has not answered (`maybeRefundsAmong`).
+   */
+  lines: Array<{
+    readonly id: string;
+    readonly amountMinor: number;
+    readonly paired?: boolean;
+    /** It pays back a subject (#217). */
+    readonly paidBack?: boolean;
+    readonly maybeRefund?: boolean;
+  }>;
   /** The merchants; none when left out. */
   merchants?: Array<MemoryMerchant>;
 };
@@ -115,22 +130,31 @@ export function memoryCategory(
     kind,
     name,
     icon: null,
+    color: null,
     position: 0,
     archivedAt: null,
     benchmark: { mode: "automatic" },
     fallback: false,
+    operation: null,
     ...change,
   };
 }
 
+type Applied = {
+  readonly rows: MemoryCategoryRows;
+  readonly inserted: ReadonlyArray<string>;
+  readonly followed: number;
+};
+
 function applied(
   rows: MemoryCategoryRows,
   steps: ReadonlyArray<CategoryStep>,
-): { readonly rows: MemoryCategoryRows; readonly inserted: ReadonlyArray<string> } | undefined {
+): Applied | undefined {
   let categories = [...rows.categories];
   let entries = [...rows.entries];
   let merchants = [...(rows.merchants ?? [])];
   const inserted: Array<string> = [];
+  let followed = 0;
 
   for (const step of steps) {
     switch (step.step) {
@@ -171,6 +195,28 @@ function applied(
         );
         break;
       }
+
+      case "follow_mark": {
+        const moves = new Map(
+          markMoves(
+            entries.map((each) => ({
+              ...each,
+              merchantId: null,
+              operation: each.operation ?? null,
+              instalment: each.instalment === true,
+            })),
+            step.mark,
+          ).map((move) => [move.entryId, move.categoryId]),
+        );
+
+        entries = entries.map((each) => {
+          const target = moves.get(each.id);
+
+          return target === undefined ? each : { ...each, categoryId: target };
+        });
+        followed += moves.size;
+        break;
+      }
     }
   }
 
@@ -181,7 +227,9 @@ function applied(
     entries.some((each) => !ids.has(each.categoryId)) ||
     categories.some((each) => each.parentId !== null && !ids.has(each.parentId));
 
-  return dangling ? undefined : { rows: { ...rows, categories, entries, merchants }, inserted };
+  return dangling
+    ? undefined
+    : { rows: { ...rows, categories, entries, merchants }, inserted, followed };
 }
 
 /** A `CategoryStore` holding each user's rows in memory, `rows` by owner, changed in place. */
@@ -193,8 +241,13 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
     list: (owner) => Effect.sync(() => of(owner).categories),
 
     use: (owner, range) =>
-      Effect.sync(() =>
-        of(owner).categories.flatMap((category): ReadonlyArray<CategoryUse> => {
+      Effect.sync(() => {
+        // Money coming back that may be a refund is no income until the user answers (#208).
+        const waiting = new Set(
+          of(owner).lines.flatMap((line) => (line.maybeRefund === true ? [line.id] : [])),
+        );
+
+        return of(owner).categories.flatMap((category): ReadonlyArray<CategoryUse> => {
           const own = of(owner).entries.filter((each) => each.categoryId === category.id);
           const net = new Map<string, number>();
 
@@ -204,6 +257,10 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
             }
 
             for (const part of each.parts) {
+              if (each.kind === "income" && waiting.has(part.lineId)) {
+                continue;
+              }
+
               const signed = part.role === "payment" ? part.amountMinor : -part.amountMinor;
 
               net.set(part.currency, (net.get(part.currency) ?? 0) + signed);
@@ -219,8 +276,8 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
                   net: [...net].map(([currency, minor]) => ({ currency, minor })),
                 },
               ];
-        }),
-      ),
+        });
+      }),
 
     spending: (owner, range) =>
       Effect.sync(() => {
@@ -266,7 +323,11 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
 
         rows.set(owner, result.rows);
 
-        return { categories: result.rows.categories, inserted: result.inserted };
+        return {
+          categories: result.rows.categories,
+          inserted: result.inserted,
+          followed: result.followed,
+        };
       }),
 
     classifyLine: (owner, lineId, decide) =>
@@ -288,6 +349,7 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
             amountMinor: line.amountMinor,
             entries,
             paired: line.paired === true,
+            paidBack: line.paidBack === true,
             categories: own.categories,
           }),
         );
@@ -307,16 +369,7 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
           ),
         });
 
-        const parent = own.categories.find((each) => each.id === category.parentId);
-
-        const shown: LineCategory = {
-          id: category.id,
-          name: category.name,
-          parentName: parent?.name ?? null,
-          kind: category.kind,
-        };
-
-        return shown;
+        return shownIn(own.categories, category);
       }),
 
     setMerchantDefault: (owner, merchantId, decide) =>
@@ -347,16 +400,21 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
           return null;
         }
 
-        const parent = own.categories.find((each) => each.id === category.parentId);
-
-        const shown: LineCategory = {
-          id: category.id,
-          name: category.name,
-          parentName: parent?.name ?? null,
-          kind: category.kind,
-        };
-
-        return shown;
+        return shownIn(own.categories, category);
       }),
   }));
+}
+
+/** A category as a line shows it, with its parent's name and colour, among `categories`. */
+function shownIn(
+  categories: ReadonlyArray<CategoryRecord>,
+  category: CategoryRecord,
+): LineCategory {
+  const parent = categories.find((each) => each.id === category.parentId);
+
+  return lineCategoryOf({
+    ...category,
+    parentName: parent?.name ?? null,
+    parentColor: parent?.color ?? null,
+  });
 }

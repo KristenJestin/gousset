@@ -1,13 +1,16 @@
 import {
+  MAX_INSTALMENTS,
   acceptProposal,
   correctLine as correctCoreLine,
   monthReview,
+  monthSubscriptions,
   proposalKey,
   queuedLine,
   spendingDays,
   startingPoints,
   subscriptionCalendar,
 } from "@gousset/core";
+import type { LineNotClassifiable } from "@gousset/core";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
@@ -24,9 +27,9 @@ export const getStartingPoints = createServerFn({ method: "GET" })
   .handler(({ context }) => runCore(startingPoints(context.owner)));
 
 /**
- * The month's review, every block at once (#32), in the user's currency, and its recurring
- * payments' calendar (#34): what the review's page draws on its first paint. A month to come is
- * refused; the page never asks for one.
+ * The month's review, every block at once (#32), in the user's currency, its recurring payments'
+ * calendar (#34), and its subscriptions and instalment plans to answer on (#324): what the review's
+ * page draws on its first paint. A month to come is refused; the page never asks for one.
  */
 export const getMonthReview = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -37,6 +40,9 @@ export const getMonthReview = createServerFn({ method: "GET" })
         {
           review: monthReview(context.owner, data.month, context.currency),
           calendar: subscriptionCalendar(context.owner, data.month),
+          subscriptions: monthSubscriptions(context.owner, data.month),
+          // The most instalments a plan may have, which the count's field takes.
+          mostInstalments: Effect.succeed(MAX_INSTALMENTS),
         },
         { concurrency: "unbounded" },
       ),
@@ -45,7 +51,7 @@ export const getMonthReview = createServerFn({ method: "GET" })
 
 /**
  * A row of "where the money goes", day by day against the month before, for its detail: a
- * category's id, a merchant's, or null for the merchants' row of none.
+ * category's id, a merchant's, or null for the merchants' row of none, or a subject's (#37).
  */
 export const getSpendingDays = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -53,7 +59,7 @@ export const getSpendingDays = createServerFn({ method: "GET" })
     Schema.toStandardSchemaV1(
       Schema.Struct({
         month: Month,
-        by: Schema.Literals(["category", "merchant"]),
+        by: Schema.Literals(["category", "merchant", "subject"]),
         id: Schema.NullOr(Schema.String),
       }),
     ),
@@ -80,6 +86,7 @@ export type ReviewRefusalCode =
   | "CANNOT_LINK"
   | "CATEGORY_REQUIRED"
   | "LINE_NOT_CLASSIFIABLE"
+  | "LINE_PAYBACK_NOT_CLASSIFIABLE"
   | "CATEGORY_NOT_FOUND"
   | "CATEGORY_KIND_MISMATCH"
   | "CATEGORY_ARCHIVED";
@@ -91,7 +98,11 @@ const SHARED = {
   LineNotFound: () => refused("LINE_NOT_FOUND"),
   LineAlreadyReviewed: () => refused("ALREADY_REVIEWED"),
   NotHeld: () => refused("NOT_HELD"),
-  LineNotClassifiable: () => refused("LINE_NOT_CLASSIFIABLE"),
+  // A line that pays back a subject (#217) is classified by it: said apart, naming the subject.
+  LineNotClassifiable: (refusal: LineNotClassifiable) =>
+    refused(
+      refusal.reason === "payback" ? "LINE_PAYBACK_NOT_CLASSIFIABLE" : "LINE_NOT_CLASSIFIABLE",
+    ),
   CategoryNotFound: () => refused("CATEGORY_NOT_FOUND"),
   CategoryKindMismatch: () => refused("CATEGORY_KIND_MISMATCH"),
   // The only refusal classifying meets: the category is archived.

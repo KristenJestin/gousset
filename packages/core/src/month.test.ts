@@ -9,6 +9,7 @@ import { Expenses } from "./expenses/expenses";
 import type { LineStore } from "./line-store";
 import { memoryLineStore } from "./line-store-memory";
 import type { MemoryLineRows } from "./line-store-memory";
+import type { Look } from "./look";
 import { merchantKey } from "./merchants/labels";
 import { Merchants } from "./merchants/merchants";
 import {
@@ -18,18 +19,24 @@ import {
   monthMovements,
   monthReview,
   monthSpending,
+  monthSubjectSpending,
   monthSummary,
   spendingDays,
 } from "./month";
 import type {
   BenefitLine,
   MonthAccount,
+  MonthLoanCapital,
   MonthMerchant,
   MonthPart,
+  MonthPayback,
   MonthScope,
+  MonthSubject,
   MonthTransfer,
+  MonthValueLine,
   StatementReach,
 } from "./month";
+import type { PaidBackSubject } from "./subjects/payback-share";
 import type { Charge } from "./subscriptions/detection";
 import { Today } from "./today";
 import { Transfers } from "./transfers/transfers";
@@ -49,7 +56,14 @@ type Draft = {
   firstDay: string | null;
   benefitLines: Array<BenefitLine>;
   reach: Array<StatementReach>;
+  subjects: Array<MonthSubject>;
+  entrySubjects: Array<{ readonly entryId: string; readonly subjectId: string }>;
   charges: Array<Charge>;
+  paidBack: Array<PaidBackSubject>;
+  paybacks: Array<MonthPayback>;
+  maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
+  loanCapital?: Array<MonthLoanCapital>;
 };
 
 let made = 0;
@@ -71,7 +85,13 @@ function draft(): Draft {
     firstDay: "2025-01-05",
     benefitLines: [],
     reach: [],
+    subjects: [],
+    entrySubjects: [],
     charges: [],
+    paidBack: [],
+    paybacks: [],
+    maybeRefunds: [],
+    valueLines: [],
   };
 }
 
@@ -113,8 +133,14 @@ function category(
   return created;
 }
 
-function merchant(rows: Draft, name: string, label: string, intermediary = false) {
-  const known: MonthMerchant = { id: nextId("merchant"), name, intermediary };
+function merchant(
+  rows: Draft,
+  name: string,
+  label: string,
+  intermediary = false,
+  look: Look = { color: null, logo: null },
+) {
+  const known: MonthMerchant = { id: nextId("merchant"), name, intermediary, look };
 
   rows.merchants.push(known);
   rows.aliases.push({ alias: merchantKey(label, null) ?? label, merchantId: known.id });
@@ -134,8 +160,11 @@ type EntryDraft = {
   readonly refunds?: ReadonlyArray<number>;
 };
 
-/** An entry of one payment line, and its refunds. */
-function entry(rows: Draft, written: EntryDraft) {
+/** An entry made by `entry`, and its payment's line. */
+type MadeEntry = { readonly entryId: string; readonly lineId: string };
+
+/** An entry of one payment line, and its refunds; the entry and the payment's line. */
+function entry(rows: Draft, written: EntryDraft): MadeEntry {
   const entryId = nextId("entry");
 
   const part = (role: "payment" | "refund", amountMinor: number): MonthPart => ({
@@ -152,11 +181,15 @@ function entry(rows: Draft, written: EntryDraft) {
     accountId: written.account.id,
   });
 
-  rows.parts.push(part("payment", written.minor));
+  const payment = part("payment", written.minor);
+
+  rows.parts.push(payment);
 
   for (const refund of written.refunds ?? []) {
     rows.parts.push(part("refund", refund));
   }
+
+  return { entryId, lineId: payment.lineId };
 }
 
 function transfer(
@@ -256,6 +289,54 @@ describe("monthSummary", () => {
     expect(summary.elsewhere).toEqual([]);
   });
 
+  test("a line that may be a refund, not answered, is no income: it waits apart", async () => {
+    const { rows, current, salary, groceries } = household();
+    const other = category(rows, "income", "Other");
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: current,
+      day: "2026-10-01",
+      minor: 250_000,
+    });
+
+    entry(rows, {
+      category: groceries,
+      account: current,
+      day: "2026-10-03",
+      minor: 9000,
+      label: "CARD PIXELPLAY STORE",
+    });
+
+    // PIXELPLAY sends 30.00 back: maybe a refund of the purchase, which still costs it all.
+    rows.maybeRefunds.push(
+      entry(rows, {
+        kind: "income",
+        category: other,
+        account: current,
+        day: "2026-10-04",
+        minor: 3000,
+        label: "CARD PIXELPLAY STORE",
+      }).lineId,
+    );
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.received).toEqual({ minor: 250_000, currency: "EUR" });
+    expect(summary.receivedFrom.map((row) => row.name)).toEqual(["Salary"]);
+    expect(summary.maybeRefunds).toEqual({ count: 1, amount: { minor: 3000, currency: "EUR" } });
+    expect(summary.spent).toEqual({ minor: 9000, currency: "EUR" });
+    expect(summary.left).toEqual({ minor: 241_000, currency: "EUR" });
+
+    const { movements } = await run(monthMovements("ada", "2026-10", "EUR"), rows);
+
+    expect(movements.map((each) => [each.kind, each.amount.minor, each.note])).toEqual([
+      ["income", 250_000, "Salary"],
+      ["maybe-refund", 3000, null],
+    ]);
+  });
+
   test("a month that takes more back from savings than it puts in sets aside less than nothing", async () => {
     const { rows, current, savings } = household();
 
@@ -325,6 +406,7 @@ describe("monthSummary", () => {
       {
         currency: "USD",
         received: { minor: 0, currency: "USD" },
+        maybeRefunds: { minor: 0, currency: "USD" },
         spent: { minor: 2500, currency: "USD" },
         setAside: { minor: 0, currency: "USD" },
         left: { minor: -2500, currency: "USD" },
@@ -352,6 +434,7 @@ describe("monthSummary", () => {
       {
         entries: { from: "2026-04-01", to: "2026-10-31" },
         transfers: { from: "2026-10-01", to: "2026-10-31" },
+        maybeRefunds: { from: "2026-10-01", to: "2026-10-31" },
         benefitTo: TODAY,
         statementsTo: TODAY,
         charges: null,
@@ -426,6 +509,65 @@ describe("monthSummary", () => {
     expect(overspent.restricted.minor).toBe(0);
   });
 
+  test("a maybe refund on a benefit card is no more restricted than it is received", async () => {
+    const { rows, current, salary, groceries } = household();
+    const meals = account(rows, "Meal card", "benefit");
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: current,
+      day: "2026-10-01",
+      minor: 100_000,
+    });
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: meals,
+      day: "2026-10-02",
+      minor: 10_000,
+    });
+    entry(rows, {
+      category: groceries,
+      account: meals,
+      day: "2026-10-03",
+      minor: 3000,
+      label: "CARD BISTRO EXEMPLE",
+    });
+
+    const back = entry(rows, {
+      kind: "income",
+      category: salary,
+      account: meals,
+      day: "2026-10-04",
+      minor: 3000,
+      label: "CARD BISTRO EXEMPLE",
+    }).lineId;
+
+    rows.maybeRefunds.push(back);
+
+    for (const [id, bookedOn, amountMinor] of [
+      ["credit", "2026-10-02", 10_000],
+      ["meal", "2026-10-03", -3000],
+      [back, "2026-10-04", 3000],
+    ] as const) {
+      rows.benefitLines.push({
+        accountId: meals.id,
+        id,
+        bookedOn,
+        amountMinor,
+        label: "MEALS",
+        expiresOn: null,
+      });
+    }
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    // Left counts 107,000, of which 7,000 sits on the card: the 30.00 back waits apart.
+    expect(summary.left.minor).toBe(107_000);
+    expect(summary.restricted.minor).toBe(7000);
+  });
+
   test("a month to come is refused", async () => {
     const error = await run(Effect.flip(monthSummary("ada", "2026-12", "EUR")), draft());
 
@@ -495,6 +637,28 @@ describe("monthSpending", () => {
 
     expect(read.rows.at(0)?.id).toBe(market.id);
   });
+
+  test("by merchant: each row with its merchant's look, none for the row of none (#204)", async () => {
+    const { rows, current, groceries } = household();
+    const look: Look = { color: "teal", logo: "0123456789abcdef" };
+
+    merchant(rows, "Greenmarket", "GREENMARKET", false, look);
+    entry(rows, { category: groceries, account: current, day: "2026-10-02", minor: 1500 });
+    entry(rows, {
+      category: groceries,
+      account: current,
+      day: "2026-10-03",
+      minor: 2000,
+      label: "GREENMARKET",
+    });
+
+    const read = await run(monthSpending("ada", "2026-10", "EUR", "merchant"), rows);
+
+    expect(read.by === "merchant" ? read.rows.map((row) => [row.name, row.look]) : []).toEqual([
+      ["Greenmarket", look],
+      [null, null],
+    ]);
+  });
 });
 
 describe("spendingDays", () => {
@@ -526,14 +690,14 @@ describe("monthMovements", () => {
 
     transfer(rows, north, savings, 30_000, "2026-10-03");
 
-    entry(rows, {
+    const payroll = entry(rows, {
       kind: "income",
       category: salary,
       account: south,
       day: "2026-10-01",
       minor: 200_000,
       label: "ACME PAYROLL",
-    });
+    }).lineId;
 
     transfer(rows, south, north, 5000, "2026-09-30", "2026-10-01");
 
@@ -546,6 +710,7 @@ describe("monthMovements", () => {
         from: "ACME PAYROLL",
         to: "Current account (Southbank)",
         note: "Salary",
+        lineId: payroll,
         amount: { minor: 200_000, currency: "EUR" },
       },
       {
@@ -554,6 +719,7 @@ describe("monthMovements", () => {
         from: "Current account (Southbank)",
         to: "Current account (Northbank)",
         note: null,
+        lineId: null,
         amount: { minor: 5000, currency: "EUR" },
       },
       {
@@ -562,6 +728,7 @@ describe("monthMovements", () => {
         from: "Current account (Northbank)",
         to: "Savings book",
         note: null,
+        lineId: null,
         amount: { minor: 30_000, currency: "EUR" },
       },
     ]);
@@ -690,6 +857,7 @@ function charge(merchantName: string, day: string, amountMinor: number): Charge 
     id: nextId("charge"),
     merchantId: `merchant-${merchantName}`,
     merchant: merchantName,
+    look: { color: null, logo: null },
     day,
     amountMinor,
     currency: "EUR",
@@ -761,6 +929,8 @@ describe("monthFlags", () => {
       kind: "price-rise",
       subscriptionId: expect.any(String),
       merchant: "Streamly",
+      merchantId: "merchant-Streamly",
+      look: { color: null, logo: null },
       from: { minor: 949, currency: "EUR" },
       to: { minor: 1099, currency: "EUR" },
     });
@@ -863,11 +1033,24 @@ describe("monthReview", () => {
       contributionCapMinor: null,
       envelopeKeyDate: null,
       envelopeName: null,
+      issuerAliases: [],
     };
 
-    const other = { id: "other", name: "Other", parentName: null, kind: "expense" as const };
+    const other = {
+      id: "other",
+      name: "Other",
+      parentName: null,
+      kind: "expense" as const,
+      icon: null,
+      color: null,
+    };
 
-    const line = (id: string, bookedOn: string, classifiedBy: "default" | "rule") => ({
+    const line = (
+      id: string,
+      bookedOn: string,
+      classifiedBy: "default" | "rule",
+      maybeRefund = false,
+    ) => ({
       id,
       accountId: current.id,
       bookedOn,
@@ -878,12 +1061,14 @@ describe("monthReview", () => {
       counterpartyName: null,
       classifiedBy,
       category: other,
+      maybeRefund,
     });
 
     const lines: MemoryLineRows = {
       accounts: [record],
       lines: [
-        line("early", "2026-10-02", "default"),
+        // Maybe a refund (#208): the review says so.
+        line("early", "2026-10-02", "default", true),
         line("late", "2026-10-20", "default"),
         // A rule's choice is the user's: never to review.
         line("ruled", "2026-10-21", "rule"),
@@ -903,8 +1088,520 @@ describe("monthReview", () => {
         category: other,
         account: expect.objectContaining({ name: "Current account" }),
         amount: { minor: -1500, currency: "EUR" },
+        maybeRefund: false,
       },
-      expect.objectContaining({ id: "early", day: "2026-10-02" }),
+      expect.objectContaining({ id: "early", day: "2026-10-02", maybeRefund: true }),
     ]);
+  });
+});
+
+function subject(rows: Draft, name: string, parent: MonthSubject | null = null, archived = false) {
+  const made: MonthSubject = {
+    id: nextId("subject"),
+    parentId: parent?.id ?? null,
+    name,
+    archived,
+  };
+
+  rows.subjects.push(made);
+
+  return made;
+}
+
+function attach(rows: Draft, entryId: string, ...subjects: ReadonlyArray<MonthSubject>) {
+  for (const each of subjects) {
+    rows.entrySubjects.push({ entryId, subjectId: each.id });
+  }
+}
+
+const eur = (minor: number) => ({ minor, currency: "EUR" });
+
+/** House with its Garden shed, the Van, a trip, and a dog that spent nothing in October. */
+function subjects() {
+  const { rows, current, groceries } = household();
+  const dollars = account(rows, "Dollar account", "current", { currency: "USD" });
+  const fuel = category(rows, "expense", "Fuel");
+  const house = subject(rows, "House");
+  const shed = subject(rows, "Garden shed", house);
+  const van = subject(rows, "Van");
+  const alps = subject(rows, "Alps 2028");
+  const dog = subject(rows, "Dog", null, true);
+
+  const spend = (day: string, minor: number, refunds: ReadonlyArray<number> = [], on = current) =>
+    entry(rows, {
+      category: on === current ? fuel : groceries,
+      account: on,
+      day,
+      minor,
+      refunds,
+    }).entryId;
+
+  attach(rows, spend("2026-10-03", 4000), house, shed);
+  attach(rows, spend("2026-10-09", 2500, [500]), shed);
+  attach(rows, spend("2026-10-12", 30_000), van);
+  attach(rows, spend("2026-10-20", 6000), van, alps);
+  attach(rows, spend("2026-10-21", 1200, [], dollars), shed);
+  attach(rows, spend("2026-09-14", 1200), shed);
+  attach(rows, spend("2026-09-15", 900), dog);
+  // An expense on no subject counts in none.
+  spend("2026-10-22", 7700);
+
+  return { rows, house, shed, van, alps };
+}
+
+describe("monthSubjectSpending", () => {
+  test("each subject that spent counts its subtree once, in tree order, against the month before and the average", async () => {
+    const { rows, house, shed, van, alps } = subjects();
+    const read = await run(monthSubjectSpending("ada", "2026-10", "EUR"), rows);
+
+    expect(read.by).toBe("subject");
+    expect(read.monthsAveraged).toBe(6);
+    expect(read.rows).toEqual([
+      {
+        id: alps.id,
+        name: "Alps 2028",
+        parentId: null,
+        depth: 0,
+        archived: false,
+        spent: eur(6000),
+        elsewhere: [],
+        previous: eur(0),
+        average: eur(0),
+      },
+      {
+        id: house.id,
+        name: "House",
+        parentId: null,
+        depth: 0,
+        archived: false,
+        // The fuel on House and on Garden shed once, the paint at its net cost.
+        spent: eur(4000 + 2000),
+        elsewhere: [{ minor: 1200, currency: "USD" }],
+        previous: eur(1200),
+        average: eur(200),
+      },
+      {
+        id: shed.id,
+        name: "Garden shed",
+        parentId: house.id,
+        depth: 1,
+        archived: false,
+        spent: eur(4000 + 2000),
+        elsewhere: [{ minor: 1200, currency: "USD" }],
+        previous: eur(1200),
+        average: eur(200),
+      },
+      {
+        id: van.id,
+        name: "Van",
+        parentId: null,
+        depth: 0,
+        archived: false,
+        // The trip's fuel counts whole in the van and in the trip.
+        spent: eur(36_000),
+        elsewhere: [],
+        previous: eur(0),
+        average: eur(0),
+      },
+    ]);
+  });
+
+  test("the review reads the month by subject too", async () => {
+    const { rows } = subjects();
+    const review = await run(monthReview("ada", "2026-10", "EUR"), rows);
+
+    expect(review.subjects.rows.map((row) => row.name)).toEqual([
+      "Alps 2028",
+      "House",
+      "Garden shed",
+      "Van",
+    ]);
+  });
+
+  test("a subject's days are its subtree's running total", async () => {
+    const { rows, house } = subjects();
+    const read = await run(spendingDays("ada", "2026-10", "EUR", "subject", house.id), rows);
+
+    expect(read.name).toBe("House");
+    expect(read.days[2]).toEqual({ date: "2026-10-03", current: 4000, previous: 0 });
+    expect(read.days[8]).toEqual({ date: "2026-10-09", current: 6000, previous: 0 });
+    expect(read.days[14]).toEqual({ date: "2026-10-15", current: 6000, previous: 1200 });
+  });
+});
+
+/**
+ * A work trip of 251.85, its train in September and its hotel in October, that the employer paid
+ * back 100.00 of in October (#217); `paidBackMinor` what came back.
+ */
+function workTrip(paidBackMinor = 10_000) {
+  const { rows, current } = household();
+  const travel = category(rows, "expense", "Travel");
+  const trip = subject(rows, "Lyon trip");
+  const hotels = subject(rows, "Hotels", trip);
+
+  attach(
+    rows,
+    entry(rows, { category: travel, account: current, day: "2026-09-28", minor: 12_000 }).entryId,
+    trip,
+  );
+  attach(
+    rows,
+    entry(rows, { category: travel, account: current, day: "2026-10-02", minor: 13_185 }).entryId,
+    hotels,
+  );
+
+  rows.paidBack.push({
+    subjectId: trip.id,
+    currency: "EUR",
+    spentMinor: 25_185,
+    paidBackMinor,
+    poolMinor: 25_185,
+  });
+  rows.paybacks.push({
+    lineId: "payback-line",
+    bookedOn: "2026-10-15",
+    amountMinor: paidBackMinor,
+    accountId: current.id,
+    subjectId: trip.id,
+    subject: "Lyon trip",
+    from: "Example Corp",
+  });
+
+  return { rows, trip, travel };
+}
+
+describe("a subject paid back by someone else (#217)", () => {
+  test("each month counts its own expenses at the share left, adding up to spent less paid back", async () => {
+    const { rows } = workTrip();
+    const september = await run(monthSummary("ada", "2026-09", "EUR"), rows);
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    // 120.00 × 151.85 / 251.85 and 131.85 × 151.85 / 251.85, each rounded half away from zero.
+    expect(september.spent).toEqual(eur(7235));
+    expect(october.spent).toEqual(eur(7950));
+    expect(
+      Math.abs(september.spent.minor + october.spent.minor - (25_185 - 10_000)),
+    ).toBeLessThanOrEqual(2);
+
+    // What came back is no income.
+    expect(october.received).toEqual(eur(0));
+  });
+
+  test("the categories and the subjects of the month count the share left", async () => {
+    const { rows, travel, trip } = workTrip();
+    const read = await run(monthSpending("ada", "2026-10", "EUR", "category"), rows);
+    const bySubject = await run(monthSubjectSpending("ada", "2026-10", "EUR"), rows);
+
+    expect(read.rows.find((row) => row.id === travel.id)?.spent).toEqual(eur(7950));
+    expect(bySubject.rows.find((row) => row.id === trip.id)?.spent).toEqual(eur(7950));
+  });
+
+  test("paid back in full or beyond, it counts nothing", async () => {
+    const { rows } = workTrip(91_450);
+
+    expect((await run(monthSummary("ada", "2026-10", "EUR"), rows)).spent).toEqual(eur(0));
+    expect((await run(monthSummary("ada", "2026-09", "EUR"), rows)).spent).toEqual(eur(0));
+  });
+
+  test("the payback is among the month's movements, with its subject", async () => {
+    const { rows, trip } = workTrip();
+    const { movements } = await run(monthMovements("ada", "2026-10", "EUR"), rows);
+
+    expect(movements).toEqual([
+      {
+        kind: "payback",
+        day: "2026-10-15",
+        from: "Example Corp",
+        to: "Current account",
+        note: "Lyon trip",
+        lineId: "payback-line",
+        amount: eur(10_000),
+        subject: { id: trip.id, name: "Lyon trip" },
+      },
+    ]);
+  });
+});
+
+/**
+ * A securities account kept by its balance (#270), opened on 2026-03-02 with 1,000.00 paid in from
+ * the current account; its balance noted at 1,064.20 on 2026-11-25, in Investment income.
+ */
+function securities() {
+  const { rows, current } = household();
+  const gains = category(rows, "income", "Investment income");
+
+  const broker = account(rows, "Securities account", "investment", {
+    mode: "balance",
+    openedOn: "2026-03-02",
+  });
+
+  transfer(rows, current, broker, 100_000, "2026-03-02");
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: gains,
+    account: broker,
+    day: "2026-11-25",
+    minor: 6420,
+    label: "",
+  });
+
+  rows.valueLines.push({
+    lineId,
+    accountId: broker.id,
+    day: "2026-11-25",
+    amountMinor: 6420,
+    since: null,
+  });
+
+  return { rows, broker };
+}
+
+describe("a noted investment balance is a change in value (#270)", () => {
+  test("the invented account gives a review of 2026-11 with Received 0.00 EUR and a value change of +64.20 EUR", async () => {
+    const { rows, broker } = securities();
+    const review = await run(monthReview("ada", "2026-11", "EUR"), rows, "2026-11-30");
+
+    expect(review.summary.received).toEqual(eur(0));
+    expect(review.summary.receivedFrom).toEqual([]);
+    expect(review.summary.spent).toEqual(eur(0));
+    expect(review.summary.setAside).toEqual(eur(0));
+    expect(review.summary.left).toEqual(eur(0));
+    expect(review.summary.valueChanges).toEqual([
+      {
+        accountId: broker.id,
+        account: "Securities account",
+        since: "2026-03-02",
+        notedOn: "2026-11-25",
+        amount: eur(6420),
+      },
+    ]);
+
+    expect(review.movements.movements).toEqual([
+      {
+        kind: "value",
+        day: "2026-11-25",
+        from: "Securities account",
+        to: "Securities account",
+        note: null,
+        lineId: rows.valueLines[0]?.lineId,
+        amount: eur(6420),
+        since: "2026-03-02",
+      },
+    ]);
+  });
+
+  test("a value that fell is no expense, in the month nor in its averages", async () => {
+    const { rows, broker } = securities();
+    const fees = category(rows, "expense", "Bank fees");
+
+    const { lineId } = entry(rows, {
+      category: fees,
+      account: broker,
+      day: "2026-10-31",
+      minor: 2000,
+      label: "",
+    });
+
+    rows.valueLines.push({
+      lineId,
+      accountId: broker.id,
+      day: "2026-10-31",
+      amountMinor: -2000,
+      since: "2026-09-30",
+    });
+
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+
+    const november = await run(
+      monthSpending("ada", "2026-11", "EUR", "category"),
+      rows,
+      "2026-11-30",
+    );
+
+    expect(october.spent).toEqual(eur(0));
+    expect(october.left).toEqual(eur(0));
+    expect(october.valueChanges.map((each) => [each.amount, each.since])).toEqual([
+      [eur(-2000), "2026-09-30"],
+    ]);
+    // A category that spent nothing may not be listed at all: either way, it spent nothing before.
+    expect(november.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
+  });
+});
+
+/**
+ * A home loan kept by its balance (#285), opened on 2026-01-10 at -100,000.00. On 2026-02-10 the
+ * current account pays its instalment, 520.00 in Housing > Mortgage (230.00 of interest and
+ * insurance, 290.00 of capital), and the loan's balance is noted at -99,710.00: its movement,
+ * +290.00, went to the fallback income category.
+ */
+function homeLoan() {
+  const { rows, current } = household();
+  const housing = category(rows, "expense", "Housing");
+  const mortgage = category(rows, "expense", "Mortgage", { parentId: housing.id });
+  const otherIncome = category(rows, "income", "Other income");
+
+  const loan = account(rows, "Home loan", "loan", {
+    mode: "balance",
+    openingBalanceMinor: -10_000_000,
+    openedOn: "2026-01-10",
+  });
+
+  entry(rows, {
+    category: mortgage,
+    account: current,
+    day: "2026-02-10",
+    minor: 52_000,
+    label: "ECH PRET 0001234",
+  });
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: otherIncome,
+    account: loan,
+    day: "2026-02-10",
+    minor: 29_000,
+    label: "",
+  });
+
+  rows.valueLines.push({
+    lineId,
+    accountId: loan.id,
+    day: "2026-02-10",
+    amountMinor: 29_000,
+    since: null,
+  });
+
+  return { rows, loan, lineId };
+}
+
+describe("a noted loan balance is the debt changing (#285)", () => {
+  test("the invented loan gives a review of 2026-02 with Received 0.00 EUR, Spent 520.00 EUR, and the loan's debt down 290.00 EUR", async () => {
+    const { rows, loan, lineId } = homeLoan();
+    const review = await run(monthReview("ada", "2026-02", "EUR"), rows, "2026-11-30");
+
+    expect(review.summary).toMatchObject({
+      received: eur(0),
+      receivedFrom: [],
+      spent: eur(52_000),
+      setAside: eur(0),
+      left: eur(-52_000),
+      valueChanges: [],
+      debtChanges: [
+        {
+          accountId: loan.id,
+          account: "Home loan",
+          since: "2026-01-10",
+          notedOn: "2026-02-10",
+          amount: eur(29_000),
+        },
+      ],
+    });
+
+    expect(review.movements.movements).toEqual([
+      {
+        kind: "debt",
+        day: "2026-02-10",
+        from: "Home loan",
+        to: "Home loan",
+        note: null,
+        lineId,
+        amount: eur(29_000),
+        since: "2026-01-10",
+      },
+    ]);
+  });
+
+  test("a debt that rose is no expense, in the month nor in its averages", async () => {
+    const { rows, loan } = homeLoan();
+    const fees = category(rows, "expense", "Bank fees");
+
+    const { lineId } = entry(rows, {
+      category: fees,
+      account: loan,
+      day: "2026-03-10",
+      minor: 1500,
+      label: "",
+    });
+
+    rows.valueLines.push({
+      lineId,
+      accountId: loan.id,
+      day: "2026-03-10",
+      amountMinor: -1500,
+      since: "2026-02-10",
+    });
+
+    const march = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    const following = await run(
+      monthSpending("ada", "2026-04", "EUR", "category"),
+      rows,
+      "2026-11-30",
+    );
+
+    expect(march).toMatchObject({
+      spent: eur(0),
+      left: eur(0),
+      debtChanges: [{ amount: eur(-1500), since: "2026-02-10", notedOn: "2026-03-10" }],
+    });
+    expect(following.rows.find((row) => row.id === fees.id)?.previous ?? eur(0)).toEqual(eur(0));
+  });
+});
+
+describe("a loan's instalment split by its schedule (#286)", () => {
+  test("the review of 2026-03 says Spent 232.00 EUR, the 408.00 EUR of capital set aside", async () => {
+    const rows = draft();
+    const current = account(rows, "Current account", "current");
+    const loan = account(rows, "Home loan", "loan");
+    const mortgage = category(rows, "expense", "Mortgage interest and insurance");
+
+    // ECH PRET 0001234, -640.00 EUR: its expense is the interest and insurance, 232.00 EUR.
+    const { lineId } = entry(rows, {
+      category: mortgage,
+      account: current,
+      day: "2026-03-10",
+      minor: 23_200,
+      label: "ECH PRET 0001234",
+    });
+
+    rows.loanCapital = [
+      {
+        lineId,
+        accountId: current.id,
+        loanAccountId: loan.id,
+        bookedOn: "2026-03-10",
+        capitalMinor: 40_800,
+      },
+    ];
+
+    const summary = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    expect(summary).toMatchObject({
+      spent: eur(23_200),
+      setAside: eur(40_800),
+      capitalRepaid: eur(40_800),
+      left: eur(-64_000),
+    });
+  });
+
+  test("capital repaid in another month is not set aside in this one", async () => {
+    const rows = draft();
+    const current = account(rows, "Current account", "current");
+    const loan = account(rows, "Home loan", "loan");
+
+    rows.loanCapital = [
+      {
+        lineId: "line-elsewhere",
+        accountId: current.id,
+        loanAccountId: loan.id,
+        bookedOn: "2026-04-10",
+        capitalMinor: 40_871,
+      },
+    ];
+
+    const summary = await run(monthSummary("ada", "2026-03", "EUR"), rows, "2026-11-30");
+
+    expect(summary).toMatchObject({ setAside: eur(0), capitalRepaid: eur(0) });
   });
 });

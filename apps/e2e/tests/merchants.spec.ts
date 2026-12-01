@@ -3,7 +3,7 @@ import { exampleStatement } from "@gousset/fixture";
 import type { Statement } from "@gousset/fixture";
 
 import type { TestUser } from "../src/auth";
-import { onPhone } from "../src/frame";
+import { onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import {
   addUser,
@@ -11,6 +11,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -120,13 +121,57 @@ const ALONE = /^QUILLBROOK\s*Move$/;
 const block = (page: Page, title: string) =>
   page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: title }) });
 
+/**
+ * The settings' Merchants section: the way to the list, and back to it from a merchant's page,
+ * which has no way back of its own (#297).
+ */
+const merchantsSection = (page: Page) =>
+  page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Merchants" });
+
+/**
+ * The screen's opacity at every frame for a second from the next press: the fade of the screen it
+ * leads to. Nothing depends on how fast frames come.
+ */
+function screenOpacities(page: Page): Promise<Array<number>> {
+  return page.evaluate(
+    (duration) =>
+      new Promise<Array<number>>((resolve) => {
+        const seen: Array<number> = [];
+
+        document.addEventListener(
+          "pointerdown",
+          () => {
+            const start = performance.now();
+
+            const sample = () => {
+              const screen = document.querySelector('[data-slot="screen"]');
+
+              seen.push(screen === null ? 1 : Number(getComputedStyle(screen).opacity));
+
+              if (performance.now() - start < duration) {
+                requestAnimationFrame(sample);
+              } else {
+                resolve(seen);
+              }
+            };
+
+            requestAnimationFrame(sample);
+          },
+          { once: true, capture: true },
+        );
+      }),
+    1000,
+  );
+}
+
+/** The frames where the screen was neither hidden nor fully drawn: its fade. */
+const fading = (opacities: Array<number>) =>
+  opacities.filter((opacity) => opacity > 0.01 && opacity < 0.99);
+
 /** Opens a merchant's page from the settings' Merchants section. */
 async function openMerchant(page: Page, name: string) {
   await visit(page, "/settings");
-  await page
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Merchants" })
-    .click();
+  await merchantsSection(page).click();
   await merchantRow(page, name).click();
   await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
 }
@@ -138,7 +183,7 @@ test("the same shop under several labels becomes one merchant", async ({ page, a
   await openMerchant(page, "Quillbrook");
 
   // One merchant for the three labels, and another for the other shop.
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantList(page).getByRole("link")).toHaveCount(2);
   await expect(merchantRow(page, "Quillbrook")).toContainText("3 labels");
   await expect(merchantRow(page, "Lanternfield")).toContainText("1 label");
@@ -166,7 +211,7 @@ test("the same shop under several labels becomes one merchant", async ({ page, a
   await animationsDone(page);
 });
 
-test("renaming a merchant shows its new name; a name another merchant has says to merge", async ({
+test("renaming a merchant in its sheet shows its new name; a name another merchant has says to merge", async ({
   page,
   app,
   user,
@@ -175,35 +220,36 @@ test("renaming a merchant shows its new name; a name another merchant has says t
 
   await signedInAs(page, romy);
   await openMerchant(page, "Quillbrook");
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Rename Quillbrook" });
-  const name = dialog.getByRole("textbox", { name: "Name" });
+  const sheet = page.getByRole("dialog", { name: "Edit Quillbrook" });
+  const name = sheet.getByRole("textbox", { name: "Name" });
+  const save = sheet.getByRole("button", { name: "Save", exact: true });
+
+  await expect(name).toHaveValue("Quillbrook");
 
   // The other shop's name, in another case: refused in the form, which stays open.
   await name.fill("lanternfield");
-  await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+  await save.click();
   await expect(name).toHaveAccessibleDescription(
     "Lanternfield already has this name: merge this merchant into it instead.",
   );
-  await expect(dialog).toBeVisible();
+  await expect(sheet).toBeVisible();
 
   await name.fill("   ");
-  await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+  await save.click();
   await expect(name).toHaveAccessibleDescription("Give the merchant a name.");
 
   await name.fill("Quillbrook Grocer");
-  await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await save.click();
+  await expect(sheet).toBeHidden();
   // The toast's own text; the announcer repeats it after "Saved." for screen readers.
-  await expect(
-    page.getByText("Quillbrook is now Quillbrook Grocer.", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Quillbrook Grocer is saved.", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 2, name: "Quillbrook Grocer", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook Grocer")).toBeVisible();
   await expect(merchantRow(page, "Quillbrook")).toHaveCount(0);
   await animationsDone(page);
@@ -238,7 +284,7 @@ test("moving a label to a new name splits the merchant", async ({ page, app, use
   await expect(labelList(page).getByRole("listitem")).toHaveText([ALONE, /^QUILLBROOK RIVERTON/]);
   await expect(block(page, "Latest lines").getByRole("listitem")).toHaveCount(2);
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook")).toContainText("2 labels");
   await merchantRow(page, "Quillbrook Market Hall").click();
   await expect(labelList(page).getByRole("listitem")).toHaveText([/^QUILLBROOK MARKET HALL/]);
@@ -267,7 +313,7 @@ test("merging a merchant into another gathers their labels, and the merged one i
   await move.getByRole("button", { name: "Move the label" }).click();
   await expect(move).toBeHidden();
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await merchantRow(page, "Hall Stall").click();
   await page.getByRole("button", { name: "Merge into…" }).click();
 
@@ -305,7 +351,7 @@ test("merging a merchant into another gathers their labels, and the merged one i
     /^QUILLBROOK RIVERTON/,
   ]);
 
-  await page.getByRole("link", { name: "All merchants" }).click();
+  await merchantsSection(page).click();
   await expect(merchantRow(page, "Quillbrook")).toContainText("3 labels");
   await expect(merchantRow(page, "Hall Stall")).toHaveCount(0);
   await animationsDone(page);
@@ -325,7 +371,7 @@ test("with no import yet, the merchants section says they come from imports", as
   await animationsDone(page);
 });
 
-test("choosing a merchant's default category in its page shows it there; None clears it", async ({
+test("choosing a merchant's default category in its sheet shows it on its page; None clears it", async ({
   page,
   app,
   user,
@@ -339,62 +385,150 @@ test("choosing a merchant's default category in its page shows it there; None cl
 
   await expect(chosen).toContainText("None");
 
-  const change = page.getByRole("button", { name: "Change the default category of Quillbrook" });
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
+  const sheet = page.getByRole("dialog", { name: "Edit Quillbrook" });
 
-  await change.click();
+  // A click while the sheet slides in would miss its field: each one waits for it to rest.
+  await edit.click();
+  await sheetAtRest(sheet);
 
-  const dialog = page.getByRole("dialog", { name: "Default category of Quillbrook" });
+  // None at first, as the merchant has none; a kind, then its categories in use, found by typing.
+  await expect(sheet.getByRole("radio", { name: "None" })).toBeChecked();
+  await expect(sheet.getByRole("combobox", { name: "Category" })).toHaveCount(0);
+  await sheet.getByRole("radio", { name: "Expense" }).click();
 
-  // Expense is offered first: its categories in use, found by typing.
-  await expect(dialog.getByRole("radio", { name: "Expense" })).toBeChecked();
-  await dialog.getByRole("combobox", { name: "Category" }).pressSequentially("Bakery");
+  // A kind without its category is not sent: its field is required, and the browser says so under
+  // it, in its own words, as for every required field; the sheet stays open.
+  const category = sheet.getByRole("combobox", { name: "Category" });
+
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(category).toHaveAttribute("aria-invalid", "true");
+  await expect(category).toHaveAccessibleDescription(/\S/);
+  await expect(sheet).toBeVisible();
+  await expect(chosen).toContainText("None");
+
+  await category.pressSequentially("Bakery");
   await page.getByRole("option", { name: "Groceries › Bakery", exact: true }).click();
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(
-    page.getByText("The default category of Quillbrook is now Groceries › Bakery.").first(),
-  ).toBeVisible();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("Quillbrook is saved.").first()).toBeVisible();
   await expect(chosen).toContainText("Groceries › Bakery");
   await expect(chosen).toContainText("Expense");
 
-  // The page read again shows it, from the database.
+  // The page read again shows it, from the database, and the sheet starts from it.
   await page.reload();
   await expect(block(page, "Default category").getByRole("listitem")).toContainText(
     "Groceries › Bakery",
   );
 
-  await change.click();
-  await dialog.getByRole("radio", { name: "None" }).click();
-  await expect(dialog.getByRole("combobox", { name: "Category" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toBeHidden();
+  await edit.click();
+  await sheetAtRest(sheet);
+  await expect(sheet.getByRole("radio", { name: "Expense" })).toBeChecked();
+  await sheet.getByRole("radio", { name: "None" }).click();
+  await expect(sheet.getByRole("combobox", { name: "Category" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet).toBeHidden();
   await expect(chosen).toContainText("None");
   await expectAccessible(page);
   await animationsDone(page);
 });
 
-test("a merchant's dialog fades and grows in 200 ms (rises in 300 ms on a phone), and appears at once under reduced motion", async ({
+test("from a merchant's page, the user reaches the merchants list again", async ({
+  page,
+  app,
+  user,
+}) => {
+  const listAddress = /\/settings\/merchants(\?|$)/;
+  const xavier = await shopper(app.baseURL, user, "xavier.merchants");
+
+  await signedInAs(page, xavier);
+  await openMerchant(page, "Quillbrook");
+
+  // The merchant's header holds its actions alone; the way back is the settings' Merchants
+  // section, marked current and at the top of the page on a phone too.
+  const header = block(page, "Quillbrook");
+
+  await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…", "Delete"]);
+  await expect(header.getByRole("link")).toHaveCount(0);
+  await expect(merchantsSection(page)).toHaveAttribute("aria-current", "page");
+  await expect(merchantsSection(page)).toBeInViewport({ ratio: 1 });
+
+  await merchantsSection(page).click();
+  await expect(page).toHaveURL(listAddress);
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+
+  // The browser's back leads there too.
+  const heading = page.getByRole("heading", { level: 2, name: "Quillbrook", exact: true });
+
+  await merchantRow(page, "Quillbrook").click();
+  await expect(heading).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(listAddress);
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  await animationsDone(page);
+});
+
+test("motion: back to the merchants list, the list fades in; at once under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const yann = await shopper(app.baseURL, user, "yann.merchants");
+  const heading = page.getByRole("heading", { level: 2, name: "Quillbrook", exact: true });
+
+  await fullMotion(page);
+  await signedInAs(page, yann);
+  await openMerchant(page, "Quillbrook");
+
+  // A move between screens: the list fades in (200 ms).
+  const faded = screenOpacities(page);
+
+  await merchantsSection(page).click();
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  expect(fading(await faded).length).toBeGreaterThan(1);
+
+  // Under reduced motion the list is there at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await merchantRow(page, "Quillbrook").click();
+  await expect(heading).toBeVisible();
+
+  const cut = screenOpacities(page);
+
+  await merchantsSection(page).click();
+  await expect(merchantRow(page, "Quillbrook")).toBeVisible();
+  expect(fading(await cut)).toEqual([]);
+  await animationsDone(page);
+});
+
+test("a merchant's sheet slides in from the right (from the bottom on a phone) in 300 ms, and opens and closes at once under reduced motion", async ({
   page,
   app,
   user,
 }) => {
   const vera = await shopper(app.baseURL, user, "vera.merchants");
 
+  await fullMotion(page);
   await signedInAs(page, vera);
   await openMerchant(page, "Lanternfield");
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Rename Lanternfield" });
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
+  const sheet = page.getByRole("dialog", { name: "Edit Lanternfield" });
 
-  await expect(dialog).toHaveCSS("transition-duration", onPhone(page) ? "0.3s" : "0.2s");
-  await expect(dialog).toHaveCSS("transition-timing-function", "cubic-bezier(0, 0, 0.2, 1)");
+  await edit.click();
+  await expect(sheet).toHaveAttribute("data-side", onPhone(page) ? "bottom" : "right");
+  await expect(sheet).toHaveCSS("transition-duration", "0.3s");
+  await expect(sheet).toHaveCSS("transition-timing-function", "cubic-bezier(0, 0, 0.2, 1)");
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(sheet).toBeHidden();
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveCSS("transition-duration", "0s");
+  await edit.click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("transition-duration", "0s");
+  // In its place from the first frame: never stood off its edge, nothing under way.
+  await expect(sheet).toHaveCSS("translate", "none");
+  expect(await sheet.evaluate((node) => node.getAnimations().length)).toBe(0);
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(sheet).toBeHidden();
+  await expect(edit).toBeFocused();
 });

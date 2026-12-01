@@ -4,9 +4,11 @@ import {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -59,6 +61,7 @@ function account(name: string, institution: string): AccountRecord {
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
   };
 }
 
@@ -90,7 +93,9 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(MonthFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
+    Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
+    Layer.mock(Institutions, {}),
     TestClock.layer(),
   );
 
@@ -132,7 +137,12 @@ describe("the rules tool", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "rules");
 
-    expect(tools.map((each) => each.name).slice(-3)).toEqual(["rules", "review", "investments"]);
+    expect(tools.map((each) => each.name).slice(-4)).toEqual([
+      "rules",
+      "review",
+      "subjects",
+      "investments",
+    ]);
     expect(tool?.title).toBe("Rules");
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,
@@ -249,6 +259,14 @@ describe("the conditions a caller writes", () => {
     { field: "date", operator: "between", value: ["2026-01-01", "2026-12-31"] },
   ];
 
+  test("name a merchant by its id", () => {
+    const group = groupOf([{ field: "merchant", operator: "eq", value: "Fuelstop" }], ["fuelstop"]);
+
+    expect(Result.isSuccess(group) ? group.success.children : undefined).toEqual([
+      { kind: "rule", field: "merchant", operator: "eq", value: "fuelstop" },
+    ]);
+  });
+
   test("become qnot's group, the account by its id", () => {
     const group = groupOf(written, [undefined, current.id]);
 
@@ -314,8 +332,12 @@ describe("a rule in words", () => {
       name: "Groceries",
       parentName: null,
       kind: "expense",
+      icon: null,
+      color: null,
       archived: false,
     },
+    subject: null,
+    transfer: null,
     appliedCount: 12,
     createdFrom: "user",
     createdAt: "2026-11-01T09:00:00.000Z",
@@ -348,6 +370,8 @@ describe("a rule in words", () => {
         name: "Rent",
         parentName: "Housing",
         kind: "expense",
+        icon: null,
+        color: null,
         archived: true,
       },
       appliedCount: 1,
@@ -358,9 +382,85 @@ describe("a rule in words", () => {
     );
   });
 
+  test("names the merchant of a condition, and the subject it attaches by its path", () => {
+    const van: RuleSummary = {
+      ...rule,
+      place: 3,
+      conditions: {
+        kind: "group",
+        combinator: "and",
+        children: [
+          { kind: "rule", field: "merchant", operator: "eq", value: "fuelstop" },
+          { kind: "rule", field: "merchant", operator: "eq", value: "merged-away" },
+        ],
+      },
+      merchant: null,
+      category: null,
+      subject: { id: "shed", name: "Garden shed", path: "House > Garden shed", archived: true },
+      appliedCount: 4,
+    };
+
+    expect(ruleText(van, accounts, [{ id: "fuelstop", name: "Fuelstop" }])).toBe(
+      `3. If merchant is Fuelstop and merchant is a merchant deleted since, then attach subject House > Garden shed (archived: it gets nothing new). On. Changed 4 lines. Id: ${rule.id}`,
+    );
+  });
+
+  test("names the account its lines are transfers with, and when it makes none", () => {
+    const pea: RuleSummary = {
+      ...rule,
+      place: 4,
+      conditions: {
+        kind: "group",
+        combinator: "and",
+        children: [
+          {
+            kind: "rule",
+            field: "label",
+            operator: "contains",
+            value: "INSTANT TRANSFER TO NORTHBROKER",
+          },
+        ],
+      },
+      merchant: null,
+      category: null,
+      transfer: {
+        account: { id: "pea", name: "PEA", institution: "NorthBroker" },
+        stopped: null,
+      },
+      appliedCount: 2,
+    };
+
+    expect(ruleText(pea, accounts)).toBe(
+      `4. If label contains "INSTANT TRANSFER TO NORTHBROKER", then transfer with PEA (NorthBroker). On. Classified 2 lines. Id: ${rule.id}`,
+    );
+
+    const stopped: RuleSummary = {
+      ...pea,
+      transfer: {
+        account: { id: "pea", name: "PEA", institution: null },
+        stopped: "kept_by_lines",
+      },
+    };
+
+    expect(ruleText(stopped, accounts)).toContain(
+      "then transfer with PEA, kept by its lines now: it makes no transfer until it is kept by its balance again.",
+    );
+
+    // Its account deleted, it is still a transfer's rule, with none.
+    const gone: RuleSummary = {
+      ...pea,
+      enabled: false,
+      transfer: { account: null, stopped: "deleted" },
+    };
+
+    expect(ruleText(gone, accounts)).toContain(
+      "then transfer with no account, as its account was deleted: it makes none until edit gives it one kept by its balance as transfer. Off.",
+    );
+  });
+
   test("says what it would do to the lines already there", () => {
     expect(reachText({ lines: 5, toChange: 3, byHand: 1 })).toBe(
-      "It applies to 5 lines already there; 3 would change; 1 were classified otherwise by hand, which apply_to_past leaves alone unless include_by_hand is true.",
+      "It applies to 5 lines already there; 3 would change; 1 were classified otherwise by hand, which apply_to_past leaves alone unless include_by_hand is true. Lines an earlier rule applies to are not counted: they stay that rule's.",
     );
   });
 });

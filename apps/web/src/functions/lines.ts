@@ -6,8 +6,10 @@ import {
   lineExpensesOf,
   lineTransferOf,
   linkLine as linkCoreLine,
+  linkLines as linkCoreLines,
   pairLineWithAccount as pairCoreLineWithAccount,
   pairLines,
+  refuseRefund as refuseCoreRefund,
   searchLines,
   showLine,
   splitLine as splitCoreLine,
@@ -15,7 +17,13 @@ import {
   unlinkLine as unlinkCoreLine,
   unpairLine as unpairCoreLine,
 } from "@gousset/core";
-import type { FundRefused, LinkRefused, TransferRefused } from "@gousset/core";
+import type {
+  FundRefused,
+  LineNotClassifiable,
+  LinkRefused,
+  SplitRefused,
+  TransferRefused,
+} from "@gousset/core";
 import { AccountId } from "@gousset/core/account-values";
 import { MAX_FILTER_TEXT } from "@gousset/ui/lib/operations";
 import { createServerFn } from "@tanstack/react-start";
@@ -37,6 +45,7 @@ export type LineRefusalCode =
   | "CURSOR_INVALID"
   | "LINE_NOT_FOUND"
   | "LINE_NOT_CLASSIFIABLE"
+  | "LINE_PAYBACK_NOT_CLASSIFIABLE"
   | "CATEGORY_NOT_FOUND"
   | "CATEGORY_KIND_MISMATCH"
   | "CATEGORY_ARCHIVED";
@@ -63,6 +72,8 @@ const Words = Schema.String.check(Schema.isMaxLength(MAX_FILTER_TEXT));
 export const LineSearchInput = Schema.Struct({
   text: Schema.optional(Words),
   accountId: Schema.optional(AccountId),
+  // One the user does not have gives no line (#37).
+  subjectId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   from: Schema.optional(Words),
   to: Schema.optional(Words),
   amountMin: Schema.optional(Words),
@@ -136,7 +147,13 @@ export const classifyLine = createServerFn({ method: "POST" })
         Effect.map((category) => ({ ok: true as const, category })),
         Effect.catchTags({
           LineNotFound: () => refused("LINE_NOT_FOUND"),
-          LineNotClassifiable: () => refused("LINE_NOT_CLASSIFIABLE"),
+          // A line that pays back a subject (#217) is classified by it: said apart.
+          LineNotClassifiable: (refusal: LineNotClassifiable) =>
+            refused(
+              refusal.reason === "payback"
+                ? "LINE_PAYBACK_NOT_CLASSIFIABLE"
+                : "LINE_NOT_CLASSIFIABLE",
+            ),
           CategoryNotFound: () => refused("CATEGORY_NOT_FOUND"),
           CategoryKindMismatch: () => refused("CATEGORY_KIND_MISMATCH"),
           // The only refusal classifying meets: the category is archived.
@@ -164,7 +181,8 @@ export type TransferRefusalCode =
   | "NOT_COUNTED"
   | "MADE_FROM_BALANCE"
   | "ACCOUNT_KEPT_BY_LINES"
-  | "OTHER_CURRENCY";
+  | "OTHER_CURRENCY"
+  | "PAYBACK";
 
 const transferRefused = (code: TransferRefusalCode) => Effect.succeed({ ok: false as const, code });
 
@@ -203,6 +221,7 @@ const ACCOUNT_PAIRING_CODES = {
   several_candidates: "CANNOT_PAIR",
   account_kept_by_lines: "ACCOUNT_KEPT_BY_LINES",
   other_currency: "OTHER_CURRENCY",
+  payback: "PAYBACK",
 } as const satisfies { readonly [Reason in TransferRefused["reason"]]: TransferRefusalCode };
 
 /**
@@ -256,8 +275,10 @@ export const unpairLine = createServerFn({ method: "POST" })
  * Why linking, unlinking or splitting a line was refused, as a code for the interface to translate:
  * the line is gone; a side of a transfer, a split line, a line of another expense, a line in it
  * already, a refund above the net cost or another currency (`LINK_*`); shares that do not make the
- * line, in categories of its kind in use (`SPLIT_REFUSED`); a line that is its expense alone
- * (`NOT_LINKED`).
+ * line, in categories of its kind in use (`SPLIT_REFUSED`); a share's subject gone or archived, or
+ * subjects on a share of money coming in (`SPLIT_SUBJECT_*`, #37); a line that is its expense
+ * alone (`NOT_LINKED`); a line no refund is proposed for (`REFUND_NOT_PROPOSED`). A refusal about
+ * one share names it (`index`, from 0).
  */
 export type ExpenseRefusalCode =
   | "LINE_NOT_FOUND"
@@ -269,9 +290,36 @@ export type ExpenseRefusalCode =
   | "LINK_CURRENCY"
   | "LINK_OTHER"
   | "SPLIT_REFUSED"
-  | "NOT_LINKED";
+  | "SPLIT_SUBJECT_UNKNOWN"
+  | "SPLIT_SUBJECT_ARCHIVED"
+  | "SPLIT_SUBJECT_INCOME"
+  | "LINE_PAYBACK"
+  | "NOT_LINKED"
+  | "REFUND_NOT_PROPOSED";
 
-const expenseRefused = (code: ExpenseRefusalCode) => Effect.succeed({ ok: false as const, code });
+/** The most lines linked at once (#207): the refunds of one purchase, never that many. */
+const MAX_LINKED = 50;
+
+const expenseRefused = (code: ExpenseRefusalCode, index: number | null = null) =>
+  Effect.succeed({ ok: false as const, code, index });
+
+/** A refusal to split, by its reason: a share's subject has its own words (#37). */
+const SPLIT_CODES = {
+  not_counted: "SPLIT_REFUSED",
+  zero_amount: "SPLIT_REFUSED",
+  transfer: "SPLIT_REFUSED",
+  linked: "SPLIT_REFUSED",
+  funded: "SPLIT_REFUSED",
+  count: "SPLIT_REFUSED",
+  sum: "SPLIT_REFUSED",
+  amount: "SPLIT_REFUSED",
+  kind: "SPLIT_REFUSED",
+  archived: "SPLIT_REFUSED",
+  subject_unknown: "SPLIT_SUBJECT_UNKNOWN",
+  subject_archived: "SPLIT_SUBJECT_ARCHIVED",
+  subject_income: "SPLIT_SUBJECT_INCOME",
+  payback: "LINE_PAYBACK",
+} as const satisfies { readonly [Reason in SplitRefused["reason"]]: ExpenseRefusalCode };
 
 const LINK_CODES = {
   same_line: "LINK_OTHER",
@@ -285,6 +333,7 @@ const LINK_CODES = {
   already_linked: "LINK_ALREADY_LINKED",
   currency: "LINK_CURRENCY",
   exceeds: "LINK_EXCEEDS",
+  payback: "LINE_PAYBACK",
 } as const satisfies { readonly [Reason in LinkRefused["reason"]]: ExpenseRefusalCode };
 
 /**
@@ -297,6 +346,32 @@ export const linkLine = createServerFn({ method: "POST" })
   .handler(({ data, context }) =>
     runCore(
       linkCoreLine(context.owner, data.lineId, data.intoId).pipe(
+        Effect.map((linked) => ({ ok: true as const, linked })),
+        Effect.catchTags({
+          LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),
+          LinkRefused: (refusal) => expenseRefused(LINK_CODES[refusal.reason]),
+        }),
+      ),
+    ),
+  );
+
+/**
+ * Links several lines into the expense of `intoId` at once, all or none (#207): the refunds of one
+ * purchase proposed together, those the user kept checked.
+ */
+export const linkLines = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        lineIds: Schema.NonEmptyArray(LineId).check(Schema.isMaxLength(MAX_LINKED)),
+        intoId: LineId,
+      }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      linkCoreLines(context.owner, data.lineIds, data.intoId).pipe(
         Effect.map((linked) => ({ ok: true as const, linked })),
         Effect.catchTags({
           LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),
@@ -322,12 +397,36 @@ export const unlinkLine = createServerFn({ method: "POST" })
     ),
   );
 
+/**
+ * The user's answer that a line coming back is no refund (#208): an ordinary income, its entry as
+ * it was, never proposed as a refund again (linking it by hand still can). Answers the line's
+ * expenses as they are now; a line no refund is proposed for comes back as a code.
+ */
+export const refuseRefund = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ lineId: LineId })))
+  .handler(({ data, context }) =>
+    runCore(
+      refuseCoreRefund(context.owner, data.lineId).pipe(
+        Effect.map((expenses) => ({ ok: true as const, expenses })),
+        Effect.catchTags({
+          LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),
+          RefundNotProposed: () => expenseRefused("REFUND_NOT_PROPOSED"),
+        }),
+      ),
+    ),
+  );
+
 /** A share's amount, typed in major units of the line's currency ("30", "12.50"). */
 const ShareAmount = Schema.String.check(Schema.isMaxLength(32));
 
+/** The most subjects a share names: a user has 200 at most. */
+const MAX_SHARE_SUBJECTS = 200;
+
 /**
  * Splits the line across categories, one share each, as the user's choice; the shares add up to the
- * line. One share puts it back in one category. Refused with a code.
+ * line. One share puts it back in one category. Each share's `subjectIds` (#37), given, are exactly
+ * its subjects; left out, it keeps the line's. Refused with a code, and the share it is about.
  */
 export const splitLine = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -335,9 +434,17 @@ export const splitLine = createServerFn({ method: "POST" })
     Schema.toStandardSchemaV1(
       Schema.Struct({
         lineId: LineId,
-        shares: Schema.Array(Schema.Struct({ categoryId: CategoryId, amount: ShareAmount })).check(
-          Schema.isMaxLength(MAX_SHARES),
-        ),
+        shares: Schema.Array(
+          Schema.Struct({
+            categoryId: CategoryId,
+            amount: ShareAmount,
+            subjectIds: Schema.optional(
+              Schema.Array(Schema.String.check(Schema.isMaxLength(100))).check(
+                Schema.isMaxLength(MAX_SHARE_SUBJECTS),
+              ),
+            ),
+          }),
+        ).check(Schema.isMaxLength(MAX_SHARES)),
       }),
     ),
   )
@@ -347,7 +454,8 @@ export const splitLine = createServerFn({ method: "POST" })
         Effect.map((expenses) => ({ ok: true as const, expenses })),
         Effect.catchTags({
           LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),
-          SplitRefused: () => expenseRefused("SPLIT_REFUSED"),
+          SplitRefused: (refusal) =>
+            expenseRefused(SPLIT_CODES[refusal.reason], refusal.index ?? null),
           CategoryNotFound: () => expenseRefused("SPLIT_REFUSED"),
         }),
       ),

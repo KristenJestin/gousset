@@ -81,12 +81,16 @@ export const ReadStatement = Schema.Struct({
       original: Schema.NullOr(
         Schema.Struct({ amountMinor: Schema.Number, currency: Schema.String }),
       ),
+      // Its label names no one (PayPal's deposits, #290): no merchant is made of it.
+      namesNoOne: Schema.Boolean,
     }),
   ),
   openingBalance: Balance,
   balance: Balance,
   account: Schema.NullOr(Schema.Struct({ iban: Text, number: Text })),
   operations: Schema.NullOr(Schema.Array(ReadOperation)),
+  /** The days the file says it covers (#264), when it declares them. */
+  period: Schema.NullOr(Schema.Struct({ from: Text, to: Text })),
 });
 
 export type ReadStatement = typeof ReadStatement.Type;
@@ -115,11 +119,13 @@ function keep(statement: Statement): ReadStatement {
       bankId: line.bankId,
       counterparty: line.counterparty,
       original: line.original ?? null,
+      namesNoOne: line.namesNoOne === true,
     })),
     openingBalance: statement.openingBalance,
     balance: statement.balance,
     account: statement.account,
     operations: null,
+    period: statement.period ?? null,
   };
 }
 
@@ -132,6 +138,8 @@ function keepOperations(read: Operations): ReadStatement {
     balance: null,
     account: null,
     operations: read.operations,
+    // A broker's file declares no period: its operations' days are what it covers.
+    period: null,
   };
 }
 

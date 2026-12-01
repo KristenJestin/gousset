@@ -9,9 +9,13 @@
     "./account-values": "./src/account-values.ts",
     "./envelopes": "./src/envelopes.ts",
     "./decimal": "./src/investments/decimal.ts",
+    "./look": "./src/look.ts",
     "./default-categories": "./src/default-categories.ts",
+    "./category-looks": "./src/category-looks.ts",
     "./imports": "./src/imports/summary.ts",
+    "./attachments": "./src/attachments/media.ts",
     "./read": "./src/imports/read.ts",
+    "./entries": "./src/entries.ts",
     "./rule-values": "./src/rules/conditions.ts"
   },
   "scripts": {

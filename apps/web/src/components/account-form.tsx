@@ -5,9 +5,16 @@ import type {
   AccountMode,
   CreditOrder,
 } from "@gousset/core/account-values";
-import { ACCOUNT_CHOICES, MAX_TOP_UP_DAYS, storedAs } from "@gousset/core/account-values";
+import {
+  ACCOUNT_CHOICES,
+  IssuerAliases,
+  MAX_TOP_UP_DAYS,
+  storedAs,
+} from "@gousset/core/account-values";
 import { envelopeDefaults } from "@gousset/core/envelopes";
 import { m } from "@gousset/i18n/messages";
+import { BankField } from "@gousset/ui/components/bank-field";
+import type { BankFieldBank } from "@gousset/ui/components/bank-field";
 import { Button } from "@gousset/ui/components/button";
 import { Combobox } from "@gousset/ui/components/combobox";
 import { DatePicker } from "@gousset/ui/components/date-picker";
@@ -22,19 +29,26 @@ import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
 import { CURRENCY_CODES, formatMoney } from "@gousset/ui/lib/money";
 import { useQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { useState } from "react";
 
 import { accountRefusalMessage } from "@/i18n/messages";
 import { accountChoiceLabel } from "@/lib/account-labels";
 import { creditOrderLabel } from "@/lib/benefit-credits";
 import { categoryPath, choicesOf, shownPath } from "@/lib/categories";
+import { institutionAvatar } from "@/lib/institution-logo";
 import { whileBusy } from "@/lib/while-busy";
 import { categoryQueries } from "@/queries/categories";
+import { institutionQueries } from "@/queries/institutions";
 
 /** What the create and edit forms send: `AccountInput`'s shape, with `institution` never `undefined`. */
 export type AccountFormValues = {
   name: string;
   choice: AccountChoice;
+  /**
+   * Its bank's name (#209), empty for none: one of the user's banks, or a new name, which the server
+   * makes into a bank of theirs with the account.
+   */
   institution: string;
   currency: string;
   mode: AccountMode;
@@ -56,6 +70,8 @@ export type AccountFormValues = {
   topUpDays: number;
   /** A benefit account: the most the card pays a day; `null` when unknown. */
   topUpCapMinor: number | null;
+  /** A benefit account: other names its issuer goes by on bank lines (#215). */
+  issuerAliases: ReadonlyArray<string>;
   /** A savings or securities account: the user's own envelope it is under; `null` for none. */
   ownEnvelope: string | null;
   /**
@@ -68,7 +84,14 @@ export type AccountFormValues = {
 };
 
 /** What a submit answers: the id of the account written (new, or the one edited), or a refusal. */
-export type AccountFormResult = { ok: true; id?: string } | { ok: false; code: string };
+export type AccountFormResult =
+  | { ok: true; id?: string }
+  | {
+      ok: false;
+      code: string;
+      /** The receipts on the movements an edit would delete, which refuse it (#347). */
+      receipts?: ReadonlyArray<{ readonly fileName: string; readonly bookedOn: string }>;
+    };
 
 const CHOICE_SET: ReadonlySet<string> = new Set(ACCOUNT_CHOICES);
 
@@ -84,6 +107,9 @@ const MODE_SET: ReadonlySet<string> = new Set([
 function isAccountMode(value: string): value is AccountMode {
   return MODE_SET.has(value);
 }
+
+/** The refusals said under the Bank field rather than under the form. */
+const BANK_CODES: ReadonlySet<string> = new Set(["BANK_NAME_BLANK", "BANK_NAME_TOO_LONG"]);
 
 const CREDIT_ORDERS = [
   "oldest_first",
@@ -192,8 +218,19 @@ export function accountFormInput(values: AccountFormValues) {
     // Read for a benefit account only; left out for another kind, which keeps them.
     topUpDays: values.choice === "benefit" ? values.topUpDays : undefined,
     topUpCapMinor: values.choice === "benefit" ? values.topUpCapMinor : undefined,
+    issuerAliases: values.choice === "benefit" ? values.issuerAliases : undefined,
     ...envelopeInput(values),
   };
+}
+
+const areIssuerAliases = Schema.is(IssuerAliases);
+
+/** The issuer's other names as the field writes them: separated by commas, blanks dropped. */
+function aliasesIn(text: string): ReadonlyArray<string> {
+  return text
+    .split(",")
+    .map((alias) => alias.trim())
+    .filter((alias) => alias !== "");
 }
 
 function topUpDaysLabel(count: number): string {
@@ -272,6 +309,11 @@ export type AccountFormProps = {
    * archived, which no other account may choose.
    */
   balanceCategory?: BalanceCategory | null;
+  /**
+   * Today, or the current month, on the server's clock: a receipt a refusal names carries its
+   * day's year when it is another year's (#288).
+   */
+  today: string;
   onSubmit: (values: AccountFormValues) => Promise<AccountFormResult>;
   /** Called once a write succeeds, before the sheet closes, with the account's id when given. */
   onSaved?: (accountId: string | undefined) => void;
@@ -280,9 +322,11 @@ export type AccountFormProps = {
 /**
  * The account create and edit form, a long form in a side `Sheet` (docs/design.md, "Actions and
  * forms"; a sheet along the bottom edge on a phone) composed of `packages/ui` fields: name, kind,
- * institution, currency, tracking, opening balance, opened on and, for a card, the current account
+ * bank (#209: one of the user's banks, which it reads itself, or a new one by its name, made with
+ * the account), currency, tracking, opening balance, opened on and, for a card, the current account
  * it settles into; for a benefit account, the order its credits are used in and, kept by its lines,
- * the days its issuer takes to book a top-up and its daily cap (#28); for an account kept by
+ * the days its issuer takes to book a top-up and its daily cap (#28), and in both modes the other
+ * names its issuer goes by on bank lines (#215); for an account kept by
  * its balance, the category its movements go to, among the categories it reads itself (the page's
  * loader reads them first); for a kind that can be under a tax envelope (#253), its section: a
  * PEA's cap and key date, life insurance's key date, a Livret A's cap, filled in from the law
@@ -301,11 +345,13 @@ export function AccountForm({
   initial,
   settlesIntoChoices,
   balanceCategory = null,
+  today,
   onSubmit,
   onSaved,
 }: AccountFormProps) {
   const messages = useUiMessages();
   const { data: categories } = useQuery(categoryQueries.list());
+  const { data: institutions } = useQuery(institutionQueries.list());
   const [name, setName] = useState(initial.name);
   const [choice, setChoice] = useState<AccountChoice>(initial.choice);
   const [institution, setInstitution] = useState(initial.institution);
@@ -327,6 +373,9 @@ export function AccountForm({
 
   const [topUpDays, setTopUpDays] = useState(initial.topUpDays);
   const [topUpCapMinor, setTopUpCapMinor] = useState<number | null>(initial.topUpCapMinor);
+  const [aliasesText, setAliasesText] = useState(() => initial.issuerAliases.join(", "));
+  const aliases = aliasesIn(aliasesText);
+  const aliasesInvalid = !areIssuerAliases(aliases);
   const [ownEnvelope, setOwnEnvelope] = useState(initial.ownEnvelope ?? "");
   // An envelope's value follows its rule (the key date a new opening day) until it is changed.
   const [capFollowsRule, setCapFollowsRule] = useState(initial.contributionCapMinor === null);
@@ -336,6 +385,7 @@ export function AccountForm({
   const [keyDateFollowsRule, setKeyDateFollowsRule] = useState(initial.envelopeKeyDate === null);
   const [keyDate, setKeyDate] = useState(initial.envelopeKeyDate);
   const [error, setError] = useState<string>();
+  const [bankError, setBankError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const locale = usePageLanguage();
   const shownEnvelope = ENVELOPE_FIELDS[choice];
@@ -367,6 +417,11 @@ export function AccountForm({
   const creditOrderItems: ReadonlyArray<ChoiceItem> = CREDIT_ORDERS.map((value) => ({
     value,
     label: creditOrderLabel(value),
+  }));
+
+  const banks: ReadonlyArray<BankFieldBank> = (institutions ?? []).map((bank) => ({
+    ...institutionAvatar(bank),
+    accounts: bank.accounts.open + bank.accounts.closed,
   }));
 
   const settlesItems: ReadonlyArray<ChoiceItem> = settlesIntoChoices.map((account) => ({
@@ -415,7 +470,9 @@ export function AccountForm({
     const capInvalid =
       choice === "benefit" && mode === "lines" && topUpCapMinor !== null && topUpCapMinor <= 0;
 
-    if (openingBalanceInvalid || capInvalid || envelopeCapInvalid) {
+    const aliasesRefused = choice === "benefit" && aliasesInvalid;
+
+    if (openingBalanceInvalid || capInvalid || aliasesRefused || envelopeCapInvalid) {
       return;
     }
 
@@ -437,6 +494,7 @@ export function AccountForm({
           mode === "lines" && (topUpCapMinor === null || topUpCapMinor > 0)
             ? topUpCapMinor
             : initial.topUpCapMinor,
+        issuerAliases: aliases,
         ownEnvelope: ownName === "" ? null : ownName,
         // The rule's value is sent as `null`, which follows the rule; another as itself.
         contributionCapMinor: capChanged ? shownCap : null,
@@ -445,12 +503,21 @@ export function AccountForm({
     );
 
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code));
+      const message = accountRefusalMessage(result.code, {
+        receipts: result.receipts ?? [],
+        today,
+      });
+
+      const aboutBank = BANK_CODES.has(result.code);
+
+      setBankError(aboutBank ? message : undefined);
+      setError(aboutBank ? undefined : message);
 
       return;
     }
 
     setError(undefined);
+    setBankError(undefined);
     onSaved?.(result.id);
     onOpenChange(false);
   }
@@ -486,11 +553,14 @@ export function AccountForm({
         onValueChange={onChoiceChange}
         required
       />
-      <TextField
-        label={m.fieldInstitution()}
+      <BankField
         value={institution}
-        onChange={(event) => setInstitution(event.target.value)}
-        autoComplete="off"
+        onValueChange={(next) => {
+          setInstitution(next);
+          setBankError(undefined);
+        }}
+        banks={banks}
+        error={bankError}
       />
       <Combobox
         label={m.fieldCurrency()}
@@ -570,6 +640,16 @@ export function AccountForm({
             onValueChange={setTopUpCapMinor}
           />
         </>
+      ) : null}
+      {choice === "benefit" ? (
+        <TextField
+          label={m.fieldIssuerAliases()}
+          description={m.fieldIssuerAliasesDescription()}
+          value={aliasesText}
+          error={aliasesInvalid ? m.fieldIssuerAliasesInvalid() : undefined}
+          onChange={(event) => setAliasesText(event.target.value)}
+          autoComplete="off"
+        />
       ) : null}
       {shownEnvelope === null ? null : (
         <EnvelopeFields source={shownEnvelope.own ? "own" : "law"}>

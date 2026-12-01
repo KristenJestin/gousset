@@ -13,11 +13,13 @@ import {
   ImportProfiles,
   ImportUnavailable,
   Imports,
+  Institutions,
   Investments,
   Merchants,
   ProfileNameMissing,
   ProfileNotFound,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   TooManyFileUploads,
@@ -434,10 +436,12 @@ function runnerOf(state: Fake): Runner<GoussetServices> {
           Layer.mock(Expenses, {}),
           Layer.mock(UserData, {}),
           Layer.mock(RuleJobs, {}),
+          Layer.mock(ReceiptStorage, {}),
           Layer.mock(Subscriptions, {}),
           Layer.mock(MonthFacts, {}),
           Layer.mock(Investments, {}),
           Layer.mock(HandPrices, {}),
+          Layer.mock(Institutions, {}),
         ),
       ),
     );
@@ -469,10 +473,12 @@ function runnerWithTime(state: Fake): Runner<GoussetServices> {
             Layer.mock(Expenses, {}),
             Layer.mock(UserData, {}),
             Layer.mock(RuleJobs, {}),
+            Layer.mock(ReceiptStorage, {}),
             Layer.mock(Subscriptions, {}),
             Layer.mock(MonthFacts, {}),
             Layer.mock(Investments, {}),
             Layer.mock(HandPrices, {}),
+            Layer.mock(Institutions, {}),
             TestClock.layer(),
           ),
         ),
@@ -1316,6 +1322,24 @@ describe("imports profiles", () => {
       /^Brought up to date from Gousset's library, never changed by the user: PayPal activity, from version 1 to 2\.\n\nImported october\.xml/,
     );
     expect(state.acknowledged).toEqual([idOf(503)]);
+  });
+
+  test("says a profile whose export reaches the day it is imported (#264)", async () => {
+    const reaching: ImportProfileEntry = {
+      ...RIVERSIDE,
+      definition: { ...DEBIT_CREDIT, reachesImportDay: true },
+    };
+
+    const { text, isError } = await imports(
+      fake({ profiles: [reaching] }),
+      { action: "profiles" },
+      reader,
+    );
+
+    expect(isError).toBe(false);
+    expect(text).toContain(
+      "debit in column 4 and credit in column 5, the export reaching the day it is imported.",
+    );
   });
 
   test("says PayPal's activity is read by its columns' names, its completed rows only", async () => {

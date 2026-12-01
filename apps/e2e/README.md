@@ -15,11 +15,22 @@ pnpm e2e --shard=1/4           # CI: the whole suite, one shard
 
 Every test runs in four projects: Chromium and Firefox, at 1440 px and at 390 px. A local run runs
 them all. In CI a pull request and a push to `dev` or `next/x.y` run `chromium-desktop` only
-(`--project=chromium-desktop`, passed by the workflow); all four run on the release pull request,
-each night on `dev`, by hand, and on a head commit with the trailer line `E2E-Matrix: full`
-(`AGENTS.md`, "Testing"): a failure seen only there is fixed at once. There are no
+(`--project=chromium-desktop`, passed by the workflow); all four run on the release pull request
+(or in the run it reuses, which passed them on the same tree), each night on `dev`, by hand, and
+on a head commit with the trailer line `E2E-Matrix: full` (`AGENTS.md`, "Testing"): a failure
+seen only there is fixed at once. There are no
 retries: a test that passes only on retry is a bug. On failure the trace, the video and the
 screenshots are kept in `test-results/`, with each worker's app log (`app-<project>-worker-<n>.log`).
+A failed test also prints, with its failure, the warnings and errors its worker's app logged while it
+ran (a save that lasts, a job's attempt that ended unfinished, a crash's trace; the last 40 lines),
+so that the job log shows them without the artifact.
+
+The four run under reduced motion (`reducedMotion: "reduce"`), which the app honours everywhere:
+nothing moves under a click or an assertion. A test whose subject is motion (a duration, the
+frames of a slide, or that something stays still while motion is on) calls `fullMotion(page)`
+first, before its first visit; the `motion-*` projects film the review's motions in full motion.
+A test tagged `@quarantine` (`AGENTS.md`, "Testing") is left out of every run;
+`E2E_QUARANTINE=only pnpm e2e` runs those alone, as CI's `quarantine` workflow does.
 
 ## Environment
 
@@ -27,6 +38,7 @@ screenshots are kept in `test-results/`, with each worker's app log (`app-<proje
 | ------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `E2E_DATABASE_URL` | `postgresql://postgres:password@localhost:5432/postgres` | A Postgres 18 server where the harness may create and drop `gousset_e2e_*` databases; `DATABASE_URL` when unset. |
 | `E2E_APP_IMAGE`    | unset: the built server                                  | An app image to test instead; each worker runs it with `docker run --network host`.                              |
+| `E2E_QUARANTINE`   | unset: quarantined tests left out                        | `only`: the tests tagged `@quarantine` alone, as CI's `quarantine.yml` runs them (`AGENTS.md`, "Testing").       |
 | `CI`               | unset                                                    | Set: `test.only` fails the run, and the reporters are `github`, `list` and `html` (`playwright-report/`).        |
 
 ## How a run is isolated
@@ -45,8 +57,10 @@ dropped when their worker and the run end; a run killed before its teardown leav
 `gousset_e2e_<run>_*` databases behind, safe to drop by hand.
 
 Every database the harness makes logs a lock wait past a second, with who holds it
-(`log_lock_waits`, set on each database as the harness's superuser): a test stalled on a lock
-leaves its cause in the server's log, which CI prints at the end of each job.
+(`log_lock_waits`), and a statement that runs past five seconds, with its duration
+(`log_min_duration_statement`), both set on each database as the harness's superuser: a test
+stalled on a lock or on a slow query leaves its cause in the server's log, which CI prints at the
+end of each job.
 
 The harness's own role runs the migrations, as the tables' owner, then lets `gousset_app` log in
 with the password derived from the harness's (`docs/data-model.md`, "Ownership and isolation"):
@@ -84,6 +98,7 @@ Import `test` and `expect` from `src/test.ts`, never from `@playwright/test`.
 | `fixDay(page, "2026-10-15")`                | Fixes the browser's clock to noon UTC that day, and the server's day for this page's context (below).                                                                             |
 | `slowServerFunctions(page, ms)`             | Holds the browser's server function calls, for loading and skeleton scenarios.                                                                                                    |
 | `slowServerWrites(page, ms)`                | Holds only the browser's server function writes (POST): a save outlasts a reload made too early, and the reads it then waits for go at once.                                      |
+| `fullMotion(page)`                          | Full motion for this page: a test whose subject is motion calls it before its first visit; the projects run under reduced motion (`src/moving.ts`).                               |
 | `connectMcp({ baseURL, page, … })`          | The official MCP client through the real OAuth flow. Not run yet: `/mcp` comes with #39.                                                                                          |
 | `openUserData(app.database)`                | A worker's database through `UserData`, as a user's transaction sees it; `seed` writes the made-up data, `attempt` tries a write and rolls it back (`src/user-data.ts`).          |
 | `recoverAdministrator(app.database, email)` | Runs the image's `recover-admin` against the worker's database, as the tables' owner: the built command, or `E2E_APP_IMAGE`'s; its exit code and output (`src/recover-admin.ts`). |

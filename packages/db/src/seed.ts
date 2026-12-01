@@ -21,6 +21,7 @@ import {
   accountBalance,
   category,
   importFile,
+  institution,
   statementImport,
   statementLine,
 } from "./schema/ledger";
@@ -83,6 +84,29 @@ function only<Row>(rows: ReadonlyArray<Row>): Row {
   return row;
 }
 
+/** The user's institution of that name (#209), made when they have none: one per bank. */
+async function institutionNamed(
+  transaction: UserTransaction,
+  owner: string,
+  name: string,
+): Promise<string> {
+  const [found] = await transaction
+    .select({ id: institution.id })
+    .from(institution)
+    .where(eq(institution.name, name));
+
+  if (found !== undefined) {
+    return found.id;
+  }
+
+  return only(
+    await transaction
+      .insert(institution)
+      .values({ userId: owner, name })
+      .returning({ id: institution.id }),
+  ).id;
+}
+
 async function writeMadeUpData(
   transaction: UserTransaction,
   owner: string,
@@ -124,7 +148,7 @@ async function writeMadeUpData(
           name: made.name,
           kind: made.kind,
           envelope: ENVELOPES.get(made.id) ?? null,
-          institution: made.bank,
+          institutionId: await institutionNamed(transaction, owner, made.bank),
           currency: made.currency,
           openingBalanceMinor,
         })

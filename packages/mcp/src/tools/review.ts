@@ -25,6 +25,7 @@ import { Effect, Schema } from "effect";
 import { ToolRefusal, defineTool } from "../tool";
 import { MOVEMENT, amount, named } from "./accounts";
 import { namedCategory, pathText } from "./categories";
+import { MAYBE_REFUND } from "./lines";
 import { proposedRule } from "./rules";
 
 /** The lines `list` gives when none are asked for, and the most. */
@@ -33,8 +34,7 @@ const MAX_LINES = 50;
 
 const ReviewInput = Schema.Struct({
   action: Schema.Literals(["list", "accept", "correct"]).annotate({
-    description:
-      "list: the lines to review with their proposals. accept: does a line's proposal (writes). correct: puts a line in category instead (writes).",
+    description: "See the description.",
   }),
   line: Schema.optional(
     Schema.String.annotate({
@@ -67,6 +67,8 @@ const DESCRIPTION = `The lines waiting for the user's review, one at a time, eac
 
 \`accept\` does the proposal: discards a held repeat, pairs the transfer with its first candidate, links the line as a refund of the expense proposed, or keeps its category as the user's choice. Refused when the line was reviewed meanwhile or its proposal changed since listed: list again. \`correct\` puts the line in \`category\` instead (named as \`lines\` classify takes it): a held line is kept and counted (category optional), a transfer's line becomes no transfer. Another candidate, another expense or a split: \`lines\`. accept and correct need the write scope.
 
+A line coming back flagged "maybe a refund" counts as no income until the user answers: accept links it as the refund proposed; if it is none, \`lines\` refuse_refund makes it an ordinary income, never proposed again. Several refunds of one purchase proposed together are listed once per page, on one of their lines: accept links them all; to keep one apart, link the others with \`lines\` link.
+
 Examples: {"action":"list"} · {"action":"accept","line":"<handle>","proposal":"<its proposal's handle>"} · {"action":"correct","line":"<handle>","category":"Groceries > Bakery"}`;
 
 const call = (input: typeof ReviewInput.Encoded) => `review ${JSON.stringify(input)}`;
@@ -98,9 +100,14 @@ function proposalText(proposal: ReviewProposal): string {
     }
 
     case "refund": {
-      const { line, category, net } = proposal.expense;
+      const { line, category, net, together } = proposal.expense;
 
-      return `link it as a refund of the expense in ${pathText(category)} costing ${amount(net)}, paid ${line.bookedOn}, ${named(line.account)}, ${quoted(line.label)}${others(proposal.others, "expense")}`;
+      const withOthers =
+        together.length === 0
+          ? ""
+          : `, with the ${together.length} other line(s) coming back proposed with it, all linked at once (${together.map((part) => `${part.bookedOn}, ${amount(part.amount)}; line: ${part.lineId}`).join(" · ")})`;
+
+      return `link it as a refund of the expense in ${pathText(category)} costing ${amount(net)}, paid ${line.bookedOn}, ${named(line.account)}, ${quoted(line.label)}${withOthers}${others(proposal.others, "expense")}`;
     }
 
     case "category": {
@@ -117,7 +124,18 @@ const lineText = ({ line }: QueuedLine) =>
   `${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${labelOf(line)}`;
 
 const queuedText = (queued: QueuedLine) =>
-  `- ${lineText(queued)}: ${proposalText(queued.proposal)}; line: ${queued.line.id}; proposal: ${proposalKey(queued.proposal)}`;
+  `- ${lineText(queued)}: ${proposalText(queued.proposal)}${queued.line.maybeRefund ? ` (${MAYBE_REFUND})` : ""}; line: ${queued.line.id}; proposal: ${proposalKey(queued.proposal)}`;
+
+/** The other answer to a line that may be a refund (#208): it is none. */
+const refuseText = (page: ReviewQueuePage) => {
+  const maybe = page.lines.find((queued) => queued.line.maybeRefund);
+
+  return maybe === undefined
+    ? []
+    : [
+        `A line that may be a refund and is none: lines ${JSON.stringify({ action: "refuse_refund", line: maybe.line.id })} makes it an ordinary income, never proposed again.`,
+      ];
+};
 
 function listText(page: ReviewQueuePage, input: ReviewInput): string {
   const header = `${page.total} line(s) to review.`;
@@ -142,7 +160,10 @@ function listText(page: ReviewQueuePage, input: ReviewInput): string {
       ...page.lines.map(queuedText),
       ...next,
     ].join("\n"),
-    `Accept one with ${call({ action: "accept", line: "<line>", proposal: "<proposal>" })}, or say what it is: ${call({ action: "correct", line: "<line>", category: "<a category>" })}.`,
+    [
+      `Accept one with ${call({ action: "accept", line: "<line>", proposal: "<proposal>" })}, or say what it is: ${call({ action: "correct", line: "<line>", category: "<a category>" })}.`,
+      ...refuseText(page),
+    ].join("\n"),
   ].join("\n\n");
 }
 
@@ -160,7 +181,10 @@ function acceptedText(queued: QueuedLine): string {
     }
 
     case "refund": {
-      return `${done} is linked as a refund of that expense, which now costs less.`;
+      const count = queued.proposal.expense.together.length;
+      const withThem = count === 0 ? "," : `, with the ${count} other line(s) proposed with it,`;
+
+      return `${done} is linked as a refund of that expense${withThem} which now costs less.`;
     }
 
     case "category": {
@@ -317,6 +341,22 @@ export const reviewTool = defineTool<
   input: ReviewInput,
   example: { action: "list" },
   access: { list: "read", accept: "write", correct: "write" },
+  help: {
+    actions: {
+      list: {
+        line: "a page of the lines to review, newest first, each with its proposal and their handles (reads).",
+        example: { action: "list" },
+      },
+      accept: {
+        line: "does a line's proposal (writes).",
+        example: { action: "accept", line: "<handle>", proposal: "<its proposal's handle>" },
+      },
+      correct: {
+        line: "puts the line in category instead (writes).",
+        example: { action: "correct", line: "<handle>", category: "Groceries > Bakery" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "list": {

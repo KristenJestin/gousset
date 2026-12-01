@@ -1,6 +1,6 @@
 import { madeUpAccounts, madeUpMonth, madeUpSecurities } from "@gousset/fixture";
 import type { Line } from "@gousset/fixture";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
@@ -12,8 +12,12 @@ import {
   archiveName,
   csvOf,
   exportArchive,
+  exportArchiveStream,
+  exportFilesWeighed,
+  receiptFilesFit,
   safeFileName,
 } from "./archive";
+import { MAX_ZIP_BYTES, bytesOf } from "../zip-stream";
 import type { ExportData, ExportRow } from "./archive";
 import {
   ACCOUNTS,
@@ -21,16 +25,26 @@ import {
   CATEGORIES,
   ENTRIES,
   ENTRY_PARTS,
+  ENTRY_SUBJECTS,
   EXPORT_TABLES,
   IMPORTS,
   IMPORT_PROFILES,
+  INSTALMENT_PLANS,
+  INSTITUTIONS,
   INVESTMENT_OPERATIONS,
+  LINE_ATTACHMENTS,
+  LOAN_INSTALMENTS,
   MERCHANTS,
   MERCHANT_ALIASES,
   RULES,
   SECURITIES,
   SECURITY_MANUAL_PRICES,
   STATEMENT_LINES,
+  SUBJECTS,
+  SUBJECT_ACCOUNTS,
+  SUBJECT_ENTRIES_REFUSED,
+  SUBJECT_LOANS,
+  SUBJECT_PAYBACKS,
   TRANSFERS,
 } from "./tables";
 import type { ExportTable } from "./tables";
@@ -38,6 +52,14 @@ import type { ExportTable } from "./tables";
 const OWNER = "made-up-user";
 const EXPORTED_AT = new Date("2026-11-23T09:30:00.000Z");
 const MONTHS = ["2026-09", "2026-10"];
+
+const RECEIPT_ID = "00000000-0000-7000-8000-0000000000f1";
+
+/** A made-up receipt's bytes: a PDF's signature and a few bytes of nothing in particular. */
+const RECEIPT = Uint8Array.from([
+  ...strToU8("%PDF-1.7\n"),
+  ...Array.from({ length: 300 }, (_, at) => at % 251),
+]);
 
 let made = 0;
 
@@ -91,6 +113,39 @@ function madeUpExport(): ExportData {
 
   const [expenseFallback, incomeFallback] = categories;
 
+  // Each bank once (#209), as the update makes them of the banks typed: its accounts are at it.
+  const institutions: Array<ExportRow> = [];
+  const institutionIds = new Map<string, string>();
+  const institutionLogos: Array<ExportData["institutionLogos"][number]> = [];
+
+  for (const { bank } of madeUpAccounts) {
+    if (!institutionIds.has(bank)) {
+      const id = nextId();
+      // The first has a colour and a logo: a WebP's first bytes, made here, no real picture.
+      const first = institutions.length === 0;
+
+      institutionIds.set(bank, id);
+      institutions.push(
+        row(INSTITUTIONS, {
+          id,
+          user_id: OWNER,
+          name: bank,
+          color: first ? "blue" : null,
+          created_at: "2026-09-01T08:00:00+00:00",
+          updated_at: "2026-09-01T08:00:00+00:00",
+        }),
+      );
+
+      if (first) {
+        institutionLogos.push({
+          institutionId: id,
+          mediaType: "image/webp",
+          content: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]),
+        });
+      }
+    }
+  }
+
   for (const account of madeUpAccounts) {
     const id = nextId();
 
@@ -102,6 +157,7 @@ function madeUpExport(): ExportData {
         name: account.name,
         kind: account.kind,
         institution: account.bank,
+        institution_id: institutionIds.get(account.bank) ?? null,
         currency: account.currency,
         mode: "lines",
         opening_balance_minor: 0,
@@ -301,7 +357,17 @@ function madeUpExport(): ExportData {
       name: "Greenmarket",
       created_at: "2026-09-28T10:00:00+00:00",
       updated_at: "2026-09-28T10:00:00+00:00",
+      color: "teal",
     }),
+  ];
+
+  // Its logo (#204): a PNG's first bytes, made here, no real picture.
+  const logos: Array<ExportData["logos"][number]> = [
+    {
+      merchantId,
+      mediaType: "image/png",
+      content: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]),
+    },
   ];
 
   const aliases = [
@@ -334,8 +400,106 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // The van (#37), linked to the first account, one expense attached and another refused.
+  const vanId = nextId();
+  const [attached, refused] = entries;
+
+  const subjects = [
+    row(SUBJECTS, {
+      id: vanId,
+      user_id: OWNER,
+      name: "Van",
+      estimated_value_minor: 1_800_000,
+      value_currency: "EUR",
+      starts_on: "2026-09-01",
+      created_at: "2026-10-02T10:00:00+00:00",
+      updated_at: "2026-10-02T10:00:00+00:00",
+      payback_from: "Example Fleet Ltd",
+      payback_asked_on: "2026-10-05",
+    }),
+  ];
+
+  // A line coming in that pays the van back (#217).
+  const paybacks = [
+    row(SUBJECT_PAYBACKS, {
+      line_id: lines.find((each) => Number(each.amount_minor) > 0)?.id ?? null,
+      subject_id: vanId,
+      user_id: OWNER,
+      created_at: "2026-10-06T10:00:00+00:00",
+    }),
+  ];
+
+  const entrySubjects = [
+    row(ENTRY_SUBJECTS, { entry_id: attached?.id ?? null, subject_id: vanId, user_id: OWNER }),
+  ];
+
+  const subjectAccounts = [
+    row(SUBJECT_ACCOUNTS, {
+      subject_id: vanId,
+      account_id: accounts[0]?.id ?? null,
+      user_id: OWNER,
+    }),
+  ];
+
+  const refusals = [
+    row(SUBJECT_ENTRIES_REFUSED, {
+      subject_id: vanId,
+      entry_id: refused?.id ?? null,
+      user_id: OWNER,
+    }),
+  ];
+
+  // A receipt (#217) on the first line: its file is on disk, the archive's stream reads it.
+  const receipts = [
+    row(LINE_ATTACHMENTS, {
+      id: RECEIPT_ID,
+      user_id: OWNER,
+      line_id: lines[0]?.id ?? null,
+      file_name: "fuel.pdf",
+      media_type: "application/pdf",
+      size: RECEIPT.byteLength,
+      stored_name: "0b7c1d9e-3f2a-4c5b-8d6e-7f8091a2b3c4",
+      created_at: "2026-10-03T10:00:00+00:00",
+    }),
+  ];
+
+  // A purchase paid in four instalments (#269), from the first expense.
+  const plans = [
+    row(INSTALMENT_PLANS, {
+      first_entry_id: attached?.id ?? null,
+      user_id: OWNER,
+      count: 4,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
+  // An instalment of a loan's schedule (#286), no line found to pay it.
+  const instalments = [
+    row(LOAN_INSTALMENTS, {
+      id: nextId(),
+      user_id: OWNER,
+      account_id: accounts[0]?.id ?? null,
+      due_on: "2026-10-10",
+      interest_minor: 20_700,
+      insurance_minor: 2500,
+      capital_minor: 40_800,
+      capital_left_minor: 11_959_200,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
+  // The van's loan (#295), the first account standing for it.
+  const subjectLoans = [
+    row(SUBJECT_LOANS, {
+      subject_id: vanId,
+      account_id: accounts[0]?.id ?? null,
+      user_id: OWNER,
+    }),
+  ];
+
   const byTable = new Map<ExportTable, ReadonlyArray<ExportRow>>([
     [ACCOUNTS, accounts],
+    [INSTITUTIONS, institutions],
     [ACCOUNT_BALANCES, balances],
     [STATEMENT_LINES, lines],
     [IMPORTS, imports],
@@ -347,6 +511,15 @@ function madeUpExport(): ExportData {
     [MERCHANTS, merchants],
     [MERCHANT_ALIASES, aliases],
     [RULES, rules],
+    [SUBJECTS, subjects],
+    [ENTRY_SUBJECTS, entrySubjects],
+    [SUBJECT_ACCOUNTS, subjectAccounts],
+    [SUBJECT_ENTRIES_REFUSED, refusals],
+    [SUBJECT_PAYBACKS, paybacks],
+    [LINE_ATTACHMENTS, receipts],
+    [INSTALMENT_PLANS, plans],
+    [LOAN_INSTALMENTS, instalments],
+    [SUBJECT_LOANS, subjectLoans],
     [SECURITIES, securities],
     [INVESTMENT_OPERATIONS, operations],
     [SECURITY_MANUAL_PRICES, handPrices],
@@ -355,6 +528,8 @@ function madeUpExport(): ExportData {
   return {
     tables: EXPORT_TABLES.map((table) => ({ table, rows: byTable.get(table) ?? [] })),
     files,
+    logos,
+    institutionLogos,
   };
 }
 
@@ -461,10 +636,13 @@ describe("the export's archive", () => {
       const names = table.columns.map((column) => column.name);
 
       expect(header, table.file).toEqual(names);
+      // The first column names the row: its id, or for a table of links (#37) the row it links.
+      const first = names[0] ?? "id";
+
       expect(
         body.map((cells) => cells[0]),
         table.file,
-      ).toEqual(rows.map((each) => each.id));
+      ).toEqual(rows.map((each) => each[first]));
 
       for (const [index, cells] of body.entries()) {
         const source = rows[index];
@@ -491,6 +669,64 @@ describe("the export's archive", () => {
     for (const file of data.files) {
       expect(read.files[`import-files/${file.importId}/${file.fileName}`]).toEqual(file.content);
     }
+  });
+
+  test("every merchant's logo is in the archive, byte for byte, named by its merchant (#204)", () => {
+    expect(data.logos.length).toBeGreaterThan(0);
+
+    for (const logo of data.logos) {
+      const path = `merchant-logos/${logo.merchantId}.png`;
+      const entry = read.manifest().files.find((each) => each.path === path);
+
+      expect(read.files[path]).toEqual(logo.content);
+      expect(entry?.bytes).toBe(logo.content.byteLength);
+      expect(entry?.holds).toContain(logo.merchantId);
+    }
+
+    expect(read.manifest().about).toContain("merchant-logos/");
+    expect(read.json("merchants.json").map((each) => each["color"])).toEqual(["teal"]);
+  });
+
+  test("every bank's logo is in the archive, byte for byte, named by its bank (#209)", () => {
+    expect(data.institutionLogos.length).toBeGreaterThan(0);
+
+    for (const logo of data.institutionLogos) {
+      const path = `institution-logos/${logo.institutionId}.webp`;
+      const entry = read.manifest().files.find((each) => each.path === path);
+
+      expect(read.files[path]).toEqual(logo.content);
+      expect(entry?.bytes).toBe(logo.content.byteLength);
+      expect(entry?.holds).toContain(logo.institutionId);
+    }
+
+    const colors = read.json("institutions.json").map((each) => each["color"]);
+    const ids = new Set(read.json("institutions.json").map((each) => each["id"]));
+    const accounts = read.json("accounts.json");
+
+    expect(read.manifest().about).toContain("institution-logos/");
+    expect(colors).toEqual(["blue", null, null]);
+    // Each account names its institution by its id.
+    expect(accounts.every((each) => ids.has(each["institution_id"]))).toBe(true);
+  });
+
+  test("a logo's file takes its type's extension", () => {
+    const merchantId = "00000000-0000-7000-8000-0000000000b1";
+    const jpeg = { merchantId, mediaType: "image/jpeg" as const, content: strToU8("jpeg") };
+
+    const webp = {
+      ...jpeg,
+      merchantId: merchantId.replace("b1", "b2"),
+      mediaType: "image/webp" as const,
+    };
+
+    const logos = [jpeg, webp];
+    const archived = unzipped({ tables: [], files: [], logos, institutionLogos: [] });
+
+    expect(Object.keys(archived.files).toSorted()).toEqual([
+      MANIFEST,
+      "merchant-logos/00000000-0000-7000-8000-0000000000b1.jpg",
+      "merchant-logos/00000000-0000-7000-8000-0000000000b2.webp",
+    ]);
   });
 
   test("the manifest says the format's version and what each file of the archive holds", () => {
@@ -530,6 +766,112 @@ describe("the export's archive", () => {
     expect(archiveName(new Date("2027-01-02T23:59:00Z"))).toBe("gousset-export-2027-01-02.zip");
   });
 });
+
+describe("the export's archive with its receipts (#217)", () => {
+  test("each receipt's file is in its receipt's folder, byte for byte, read as the download comes to it", async () => {
+    const data = madeUpExport();
+    let opened = 0;
+
+    const archive = Effect.runSync(
+      exportArchiveStream(
+        data,
+        [
+          {
+            receiptId: RECEIPT_ID,
+            fileName: "fuel.pdf",
+            bytes: RECEIPT.byteLength,
+            open: () => {
+              opened += 1;
+
+              return Promise.resolve(new Blob([RECEIPT]).stream());
+            },
+          },
+        ],
+        EXPORTED_AT,
+      ),
+    );
+
+    // Nothing is read before the download starts.
+    expect(opened).toBe(0);
+
+    const files = unzipSync(await bytesOf(archive.content));
+
+    const manifest = Schema.decodeUnknownSync(Manifest)(
+      JSON.parse(strFromU8(files[MANIFEST] ?? new Uint8Array())),
+    );
+
+    const path = `receipt-files/${RECEIPT_ID}/fuel.pdf`;
+
+    expect(opened).toBe(1);
+    expect(archive.fileName).toBe("gousset-export-2026-11-23.zip");
+    expect(files[path]).toEqual(RECEIPT);
+    expect(manifest.about).toContain("receipt-files/<the receipt's id>/");
+    expect(manifest.files.find((file) => file.path === path)).toMatchObject({
+      bytes: RECEIPT.byteLength,
+    });
+    expect(Object.keys(files).toSorted()).toEqual(
+      [MANIFEST, ...manifest.files.map((file) => file.path)].toSorted(),
+    );
+    // The rows are as the archive in memory has them.
+    expect(strFromU8(files["line-attachments.json"] ?? new Uint8Array())).toBe(
+      strFromU8(unzipped(data).files["line-attachments.json"] ?? new Uint8Array([1])),
+    );
+  });
+
+  test("receipts whose files would pass what a zip holds leave them out, the rows exported all the same", async () => {
+    let opened = 0;
+
+    const receipt = (index: number) => ({
+      receiptId: `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+      fileName: "scan.jpg",
+      bytes: Math.ceil(MAX_ZIP_BYTES / 2),
+      open: () => {
+        opened += 1;
+
+        return Promise.resolve(new Blob([RECEIPT]).stream());
+      },
+    });
+
+    const archive = Effect.runSync(
+      exportArchiveStream(madeUpExport(), [receipt(1), receipt(2)], EXPORTED_AT),
+    );
+
+    expect(archive.receiptFilesLeftOut).toBe(2);
+
+    const files = unzipSync(await bytesOf(archive.content));
+
+    const manifest = Schema.decodeUnknownSync(
+      Schema.Struct({ about: Schema.String, receipt_files_left_out: Schema.Number }),
+    )(JSON.parse(strFromU8(files[MANIFEST] ?? new Uint8Array())));
+
+    // No receipt's file was read, none is in the zip; their rows are.
+    expect(opened).toBe(0);
+    expect(Object.keys(files).filter((path) => path.startsWith("receipt-files/"))).toEqual([]);
+    expect(files["line-attachments.json"]).toBeDefined();
+    expect(manifest.receipt_files_left_out).toBe(2);
+    expect(manifest.about).toContain("The files of 2 receipts are left out");
+  });
+
+  test("an export whose receipts fit holds them, and says none is left out", () => {
+    const archive = Effect.runSync(exportArchiveStream(madeUpExport(), [], EXPORTED_AT));
+
+    expect(archive.receiptFilesLeftOut).toBe(0);
+  });
+
+  test("the receipts' files fit beside the export's other files up to what a zip holds", () => {
+    expect(receiptFilesFit(beside(3 * 2 ** 30))).toBe(true);
+    expect(receiptFilesFit(beside(MAX_ZIP_BYTES))).toBe(false);
+  });
+});
+
+/** An export's files: one statement imported, and one receipt of `bytes`. */
+const beside = (bytes: number) =>
+  exportFilesWeighed({
+    files: [{ importId: "i1", fileName: "october.ofx", bytes: 4000 }],
+    logos: [],
+    institutionLogos: [],
+    receipts: [{ receiptId: "r1", fileName: "scan.jpg", bytes }],
+  });
 
 describe("the export's CSV", () => {
   const table: ExportTable = {
@@ -604,6 +946,13 @@ describe("a file imported", () => {
     expect(safeFileName("console.csv")).toBe("console.csv");
   });
 
+  test("a long name is cut before its extension, which it keeps", () => {
+    expect(safeFileName(`${"a".repeat(200)}.pdf`)).toBe(`${"a".repeat(116)}.pdf`);
+    expect(safeFileName("b".repeat(130))).toBe("b".repeat(120));
+    // A dot far in is no extension: the name is cut as a whole.
+    expect(safeFileName(`v1.${"c".repeat(200)}`)).toBe(`v1.${"c".repeat(117)}`);
+  });
+
   test("two files of the same name stay apart, each in its import's folder", () => {
     const content = strToU8("same name");
 
@@ -613,6 +962,8 @@ describe("a file imported", () => {
         { importId: "00000000-0000-7000-8000-0000000000a1", fileName: "october.ofx", content },
         { importId: "00000000-0000-7000-8000-0000000000a2", fileName: "october.ofx", content },
       ],
+      logos: [],
+      institutionLogos: [],
     };
 
     expect(Object.keys(unzipped(data).files).toSorted()).toEqual([

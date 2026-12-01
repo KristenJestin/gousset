@@ -1,11 +1,21 @@
-import { account, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
+import {
+  account,
+  entry,
+  entryPart,
+  loanInstalment,
+  statementLine,
+  subjectPayback,
+} from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { dropEntriesOfTransferSides } from "../entries";
+import { institutionNameOf } from "../institutions/columns";
 import { notOperationCash } from "../investments/cash";
+import { pairsMadeByItself } from "./by-itself";
+import type { WeighedLine } from "./by-itself";
 import {
   CARD_DAYS,
   LONGEST_TRANSFER_DAYS,
@@ -19,7 +29,7 @@ import {
   replacedCounterparts,
   shiftDay,
 } from "./pairing";
-import type { CardLedger, Pair, PairableLine } from "./pairing";
+import type { CardLedger, Pair } from "./pairing";
 
 // The pairing as it writes (#26): after an import, in the transaction that ends it, and on demand.
 // Every value goes in as a parameter; every row is the user's, through `UserData`.
@@ -33,10 +43,15 @@ export const POOL_DAYS = 2 * LONGEST_TRANSFER_DAYS + 14;
 /** A line that is no side of any transfer yet. */
 export const notPaired = sql`not exists (select 1 from ${transfer} where ${transfer.outLineId} = ${statementLine.id} or ${transfer.inLineId} = ${statementLine.id})`;
 
+/** A line that pays back no subject (#217): one that does is classified by it. */
+export const notPayback = sql`not exists (select 1 from ${subjectPayback} where ${subjectPayback.lineId} = ${statementLine.id})`;
+
 /**
  * A line that may be a side of a transfer: counted, of some amount, not made from a noted balance
  * (it stands for a month's movement, #31), no purchase's, sale's, dividend's nor fee's cash (money
- * moving inside an investment account, v0.6), and no side of one yet.
+ * moving inside an investment account, v0.6), no side of one yet, and paying back no subject
+ * (#217): no pairing (the import's, on demand, at boot, the candidates offered) ever meets such a
+ * line.
  */
 const pairable = and(
   eq(statementLine.state, "counted"),
@@ -44,6 +59,7 @@ const pairable = and(
   ne(statementLine.amountMinor, 0),
   notOperationCash,
   notPaired,
+  notPayback,
 );
 
 /**
@@ -53,15 +69,23 @@ const pairable = and(
 const notLinked = sql`not exists (select 1 from entry_part p inner join entry_part q on q.entry_id = p.entry_id and q.line_id <> p.line_id where p.line_id = ${statementLine.id})`;
 
 /**
+ * A line that pays no loan's instalment (#286): its schedule splits it, and no automatic pairing
+ * makes it a transfer; the user may, which frees it.
+ */
+const notInstalment = sql`not exists (select 1 from ${loanInstalment} where ${loanInstalment.lineId} = ${statementLine.id})`;
+
+/**
  * Which lines a pairing looks at: `automatic` (the import's, on demand, the lines to review) leaves
  * out those the user said are no transfer, and those the user linked to an expense; `by hand` (the
  * candidates a line's detail offers) keeps them, so that the user can change their mind.
  */
 export type PairingBy = "automatic" | "by hand";
 
-/** A pairable line, with its label for the side the app makes from it, and its review. */
-export type PoolLine = PairableLine & {
-  readonly label: string;
+/**
+ * A pairable line, with its label for the side the app makes from it, what the automatic pairing
+ * weighs (#211, `WeighedLine`), and its review.
+ */
+export type PoolLine = WeighedLine & {
   readonly reviewState: "to_review" | "done";
 };
 
@@ -81,6 +105,9 @@ export function pairableLines(
       valueOn: statementLine.valueOn,
       amountMinor: statementLine.amountMinor,
       label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+      accountName: account.name,
+      institution: institutionNameOf(account.institutionId),
       reviewState: statementLine.reviewState,
     })
     .from(statementLine)
@@ -88,7 +115,9 @@ export function pairableLines(
     .where(
       and(
         pairable,
-        by === "automatic" ? and(eq(statementLine.transferRefused, false), notLinked) : undefined,
+        by === "automatic"
+          ? and(eq(statementLine.transferRefused, false), notLinked, notInstalment)
+          : undefined,
         where,
       ),
     );
@@ -438,8 +467,12 @@ export async function pairTransfers(
   const left = fresh.filter((line) => !replaced.has(line.id));
   const available = pool.filter((line) => !replaced.has(line.id));
 
-  const pairs =
-    scope.kind === "kept" ? keptPairs(left, available, decided) : clearPairs(left, available);
+  // A clear pair the automatic pairing does not make by itself (#211) waits for the user: its
+  // lines stay candidates, so that neither is paired with another line by a guess.
+  const pairs = pairsMadeByItself(
+    scope.kind === "kept" ? keptPairs(left, available, decided) : clearPairs(left, available),
+    available,
+  );
 
   const paired = await insertPairs(transaction, owner, pairs, "import");
   const taken = new Set(pairs.flatMap((pair) => [pair.outLineId, pair.inLineId]));
@@ -481,6 +514,48 @@ export async function linesWithSeveralCandidates(
 
   return pool.flatMap((line) =>
     line.reviewState === "to_review" && candidates(line).length > 1 ? [line.id] : [],
+  );
+}
+
+/**
+ * The lines that may be the other side of each line among `lineIds`, on another of the user's
+ * accounts (#273), as the automatic pairing reads them: none for a line the user said is no
+ * transfer, or one paired already. A line with none is left out.
+ */
+export async function transferCandidatesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<PoolLine>>> {
+  if (lineIds.length === 0) {
+    return new Map();
+  }
+
+  const lines = await pairableLines(transaction, inArray(statementLine.id, [...lineIds]));
+
+  if (lines.length === 0) {
+    return new Map();
+  }
+
+  const pool = await pairableLines(
+    transaction,
+    or(
+      ...lines.map((line) =>
+        and(
+          eq(statementLine.amountMinor, -line.amountMinor),
+          bookedBetween(shiftDay(line.bookedOn, -POOL_DAYS), shiftDay(line.bookedOn, POOL_DAYS)),
+        ),
+      ),
+    ),
+  );
+
+  const candidates = candidateFinder(pool);
+
+  return new Map(
+    lines.flatMap((line) => {
+      const found = candidates(line);
+
+      return found.length === 0 ? [] : [[line.id, found] as const];
+    }),
   );
 }
 

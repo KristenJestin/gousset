@@ -2,6 +2,9 @@ import type { QueryFailed } from "@gousset/db/user-data";
 import { Context } from "effect";
 import type { Effect, Result } from "effect";
 
+import { shownColor, shownIcon } from "./category-looks";
+import type { CategoryColorKey, CategoryIconKey } from "./category-looks";
+import type { CategoryOperation } from "./default-categories";
 import type { CategoryNotFound, LineNotFound } from "./errors";
 import type { MerchantNotFound } from "./merchants/errors";
 
@@ -22,13 +25,21 @@ export type CategoryRecord = {
   readonly parentId: string | null;
   readonly kind: EntryKind;
   readonly name: string;
+  /** A key of `CATEGORY_ICONS` (`./category-looks`); null for none. */
   readonly icon: string | null;
+  /** A key of `CATEGORY_COLORS`; null for its parent's, or none at the top. */
+  readonly color: string | null;
   readonly position: number;
   /** When it was archived, ISO 8601; null while in use. */
   readonly archivedAt: string | null;
   readonly benchmark: Benchmark;
   /** Its kind's fallback, "Other": where an entry goes until it is classified. */
   readonly fallback: boolean;
+  /**
+   * The operation whose lines of its kind it takes (#194, #197): a loan's instalments, the bank's
+   * fees, interest; null for none. One category per kind and operation.
+   */
+  readonly operation: CategoryOperation | null;
 };
 
 /** A new category: every setting but its id, made by the database. */
@@ -36,26 +47,48 @@ export type NewCategory = Omit<CategoryRecord, "id" | "archivedAt">;
 
 /** What an update sets on a category; the rest stays. */
 export type CategoryPatch = Partial<
-  Pick<CategoryRecord, "name" | "parentId" | "icon" | "position" | "archivedAt" | "benchmark">
+  Pick<
+    CategoryRecord,
+    "name" | "parentId" | "icon" | "color" | "position" | "archivedAt" | "benchmark" | "operation"
+  >
 >;
 
 /**
  * One step of a change to the categories, applied in order in one transaction: a category made, a
  * category's columns set, every entry of one category moved to another, every merchant's default
  * category moved from one to another, a category deleted (once no entry uses it: the database
- * refuses it otherwise, at commit; a merchant's default on it is cleared, as its key does).
+ * refuses it otherwise, at commit; a merchant's default on it is cleared, as its key does), the
+ * entries of an operation following its mark (`MarkFollowed`).
  */
 export type CategoryStep =
   | { readonly step: "insert"; readonly category: NewCategory }
   | { readonly step: "update"; readonly id: string; readonly patch: CategoryPatch }
   | { readonly step: "move_entries"; readonly from: string; readonly into: string }
   | { readonly step: "move_defaults"; readonly from: string; readonly into: string }
-  | { readonly step: "delete"; readonly id: string };
+  | { readonly step: "delete"; readonly id: string }
+  | { readonly step: "follow_mark"; readonly mark: MarkFollowed };
 
-/** The categories as a change left them, and the ids of those it made, in its steps' order. */
+/**
+ * The entries a mark moved or cleared takes with it (#197): those of `kind` still classified by
+ * default whose line is of `operation` (its label's prefix, and for a loan, a line that pays an
+ * instalment of a schedule, #286) go to `into`; all of them when `from` is null (a mark set or
+ * moved), only those in `from` otherwise (a mark cleared, `into` then the kind's fallback).
+ */
+export type MarkFollowed = {
+  readonly kind: EntryKind;
+  readonly operation: CategoryOperation;
+  readonly from: string | null;
+  readonly into: string;
+};
+
+/**
+ * The categories as a change left them, the ids of those it made, in its steps' order, and how
+ * many entries followed a mark.
+ */
 export type CategoryChange = {
   readonly categories: ReadonlyArray<CategoryRecord>;
   readonly inserted: ReadonlyArray<string>;
+  readonly followed: number;
 };
 
 /** How much a category is used: its entries, and their net amount per currency over days. */
@@ -65,7 +98,9 @@ export type CategoryUse = {
   readonly entries: number;
   /**
    * The net amount of its own entries that happened in the range, per currency of their lines'
-   * accounts: payments less refunds, in minor units, positive the entry's way.
+   * accounts: payments less refunds, in minor units, positive the entry's way. The money of a
+   * line coming back that may be a refund, which the user has not answered, is no income until
+   * then (#208, `maybeRefundsAmong`): it is left out, its entry still counted in `entries`.
    */
   readonly net: ReadonlyArray<{ readonly currency: string; readonly minor: number }>;
 };
@@ -88,7 +123,44 @@ export type LineCategory = {
   /** Its parent's name, for a child. */
   readonly parentName: string | null;
   readonly kind: EntryKind;
+  /** Its icon; null for none. */
+  readonly icon: CategoryIconKey | null;
+  /** The colour it is shown in: its own, else its parent's (#205); null for none. */
+  readonly color: CategoryColorKey | null;
 };
+
+/**
+ * The days a read of the categories' spending counts, both included; `today`, the day a paid-back
+ * subject's figures are read as of (#217): its expenses count at the share left to the user.
+ */
+export type SpendingRange = {
+  readonly from: string;
+  readonly to: string;
+  readonly today: string;
+};
+
+/** A category and its parent's name and colour, as the database or a list reads them. */
+export type ShownCategoryFacts = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: EntryKind;
+  readonly icon: string | null;
+  readonly color: string | null;
+  readonly parentName: string | null;
+  readonly parentColor: string | null;
+};
+
+/** A category as a line shows it: its icon, and its own colour or its parent's. */
+export function lineCategoryOf(facts: ShownCategoryFacts): LineCategory {
+  return {
+    id: facts.id,
+    name: facts.name,
+    parentName: facts.parentName,
+    kind: facts.kind,
+    icon: shownIcon(facts.icon),
+    color: shownColor(facts.color, facts.parentColor),
+  };
+}
 
 /** What a line's classification is decided from, read in the transaction that writes it. */
 export type LineEntries = {
@@ -98,6 +170,8 @@ export type LineEntries = {
   readonly entries: ReadonlyArray<{ readonly id: string; readonly kind: EntryKind }>;
   /** A side of a transfer (#26): it is the transfer, and has no entry. */
   readonly paired: boolean;
+  /** A line that pays back a subject (#217): its subject classifies it, and it has no entry. */
+  readonly paidBack: boolean;
   readonly categories: ReadonlyArray<CategoryRecord>;
 };
 
@@ -118,7 +192,7 @@ export class CategoryStore extends Context.Service<
      */
     readonly use: (
       owner: string,
-      range: { readonly from: string; readonly to: string },
+      range: SpendingRange,
     ) => Effect.Effect<ReadonlyArray<CategoryUse>, QueryFailed>;
     /**
      * The user's expenses that happened from `from` to `to` (both included), at their net cost,
@@ -126,7 +200,7 @@ export class CategoryStore extends Context.Service<
      */
     readonly spending: (
       owner: string,
-      range: { readonly from: string; readonly to: string },
+      range: SpendingRange,
     ) => Effect.Effect<ReadonlyArray<MonthlySpending>, QueryFailed>;
     /**
      * The day the user's first entry happened, expense or income: where their data starts, and

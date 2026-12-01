@@ -1,7 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { drainingLines, issuerKey, namesIssuer, topUpPairs } from "./top-up-match";
+import {
+  drainingLines,
+  issuerKey,
+  issuerKeys,
+  namesIssuer,
+  topUpPairs,
+  unsureLines,
+} from "./top-up-match";
 import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 
 // Every issuer, label, amount and day here is invented.
@@ -12,7 +19,7 @@ const card = (id: string, bookedOn: string, days = 3): TopUpCardLine => ({
   id,
   bookedOn,
   currency: "EUR",
-  issuer: ISSUER,
+  issuers: [ISSUER],
   days,
 });
 
@@ -27,6 +34,12 @@ describe("the issuer a bank line names", () => {
   test("its words run together make its key", () => {
     expect(issuerKey("Meal Pass")).toBe("MEALPASS");
     expect(issuerKey("Mëal-pass")).toBe("MEALPASS");
+  });
+
+  test("an issuer is looked for by its institution and each alias, once (#215)", () => {
+    expect(issuerKeys("Voucherly", ["MealPass", "Meal Pass"])).toEqual(["VOUCHERLY", "MEALPASS"]);
+    expect(issuerKeys(null, ["MealPass"])).toEqual(["MEALPASS"]);
+    expect(issuerKeys(null, [])).toEqual([]);
   });
 
   test("no issuer, or one too short, names nothing", () => {
@@ -75,6 +88,33 @@ describe("a card line that paid all the card could", () => {
     expect(drainingLines(5000, lines, 2500).size).toBe(0);
   });
 
+  test("one that reached the cap on a day of several debits is unsure: no time says it came last (#215)", () => {
+    // The ticket's card: the bakery's 3.80, then Greenmarket's 16.20, a cap of 20.00, no time.
+    const lines = [
+      { id: "credit", bookedOn: "2026-03-01", amountMinor: 10_000 },
+      { id: "bakery", bookedOn: "2026-03-04", amountMinor: -380 },
+      { id: "greenmarket", bookedOn: "2026-03-04", amountMinor: -1620 },
+      { id: "dinner", bookedOn: "2026-03-05", amountMinor: -2000 },
+    ];
+
+    const drained = drainingLines(0, lines, 2000);
+
+    expect([...drained]).toEqual(["greenmarket", "dinner"]);
+    expect([...unsureLines(lines, drained)]).toEqual(["greenmarket"]);
+  });
+
+  test("a day's credit is no debit: its one purchase stays sure", () => {
+    const lines = [
+      { id: "credit", bookedOn: "2026-03-04", amountMinor: 1800 },
+      { id: "lunch", bookedOn: "2026-03-04", amountMinor: -1800 },
+    ];
+
+    const drained = drainingLines(0, lines, null);
+
+    expect([...drained]).toEqual(["lunch"]);
+    expect(unsureLines(lines, drained).size).toBe(0);
+  });
+
   test("a credit never drains the card", () => {
     fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 100_000 }), { maxLength: 20 }), (amounts) => {
@@ -110,6 +150,20 @@ describe("a top-up matched into one expense", () => {
 
   test("a delay of 0 days keeps to the same day", () => {
     expect(topUpPairs([card("meal", "2026-10-05", 0)], [bank("next", "2026-10-06")])).toEqual([]);
+  });
+
+  test("matched when the bank line names one of the issuer's other names (#215)", () => {
+    const voucherly = { ...card("meal", "2026-03-04"), issuers: ["VOUCHERLY", ISSUER] };
+
+    expect(
+      topUpPairs([voucherly], [bank("rest", "2026-03-05", "CARD 05/03 MEALPASS CARD PARIS")]),
+    ).toEqual([{ cardLineId: "meal", bankLineId: "rest" }]);
+    expect(
+      topUpPairs(
+        [{ ...voucherly, issuers: ["VOUCHERLY"] }],
+        [bank("rest", "2026-03-05", "CARD 05/03 MEALPASS CARD PARIS")],
+      ),
+    ).toEqual([]);
   });
 
   test("not matched when the bank line names another issuer or another currency", () => {

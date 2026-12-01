@@ -6,11 +6,13 @@ import {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   Merchants,
   MonthFacts,
   NotAnInvestmentAccount,
   OperationNotFound,
+  ReceiptStorage,
   RuleJobs,
   SecurityNotFound,
   SecurityNotOnAccount,
@@ -84,6 +86,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -613,6 +616,8 @@ async function connect(state: Fake = fake(), caller: Caller = writer, rows: Memo
       Layer.mock(RuleJobs, {}),
       Layer.mock(Subscriptions, {}),
       Layer.mock(MonthFacts, {}),
+      Layer.mock(ReceiptStorage, {}),
+      Layer.mock(Institutions, {}),
       TestClock.layer(),
     ),
   );

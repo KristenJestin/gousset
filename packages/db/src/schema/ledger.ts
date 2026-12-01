@@ -141,6 +141,67 @@ export const ruleOrigin = pgEnum("rule_origin", ["correction", "user"]);
  */
 export const categoryOperation = pgEnum("category_operation", ["loan", "fee", "interest"]);
 
+/**
+ * A bank, broker or issuer of the user's (#209), which accounts are at: a name, and a look as a
+ * merchant's (#204). packages/core makes one when an account names a bank no institution has the
+ * name of, or in the settings; Gousset never fetches one.
+ */
+export const institution = pgTable.withRLS(
+  "institution",
+  {
+    id: id(),
+    userId: owner(),
+    // Unique per user, compared exactly: "Northbank" and "NorthBank" are two institutions, which
+    // the user merges.
+    name: text("name").notNull(),
+    // The key of a colour of the palette its avatar is drawn on (packages/core, `look.ts`); null
+    // for the automatic one, which its name chooses, as a merchant's.
+    color: text("color"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("institution_user_id_id_key").on(table.userId, table.id),
+    unique("institution_user_id_name_key").on(table.userId, table.name),
+    ownRowsOnly("institution"),
+  ],
+);
+
+/**
+ * A logo the user uploaded for an institution (#209), one per institution, kept as a merchant's is
+ * (`merchant_logo`): in the database, PNG, JPEG or WebP as packages/core recognises them by their
+ * bytes, 256 KiB at most.
+ */
+export const institutionLogo = pgTable.withRLS(
+  "institution_logo",
+  {
+    institutionId: uuid("institution_id").primaryKey(),
+    userId: owner(),
+    mediaType: text("media_type").notNull(),
+    content: bytea("content").notNull(),
+    // Its SHA-256 in hexadecimal: the start of it versions the logo's address.
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "institution_logo_institution_fk",
+      columns: [table.userId, table.institutionId],
+      foreignColumns: [institution.userId, institution.id],
+    }).onDelete("cascade"),
+    check(
+      "institution_logo_media_type",
+      sql`${table.mediaType} in ('image/png', 'image/jpeg', 'image/webp')`,
+    ),
+    check(
+      "institution_logo_size",
+      // 256 KiB, packages/core's `LOGO_MAX_BYTES`, as a merchant's logo.
+      sql`octet_length(${table.content}) between 1 and 262144`,
+    ),
+    ownRowsOnly("institution_logo"),
+  ],
+);
+
 /** One account the user follows, of every kind. */
 export const account = pgTable.withRLS(
   "account",
@@ -150,6 +211,9 @@ export const account = pgTable.withRLS(
     name: text("name").notNull(),
     kind: accountKind("kind").notNull(),
     envelope: accountEnvelope("envelope"),
+    // The bank as text, before institutions (#209): copied into `institution` by its migration,
+    // read and written by nothing since. The next version drops it (docs/data-model.md,
+    // "Migrations": a destructive change takes two releases).
     institution: text("institution"),
     // ISO 4217; fixed once the account has a line.
     currency: text("currency").notNull(),
@@ -177,6 +241,13 @@ export const account = pgTable.withRLS(
     // the rest of a purchase to a linked bank card, and the most the card pays a day, when known.
     topUpDays: integer("top_up_days").default(3).notNull(),
     topUpCapMinor: minor("top_up_cap_minor"),
+    // Read for a benefit account only (#215): the other names its issuer goes by on bank lines (a
+    // brand of it), each looked for as the institution is.
+    issuerAliases: text("issuer_aliases").array().default([]).notNull(),
+    // Added with the institutions (#209): the bank, broker or issuer the account is at; null for
+    // none. Its key (`on delete set null (institution_id)`, which Drizzle cannot write) is in the
+    // custom migration `*_institutions_isolation`.
+    institutionId: uuid("institution_id"),
     // Added by v0.6 (#253): the envelope's own values, filled from its rules when it is chosen and
     // changed by the user when the law changes; the name of an envelope of the user's (`other`).
     contributionCapMinor: minor("contribution_cap_minor"),
@@ -459,6 +530,12 @@ export const statementLine = pgTable.withRLS(
     // The user took this line out of an expense of several lines (#28): the automatic matching of
     // top-ups leaves it alone until the user links it by hand.
     linkRefused: boolean("link_refused").default(false).notNull(),
+    // The user said this line coming back is no refund (#208): it is an ordinary income, never
+    // proposed as a refund again, until the user links it by hand.
+    refundRefused: boolean("refund_refused").default(false).notNull(),
+    // The reader said its label names no one but says what the line is (PayPal's `General Card
+    // Deposit`, #290): recognition makes no merchant of it. False for every line read before.
+    namesNoOne: boolean("names_no_one").default(false).notNull(),
   },
   (table) => [
     unique("statement_line_user_id_id_key").on(table.userId, table.id),
@@ -537,6 +614,10 @@ export const merchant = pgTable.withRLS(
     // none of its series is proposed again until the user takes it back. Subscriptions themselves
     // are computed on read, never stored (docs/data-model.md, v0.4).
     subscriptionDismissed: boolean("subscription_dismissed").default(false).notNull(),
+    // Added with the merchants' looks (#204): the key of a colour of the palette its avatar is drawn
+    // on (packages/core, `look.ts`); null for the automatic one, which its name chooses. A key, not
+    // an enum: the palette is Gousset's, and a key it no longer knows reads as automatic.
+    color: text("color"),
   },
   (table) => [
     unique("merchant_user_id_id_key").on(table.userId, table.id),
@@ -574,6 +655,43 @@ export const merchantAlias = pgTable.withRLS(
 );
 
 /**
+ * A logo the user uploaded for a merchant (#204), one per merchant: a new upload replaces it. Kept
+ * in the database, apart from the merchant as `import_file` is from its import, so that row-level
+ * security, the backup and the export carry it; Gousset never fetches one. PNG, JPEG or WebP, as
+ * packages/core recognises them by their bytes, never by a name or a declared type.
+ */
+export const merchantLogo = pgTable.withRLS(
+  "merchant_logo",
+  {
+    merchantId: uuid("merchant_id").primaryKey(),
+    userId: owner(),
+    mediaType: text("media_type").notNull(),
+    content: bytea("content").notNull(),
+    // Its SHA-256 in hexadecimal: the start of it versions the logo's address, so that a browser
+    // keeps it for good and asks again once it changes.
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "merchant_logo_merchant_fk",
+      columns: [table.userId, table.merchantId],
+      foreignColumns: [merchant.userId, merchant.id],
+    }).onDelete("cascade"),
+    check(
+      "merchant_logo_media_type",
+      sql`${table.mediaType} in ('image/png', 'image/jpeg', 'image/webp')`,
+    ),
+    check(
+      "merchant_logo_size",
+      // 256 KiB, packages/core's `LOGO_MAX_BYTES`: core refuses a larger one with a reason first.
+      sql`octet_length(${table.content}) between 1 and 262144`,
+    ),
+    ownRowsOnly("merchant_logo"),
+  ],
+);
+
+/**
  * An expense or income category, on two levels (#23). Its parent, and an entry's category, are
  * kept references (`on delete no action deferrable initially deferred`, which Drizzle cannot
  * write): they are in the custom migration `*_categories_isolation`.
@@ -587,7 +705,7 @@ export const category = pgTable.withRLS(
     parentId: uuid("parent_id"),
     kind: entryKind("kind").notNull(),
     name: text("name").notNull(),
-    // A key of the icons shipped with packages/ui.
+    // A key of the category icons (packages/core, `category-looks.ts`), drawn by packages/ui.
     icon: text("icon"),
     // Siblings are ordered by (position, id); not unique, so a move writes the moved row only.
     position: integer("position").default(0).notNull(),
@@ -602,6 +720,14 @@ export const category = pgTable.withRLS(
     // Added with the operation prefixes (#194), after the others: the lines of this operation, which
     // name no merchant, go in it by default, when it is of their entry's kind.
     operation: categoryOperation("operation"),
+    // Added with the category's look (#205), after the operation: a key of the palette
+    // (packages/core, `category-looks.ts`), drawn by packages/ui. Null: its parent's, or none at
+    // the top.
+    color: text("color"),
+    // Added with the well-known merchants (#196), after the colour: the child of the default set it
+    // is (packages/core, `CategoryPreset`), whatever the user named it since; a well-known merchant
+    // gets it as its default category. Null for any other.
+    preset: text("preset"),
   },
   (table) => [
     unique("category_user_id_id_key").on(table.userId, table.id),
@@ -609,6 +735,10 @@ export const category = pgTable.withRLS(
     uniqueIndex("category_one_per_operation")
       .on(table.userId, table.kind, table.operation)
       .where(sql`${table.operation} is not null`),
+    // One category of each preset.
+    uniqueIndex("category_one_per_preset")
+      .on(table.userId, table.preset)
+      .where(sql`${table.preset} is not null`),
     // What the kept references point to: a child shares its parent's kind, an entry its category's.
     unique("category_user_id_id_kind_key").on(table.userId, table.id, table.kind),
     // Two top-level categories of a kind cannot share a name either.
@@ -663,7 +793,11 @@ export const entry = pgTable.withRLS(
   ],
 );
 
-/** A part of a line paying an entry, or refunding it; positive, the role says which way. */
+/**
+ * A part of a line paying an entry, or refunding it; positive, the role says which way. Nothing only
+ * for the expense of a loan's instalment of capital alone (#286), which packages/core alone writes:
+ * the check allows it since `*_entry_part_amount_not_negative`.
+ */
 export const entryPart = pgTable.withRLS(
   "entry_part",
   {
@@ -687,7 +821,7 @@ export const entryPart = pgTable.withRLS(
       foreignColumns: [statementLine.userId, statementLine.id],
     }).onDelete("cascade"),
     index("entry_part_line_id_idx").on(table.lineId),
-    check("entry_part_amount_positive", sql`${table.amountMinor} > 0`),
+    check("entry_part_amount_not_negative", sql`${table.amountMinor} >= 0`),
     ownRowsOnly("entry_part"),
   ],
 );
@@ -716,12 +850,342 @@ export const rule = pgTable.withRLS(
     createdFrom: ruleOrigin("created_from").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    // Added with the subjects (v0.5, #37), after the others: the subject a rule attaches its lines'
+    // expenses to. Its key (`on delete set null (attach_subject_id)`, which Drizzle cannot write) is
+    // in the custom migration `*_subjects_isolation`.
+    attachSubjectId: uuid("attach_subject_id"),
+    // Added with #214, after the others: in place of a merchant, a category and a subject, the rule
+    // makes its lines transfers with an account kept by its balance. The account is cleared when
+    // it is deleted (`on delete set null (transfer_account_id)`, which Drizzle cannot write, in the
+    // custom migration `*_rule_transfer_isolation`), and `set_transfer` says the rule still makes
+    // transfers, with no account until the user gives one.
+    setTransfer: boolean("set_transfer").default(false).notNull(),
+    transferAccountId: uuid("transfer_account_id"),
   },
   (table) => [
     unique("rule_user_id_id_key").on(table.userId, table.id),
     // A merge of merchants or categories moves them, and a deletion clears them.
     index("rule_set_merchant_id_idx").on(table.setMerchantId),
     index("rule_set_category_id_idx").on(table.setCategoryId),
+    index("rule_attach_subject_id_idx").on(table.attachSubjectId),
+    index("rule_transfer_account_id_idx").on(table.transferAccountId),
     ownRowsOnly("rule"),
+  ],
+);
+
+/**
+ * What the money is spent for (v0.5, #37; docs/vision.md, "Subjects"): Van, House, Garden shed under
+ * House, Alps 2028. Nested at any depth; a cycle is refused by packages/core, which walks the new
+ * parent's ancestors in the transaction that moves it. Its parent is a kept reference (`on delete no
+ * action deferrable initially deferred`) and its loan is cleared on its own column (`on delete set
+ * null (loan_account_id)`): Drizzle can write neither, so both are in the custom migration
+ * `*_subjects_isolation`. Never deleted, archived.
+ */
+export const subject = pgTable.withRLS(
+  "subject",
+  {
+    id: id(),
+    userId: owner(),
+    // Null for a top-level subject.
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    // "Has a value": what it is worth, in minor units of its own currency. Its loans are
+    // `subject_loan`'s since #295.
+    estimatedValueMinor: minor("estimated_value_minor"),
+    valueCurrency: text("value_currency"),
+    // Its one loan before #295, copied into `subject_loan` by `*_subject_loan_isolation`: no
+    // longer read nor written, dropped in the next release (a destructive change takes two).
+    loanAccountId: uuid("loan_account_id"),
+    // "Has dates": the expenses of the period are proposed, never attached unasked.
+    startsOn: day("starts_on"),
+    endsOn: day("ends_on"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    // "Paid back" (#217): who pays it back, free text; the option is on when it is set. The day the
+    // user asked, and the day they marked it paid back by hand.
+    paybackFrom: text("payback_from"),
+    paybackAskedOn: day("payback_asked_on"),
+    paybackSettledOn: day("payback_settled_on"),
+  },
+  (table) => [
+    unique("subject_user_id_id_key").on(table.userId, table.id),
+    // Two top-level subjects cannot share a name either.
+    unique("subject_user_id_parent_id_name_key")
+      .on(table.userId, table.parentId, table.name)
+      .nullsNotDistinct(),
+    // A deleted loan account clears it.
+    index("subject_loan_account_id_idx").on(table.loanAccountId),
+    check(
+      "subject_value_and_currency",
+      sql`(${table.estimatedValueMinor} is null) = (${table.valueCurrency} is null)`,
+    ),
+    check("subject_value_currency_iso_4217", sql`${table.valueCurrency} ~ '^[A-Z]{3}$'`),
+    check("subject_ends_after_start", sql`${table.endsOn} >= ${table.startsOn}`),
+    check(
+      "subject_payback_days_need_payer",
+      sql`${table.paybackFrom} is not null or (${table.paybackAskedOn} is null and ${table.paybackSettledOn} is null)`,
+    ),
+    ownRowsOnly("subject"),
+  ],
+);
+
+/**
+ * An expense's subjects, zero or more: it counts in full in each, and once in a parent of several
+ * (a rule of the queries, packages/core's `subjects`, not of this table).
+ */
+export const entrySubject = pgTable.withRLS(
+  "entry_subject",
+  {
+    entryId: uuid("entry_id").notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    userId: owner(),
+  },
+  (table) => [
+    primaryKey({ name: "entry_subject_pkey", columns: [table.entryId, table.subjectId] }),
+    foreignKey({
+      name: "entry_subject_entry_fk",
+      columns: [table.userId, table.entryId],
+      foreignColumns: [entry.userId, entry.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "entry_subject_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    // A subject's expenses.
+    index("entry_subject_subject_id_idx").on(table.subjectId),
+    ownRowsOnly("entry_subject"),
+  ],
+);
+
+/** The accounts linked to a subject: the van's fuel card, say. */
+export const subjectAccount = pgTable.withRLS(
+  "subject_account",
+  {
+    subjectId: uuid("subject_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    userId: owner(),
+  },
+  (table) => [
+    primaryKey({ name: "subject_account_pkey", columns: [table.subjectId, table.accountId] }),
+    foreignKey({
+      name: "subject_account_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "subject_account_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    ownRowsOnly("subject_account"),
+  ],
+);
+
+/**
+ * The loans a subject with a value is bought with (#295): a home loan and a zero-rate loan beside it,
+ * each one of the user's `loan` accounts (packages/core's check, not a key's). What is owed on the
+ * subject is their capital left together. No index on `account_id`: a user has 200 subjects at most.
+ */
+export const subjectLoan = pgTable.withRLS(
+  "subject_loan",
+  {
+    subjectId: uuid("subject_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    userId: owner(),
+  },
+  (table) => [
+    primaryKey({ name: "subject_loan_pkey", columns: [table.subjectId, table.accountId] }),
+    foreignKey({
+      name: "subject_loan_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "subject_loan_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    ownRowsOnly("subject_loan"),
+  ],
+);
+
+/**
+ * The user said an expense of a dated subject's period is not the subject's: it is never proposed
+ * for it again. Only the user's answer is stored, as `link_refused` and `transfer_refused` are;
+ * attaching the expense by hand clears it.
+ */
+export const subjectEntryRefused = pgTable.withRLS(
+  "subject_entry_refused",
+  {
+    subjectId: uuid("subject_id").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    userId: owner(),
+  },
+  (table) => [
+    primaryKey({ name: "subject_entry_refused_pkey", columns: [table.subjectId, table.entryId] }),
+    foreignKey({
+      name: "subject_entry_refused_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "subject_entry_refused_entry_fk",
+      columns: [table.userId, table.entryId],
+      foreignColumns: [entry.userId, entry.id],
+    }).onDelete("cascade"),
+    // A deleted entry's refusals go with it.
+    index("subject_entry_refused_entry_id_idx").on(table.entryId),
+    ownRowsOnly("subject_entry_refused"),
+  ],
+);
+
+/**
+ * A line coming in that pays back a subject (#217): a work trip's expense report, a friend settling a
+ * shared holiday. A line pays back one subject at most, whole; it has no entry then, as a transfer's
+ * side has none (packages/core's `subjects/payback.ts` keeps that). An undone import takes its lines'
+ * attachments with them.
+ */
+export const subjectPayback = pgTable.withRLS(
+  "subject_payback",
+  {
+    lineId: uuid("line_id").primaryKey(),
+    subjectId: uuid("subject_id").notNull(),
+    userId: owner(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "subject_payback_line_fk",
+      columns: [table.userId, table.lineId],
+      foreignColumns: [statementLine.userId, statementLine.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "subject_payback_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    // A subject's payback lines.
+    index("subject_payback_subject_id_idx").on(table.subjectId),
+    ownRowsOnly("subject_payback"),
+  ],
+);
+
+/** What a receipt is, read from its first bytes, never from its name or the browser's word. */
+export const lineAttachmentMediaType = pgEnum("line_attachment_media_type", [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/heic",
+]);
+
+/**
+ * A receipt attached to a line (#217): a photo or a PDF, any line's. The file itself is on disk, in
+ * the receipts directory, under the user's folder and `stored_name`, never under the user's own
+ * name (packages/core's `attachments/`); this row says what it is. Deleting the line deletes the row
+ * (an undone import, a deleted account or user); the file goes with the row, or with the sweep that
+ * deletes the files no row names.
+ */
+export const lineAttachment = pgTable.withRLS(
+  "line_attachment",
+  {
+    id: id(),
+    userId: owner(),
+    lineId: uuid("line_id").notNull(),
+    // As the user named it, for the user only: never a path, never in a log nor in telemetry.
+    fileName: text("file_name").notNull(),
+    mediaType: lineAttachmentMediaType("media_type").notNull(),
+    // In bytes.
+    size: bigint("size", { mode: "number" }).notNull(),
+    // The file's name on disk, in the user's folder: a uuid drawn by the app.
+    storedName: text("stored_name").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "line_attachment_line_fk",
+      columns: [table.userId, table.lineId],
+      foreignColumns: [statementLine.userId, statementLine.id],
+    }).onDelete("cascade"),
+    unique("line_attachment_user_id_stored_name_key").on(table.userId, table.storedName),
+    // A line's receipts.
+    index("line_attachment_line_id_idx").on(table.lineId),
+    check("line_attachment_size", sql`${table.size} > 0`),
+    check(
+      "line_attachment_stored_name",
+      sql`${table.storedName} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
+    ownRowsOnly("line_attachment"),
+  ],
+);
+
+/**
+ * The user's answer on a series of payments (#269): an instalment plan, a purchase paid in `count`
+ * monthly instalments, which ends by itself after the last, and is no subscription; or, with no
+ * count, no plan, never proposed as one. The series is named by its first payment's expense, as a
+ * subscription's id is; its merchant and currency are the series' own, read with it, so that a
+ * merge of merchants keeps the answer. Only the user's answer is stored: subscriptions and plans
+ * are detected on read (docs/data-model.md, v0.4). An undone import takes the answer with its
+ * expense. At most 36 instalments: the three years detection reads, so that the first is read.
+ */
+export const instalmentPlan = pgTable.withRLS(
+  "instalment_plan",
+  {
+    firstEntryId: uuid("first_entry_id").primaryKey(),
+    userId: owner(),
+    count: integer("count"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "instalment_plan_entry_fk",
+      columns: [table.userId, table.firstEntryId],
+      foreignColumns: [entry.userId, entry.id],
+    }).onDelete("cascade"),
+    check("instalment_plan_count", sql`${table.count} between 2 and 36`),
+    ownRowsOnly("instalment_plan"),
+  ],
+);
+
+/**
+ * A row of a loan's amortization schedule (#286): an instalment's day, its interest, insurance and
+ * capital, and the capital left after it, as the bank's table gives them. The schedule is the
+ * loan's balance on any day, and the line that paid an instalment (`line_id`, found by its account's
+ * currency, day and amount) is split by it: interest and insurance its expense, the capital the
+ * debt going down, attached here rather than as a `transfer`, whose sides are whole lines. Its line
+ * is cleared on its own column when the line goes (`on delete set null (line_id)`, which Drizzle
+ * cannot write: the key is in the custom migration `*_loan_instalment_isolation`).
+ */
+export const loanInstalment = pgTable.withRLS(
+  "loan_instalment",
+  {
+    id: id(),
+    userId: owner(),
+    accountId: uuid("account_id").notNull(),
+    dueOn: day("due_on").notNull(),
+    interestMinor: minor("interest_minor").notNull(),
+    insuranceMinor: minor("insurance_minor").notNull(),
+    capitalMinor: minor("capital_minor").notNull(),
+    capitalLeftMinor: minor("capital_left_minor").notNull(),
+    // The line that paid it, once matched; null until then.
+    lineId: uuid("line_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "loan_instalment_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    // One instalment a day per loan: a day names the row a line pays.
+    unique("loan_instalment_account_id_due_on_key").on(table.accountId, table.dueOn),
+    // A line pays one instalment at most.
+    uniqueIndex("loan_instalment_line_id_key").on(table.lineId),
+    check(
+      "loan_instalment_amounts",
+      sql`${table.interestMinor} >= 0 and ${table.insuranceMinor} >= 0 and ${table.capitalMinor} >= 0 and ${table.capitalLeftMinor} >= 0`,
+    ),
+    ownRowsOnly("loan_instalment"),
   ],
 );

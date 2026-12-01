@@ -81,11 +81,14 @@ type NewAccount = {
   readonly balanceCategoryId?: string;
 };
 
-async function newAccount(values: NewAccount): Promise<string> {
+async function newAccount({ institution, ...values }: NewAccount): Promise<string> {
+  const institutionId =
+    institution === undefined ? undefined : await data.institutionId(owner, institution);
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
-      .values({ userId: owner, currency: "EUR", ...values })
+      .values({ userId: owner, currency: "EUR", ...values, institutionId })
       .returning({ id: account.id }),
   );
 
@@ -247,6 +250,29 @@ test("not matched when the moments disagree", async () => {
 
   expect(await oneExpense(purchase, await lineOf(current, -410))).toBe(false);
   expect(await oneExpense(purchase, await lineOf(current, -420))).toBe(false);
+});
+
+// #212: a statement with no time lists the purchase before the credit of its day that funded it.
+// A day's credits come first: the purchase left money on the card, so the issuer charged nothing.
+test("not matched when a credit of the purchase's day, listed after it, funded it", async () => {
+  const card = await newAccount({
+    name: "Snackora card",
+    kind: "benefit",
+    institution: "Snackora",
+  });
+
+  await importInto(card, "snackora-card", [
+    { bookedOn: "2026-10-10", amountMinor: -1500, label: "CB GREENMARKET RIVERTON" },
+    { bookedOn: "2026-10-10", amountMinor: 1800, label: "SNACKORA CREDIT" },
+  ]);
+
+  const current = await newAccount({ name: "Snackora current", kind: "current" });
+
+  await importInto(current, "snackora-current", [
+    { bookedOn: "2026-10-11", amountMinor: -700, label: "CB SNACKORA*TOPUP" },
+  ]);
+
+  expect(await oneExpense(await lineOf(card, -1500), await lineOf(current, -700))).toBe(false);
 });
 
 test("two candidate top-ups go to the review, never guessed", async () => {

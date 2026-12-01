@@ -72,6 +72,7 @@ function accountOf(name: string, currency = "EUR"): AccountRecord {
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
   };
 }
 
@@ -314,9 +315,11 @@ describe("searchLines: pages", () => {
   const savings = accountOf("Livret A");
 
   test("give every line once, in order, whatever the page's size and the ties on a day", async () => {
-    // Few days, so that many lines share one.
+    // Few days, so that many lines share one; a day's debits come before its credits, newest
+    // first (#212).
     const anyLine = fc.record({
       day: fc.constantFrom("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-30"),
+      amountMinor: fc.integer({ min: -500, max: 500 }),
       onSavings: fc.boolean(),
       held: fc.boolean(),
     });
@@ -327,16 +330,25 @@ describe("searchLines: pages", () => {
         fc.integer({ min: 1, max: 7 }),
         async (drawn, limit) => {
           const lines = drawn.map((each) =>
-            line(each.onSavings ? savings.id : euro.id, each.day, -100, "CB CORNER CAFE", {
-              state: each.held ? "held" : "counted",
-            }),
+            line(
+              each.onSavings ? savings.id : euro.id,
+              each.day,
+              each.amountMinor,
+              "CB CORNER CAFE",
+              { state: each.held ? "held" : "counted" },
+            ),
           );
 
           const rows: MemoryLineRows = { accounts: [euro, savings], lines };
 
           const expected = lines
             .filter((each) => each.state === "counted" && each.bookedOn <= TODAY)
-            .sort((a, b) => b.bookedOn.localeCompare(a.bookedOn) || b.id.localeCompare(a.id))
+            .sort(
+              (a, b) =>
+                b.bookedOn.localeCompare(a.bookedOn) ||
+                Number(b.amountMinor < 0) - Number(a.amountMinor < 0) ||
+                b.id.localeCompare(a.id),
+            )
             .map((each) => each.id);
 
           const { ids, totals } = await inOrder(rows, everyPage(limit));
@@ -360,6 +372,9 @@ describe("searchLines: pages", () => {
     for (const after of [
       "nope",
       "2026-11-01_nope",
+      // A cursor of before #212, which said nothing of the line's sign.
+      "2026-11-01_00000000-0000-7000-8000-000000000001",
+      "2026-11-01_out_nope",
       "2026-13-01_00000000-0000-7000-8000-000000000001",
     ]) {
       expect(await refusal(rows, { after })).toBe("LineSearchRefused:cursor");
@@ -417,10 +432,13 @@ describe("showLine", () => {
       toReview: true,
       // Held, it has no entry yet: no category.
       category: null,
+      merchant: null,
       fromBalance: false,
+      maybeRefund: false,
       originalAmount: { minor: -4500, currency: "USD" },
       counterpartyIban: "FR7699999000010001234567809",
       expiresOn: null,
+      receipts: [],
       source: "import",
       duplicateOf: {
         id: original.id,
@@ -436,19 +454,53 @@ describe("showLine", () => {
         periodFrom: "2026-11-01",
         periodTo: "2026-11-19",
       },
+      subjects: [],
+      payback: null,
+      // It pays no loan's instalment (#286).
+      instalment: null,
     });
   });
 
   test("gives the category of a line's one entry, with its parent's name", async () => {
     const classified = line(euro.id, "2026-11-04", -380, "CB LE FOURNIL", {
-      category: { id: "bakery", name: "Bakery", parentName: "Groceries", kind: "expense" },
+      category: {
+        id: "bakery",
+        name: "Bakery",
+        parentName: "Groceries",
+        kind: "expense",
+        icon: null,
+        color: null,
+      },
     });
 
     const page = await inOrder({ ...rows, lines: [classified] }, searchLines(ADA, {}));
 
     expect(page.lines.map((each) => each.category)).toEqual([
-      { id: "bakery", name: "Bakery", parentName: "Groceries", kind: "expense" },
+      {
+        id: "bakery",
+        name: "Bakery",
+        parentName: "Groceries",
+        kind: "expense",
+        icon: null,
+        color: null,
+      },
     ]);
+  });
+
+  test("gives who a line paid, with the merchant's look (#204)", async () => {
+    const merchant = {
+      id: "le-fournil",
+      name: "Le Fournil",
+      look: { color: "amber" as const, logo: "0123456789abcdef" },
+    };
+
+    const paid = line(euro.id, "2026-11-04", -380, "CB LE FOURNIL", { merchant });
+    const page = await inOrder({ ...rows, lines: [paid] }, searchLines(ADA, {}));
+
+    expect(page.lines.map((each) => each.merchant)).toEqual([merchant]);
+    expect((await inOrder({ ...rows, lines: [paid] }, showLine(ADA, paid.id))).merchant).toEqual(
+      merchant,
+    );
   });
 
   const tagOf = (owner: string, lineId: string) =>
@@ -506,7 +558,15 @@ describe("searchLines: to review", () => {
 
   test("lists a counted line its import left in its kind's fallback, not one the user classified", async () => {
     const current = accountOf("Classified current");
-    const fallback = { id: memoryId(), name: "Other", parentName: null, kind: "expense" as const };
+
+    const fallback = {
+      id: memoryId(),
+      name: "Other",
+      parentName: null,
+      kind: "expense" as const,
+      icon: null,
+      color: null,
+    };
 
     const unclassified = line(current.id, "2026-11-12", -3150, "CB HILLSIDE PHARMACY", {
       category: fallback,
@@ -527,9 +587,38 @@ describe("searchLines: to review", () => {
     expect(page.total).toBe(1);
   });
 
+  test("leaves out a line paying a loan's instalment, as sure as a rule (#286)", async () => {
+    const current = accountOf("Loan's current");
+    const fallback = { id: memoryId(), name: "Other", parentName: null, icon: null, color: null };
+    const category = { ...fallback, kind: "expense" as const };
+
+    const paying = line(current.id, "2026-03-10", -64_000, "ECH PRET 0001234", {
+      category,
+      classifiedBy: "default",
+      paysInstalment: true,
+    });
+
+    const freed = line(current.id, "2026-04-10", -64_000, "ECH PRET 0001234", {
+      category,
+      classifiedBy: "default",
+    });
+
+    const page = await search({ accounts: [current], lines: [paying, freed] }, { toReview: true });
+
+    expect(page.lines.map((each) => each.id)).toEqual([freed.id]);
+  });
+
   test("leaves out a refund linked to an expense still classified by default: it follows its expense", async () => {
     const current = accountOf("Refunded current");
-    const fallback = { id: memoryId(), name: "Other", parentName: null, kind: "expense" as const };
+
+    const fallback = {
+      id: memoryId(),
+      name: "Other",
+      parentName: null,
+      kind: "expense" as const,
+      icon: null,
+      color: null,
+    };
 
     const expense = line(current.id, "2026-11-12", -3150, "CB HILLSIDE PHARMACY", {
       category: fallback,
@@ -549,5 +638,56 @@ describe("searchLines: to review", () => {
 
     expect(page.lines.map((each) => each.id)).toEqual([expense.id]);
     expect(page.total).toBe(1);
+  });
+});
+
+/** The handles of a page's lines, in its order. */
+const ids = (page: { readonly lines: ReadonlyArray<{ readonly id: string }> }) =>
+  page.lines.map((each) => each.id);
+
+describe("searchLines: refunds of one purchase proposed together (#207)", () => {
+  const euro = accountOf("Current account");
+  const LABEL = "CARD PIXELPLAY STORE";
+  const purchase = line(euro.id, "2026-10-03", -9000, LABEL, { classifiedBy: "user" });
+
+  const back = (bookedOn: string, amountMinor: number) =>
+    line(euro.id, bookedOn, amountMinor, LABEL, { classifiedBy: "default", maybeRefund: true });
+
+  test("the lines to review list two refunds proposed together once, on the older", async () => {
+    const first = back("2026-10-04", 3000);
+    const second = back("2026-10-05", 3000);
+
+    const rows: MemoryLineRows = {
+      accounts: [euro],
+      lines: [
+        purchase,
+        { ...first, refundsWith: [second.id] },
+        { ...second, refundsWith: [first.id] },
+      ],
+    };
+
+    expect(ids(await search(rows, { toReview: true }))).toEqual([first.id]);
+    expect(ids(await search(rows, {}))).toEqual([second.id, first.id, purchase.id]);
+  });
+
+  test("a refund left out of the older one's group stays listed", async () => {
+    // Three refunds of 40.00 against 90.00: two go together, the third only with the first.
+    const [a, b, c] = ["2026-10-04", "2026-10-05", "2026-10-06"].map((day) => back(day, 4000));
+
+    if (a === undefined || b === undefined || c === undefined) {
+      throw new Error("Three lines were made.");
+    }
+
+    const rows: MemoryLineRows = {
+      accounts: [euro],
+      lines: [
+        purchase,
+        { ...a, refundsWith: [b.id] },
+        { ...b, refundsWith: [a.id] },
+        { ...c, refundsWith: [a.id] },
+      ],
+    };
+
+    expect(ids(await search(rows, { toReview: true }))).toEqual([c.id, a.id]);
   });
 });

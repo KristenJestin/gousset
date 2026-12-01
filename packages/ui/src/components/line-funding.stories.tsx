@@ -84,6 +84,14 @@ export const Funds: Story = {
   args: { funds: sportsClub, candidates: [] },
 };
 
+/**
+ * The user's own money taken back from the card, which their top-ups cover (#273): no works council
+ * refund, so nothing is proposed; "Fund an expense" still lets them fund one by hand.
+ */
+export const OwnMoney: Story = {
+  args: { ownMoney: true },
+};
+
 /** No expense of the 90 days before it costs at least this refund. */
 export const NoCandidate: Story = {
   args: { candidates: [] },

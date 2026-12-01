@@ -59,6 +59,12 @@ export type StatementLine = {
    * converted: README); left out otherwise.
    */
   original?: OriginalAmount;
+  /**
+   * True when the label names no one but says what the line is (PayPal's activity: the type of a
+   * deposit or a conversion, `General Card Deposit`, README): no merchant is made of it. Left out
+   * otherwise.
+   */
+  namesNoOne?: boolean;
 };
 
 /** The account's balance at the end of the day `on`, every line booked that day included. */
@@ -80,6 +86,17 @@ export type StatementAccount = {
    * MT940's `:25:` when no IBAN); `null` otherwise.
    */
   number: string | null;
+};
+
+/**
+ * The days a statement says it covers, as the file declares them: OFX `DTSTART` and `DTEND`,
+ * CAMT.053 `FrToDt`. Either may be missing; a time and a time zone are read past, as for a line.
+ */
+export type StatementPeriod = {
+  /** `YYYY-MM-DD`. */
+  from: string | null;
+  /** `YYYY-MM-DD`. */
+  to: string | null;
 };
 
 /** One account's statement, read from one file. */
@@ -107,4 +124,9 @@ export type Statement = {
    * README for QIF); `null` otherwise.
    */
   balance: Balance | null;
+  /**
+   * The period the file declares (OFX, CAMT.053), which may run past its lines: a quiet account's
+   * statement covers days without a line. Left out when the file declares none.
+   */
+  period?: StatementPeriod;
 };

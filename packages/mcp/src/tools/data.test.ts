@@ -5,9 +5,11 @@ import {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -33,6 +35,10 @@ const CONTENTS: ExportContents = {
     rows: table.file === "import-profiles" ? 1 : 10 * (index + 1),
   })),
   files: 12,
+  logos: 3,
+  institutionLogos: 1,
+  receipts: 3,
+  receiptFilesLeftOut: false,
 };
 
 /**
@@ -69,6 +75,8 @@ async function connect(contents: Effect.Effect<ExportContents> = Effect.succeed(
               Layer.mock(Expenses, {}),
               Layer.mock(UserData, {}),
               Layer.mock(RuleJobs, {}),
+              Layer.mock(ReceiptStorage, {}),
+              Layer.mock(Institutions, {}),
               Layer.mock(Subscriptions, {}),
               Layer.mock(MonthFacts, {}),
               Layer.mock(Investments, {}),
@@ -92,11 +100,23 @@ describe("data export", () => {
     expect(isError).toBe(false);
     expect(asked).toEqual(["ada"]);
     expect(text).toContain("- accounts.json and accounts.csv: 10 rows, every account you follow");
-    expect(text).toContain("- statement-lines.json and statement-lines.csv: 30 rows");
+    expect(text).toContain("- statement-lines.json and statement-lines.csv: 40 rows");
     expect(text).toContain("- import-profiles.json and import-profiles.csv: 1 row,");
     expect(text).toContain("- import-files/: 12 files you imported");
+    expect(text).toContain("- merchant-logos/: 3 logos you uploaded for your merchants");
+    expect(text).toContain("- institution-logos/: 1 logo you uploaded for your banks");
+    expect(text).toContain("- receipt-files/: the files of 3 receipts you attached to lines");
     expect(text).toContain("manifest.json: what each file and column holds");
     expect(text).toContain("Settings, Data (/settings/data)");
+  });
+
+  test("says when the receipts' files are left out, past what a zip holds, and how to get them", async () => {
+    const { client } = await connect(Effect.succeed({ ...CONTENTS, receiptFilesLeftOut: true }));
+    const { text } = await callText(client, "data", { action: "export" });
+
+    expect(text).toContain(
+      "- receipt-files/: left out: with the files of your 3 receipts the archive would pass what a zip holds (65,534 files or 4 GiB). Their list is in line-attachments; the user downloads them in Gousset, a subject's in one zip from its page, or one by one from each line.",
+    );
   });
 
   test("is a read: listed read only, idempotent, and given to a read-only connection", async () => {

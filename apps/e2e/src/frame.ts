@@ -75,6 +75,57 @@ export async function detailAtRest(detail: Locator): Promise<void> {
     .toBe(true);
 }
 
+/**
+ * Waits until an open sheet or dialog stands still: ui-sdk has taken its `data-starting-style` off,
+ * and no transition or animation with an end is under way on it or on a parent. Playwright clicks
+ * where it last found an element stable, which it may judge before the opening has begun to move,
+ * or between two frames of it on a loaded runner; the sheet moving on, the click lands beside its
+ * target and is lost, as `detailAtRest` says of a line's detail (#223). Click in a sheet once it
+ * rests.
+ */
+export async function sheetAtRest(sheet: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      sheet.evaluate((node) => {
+        if (node.closest("[data-starting-style]") !== null) {
+          return false;
+        }
+
+        for (let at: Element | null = node; at !== null; at = at.parentElement) {
+          const moving = at
+            .getAnimations()
+            .some(
+              (animation) =>
+                Number.isFinite(animation.effect?.getComputedTiming().endTime) &&
+                animation.playState !== "finished" &&
+                animation.playState !== "idle",
+            );
+
+          if (moving) {
+            return false;
+          }
+        }
+
+        return true;
+      }),
+    )
+    .toBe(true);
+}
+
+/**
+ * Waits until no sheet or dialog is left on the page, its exit over, its backdrop gone with it.
+ * While one leaves (200 ms), ui-sdk drops a press over its backdrop on purpose, though the page
+ * under it is no longer inert (`plan` in `@ui-sdk/core`'s `foundation/platform/layers.js`: an
+ * exiting modal layer consumes a press inside its backdrop's box), so that the second click of a
+ * double-click there reaches nothing: a click on the page waits for this. Found by its attribute,
+ * not its role: a leaving one is out of the accessibility tree.
+ */
+export async function sheetGone(page: Page): Promise<void> {
+  await expect(
+    page.locator('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])'),
+  ).toHaveCount(0);
+}
+
 /** What the eye gets of a text: whether it is drawn on top, and its contrast with what is under. */
 export type TextSight = { onTop: boolean; contrast: number };
 

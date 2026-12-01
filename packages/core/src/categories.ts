@@ -2,6 +2,8 @@ import type { QueryFailed } from "@gousset/db/user-data";
 import { Clock, Effect, Result } from "effect";
 
 import { monthsCounted } from "./benchmarks";
+import { isCategoryColor, isCategoryIcon, shownColor } from "./category-looks";
+import type { CategoryColorKey, CategoryIconKey } from "./category-looks";
 import { CategoryStore } from "./category-store";
 import type {
   Benchmark,
@@ -11,6 +13,7 @@ import type {
   EntryKind,
   LineCategory,
 } from "./category-store";
+import type { CategoryOperation } from "./default-categories";
 import {
   CategoryKindMismatch,
   CategoryNameAmbiguous,
@@ -39,9 +42,6 @@ export const AVERAGE_MONTHS = 6;
 
 const MAX_POSITION = 1_000_000;
 
-/** A key of the icons shipped with packages/ui. */
-const ICON = /^[a-z\d-]{1,64}$/;
-
 /** "Parent > Child": how a child is named where a name alone is not enough. */
 const PATH_SEPARATOR = ">";
 
@@ -50,7 +50,12 @@ export type CategoryNode = {
   readonly id: string;
   readonly kind: EntryKind;
   readonly name: string;
-  readonly icon: string | null;
+  /** Its icon, a key of `CATEGORY_ICONS`; null for none. */
+  readonly icon: CategoryIconKey | null;
+  /** Its own colour, a key of `CATEGORY_COLORS`; null to take its parent's (#205). */
+  readonly color: CategoryColorKey | null;
+  /** The colour it is shown in: its own, else its parent's; null for none. */
+  readonly shownColor: CategoryColorKey | null;
   readonly position: number;
   /** Null for a top-level category. */
   readonly parentId: string | null;
@@ -58,6 +63,8 @@ export type CategoryNode = {
   readonly archivedAt: string | null;
   /** Its kind's fallback, "Other": never archived nor merged away. */
   readonly fallback: boolean;
+  /** The operation whose lines of its kind it takes (#197); null for none. */
+  readonly operation: CategoryOperation | null;
   readonly benchmark: Benchmark;
   /** Its own entries, whenever they happened. */
   readonly entries: number;
@@ -95,7 +102,10 @@ export type CategoryInput = {
   readonly name: string;
   /** A top-level category of the same kind to go under; none for a top-level one. */
   readonly parentId?: string | null;
+  /** A key of `CATEGORY_ICONS`; none by default. */
   readonly icon?: string | null;
+  /** A key of `CATEGORY_COLORS`; none by default: a child then takes its parent's. */
+  readonly color?: string | null;
   /** Automatic by default. */
   readonly benchmark?: Benchmark;
   /** Last among its siblings by default. */
@@ -107,10 +117,28 @@ export type CategoryEdit = {
   readonly name?: string;
   /** A top-level category of the same kind to go under, or null for the top. */
   readonly parentId?: string | null;
+  /** A key of `CATEGORY_ICONS`, or null for none. */
   readonly icon?: string | null;
+  /** A key of `CATEGORY_COLORS`, or null for none (a child then takes its parent's). */
+  readonly color?: string | null;
   readonly benchmark?: Benchmark;
   /** Among its siblings, ordered by (position, id); last among new siblings on a move. */
   readonly position?: number;
+};
+
+/** What marking a category finds as it decides: the mark's former holder, the mark it replaced. */
+type MarkSeen = { from: CategoryRecord | null; replaced: CategoryOperation | null };
+
+/** What marking a category did (#197). */
+export type CategoryMarked = {
+  /** The category, as the change left it. */
+  readonly category: CategoryRecord;
+  /** The category of its kind the mark was taken from; null when none held it. */
+  readonly from: CategoryRecord | null;
+  /** The mark the category held before, which it lost; null for none, or the same. */
+  readonly replaced: CategoryOperation | null;
+  /** The entries still classified by default that moved with the marks. */
+  readonly followed: number;
 };
 
 /** What a merge did. */
@@ -174,7 +202,11 @@ function benchmarkOf(benchmark: Benchmark): Result.Result<Benchmark, CategoryRef
 }
 
 function iconOf(icon: string | null): Result.Result<string | null, CategoryRefused> {
-  return icon === null || ICON.test(icon) ? Result.succeed(icon) : refused("icon");
+  return icon === null || isCategoryIcon(icon) ? Result.succeed(icon) : refused("icon");
+}
+
+function colorOf(color: string | null): Result.Result<string | null, CategoryRefused> {
+  return color === null || isCategoryColor(color) ? Result.succeed(color) : refused("color");
 }
 
 function positionOf(position: number): Result.Result<number, CategoryRefused> {
@@ -258,13 +290,26 @@ function found(
     : Result.succeed(category);
 }
 
+/**
+ * A merged category's mark, given to the category that takes its entries when that one, in use,
+ * has none (#197); otherwise the mark goes with it: an archived category takes nothing new.
+ */
+function markPassed(merged: CategoryRecord, into: CategoryRecord): ReadonlyArray<CategoryStep> {
+  return merged.operation === null || into.operation !== null || into.archivedAt !== null
+    ? []
+    : [
+        { step: "update", id: merged.id, patch: { operation: null } },
+        { step: "update", id: into.id, patch: { operation: merged.operation } },
+      ];
+}
+
 /** The first day of the averages, and the last: the six full months before `day`'s. */
 function averageRange(day: string) {
   const month = day.slice(0, 7);
   const from = `${addMonths(month, -AVERAGE_MONTHS)}-01`;
   const end = new Date(Date.parse(`${month}-01T00:00:00Z`) - 86_400_000);
 
-  return { from, to: end.toISOString().slice(0, 10) };
+  return { from, to: end.toISOString().slice(0, 10), today: day };
 }
 
 /**
@@ -315,16 +360,20 @@ export const listCategories = (owner: string, listing: CategoryListing = {}) =>
     const nodeOf = (category: CategoryRecord, children: ReadonlyArray<CategoryNode>) => {
       const own = useOf.get(category.id);
       const netOf = (id: string) => useOf.get(id)?.net ?? [];
+      const parent = categories.find((each) => each.id === category.parentId);
 
       const node: CategoryNode = {
         id: category.id,
         kind: category.kind,
         name: category.name,
-        icon: category.icon,
+        icon: category.icon !== null && isCategoryIcon(category.icon) ? category.icon : null,
+        color: shownColor(category.color, null),
+        shownColor: shownColor(category.color, parent?.color),
         position: category.position,
         parentId: category.parentId,
         archivedAt: category.archivedAt,
         fallback: category.fallback,
+        operation: category.operation,
         benchmark: category.benchmark,
         entries: own?.entries ?? 0,
         average: averageOf([own?.net ?? []], months),
@@ -362,7 +411,7 @@ export const listCategories = (owner: string, listing: CategoryListing = {}) =>
  * Creates a category, at the top or under a top-level category of its kind, last among its
  * siblings unless a position is given. Fails with `CategoryNotFound` (the parent),
  * `CategoryNameTaken` or `CategoryRefused` (`third_level`, `parent_kind`, `archived`, `name`,
- * `too_many`, `benchmark`, `icon`, `position`).
+ * `too_many`, `benchmark`, `icon`, `color`, `position`).
  */
 export const createCategory = (owner: string, input: CategoryInput) =>
   Effect.gen(function* () {
@@ -383,6 +432,7 @@ export const createCategory = (owner: string, input: CategoryInput) =>
 
             const benchmark = yield* benchmarkOf(input.benchmark ?? { mode: "automatic" });
             const icon = yield* iconOf(input.icon ?? null);
+            const color = yield* colorOf(input.color ?? null);
             const parentId = input.parentId ?? null;
 
             if (categories.length >= MAX_CATEGORIES) {
@@ -413,9 +463,11 @@ export const createCategory = (owner: string, input: CategoryInput) =>
                 kind: input.kind,
                 name,
                 icon,
+                color,
                 position,
                 benchmark,
                 fallback: false,
+                operation: null,
               },
             };
 
@@ -435,10 +487,10 @@ export const createCategory = (owner: string, input: CategoryInput) =>
 
 /**
  * Changes a category: its name, its place (at the top, or under a top-level category of its kind;
- * one with children stays at the top), its benchmark, its icon, its position among its siblings.
- * The fallback may be renamed and moved too. Fails with `CategoryNotFound`, `CategoryNameTaken` or
- * `CategoryRefused` (`third_level`, `parent_kind`, `itself`, `archived`, `name`, `benchmark`,
- * `icon`, `position`).
+ * one with children stays at the top), its benchmark, its icon, its colour, its position among its
+ * siblings. The fallback may be renamed and moved too. Fails with `CategoryNotFound`,
+ * `CategoryNameTaken` or `CategoryRefused` (`third_level`, `parent_kind`, `itself`, `archived`,
+ * `name`, `benchmark`, `icon`, `color`, `position`).
  */
 export const editCategory = (owner: string, categoryId: string, edit: CategoryEdit) =>
   Effect.gen(function* () {
@@ -489,6 +541,7 @@ export const editCategory = (owner: string, categoryId: string, edit: CategoryEd
               parentId,
               position,
               icon: edit.icon === undefined ? category.icon : yield* iconOf(edit.icon),
+              color: edit.color === undefined ? category.color : yield* colorOf(edit.color),
               benchmark:
                 edit.benchmark === undefined
                   ? category.benchmark
@@ -583,6 +636,7 @@ export const mergeCategory = (owner: string, categoryId: string, intoId: string)
             childrenMerged += 1;
 
             return [
+              ...markPassed(child, same),
               { step: "move_entries", from: child.id, into: same.id },
               { step: "move_defaults", from: child.id, into: same.id },
               { step: "delete", id: child.id },
@@ -591,6 +645,7 @@ export const mergeCategory = (owner: string, categoryId: string, intoId: string)
 
           return [
             ...childSteps,
+            ...markPassed(merged, into),
             { step: "move_entries", from: merged.id, into: into.id },
             { step: "move_defaults", from: merged.id, into: into.id },
             { step: "delete", id: merged.id },
@@ -629,9 +684,10 @@ export const archiveCategory = (owner: string, categoryId: string) =>
             return yield* fallbackRefused(fallback);
           }
 
+          // An archived category takes nothing new (#197): it loses its mark, its entries stay.
           return [category, ...children].flatMap((each): ReadonlyArray<CategoryStep> =>
             each.archivedAt === null
-              ? [{ step: "update", id: each.id, patch: { archivedAt: now } }]
+              ? [{ step: "update", id: each.id, patch: { archivedAt: now, operation: null } }]
               : [],
           );
         }),
@@ -679,6 +735,99 @@ export const restoreCategory = (owner: string, categoryId: string) =>
     );
 
     return yield* Effect.fromResult(found(change.categories, categoryId));
+  });
+
+/**
+ * Marks a category as the one that takes the lines of `operation` of its kind (#197), or clears its
+ * mark (null), in one transaction. One category per kind and operation: the mark is taken from the
+ * one that held it, and a category holds one mark, so the one it held goes. The entries still
+ * classified by default follow (`MarkFollowed`): those of the operation go to the category marked,
+ * wherever they are; a mark cleared sends those it holds back to the kind's fallback. Marking the
+ * mark a category holds changes nothing. Fails with `CategoryNotFound` or `CategoryRefused`
+ * (`archived`: an archived category takes nothing new).
+ */
+export const markCategory = (
+  owner: string,
+  categoryId: string,
+  operation: CategoryOperation | null,
+) =>
+  Effect.gen(function* () {
+    const store = yield* CategoryStore;
+
+    // What the change found, read by its transaction's `decide`.
+    const seen: MarkSeen = { from: null, replaced: null };
+
+    const change = yield* store.change(
+      owner,
+      (
+        categories,
+      ): Result.Result<ReadonlyArray<CategoryStep>, CategoryRefused | CategoryNotFound> =>
+        Result.gen(function* () {
+          const category = yield* found(categories, categoryId);
+
+          if (category.operation === operation) {
+            return [];
+          }
+
+          if (operation !== null && category.archivedAt !== null) {
+            return yield* refused("archived");
+          }
+
+          const fallback = categories.find((each) => each.fallback && each.kind === category.kind);
+          const steps: Array<CategoryStep> = [];
+
+          // Its own mark goes first, and the entries it holds of it back to the fallback.
+          if (category.operation !== null) {
+            seen.replaced = category.operation;
+            steps.push({ step: "update", id: category.id, patch: { operation: null } });
+
+            if (fallback !== undefined) {
+              steps.push({
+                step: "follow_mark",
+                mark: {
+                  kind: category.kind,
+                  operation: category.operation,
+                  from: category.id,
+                  into: fallback.id,
+                },
+              });
+            }
+          }
+
+          if (operation === null) {
+            return steps;
+          }
+
+          // An archived category may still hold the mark: it is taken from it all the same.
+          const holder = categories.find(
+            (each) => each.kind === category.kind && each.operation === operation,
+          );
+
+          if (holder !== undefined) {
+            seen.from = holder;
+            steps.push({ step: "update", id: holder.id, patch: { operation: null } });
+          }
+
+          steps.push(
+            { step: "update", id: category.id, patch: { operation } },
+            {
+              step: "follow_mark",
+              mark: { kind: category.kind, operation, from: null, into: category.id },
+            },
+          );
+
+          return steps;
+        }),
+    );
+
+    const marked: CategoryMarked = {
+      category: yield* Effect.fromResult(found(change.categories, categoryId)),
+      from: seen.from,
+      replaced: seen.replaced,
+      followed: change.followed,
+    };
+
+    return marked;
   });
 
 /**
@@ -775,7 +924,7 @@ export type LineClassification =
  * Puts a line in a category: the category of its one entry, or the fallback of the kind named, as
  * the user's choice, which no rule overwrites unasked (`classified_by = user`). The line's kind
  * follows its sign. Fails with `LineNotFound`, `LineNotClassifiable` (held, discarded or of no
- * amount: no entry; a side of a transfer; or split), `CategoryNotFound`, `CategoryKindMismatch` or
+ * amount: no entry; a side of a transfer; a line that pays back a subject; or split), `CategoryNotFound`, `CategoryKindMismatch` or
  * `CategoryRefused` (`archived`).
  */
 export const classifyLine = (owner: string, lineId: string, chosen: LineClassification) =>
@@ -796,7 +945,10 @@ export const classifyLine = (owner: string, lineId: string, chosen: LineClassifi
 
           if (only === undefined) {
             return yield* Result.fail(
-              new LineNotClassifiable({ lineId, reason: facts.paired ? "transfer" : "no_entry" }),
+              new LineNotClassifiable({
+                lineId,
+                reason: facts.paired ? "transfer" : facts.paidBack ? "payback" : "no_entry",
+              }),
             );
           }
 

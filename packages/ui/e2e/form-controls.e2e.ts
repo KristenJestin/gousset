@@ -160,6 +160,72 @@ test.describe("Combobox", () => {
     await expect(input).toHaveValue("Health");
   });
 
+  // Issue #238: a combobox a page saves says so until the save ends.
+  test("a combobox being saved is busy at once, keeps its value and its focus, and shows the loader after about 300 ms", async ({
+    page,
+  }) => {
+    await page.goto(story("combobox", "slow-save"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+
+    await expect(input).toHaveValue("Housing");
+    await expect(input).not.toHaveAttribute("aria-busy", "true");
+    await input.fill("");
+    await input.pressSequentially("tra");
+
+    const timeline = await comboboxLoaderTimeline(
+      page.getByRole("option", { name: "Transport" }),
+      2300,
+    );
+
+    // Busy and chosen during the 1.5 s save; the loader from about 300 ms, never before.
+    expect(timeline.busyFirst ?? Number.NaN).toBeLessThan(200);
+    expect(timeline.first).not.toBeNull();
+    expect(timeline.first ?? 0).toBeGreaterThanOrEqual(280);
+    expect(timeline.last ?? 0).toBeGreaterThan(1400);
+    await expect(input).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.locator('[data-slot="loader"]')).toHaveCount(0);
+    await expect(input).toHaveValue("Transport");
+    await expect(input).toBeFocused();
+  });
+
+  test("a combobox saved fast is busy but never shows the loader", async ({ page }) => {
+    await page.goto(story("combobox", "fast-save"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+
+    await input.fill("");
+    await input.pressSequentially("tra");
+
+    const timeline = await comboboxLoaderTimeline(
+      page.getByRole("option", { name: "Transport" }),
+      900,
+    );
+
+    expect(timeline.busyFirst).not.toBeNull();
+    expect({ first: timeline.first, last: timeline.last }).toEqual({ first: null, last: null });
+    await expect(input).toHaveValue("Transport");
+  });
+
+  test("a pending combobox stays named and focusable; its loader only pulses under reduced motion", async ({
+    page,
+  }) => {
+    await page.goto(story("combobox", "pending"));
+
+    const input = page.getByRole("combobox", { name: "Category" });
+    const coin = page.locator('[data-slot="loader"] circle');
+
+    await expect(input).toHaveAttribute("aria-busy", "true");
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue("Subscriptions");
+    await expect(page.getByRole("button", { name: "Show the options" })).toBeEnabled();
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(coin).toHaveCSS("animation-name", "coin-fall");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(coin).toHaveCSS("animation-name", "coin-pulse");
+  });
+
   test("the combobox's list fades in, and not under reduced motion", async ({ page }) => {
     await page.goto(story("combobox", "default"));
     await page.getByRole("combobox", { name: "Category" }).pressSequentially("h");
@@ -421,6 +487,68 @@ async function switchLoaderTimeline(control: Locator, forMs: number) {
   };
 }
 
+/**
+ * Clicks the option (a real pointer click) and samples, at every frame for `forMs` from the press,
+ * when the story's one combobox is busy and when its loader is drawn: the times each first showed,
+ * and the loader's last, or null. The option leaves with the list, so the listener is on it before
+ * the click and the result is written on the page's body.
+ */
+async function comboboxLoaderTimeline(option: Locator, forMs: number) {
+  await option.evaluate((element, duration) => {
+    let busyFirst: number | null = null;
+    let first: number | null = null;
+    let last: number | null = null;
+
+    element.addEventListener(
+      "pointerdown",
+      () => {
+        const start = performance.now();
+
+        const sample = () => {
+          const now = performance.now() - start;
+
+          if (document.querySelector('[aria-busy="true"]') !== null) {
+            busyFirst ??= now;
+          }
+
+          if (document.querySelector('[data-slot="loader"]') !== null) {
+            first ??= now;
+            last = now;
+          }
+
+          if (now < duration) {
+            requestAnimationFrame(sample);
+          } else {
+            document.body.dataset.busyFirst = busyFirst === null ? "none" : String(busyFirst);
+            document.body.dataset.loaderFirst = first === null ? "none" : String(first);
+            document.body.dataset.loaderLast = last === null ? "none" : String(last);
+          }
+        };
+
+        requestAnimationFrame(sample);
+      },
+      { once: true },
+    );
+  }, forMs);
+
+  const body = option.page().locator("body");
+
+  await option.click();
+  await expect(body).toHaveAttribute("data-loader-last", /.+/, { timeout: forMs + 5000 });
+
+  const read = async (name: string) => {
+    const value = await body.getAttribute(name);
+
+    return value === null || value === "none" ? null : Number(value);
+  };
+
+  return {
+    busyFirst: await read("data-busy-first"),
+    first: await read("data-loader-first"),
+    last: await read("data-loader-last"),
+  };
+}
+
 test.describe("DatePicker", () => {
   test("a date picker opens and picks a day with the keyboard", async ({ page }) => {
     await page.goto(story("datepicker", "chosen"));
@@ -464,5 +592,237 @@ test.describe("DatePicker", () => {
     await page.goto(story("datepicker", "chosen"));
     await page.getByRole("button", { name: "Choose a date" }).click();
     await expectPopupMotion(page, page.locator('[data-slot="date-picker-content"]'));
+  });
+});
+
+test.describe("ColorSwatches", () => {
+  test("a radio group of the palette, each swatch named by its colour", async ({ page }) => {
+    await page.goto(story("colorswatches", "default"));
+
+    const group = page.getByRole("radiogroup", { name: "Colour" });
+
+    await expect(group.getByRole("radio")).toHaveCount(12);
+    await expect(group.getByRole("radio").first()).toHaveAccessibleName("Red");
+    await expect(group.getByRole("radio").last()).toHaveAccessibleName("Grey");
+    await expect(group.getByRole("radio", { name: "Green" })).toBeChecked();
+  });
+
+  test("a swatch is chosen with the keyboard, and no colour gives none back", async ({ page }) => {
+    await page.goto(story("colorswatches", "with-none"));
+
+    const group = page.getByRole("radiogroup", { name: "Colour" });
+
+    await expect(group.getByRole("radio")).toHaveCount(13);
+    await expect(group.getByRole("radio").first()).toHaveAccessibleName("No colour");
+    await expect(group.getByRole("radio", { name: "No colour" })).toBeChecked();
+
+    await group.getByRole("radio", { name: "No colour" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(group.getByRole("radio", { name: "Orange" })).toBeChecked();
+    await expect(group.getByRole("radio", { name: "Orange" })).toBeFocused();
+    await expect(page.getByTestId("chosen")).toHaveText("Chosen: orange");
+
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await expect(group.getByRole("radio", { name: "No colour" })).toBeChecked();
+    await expect(page.getByTestId("chosen")).toHaveText("Chosen: none");
+  });
+
+  test("a swatch is chosen with a click, and only the chosen one shows its check", async ({
+    page,
+  }) => {
+    await page.goto(story("colorswatches", "default"));
+
+    const group = page.getByRole("radiogroup", { name: "Colour" });
+
+    const check = (name: string) => group.getByRole("radio", { name }).locator("span:has(> svg)");
+
+    await group.getByRole("radio", { name: "Teal" }).click();
+    await expect(page.getByTestId("chosen")).toHaveText("Chosen: teal");
+    await expect(group.getByRole("radio", { name: "Teal" })).toHaveAttribute("data-color", "teal");
+    await expect(check("Teal")).toHaveCSS("opacity", "1");
+    await expect(check("Green")).toHaveCSS("opacity", "0");
+  });
+
+  test("a disabled group cannot change", async ({ page }) => {
+    await page.goto(story("colorswatches", "disabled"));
+    await page.getByRole("radio", { name: "Red" }).click({ force: true });
+    await expect(page.getByRole("radio", { name: "Green" })).toBeChecked();
+  });
+
+  test("the colours are named in French on a French page", async ({ page }) => {
+    await page.goto(story("colorswatches", "french"));
+
+    const group = page.getByRole("radiogroup", { name: "Colour" });
+
+    await expect(group.getByRole("radio", { name: "Bleu canard" })).toBeChecked();
+    await expect(group.getByRole("radio", { name: "Sans couleur" })).toBeVisible();
+  });
+
+  test("on a phone, the swatches wrap and none goes past the edge", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(story("colorswatches", "phone"));
+
+    const group = page.getByRole("radiogroup", { name: "Colour" });
+    const first = await group.getByRole("radio").first().boundingBox();
+    const last = await group.getByRole("radio").last().boundingBox();
+
+    expect(last?.y).toBeGreaterThan(first?.y ?? 0);
+    expect(await group.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+  });
+});
+
+/** A made-up 1×1 PNG: a file the logo field takes. */
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+test.describe("LogoField", () => {
+  test("a picked file shows at once from a data: preview, and Remove gives the initials back", async ({
+    page,
+  }) => {
+    await page.goto(story("logofield", "default"));
+
+    const field = page.getByRole("group", { name: "Logo" });
+    const avatar = field.locator('[data-slot="avatar"]');
+
+    await expect(avatar).toHaveText("CB");
+    await expect(field.getByRole("button", { name: "Remove" })).toHaveCount(0);
+    await expect(field.locator('input[type="file"]')).toHaveAttribute(
+      "accept",
+      "image/png,image/jpeg,image/webp",
+    );
+
+    await field
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "made-up-logo.png", mimeType: "image/png", buffer: TINY_PNG });
+    await expect(page.getByTestId("reported")).toHaveText("made-up-logo.png, data: preview");
+    await expect(avatar.locator("img")).toHaveAttribute("src", /^data:image\/png;base64,/);
+    await expect(field.getByRole("button", { name: "Replace" })).toBeVisible();
+
+    await field.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByTestId("reported")).toHaveText("removed");
+    await expect(avatar).toHaveText("CB");
+    await expect(field.getByRole("button", { name: "Choose a file" })).toBeVisible();
+  });
+
+  test("Choose a file opens the file picker", async ({ page }) => {
+    await page.goto(story("logofield", "default"));
+
+    const chooser = page.waitForEvent("filechooser");
+
+    await page.getByRole("button", { name: "Choose a file" }).click();
+    expect((await chooser).isMultiple()).toBe(false);
+  });
+
+  test("a refusal is said under the field and describes it", async ({ page }) => {
+    await page.goto(story("logofield", "refused"));
+    await expect(page.getByRole("group", { name: "Logo" })).toHaveAccessibleDescription(
+      /This file is larger than 256 KiB\. Choose a smaller image\./,
+    );
+  });
+
+  test("a disabled field cannot change", async ({ page }) => {
+    await page.goto(story("logofield", "disabled"));
+    await expect(page.getByRole("button", { name: "Replace" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Remove" })).toBeDisabled();
+  });
+
+  test("its buttons are in French on a French page", async ({ page }) => {
+    await page.goto(story("logofield", "french"));
+    await expect(page.getByRole("button", { name: "Remplacer" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retirer" })).toBeVisible();
+  });
+});
+
+test.describe("TextListField", () => {
+  test("Enter in its input adds the text and never sends the form", async ({ page }) => {
+    await page.goto(story("textlistfield", "default"));
+
+    const input = page.getByRole("textbox", { name: "Labels" });
+
+    await input.fill("  PAYLINK GREENMARKET  ");
+    await input.press("Enter");
+    await expect(
+      page.getByRole("list", { name: "Labels" }).getByRole("listitem").last(),
+    ).toHaveText("PAYLINK GREENMARKET");
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(page.getByTestId("reported")).toHaveText(
+      "CB GREENMARKET | MEALCARD GREENMARKET | PAYLINK GREENMARKET · sent 0 times",
+    );
+  });
+
+  test("Add adds the text; an empty one is ignored and one already listed kept once", async ({
+    page,
+  }) => {
+    await page.goto(story("textlistfield", "empty"));
+
+    const input = page.getByRole("textbox", { name: "Labels" });
+    const add = page.getByRole("button", { name: "Add" });
+
+    await input.fill("   ");
+    await add.click();
+    await expect(page.getByRole("listitem")).toHaveCount(0);
+
+    await input.fill("CB FUELSTOP");
+    await add.click();
+    await input.fill("CB FUELSTOP");
+    await input.press("Enter");
+    await expect(page.getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByTestId("reported")).toHaveText("CB FUELSTOP · sent 0 times");
+  });
+
+  test("a text is removed by its labelled cross, and the keyboard goes on from the input", async ({
+    page,
+  }) => {
+    await page.goto(story("textlistfield", "default"));
+    await page.getByRole("button", { name: "Remove CB GREENMARKET" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listitem")).toHaveText(["MEALCARD GREENMARKET"]);
+    await expect(page.getByRole("textbox", { name: "Labels" })).toBeFocused();
+  });
+
+  test("a refusal is announced: the input is invalid and the message describes it", async ({
+    page,
+  }) => {
+    await page.goto(story("textlistfield", "refused"));
+
+    const input = page.getByRole("textbox", { name: "Labels" });
+
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toHaveAccessibleDescription(/already names Fuelstop/);
+  });
+
+  test("a disabled field cannot change", async ({ page }) => {
+    await page.goto(story("textlistfield", "disabled"));
+    await expect(page.getByRole("textbox", { name: "Labels" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Add" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Remove CB GREENMARKET" })).toBeDisabled();
+  });
+
+  test("a long text is cut in its chip, which stays inside the field", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(story("textlistfield", "long-text"));
+
+    const chip = page.getByRole("listitem");
+    const list = page.getByRole("list", { name: "Labels" });
+    const chipBox = await chip.boundingBox();
+    const listBox = await list.boundingBox();
+
+    expect((chipBox?.x ?? 0) + (chipBox?.width ?? 0)).toBeLessThanOrEqual(
+      (listBox?.x ?? 0) + (listBox?.width ?? 0) + 0.5,
+    );
+    await expect(chip.getByRole("button", { name: /^Remove PRLV SEPA/ })).toBeInViewport();
+  });
+
+  test("its words are in French on a French page", async ({ page }) => {
+    await page.goto(story("textlistfield", "french"));
+    await expect(page.getByRole("button", { name: "Ajouter" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retirer CB GREENMARKET" })).toBeVisible();
   });
 });

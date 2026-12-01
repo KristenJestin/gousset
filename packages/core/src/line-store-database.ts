@@ -2,19 +2,33 @@ import {
   account,
   entry,
   entryPart,
+  entrySubject,
+  loanInstalment,
   statementImport,
   statementLine,
+  subject,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, desc, eq, exists, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 
+import { receiptsOfLineIn } from "./attachments/attachments";
 import { categoriesOfLines } from "./category-store-database";
+import { merchantsOfLines } from "./merchants/line-merchant";
+import type { NamedMerchant } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
+import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
+import { institutionNameOf } from "./institutions/columns";
+import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
+import { subtreeOf } from "./subjects/counting";
+import { instalmentsOfLines } from "./loans/loans";
+import { paybackSubjectsOfLines } from "./subjects/payback";
+import type { SubjectName } from "./subjects/counting";
+import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
 import { linesWithSeveralCandidates } from "./transfers/pair-lines";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
 
@@ -74,13 +88,23 @@ function amountCondition(
  * A line whose entry is still where the import put it, in its kind's fallback: to classify, by its
  * payment part. A refund part follows its expense's entry, reviewed through the expense's own line
  * (#35). A noted balance's movement in its account's own category is not (#31): the user chose that
- * category.
+ * category. Nor is a line paying a loan's instalment (#286): its day and amount are the schedule's,
+ * as sure as a rule; freed, it is to classify again.
  */
-const byDefault = exists(
-  sql`(select 1 from ${entryPart} inner join ${entry} on ${entry.id} = ${entryPart.entryId} where ${entryPart.lineId} = ${statementLine.id} and ${entryPart.role} = 'payment' and ${entry.classifiedBy} = 'default' and not (${statementLine.source} = 'balance' and coalesce(${entry.categoryId} = (select ${account.balanceCategoryId} from ${account} where ${account.id} = ${statementLine.accountId}), false)))`,
+const byDefault = and(
+  exists(
+    sql`(select 1 from ${entryPart} inner join ${entry} on ${entry.id} = ${entryPart.entryId} where ${entryPart.lineId} = ${statementLine.id} and ${entryPart.role} = 'payment' and ${entry.classifiedBy} = 'default' and not (${statementLine.source} = 'balance' and coalesce(${entry.categoryId} = (select ${account.balanceCategoryId} from ${account} where ${account.id} = ${statementLine.accountId}), false)))`,
+  ),
+  notExists(
+    sql`(select 1 from ${loanInstalment} where ${loanInstalment.lineId} = ${statementLine.id})`,
+  ),
 );
 
-function conditions(accounts: ReadonlyArray<AccountColumns>, query: LineQuery) {
+function conditions(
+  accounts: ReadonlyArray<AccountColumns>,
+  query: LineQuery,
+  subtree: ReadonlyArray<string> | null,
+) {
   const ofState = eq(statementLine.state, query.state);
   const ids = query.alsoLineIds.filter(isId);
   const only = query.onlyLineIds?.filter(isId);
@@ -98,6 +122,7 @@ function conditions(accounts: ReadonlyArray<AccountColumns>, query: LineQuery) {
     lte(statementLine.bookedOn, query.to),
     query.from === null ? undefined : gte(statementLine.bookedOn, query.from),
     query.accountId === null ? undefined : eq(statementLine.accountId, query.accountId),
+    subtree === null ? undefined : attachedToAny(sql`${statementLine.id}`, subtree),
     query.text === null ? undefined : sql`${searched} ilike ${substring(query.text)}`,
     query.amount === null ? undefined : amountCondition(accounts, query.amount),
     only === undefined
@@ -119,7 +144,7 @@ const lineColumns = {
   state: statementLine.state,
   accountId: account.id,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   currency: account.currency,
   source: statementLine.source,
 };
@@ -140,8 +165,45 @@ type LineColumns = {
   readonly source: "import" | "manual" | "balance" | "counterpart";
 };
 
-/** A row of `lineColumns`, with its category; a discarded one is never asked for. */
-function found(row: LineColumns, category: LineCategory | null): FoundLine {
+/** Each line's entries' subjects, each once, by name (#37); an account's lines read them too. */
+export async function subjectsOfLines(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<SubjectName>>> {
+  if (lineIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .selectDistinct({ lineId: entryPart.lineId, id: subject.id, name: subject.name })
+    .from(entryPart)
+    .innerJoin(entrySubject, eq(entrySubject.entryId, entryPart.entryId))
+    .innerJoin(subject, eq(subject.id, entrySubject.subjectId))
+    .where(inArray(entryPart.lineId, [...lineIds]))
+    .orderBy(asc(subject.name), asc(subject.id));
+
+  const byLine = new Map<string, Array<SubjectName>>();
+
+  for (const row of rows) {
+    byLine.set(row.lineId, [...(byLine.get(row.lineId) ?? []), { id: row.id, name: row.name }]);
+  }
+
+  return byLine;
+}
+
+/**
+ * A row of `lineColumns`, with its category, merchant and subjects; a discarded one is never asked
+ * for.
+ */
+function found(
+  row: LineColumns,
+  category: LineCategory | null,
+  merchant: NamedMerchant | null,
+  maybeRefund: boolean,
+  subjects: ReadonlyArray<SubjectName>,
+  payback: SubjectName | null,
+  refundsWith: ReadonlyArray<string> = [],
+): FoundLine {
   return {
     id: row.id,
     bookedOn: row.bookedOn,
@@ -158,7 +220,12 @@ function found(row: LineColumns, category: LineCategory | null): FoundLine {
       currency: row.currency,
     },
     category,
+    merchant,
     fromBalance: row.source === "balance",
+    subjects,
+    payback,
+    maybeRefund,
+    refundsWith,
   };
 }
 
@@ -166,27 +233,33 @@ function found(row: LineColumns, category: LineCategory | null): FoundLine {
 // each account's lines in turn, about three times the pages of reading the user's lines once by
 // `user_id` (measured for #21 on 30,000 lines: 60 ms against 22 ms for a text search).
 async function search(transaction: UserTransaction, query: LineQuery) {
-  if (query.accountId !== null && !isId(query.accountId)) {
+  if (
+    (query.accountId !== null && !isId(query.accountId)) ||
+    (query.subjectId !== null && !isId(query.subjectId))
+  ) {
     return { lines: [], total: 0 };
   }
+
+  // A subject's lines are its descendants' too (#37): the user has 200 subjects at most.
+  const subtree =
+    query.subjectId === null
+      ? null
+      : [...subtreeOf(await subjectNodesIn(transaction), query.subjectId)];
 
   const accounts = await transaction
     .select({
       id: account.id,
       name: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(account);
 
   const accountOf = new Map(accounts.map((each) => [each.id, each]));
-  const where = conditions(accounts, query);
+  const where = conditions(accounts, query, subtree);
   const { after } = query;
 
-  const older =
-    after === null
-      ? undefined
-      : sql`(${statementLine.bookedOn}, ${statementLine.id}) < (${after.bookedOn}::date, ${after.id}::uuid)`;
+  const older = after === null ? undefined : olderThan(after);
 
   const rows = await transaction
     .select({
@@ -203,7 +276,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     })
     .from(statementLine)
     .where(and(where, older))
-    .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+    .orderBy(...NEWEST_FIRST)
     .limit(query.limit);
 
   const [counted] = await transaction
@@ -215,6 +288,29 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     transaction,
     rows.map((row) => row.id),
   );
+
+  const subjects = await subjectsOfLines(
+    transaction,
+    rows.map((row) => row.id),
+  );
+
+  const paybacks = await paybackSubjectsOfLines(
+    transaction,
+    rows.map((row) => row.id),
+  );
+
+  const merchants = await merchantsOfLines(transaction, rows);
+
+  const maybeRefunds = await maybeRefundsAmong(
+    transaction,
+    rows.flatMap((row) => (row.amountMinor > 0 && row.state === "counted" ? [row.id] : [])),
+  );
+
+  // The lines to review list the refunds of one purchase proposed together once (#207).
+  const refundsWith =
+    query.state === "held"
+      ? await refundsWithAmong(transaction, [...maybeRefunds])
+      : new Map<string, ReadonlyArray<string>>();
 
   // Every line's account is the user's (a composite foreign key) and so among those just read.
   const lines = rows.flatMap((row) => {
@@ -231,6 +327,11 @@ async function search(transaction: UserTransaction, query: LineQuery) {
               currency: owned.currency,
             },
             categories.get(row.id) ?? null,
+            merchants.get(row.id) ?? null,
+            maybeRefunds.has(row.id),
+            subjects.get(row.id) ?? [],
+            paybacks.get(row.id) ?? null,
+            refundsWith.get(row.id) ?? [],
           ),
         ];
   });
@@ -287,14 +388,29 @@ async function show(
   }
 
   const categories = await categoriesOfLines(transaction, [row.id]);
+  const subjects = await subjectsOfLines(transaction, [row.id]);
+  const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
+  const receipts = await receiptsOfLineIn(transaction, row.id);
+  const merchants = await merchantsOfLines(transaction, [row]);
+  const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
+  const instalments = await instalmentsOfLines(transaction, [row.id]);
 
   return {
-    ...found(row, categories.get(row.id) ?? null),
+    ...found(
+      row,
+      categories.get(row.id) ?? null,
+      merchants.get(row.id) ?? null,
+      maybeRefunds.has(row.id),
+      subjects.get(row.id) ?? [],
+      paybacks.get(row.id) ?? null,
+    ),
+    instalment: instalments.get(row.id) ?? null,
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,
     counterpartyIban: row.counterpartyIban,
     expiresOn: row.expiresOn,
+    receipts,
     duplicateOf:
       row.duplicateId === null ||
       row.duplicateBookedOn === null ||

@@ -1,0 +1,107 @@
+diff --git a/dist/foundation/platform/layers.js b/dist/foundation/platform/layers.js
+index a615ec6776ed11da0c1a3426e1ad5d347aa80beb..557a0fb7d766d8f1c421ee0c3162df76eaa12859 100644
+--- a/dist/foundation/platform/layers.js
++++ b/dist/foundation/platform/layers.js
+@@ -102,6 +102,71 @@ function activeLayers() {
+ function lastEscape() {
+   return realm.escapeAt ?? -Infinity;
+ }
++/**
++ * Gousset's patch (KristenJestin/gousset#259): a layer that exits eats a press
++ * over the place its backdrop covered only when a press on that backdrop
++ * closed it, less than a double click's interval ago: the second press of a
++ * double click on the backdrop reaches nothing underneath. A layer closed
++ * otherwise (Escape, its close button, the page) lets the next press through,
++ * where ui-sdk ate every press until the exit ended (about 200 ms).
++ */
++var DOUBLE_PRESS_MS = 500;
++function backdropPresses() {
++  return realm.backdropPresses ??= /* @__PURE__ */ new WeakMap();
++}
++function pressOutside(layers, event, point) {
++  for (const layer of layers) {
++    if (layer.overBackdrop?.(point.x, point.y)) {
++      backdropPresses().set(layer, performance.now());
++      guardDoublePress(point);
++    }
++    layer.onOutsidePress?.(event);
++  }
++}
++/**
++ * Gousset's patch (KristenJestin/gousset#259, a late second press): the press
++ * that closed a layer from its backdrop keeps its place for a double click's
++ * interval, whether the layer is still exiting or gone already (its exit
++ * ended, or there was none under reduced motion, and its listeners with it):
++ * a press there, as a double click's second one, reaches nothing underneath.
++ */
++var DOUBLE_PRESS_PX = 10;
++function guardDoublePress(point) {
++  realm.doublePress?.stop();
++  const at = performance.now();
++  let swallow = false;
++  const near = (event) => performance.now() - at < DOUBLE_PRESS_MS && Math.hypot(event.clientX - point.x, event.clientY - point.y) <= DOUBLE_PRESS_PX;
++  const onDown = (event) => {
++    swallow = near(event);
++    if (swallow) {
++      event.preventDefault();
++    }
++  };
++  const onClick = (event) => {
++    if (!swallow) {
++      return;
++    }
++    swallow = false;
++    event.preventDefault();
++    event.stopPropagation();
++  };
++  const timer = setTimeout(() => stop(), DOUBLE_PRESS_MS * 2);
++  function stop() {
++    clearTimeout(timer);
++    globalThis.removeEventListener("pointerdown", onDown, true);
++    globalThis.removeEventListener("click", onClick, true);
++    if (realm.doublePress?.stop === stop) {
++      realm.doublePress = void 0;
++    }
++  }
++  globalThis.addEventListener("pointerdown", onDown, true);
++  globalThis.addEventListener("click", onClick, true);
++  realm.doublePress = { stop };
++}
++function closedFromBackdrop(layer) {
++  const at = backdropPresses().get(layer);
++  return at !== void 0 && performance.now() - at < DOUBLE_PRESS_MS;
++}
+ function insideTree(layer, target, event) {
+   return insideTreeAt(layer, composedHops(target), event);
+ }
+@@ -142,7 +207,7 @@ function listen(doc, win) {
+         if (layer.modal === false) {
+           continue;
+         }
+-        if (layer.overBackdrop?.(point.x, point.y)) {
++        if (closedFromBackdrop(layer) && layer.overBackdrop?.(point.x, point.y)) {
+           consume = true;
+         }
+         break;
+@@ -152,9 +217,7 @@ function listen(doc, win) {
+   }
+   function dismiss(event, target, point) {
+     const { dismissed, consume } = plan(event, target, point);
+-    for (const layer of dismissed) {
+-      layer.onOutsidePress?.(event);
+-    }
++    pressOutside(dismissed, event, point);
+     return consume;
+   }
+   const offPointerDown = on(
+@@ -189,9 +252,7 @@ function listen(doc, win) {
+         event.preventDefault();
+         swallowClick = true;
+       }
+-      for (const layer of dismissed) {
+-        layer.onOutsidePress?.(event);
+-      }
++      pressOutside(dismissed, event, point);
+     },
+     { capture: true }
+   );

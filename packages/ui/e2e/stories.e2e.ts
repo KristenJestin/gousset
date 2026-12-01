@@ -40,12 +40,18 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "forms-select--in-a-card", open: "click" },
   { id: "forms-combobox--chosen" },
   { id: "forms-namefield--typed" },
+  // A category's colour and icon (#205): the palette with its choice of none, the icons' grid.
+  { id: "forms-colorswatches--parents-colour" },
+  { id: "forms-categoryiconchoice--default" },
   { id: "forms-checkbox--checked" },
   { id: "forms-switch--on" },
   { id: "forms-datepicker--chosen" },
   { id: "forms-statusmessage--shown" },
   { id: "forms-formmessage--shown" },
   { id: "forms-file-button--default" },
+  // A merchant's logo and labels, in its form (#204).
+  { id: "forms-logofield--with-logo" },
+  { id: "forms-textlistfield--default" },
   { id: "navigation-tabs--with-icons" },
   { id: "overlays-tooltip--default", open: "focus" },
   { id: "overlays-menu--default", open: "click" },
@@ -64,6 +70,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "import-import-files--checking" },
   // The import screen's states (#125), on a desktop and at a phone's width.
   { id: "import-import-files--waiting-for-account" },
+  // A CSV's columns to confirm: the card's state and its action, the form in a sheet (#210).
+  { id: "import-import-files--waiting-for-columns" },
   { id: "import-import-files--imported" },
   { id: "import-import-files--failed" },
   {
@@ -80,6 +88,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "import-csv-test-read--default" },
   { id: "import-csv-test-read--refused" },
   { id: "import-csv-preview--default" },
+  // A CSV file's columns in their wide side sheet, opened from the file's card (#210).
+  { id: "import-csv-preview--in-a-sheet", open: "click" },
   // A broker's operations mapped by hand (#250): its kind words, and each row's reference unique.
   { id: "import-csv-kind-words--default" },
   { id: "import-csv-preview--operations-reference-unique" },
@@ -131,8 +141,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "layout-screen--sign-in" },
   { id: "data-list--loading-beside-loaded" },
   { id: "data-list--links" },
+  // Wherever a merchant is named, its logo or its initials on its colour (#204).
+  { id: "data-list--links-with-avatars" },
   { id: "data-categoryicon--in-rows" },
-  { id: "data-merchantlogo--in-rows" },
+  // Every palette colour on its tile, on a block and on the page (#205).
+  { id: "data-categoryicon--every-colour" },
+  { id: "data-avatar--in-rows" },
+  // Every colour of the palette, initials on their tile, in both schemes (#204).
+  { id: "data-avatar--palette" },
   { id: "data-accountchip--kinds" },
   { id: "data-monthswitcher--default" },
   { id: "help-shortcutlist--default" },
@@ -150,6 +166,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "money-breakdown--loading" },
   // An open row's figures against its average and the month before (#32).
   { id: "money-breakdown--detail-figures" },
+  { id: "money-breakdown--merchants-with-avatars" },
   { id: "money-amount--counting" },
   { id: "money-movement-list--default" },
   { id: "money-investment-list--loss" },
@@ -161,13 +178,18 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "money-recurringcalendar--agenda-view" },
   { id: "money-recurringcalendar--phone", width: 390 },
   { id: "money-recurringcalendar--phone-agenda", width: 390 },
+  { id: "money-recurringcalendar--agenda-with-avatars" },
   { id: "data-flag-list--default" },
+  { id: "data-flag-list--with-avatars" },
   { id: "layout-folded--default" },
   { id: "layout-review-layout--desktop" },
   { id: "charts-spending-chart--default" },
   { id: "charts-bar-chart--default" },
   { id: "brand-brand--with-wordmark" },
   { id: "layout-app-shell--desktop" },
+  { id: "layout-app-shell--block-with-avatar" },
+  // A page with `fill` on a phone: its list ends above the tab bar and scrolls in itself (#289).
+  { id: "layout-app-shell--filled-page-on-phone", width: 390 },
   // The user's menu opened over the sidebar: a floating surface stands out from it (#104).
   {
     id: "layout-app-shell--desktop",
@@ -180,6 +202,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "forms-moneyfield--default" },
   { id: "data-chip--several" },
   { id: "accounts-overview--default" },
+  // The accounts by bank (#209): a bank holding a loan, a hatched one, "No bank" last; the account's
+  // bank field offering a creation; Settings, Banks: the list, a bank's sheet, a merge's question.
+  { id: "accounts-overview--by-bank" },
+  { id: "accounts-overview--phone-by-bank", width: 390, fullPage: true },
+  { id: "forms-bankfield--creating", open: "focus" },
+  { id: "settings-banks--default" },
+  { id: "settings-banks--editing" },
+  { id: "settings-banks--merging", open: "click", trigger: "Merge" },
   { id: "accounts-accountfigures--default" },
   { id: "accounts-balancecheck--disagrees" },
   { id: "accounts-balancechart--default" },
@@ -189,7 +219,16 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-accountsettings--benefit-account" },
   { id: "accounts-benefitcredits--default" },
   { id: "accounts-benefitcredits--uncovered" },
+  // A loan's schedule on its page (#286): its summary and its instalments folded around today, a
+  // table on a desktop and a list on a phone; the sheet that takes it, a table read and one refused.
+  { id: "accounts-loanschedule--default" },
+  { id: "accounts-loanschedule--phone", width: 390, fullPage: true },
+  { id: "accounts-loanschedulesheet--read" },
+  { id: "accounts-loanschedulesheet--refused" },
+  { id: "accounts-loanschedulesheet--phone", width: 390 },
+  { id: "forms-textareafield--error" },
   { id: "operations-operationslist--default" },
+  { id: "operations-operationslist--with-avatars" },
   { id: "operations-linedetail--to-review" },
   // "To review only" off, then pressed with the others set (#184).
   { id: "operations-operationsfilters--default" },
@@ -212,11 +251,88 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslayout--phone", width: 390 },
   { id: "categories-categorytree--default" },
   { id: "categories-categorypicker--chosen" },
+  // Where the bank's operations go (#197): beside their names, then above them on a phone.
+  { id: "categories-categoryoperations--default" },
+  { id: "categories-categoryoperations--phone", width: 390 },
+  // One sheet to add or edit a category (#294): edited, new, a child in its parent's colour, a name
+  // refused, being saved, and on a phone.
+  { id: "categories-categorysheet--default" },
+  { id: "categories-categorysheet--new" },
+  { id: "categories-categorysheet--inherited" },
+  { id: "categories-categorysheet--refused" },
+  { id: "categories-categorysheet--saving", open: "click", trigger: "Save" },
+  { id: "categories-categorysheet--phone", width: 320 },
   { id: "operations-linedetail--with-category" },
   { id: "operations-lineexpense--linked" },
+  // Refunds of one purchase proposed together (#207), on a desktop and a phone, and their group
+  // listed once among the lines to review, its mention said at every width.
+  { id: "operations-lineexpense--several-refunds" },
+  { id: "operations-lineexpense--several-refunds-phone", width: 390 },
+  { id: "operations-operationslist--refunds-together" },
+  { id: "operations-operationslist--refunds-together-phone", width: 390 },
+  { id: "money-review-lines--refunds-together" },
+  { id: "money-review-lines--refunds-together-phone", width: 390 },
   // A works council refund and the expense it funds, each on its side's detail (#29).
   { id: "operations-linefunding--funds" },
   { id: "operations-linefunding--funded-by" },
+  // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
+  // sheet, on a desktop and a phone.
+  { id: "subjects-subjecttree--default" },
+  { id: "subjects-subjecttree--phone", width: 390 },
+  // Long names beside dated figures: the column widens on a desktop, the tree whole on a phone (#298).
+  { id: "subjects-subjecttree--long-names" },
+  // A group (#300): its folder, bold name and line; its subjects at the head of its page.
+  { id: "subjects-subjecttree--groups" },
+  { id: "subjects-subjecttree--groups-on-phone", width: 390 },
+  { id: "subjects-subjectgroup--with-itself" },
+  { id: "subjects-subjectgroup--phone", width: 390 },
+  { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
+  { id: "subjects-subjectfigures--with-loan" },
+  // A subject bought with several loans (#295): what is owed and owned; its loans in the sheet.
+  { id: "subjects-subjectfigures--with-loans" },
+  { id: "subjects-subjectfigures--phone", width: 390 },
+  { id: "subjects-subjecteditor--with-loans" },
+  { id: "subjects-subjecteditor--with-loans-on-phone", width: 390 },
+  { id: "data-block--groups" },
+  { id: "subjects-subjectproposals--default" },
+  { id: "subjects-subjectmerchants--with-other-rules" },
+  { id: "subjects-subjecteditor--default" },
+  { id: "subjects-subjecteditor--phone", width: 390 },
+  // A paid-back subject (#217): its figures, its state and its payback lines.
+  { id: "subjects-subjectpayback--default" },
+  { id: "subjects-subjectpayback--phone", width: 390 },
+  // What came back through its subjects, a row each, then its own lines (#357).
+  { id: "subjects-subjectpayback--through-its-subjects" },
+  { id: "subjects-subjectpayback--through-its-subjects-on-phone", width: 390 },
+  // What the user still waits to be paid back for, under the tree (#217).
+  { id: "subjects-paybackwaiting--default" },
+  { id: "subjects-paybackwaiting--phone", width: 390 },
+  // A line's receipts, each to download or delete, and "Attach a receipt" (#217).
+  { id: "operations-receipts--default" },
+  { id: "operations-receipts--phone", width: 390 },
+  // A payback line's detail: the subject it pays back, no income (#217).
+  { id: "operations-linepayback--default" },
+  // Where the subjects meet the money (#37): a line's chips and "+ Add", the operations' column and
+  // filter, an account's lines, a split by subject and the review's "by subject".
+  { id: "subjects-subjectchips--in-detail" },
+  { id: "operations-linedetail--with-subjects" },
+  { id: "operations-operationslist--with-subjects" },
+  { id: "operations-operationsfilters--with-subjects" },
+  {
+    id: "operations-operationsfilters--phone-with-subjects",
+    width: 390,
+    open: "click",
+    trigger: "Filters",
+    name: "operations-operationsfilters--phone-with-subjects-sheet",
+  },
+  { id: "accounts-accountlines--with-subjects" },
+  { id: "operations-lineexpense--split-by-subject" },
+  {
+    id: "operations-lineexpense--split-sheet-by-subject",
+    open: "click",
+    trigger: "Split",
+  },
+  { id: "money-breakdown--subjects" },
   { id: "rules-ruleslist--default" },
   { id: "rules-ruleeditor--default" },
   { id: "rules-ruleproposal--default" },
@@ -224,6 +340,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   // An intermediary's line that asks who was paid: its notice stands out in the detail (#30).
   { id: "operations-linemerchant--asks" },
   { id: "operations-linemerchant--assigned" },
+  { id: "operations-linemerchant--with-logo" },
   // The dialog the Change button opens, over the page.
   {
     id: "operations-linemerchant--choosing",
@@ -247,6 +364,22 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-enveloperules--phone", width: 390 },
   { id: "forms-envelopefields--pea-changed" },
   { id: "forms-envelopefields--phone", width: 390 },
+  // Lines over several years (#288): a separator where each other year starts, the days of other
+  // years with their year, on a desktop and on the narrowest phone.
+  { id: "data-yearseparator--default" },
+  { id: "operations-operationslist--over-several-years" },
+  { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
+  { id: "accounts-accountlines--over-several-years" },
+  { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
+  // The month's subscriptions and instalment plans, each row's menu of answers (#324).
+  { id: "money-recurring-list--default" },
+  {
+    id: "money-recurring-list--default",
+    open: "click",
+    trigger: "Actions for Corner Bakery",
+    name: "money-recurring-list--menu",
+  },
+  { id: "money-recurring-list--phone", width: 390, fullPage: true },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

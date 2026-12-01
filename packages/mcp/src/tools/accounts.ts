@@ -1,19 +1,39 @@
 import {
+  LOGO_MAX_BYTES,
+  LOOK_COLORS,
+  MATCH_DAYS,
+  MAX_INSTITUTION_NAME,
+  MAX_SCHEDULE_ROWS,
+  MAX_SCHEDULE_TEXT,
+  accountDeletion,
   accountNamed,
+  checkLogo,
   closeAccount,
   createAccount,
+  deleteAccount,
+  deleteInstitution,
   editAccount,
+  editInstitution,
   listAccounts,
+  listInstitutions,
+  loanSchedule,
+  mergeInstitutions,
   noteBalance,
+  notedBefore,
+  removeBalance,
+  removeInstitutionLogo,
   reopenAccount,
   searchLines,
   setCreditExpiry,
+  setInstitutionLogo,
+  setLoanSchedule,
   showAccount,
   today,
 } from "@gousset/core";
 import type {
   AccountCredit,
   AccountCredits,
+  AccountDeletion,
   AccountDetail,
   AccountGroupList,
   AccountList,
@@ -25,9 +45,22 @@ import type {
   BalanceCategory,
   CategoryStore,
   EnvelopeFigures,
+  FreedLine,
+  InstitutionSummary,
+  Institutions,
   LineRow,
   LineStore,
+  LoanSchedule,
+  LogoRefusal,
+  Look,
+  LookColor,
   Money,
+  MovementHoldsReceipts,
+  MovementReceipt,
+  NamingRule,
+  ScheduleColumn,
+  ScheduleRefused,
+  ScheduledInstalment,
   StatementCheck,
   StatementsUntil,
   TimeLeft,
@@ -45,9 +78,10 @@ import {
   MAX_TOP_UP_DAYS,
   choiceOf,
 } from "@gousset/core/account-values";
-import type { AccountGroup } from "@gousset/core/account-values";
+import type { AccountGroup, AccountHolding } from "@gousset/core/account-values";
+import type { UserData } from "@gousset/db/user-data";
 import { minorDigits, readAmount } from "@gousset/import";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Result, Schema } from "effect";
 
 import { ToolRefusal, defineTool } from "../tool";
 import { namedCategory, pathText } from "./categories";
@@ -59,6 +93,9 @@ const MAX_LINES = 100;
 /** The credits of a benefit account `show` lists before saying how many more remain. */
 const MAX_CREDITS = 30;
 
+/** The instalments of a loan's schedule `show` gives at a time with `instalments_from` (#286). */
+const INSTALMENTS_PAGE = 24;
+
 const AccountsInput = Schema.Struct({
   action: Schema.Literals([
     "list",
@@ -69,9 +106,15 @@ const AccountsInput = Schema.Struct({
     "reopen",
     "note_balance",
     "set_expiry",
+    "schedule",
+    "delete",
+    "institutions",
+    "institution_edit",
+    "institution_merge",
+    "institution_delete",
   ]).annotate({
     description:
-      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. Both give a tax envelope's cap, room left and key date. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry).",
+      "See the description. list and show give a tax envelope's cap, room left and key date. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history. institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included. institution_edit (a write): a bank's new_name (its accounts follow), color, logo. institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution. institution_delete (a write): a bank no account is at, open or closed.",
   }),
   name: Schema.optional(
     Schema.String.annotate({
@@ -82,7 +125,7 @@ const AccountsInput = Schema.Struct({
   institution: Schema.optional(
     Schema.String.annotate({
       description:
-        "The account's bank or issuer, when two accounts share the name. create: the new account's.",
+        "The account's bank or issuer, when two accounts share the name. create: the new account's, the user's bank of that exact name, made when none has it. institution_edit, institution_merge, institution_delete: the bank, as institutions lists it.",
     }),
   ),
   lines: Schema.optional(
@@ -94,6 +137,12 @@ const AccountsInput = Schema.Struct({
     Schema.String.annotate({
       description:
         "show: an opaque handle to read lines older than the last page, exactly as the result gives it. Never made up.",
+    }),
+  ),
+  // A string, read as a day by `show`: the listing keeps no description of a `Day` field.
+  instalments_from: Schema.optional(
+    Schema.String.annotate({
+      description: `show, a loan with a schedule: its instalments due on or after this day, YYYY-MM-DD, oldest first, ${INSTALMENTS_PAGE} at a time, each with its capital left and the line that paid it, in place of the account's lines; the result writes the call that reads the next ones. Left out, show gives the instalments around today and the call that reads them all from the first.`,
     }),
   ),
   kind: Schema.optional(
@@ -111,7 +160,7 @@ const AccountsInput = Schema.Struct({
   mode: Schema.optional(
     AccountMode.annotate({
       description:
-        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say).",
+        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say). From balance to lines deletes its movements: refused while one holds a receipt.",
     }),
   ),
   opening_balance: Schema.optional(
@@ -169,6 +218,12 @@ const AccountsInput = Schema.Struct({
         'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for its rule (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, its rule for a new envelope.',
     }),
   ),
+  issuer_aliases: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        'create, edit, a benefit account: other names its issuer goes by on bank lines, as a brand of it (["MealPass"]), each looked for as the institution is to match its top-ups; no comma; [] removes them, left out keeps them.',
+    }),
+  ),
   category: Schema.optional(
     Schema.String.annotate({
       description:
@@ -182,10 +237,25 @@ const AccountsInput = Schema.Struct({
     }),
   ),
   new_name: Schema.optional(
-    Schema.String.annotate({ description: "edit: the account's new name." }),
+    Schema.String.annotate({
+      description: "edit: the account's new name. institution_edit: the bank's.",
+    }),
   ),
   new_institution: Schema.optional(
     Schema.String.annotate({ description: 'edit: its new bank or issuer; "" removes it.' }),
+  ),
+  color: Schema.optional(
+    Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
+      description: "institution_edit: the bank's avatar colour; automatic: chosen from its name.",
+    }),
+  ),
+  logo: Schema.optional(
+    Schema.String.annotate({
+      description: `institution_edit: its logo in base64, PNG, JPEG or WebP, ${LOGO_MAX_BYTES / 1024} KiB at most; "" removes it.`,
+    }),
+  ),
+  into: Schema.optional(
+    Schema.String.annotate({ description: "institution_merge: the bank kept, by name." }),
   ),
   closed_on: Schema.optional(
     Day.annotate({ description: "close: the day it was closed, YYYY-MM-DD; today when left out." }),
@@ -198,7 +268,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        "note_balance: the balance, a decimal in the account's currency (\"-149,500.00\"); on an investment account kept by its lines, its cash's value alone (a life insurance's euro fund), whose movement is its interest.",
+        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt. On an investment account kept by its lines, its cash\'s value alone (a life insurance\'s euro fund), whose movement is its interest.',
     }),
   ),
   line: Schema.optional(
@@ -212,6 +282,11 @@ const AccountsInput = Schema.Struct({
         'set_expiry: the day the credit expires, YYYY-MM-DD, or "" to take its expiry away.',
     }),
   ),
+  schedule: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT)).annotate({
+      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+    }),
+  ),
 });
 
 type AccountsInput = typeof AccountsInput.Type;
@@ -220,9 +295,9 @@ const DESCRIPTION = `The user's accounts: read them, and create and change them 
 
 Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
 
-Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day; it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day (\`""\` removes it); it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
 
-Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines or twice on a day, an expiry before its credit.
+Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines, an expiry before its credit.
 
 Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
 
@@ -463,8 +538,161 @@ function movementsText(category: BalanceCategory | null): string {
   return `${made} One that is an ${category.kind} goes to ${category.name}; one that is an ${other} goes to the ${other} fallback.`;
 }
 
-/** One account's page, in Gousset's words: balance, check, then the last lines. */
-function showText(detail: AccountDetail, linesCount: number): string {
+const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** `1 line`, `3 lines`. */
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** One thing an account holds, in words. */
+function holdingText(holding: AccountHolding): string {
+  switch (holding.kind) {
+    case "lines": {
+      return counted(holding.count, "line");
+    }
+
+    case "balances": {
+      return counted(holding.count, "balance");
+    }
+
+    case "imports": {
+      return counted(holding.count, "import");
+    }
+
+    case "opening_balance": {
+      return `an opening balance of ${amount({ minor: holding.minor, currency: holding.currency })}`;
+    }
+
+    case "cards": {
+      return `${holding.names.length === 1 ? "the card" : "the cards"} ${LISTED.format(holding.names)}, debited from it`;
+    }
+
+    case "subjects": {
+      return `${holding.names.length === 1 ? "the subject" : "the subjects"} ${LISTED.format(holding.names)}, which name it`;
+    }
+  }
+}
+
+/** How to empty an account of one thing it holds, to delete it rather than close it. */
+function emptyingText(holding: AccountHolding): string {
+  switch (holding.kind) {
+    case "lines": {
+      const ways = [
+        ...(holding.imported === 0 ? [] : ["an imported line goes with its import, undone"]),
+        ...(holding.transferSides === 0
+          ? []
+          : ["a transfer's side Gousset made goes when the lines tool unpairs the transfer"]),
+        ...(holding.balanceMovements === 0
+          ? []
+          : ["a noted balance's movement goes with its balance"]),
+        ...(holding.entered === 0
+          ? []
+          : [`${counted(holding.entered, "line")} entered by hand, which nothing removes`]),
+      ];
+
+      return ways.join("; ");
+    }
+
+    case "balances": {
+      return 'a statement\'s balance goes with its import, a noted one with note_balance and balance ""';
+    }
+
+    case "imports": {
+      return "undo its imports with the imports tool";
+    }
+
+    case "opening_balance": {
+      return 'edit its opening_balance to "0"';
+    }
+
+    case "cards": {
+      return "edit each card's settles_into to another current account";
+    }
+
+    case "subjects": {
+      return "take it off each subject with the subjects tool";
+    }
+  }
+}
+
+/** Why an account cannot be deleted: what it holds, how to keep its history, how to empty it. */
+function refusedText(account: AccountRecord, holdings: ReadonlyArray<AccountHolding>): string {
+  const emptying = [...new Set(holdings.map(emptyingText))].join("; ");
+
+  // An open account is closed; a closed one keeps its history already.
+  const instead =
+    account.closedOn === null
+      ? "Close it instead: it keeps its history and leaves the totals."
+      : `It is closed already, since ${account.closedOn}: it keeps its history out of the totals.`;
+
+  return `it holds ${LISTED.format(holdings.map(holdingText))}. ${instead} To delete it all the same, empty it first: ${emptying}.`;
+}
+
+/** What an account's deletion does to a rule that names it, said as the rules tool names it. */
+function ruleChangeText(naming: NamingRule, account: string): string {
+  const { rule } = naming;
+
+  const set = [
+    ...(rule.merchant === null ? [] : [`merchant ${rule.merchant.name}`]),
+    ...(rule.category === null ? [] : [`category ${pathText(rule.category)}`]),
+    ...(rule.subject === null ? [] : [`subject ${rule.subject.path}`]),
+  ];
+
+  const sets = set.length === 0 ? "" : `, which sets ${set.join(", ")}`;
+
+  const transferTo = rule.transfer?.account ?? null;
+
+  const keptTo = rule.conditions.children.some(
+    (each) => each.field === "account" && each.operator === "eq",
+  );
+
+  const done =
+    naming.fate === "condition_dropped"
+      ? `its condition "account is not ${account}" dropped, which every line meets once the account is gone: it stays on, matching the same lines`
+      : transferTo !== null && named(transferTo) === account
+        ? `turned off, as its lines are transfers with ${account}, which it could make no more`
+        : keptTo
+          ? `turned off, as it keeps to ${account}'s lines and would match none`
+          : `turned off, as leaving ${account} out was its only condition, and a rule with none would take every line`;
+
+  return `- Rule ${rule.place}${sets}: ${done}. Id: ${rule.id}`;
+}
+
+/**
+ * What `show` says of deleting the account, before any `delete` (#287): what keeps it from being
+ * deleted, or that it holds nothing, with what its deletion would do to the rules that name it.
+ */
+function deletionText(deletion: AccountDeletion): string {
+  const { account, holdings, rules } = deletion;
+
+  if (holdings.length > 0) {
+    return `Deleting it: refused, ${refusedText(account, holdings)}`;
+  }
+
+  const naming =
+    rules.length === 0
+      ? ["No rule names it."]
+      : [
+          `Its deletion would change ${counted(rules.length, "rule")} that name${rules.length === 1 ? "s" : ""} it:`,
+          ...rules.map((each) => ruleChangeText(each, named(account))),
+        ];
+
+  return [
+    `Deleting it: it holds nothing, so it may be deleted for good, only on the user's word: ${call({ action: "delete", ...namedBy(account) })}`,
+    ...naming,
+  ].join("\n");
+}
+
+/**
+ * One account's page, in Gousset's words: balance, check, a loan's schedule (#286), deleting it,
+ * then the last lines. `schedule`, read for a loan alone: null for any other account, or a loan
+ * without one.
+ */
+function showText(
+  detail: AccountDetail,
+  deletion: AccountDeletion,
+  linesCount: number,
+  schedule: LoanSchedule | null,
+): string {
   const { account } = detail;
 
   const kept =
@@ -530,8 +758,143 @@ function showText(detail: AccountDetail, linesCount: number): string {
     ].join("\n"),
     checkText(detail),
     ...(credits === null ? [] : [credits]),
+    ...loanText(detail, schedule),
+    deletionText(deletion),
     [...lines, ...older].join("\n"),
   ].join("\n\n");
+}
+
+/** The instalments `show` gives on either side of today: the last ones due, then the next ones. */
+const INSTALMENTS_AROUND = 3;
+
+/** An instalment's figures, as its schedule gives them. */
+const instalmentText = (each: ScheduledInstalment) =>
+  `${each.dueOn}: ${amount(each.instalment)}, interest ${amount(each.interest)}, insurance ${amount(each.insurance)}, capital ${amount(each.capital)}, capital left ${amount(each.capitalLeft)}`;
+
+/** The next instalment, or, past the last one, whether the schedule leaves anything owed. */
+function nextText(next: ScheduledInstalment | null, capitalLeft: Money): string {
+  if (next !== null) {
+    return `Next instalment: ${instalmentText(next)}.`;
+  }
+
+  return capitalLeft.minor === 0
+    ? "No instalment is left: the loan is repaid."
+    : `No instalment is left in the schedule, which ends with ${amount(capitalLeft)} still owed.`;
+}
+
+/** The line that paid an instalment, or that none was found for one due by `day`. */
+function paidByText(each: ScheduledInstalment, day: string): string {
+  if (each.line !== null) {
+    return `; paid by the line of ${each.line.bookedOn} on ${named(each.line.account)}, ${JSON.stringify(each.line.label)}; line: ${each.line.id}`;
+  }
+
+  return each.dueOn <= day ? "; no line found" : "";
+}
+
+/**
+ * A loan's schedule in words (#286): what was borrowed, what is owed today, what the instalments
+ * due so far cost and repaid, the lines found paying them, and the next one.
+ */
+export function scheduleText(schedule: LoanSchedule): string {
+  const { paid, next, capitalLeft } = schedule;
+  const first = schedule.instalments.at(0);
+  const last = schedule.instalments.at(-1);
+  // The instalments come oldest first: those due by the schedule's day are the first `paid.count`.
+  const unpaid = schedule.instalments.slice(0, paid.count).filter((each) => each.line === null);
+
+  const span =
+    first === undefined || last === undefined ? "" : `, due from ${first.dueOn} to ${last.dueOn}`;
+
+  const unmatched =
+    unpaid.length === 0
+      ? ""
+      : ` ${unpaid.length} instalment(s) due so far have no line found: a line pays one when it is money out of an account that is no loan, of the instalment's whole amount, booked within ${MATCH_DAYS} days of its day, the only one that may, and an expense of its own the user did not classify by hand. Its statement may not be imported yet.`;
+
+  return [
+    `Schedule of ${named(schedule.account)}: ${schedule.instalments.length} instalment(s)${span}; borrowed ${amount(schedule.borrowed)}.`,
+    `Capital left at the end of ${schedule.day}: ${amount(capitalLeft)}.`,
+    `Instalments due so far: ${paid.count}; their interest ${amount(paid.interest)} and insurance ${amount(paid.insurance)}, expenses; their capital ${amount(paid.capital)}, the debt going down, set aside.`,
+    `Lines found paying an instalment, each split (its interest and insurance an expense, its capital set aside): ${schedule.matched}.${unmatched}`,
+    nextText(next, capitalLeft),
+  ].join("\n");
+}
+
+/** The call that reads a loan's instalments due on or after `day`. */
+const instalmentsCall = (loan: Named, day: string) =>
+  call({ action: "show", ...namedBy(loan), instalments_from: day });
+
+/** The instalments around the schedule's day: the last `INSTALMENTS_AROUND` due, the next ones. */
+export function aroundText(schedule: LoanSchedule): string {
+  const due = schedule.paid.count;
+  const from = Math.max(0, due - INSTALMENTS_AROUND);
+  const shown = schedule.instalments.slice(from, due + INSTALMENTS_AROUND);
+  const rest = schedule.instalments.length - shown.length;
+  const [first] = schedule.instalments;
+
+  return [
+    `Instalments around ${schedule.day}, the last due then the next, oldest first (day: instalment, interest, insurance, capital, capital left; the line that paid it):`,
+    ...shown.map((each) => `- ${instalmentText(each)}${paidByText(each, schedule.day)}`),
+    ...(rest === 0 || first === undefined
+      ? []
+      : [
+          `The other ${rest} instalment(s): read every one, ${INSTALMENTS_PAGE} at a time from the first, with ${instalmentsCall(schedule.account, first.dueOn)}`,
+        ]),
+  ].join("\n");
+}
+
+/**
+ * A page of a loan's instalments (#286): those due on or after `from`, oldest first, at most
+ * `INSTALMENTS_PAGE`, with the call that reads the next page, so that every instalment is read
+ * through MCP, never only on a page of Gousset's.
+ */
+export function instalmentsText(schedule: LoanSchedule, from: string): string {
+  const { instalments } = schedule;
+  const start = instalments.findIndex((each) => each.dueOn >= from);
+  const shown = start === -1 ? [] : instalments.slice(start, start + INSTALMENTS_PAGE);
+  const [first] = instalments;
+
+  if (shown.length === 0) {
+    const fromFirst =
+      first === undefined
+        ? ""
+        : ` Its ${instalments.length} instalment(s) are due from ${first.dueOn} to ${instalments.at(-1)?.dueOn ?? first.dueOn}: read them from the first with ${instalmentsCall(schedule.account, first.dueOn)}`;
+
+    return `No instalment of ${named(schedule.account)} is due on or after ${from}.${fromFirst}`;
+  }
+
+  const following = instalments[start + shown.length];
+
+  const next =
+    following === undefined
+      ? "That is the schedule's last instalment."
+      : `${instalments.length - start - shown.length} more instalment(s). Read the next ones with: ${instalmentsCall(schedule.account, following.dueOn)}`;
+
+  const earlier =
+    start === 0 || first === undefined
+      ? []
+      : [
+          `${start} earlier instalment(s), read from the first with: ${instalmentsCall(schedule.account, first.dueOn)}`,
+        ];
+
+  return [
+    `Instalments of ${named(schedule.account)} due on or after ${from}, oldest first, ${shown.length} of ${instalments.length} (day: instalment, interest, insurance, capital, capital left; the line that paid it):`,
+    ...shown.map((each) => `- ${instalmentText(each)}${paidByText(each, schedule.day)}`),
+    next,
+    ...earlier,
+  ].join("\n");
+}
+
+/** A loan's schedule on its page, or how to give it one; nothing for any other account. */
+function loanText(detail: AccountDetail, schedule: LoanSchedule | null): Array<string> {
+  if (schedule !== null) {
+    return [scheduleText(schedule), aroundText(schedule)];
+  }
+
+  return detail.account.kind === "loan"
+    ? [
+        `No amortization schedule. Given the bank's table, Gousset splits each line paying an instalment, its interest and insurance an expense, its capital the debt going down: ${call({ action: "schedule", ...namedBy(detail.account), schedule: "<the table's text>" })}`,
+      ]
+    : [];
 }
 
 const ORDER_TEXT = {
@@ -539,12 +902,17 @@ const ORDER_TEXT = {
   expiring_first: "Credits are used soonest expiry first, as the issuer does.",
 } as const satisfies { readonly [Order in AccountCredits["order"]]: string };
 
-/** A benefit account's top-ups (#28): within how many days, and its daily cap. */
-function topUpText(days: number, cap: Money | null): string {
+/** A benefit account's top-ups (#28): within how many days, its daily cap, its issuer's names. */
+function topUpText(days: number, cap: Money | null, aliases: ReadonlyArray<string>): string {
   const within = days === 0 ? "the same day" : `within ${days} day${days === 1 ? "" : "s"}`;
   const most = cap === null ? "no daily cap known" : `a daily cap of ${amount(cap)}`;
 
-  return `Top-ups: the rest charged by its issuer to a bank card ${within} joins the purchase; ${most}.`;
+  const names =
+    aliases.length === 0
+      ? ""
+      : ` Its issuer also goes by: ${aliases.map((alias) => `"${alias}"`).join(", ")}.`;
+
+  return `Top-ups: the rest charged by its issuer to a bank card ${within} joins the purchase; ${most}.${names}`;
 }
 
 /** A credit's expiry as of `today`: an expired credit still counts until a line takes it out. */
@@ -681,14 +1049,46 @@ export function accountToWrite(
 /** The lines of one account and one day a search reads to find its movement among them. */
 const DAY_LINES = 100;
 
-/** The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. */
-function movementText(movement: LineRow | undefined, search: string): string {
+/**
+ * An investment account's movement (#270), a change in value of `account`, or a loan's (#285), its
+ * debt changing: counted from `since`, the balance noted before or the account's opening day (null
+ * when it has none).
+ */
+type ValueMovement = {
+  readonly kind: "investment" | "loan";
+  readonly account: string;
+  readonly since: string | null;
+};
+
+/**
+ * The movement line a noted balance made, in Gousset's words; `search` reads it otherwise. On an
+ * investment account (`value`), it is a change in value, on a loan the debt changing, not income.
+ */
+function movementText(
+  movement: LineRow | undefined,
+  search: string,
+  value: ValueMovement | null,
+): string {
   if (movement === undefined) {
     return `Gousset makes its movement, a line of that day: read it with ${search}`;
   }
 
   if (movement.amount.minor === 0) {
     return "No movement: the noted balance is the one before plus the account's other lines booked between them.";
+  }
+
+  if (value !== null) {
+    const sign = movement.amount.minor > 0 ? "+" : "";
+    const since = value.since === null ? "since it was opened" : `since ${value.since}`;
+    const moved = { ...movement.amount, minor: Math.abs(movement.amount.minor) };
+    const direction = movement.amount.minor > 0 ? "down" : "up";
+
+    const change =
+      value.kind === "loan"
+        ? `the debt of ${value.account} ${direction} ${amount(moved)}`
+        : `a change in value of ${value.account}`;
+
+    return `Its movement, the line Gousset made of it: ${sign}${amount(movement.amount)}, ${change} ${since}, not income: the month gives it apart, never received nor spent. It is the noted balance less the one before (or the opening balance) and less the account's other lines booked between them, such as transfers.`;
   }
 
   const category =
@@ -779,6 +1179,33 @@ const accountOf = (
 /** Found by name a moment before, then deleted: as good as unknown. */
 const gone = (name: string) =>
   refuse(`The account "${name}" is gone. List the accounts again.`, { action: "list" });
+
+/** The receipts a refusal names, three at most, so that it stays short. */
+const NAMED_RECEIPTS = 3;
+
+/** A receipt on a movement, as a refusal names it, with its handle. */
+const receiptNamed = (receipt: MovementReceipt) =>
+  `"${receipt.fileName}" on the movement of ${receipt.bookedOn} (receipt: ${receipt.id})`;
+
+/**
+ * Refused while balance movements a write would delete hold receipts (#347), attached before
+ * movements took none: which, with their handles, and the call that deletes the first. `deleting`
+ * says what the write would delete.
+ */
+function receiptsKept(refusal: MovementHoldsReceipts, deleting: string) {
+  const { receipts } = refusal;
+  const named = receipts.slice(0, NAMED_RECEIPTS).map(receiptNamed).join(", ");
+  const left = receipts.length - NAMED_RECEIPTS;
+  const more = left > 0 ? `, and ${left} more` : "";
+  const example = { action: "delete_receipt", receipt: receipts[0]?.id ?? "<a handle>" };
+
+  return Effect.fail(
+    new ToolRefusal({
+      message: `${deleting}, with the receipts attached there: ${named}${more}. A receipt goes with its line, so this is refused. Delete them first, only on the user's word (lines show lists a line's receipts), then call again.`,
+      example: `lines ${JSON.stringify(example)}`,
+    }),
+  );
+}
 
 /** An amount written by the caller, in minor units of `currency`. */
 const minorOf = (field: string, written: string, currency: string, example: Encoded) =>
@@ -921,6 +1348,9 @@ const ENVELOPE_REFUSALS = {
 const envelopeRetry = (reason: keyof typeof ENVELOPE_REFUSALS, retry: Encoded): Encoded =>
   reason === "no_envelope" ? { ...retry, envelope: "LDDS" } : { ...retry, kind: "savings" };
 
+/** A bank made with an account, its name too long (#209): core refuses it, blank being none. */
+const BANK_NAME_REFUSED = `A bank's name has ${MAX_INSTITUTION_NAME} characters at most. Give a shorter one, or a bank the user has, as institutions lists it.`;
+
 const CARD_EXAMPLE: Encoded = {
   action: "create",
   name: "Deferred card",
@@ -945,7 +1375,10 @@ function settingsText(detail: AccountDetail): string {
       ? []
       : [`Debited each month from: ${account.settlesInto.name}.`]),
     ...(account.kind === "benefit"
-      ? [ORDER_TEXT[account.creditOrder], topUpText(account.topUpDays, account.topUpCap)]
+      ? [
+          ORDER_TEXT[account.creditOrder],
+          topUpText(account.topUpDays, account.topUpCap, account.issuerAliases),
+        ]
       : []),
     ...(account.mode === "balance" ? [movementsText(account.balanceCategory)] : []),
     ...(account.envelopeFigures === null
@@ -973,6 +1406,38 @@ const writtenText = (owner: string, accountId: string, done: string) =>
     }),
   );
 
+/**
+ * A page of a loan's instalments (`show` with `instalments_from`, #286), after its schedule's
+ * figures; refused for an account that is no loan, or a loan with no schedule yet.
+ */
+const instalmentsShown = (owner: string, found: AccountRecord, from: string) =>
+  Effect.gen(function* () {
+    if (!Schema.is(Day)(from)) {
+      return yield* refuse(
+        "instalments_from is a day of the calendar, written YYYY-MM-DD, as 2026-03-10.",
+        { action: "show", ...namedBy(found), instalments_from: "2026-03-10" },
+      );
+    }
+
+    if (found.kind !== "loan") {
+      return yield* refuse(
+        `${named(found)} is no loan: only a loan's schedule has instalments. Read its lines with show, without instalments_from.`,
+        { action: "show", ...namedBy(found) },
+      );
+    }
+
+    const schedule = yield* loanSchedule(owner, found.id);
+
+    if (schedule === null) {
+      return yield* refuse(
+        `${named(found)} has no amortization schedule yet, so no instalment to read: give it the bank's table first.`,
+        { action: "schedule", ...namedBy(found), schedule: SCHEDULE_EXAMPLE },
+      );
+    }
+
+    return [scheduleText(schedule), instalmentsText(schedule, from)].join("\n\n");
+  });
+
 const show = (owner: string, input: AccountsInput) => {
   const { name } = input;
 
@@ -991,10 +1456,16 @@ const show = (owner: string, input: AccountsInput) => {
       ...namedBy(account),
     }));
 
-    return showText(
-      yield* showAccount(owner, found.id, { limit: linesCount, before: input.before }),
-      linesCount,
-    );
+    if (input.instalments_from !== undefined) {
+      return yield* instalmentsShown(owner, found, input.instalments_from);
+    }
+
+    const shown = yield* showAccount(owner, found.id, { limit: linesCount, before: input.before });
+    const deletion = yield* accountDeletion(owner, found.id);
+    // Only a loan has a schedule (#286): no other account's page reads one.
+    const schedule = found.kind === "loan" ? yield* loanSchedule(owner, found.id) : null;
+
+    return showText(shown, deletion, linesCount, schedule);
   }).pipe(
     Effect.catchTags({
       AccountNotFound: () => gone(name),
@@ -1042,6 +1513,7 @@ const create = (owner: string, input: AccountsInput) =>
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        issuerAliases: input.issuer_aliases,
         ownEnvelope: clearedByEmpty(input.envelope),
         contributionCapMinor: yield* contributionCapOf(input, currency, retry),
         envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
@@ -1060,6 +1532,13 @@ const create = (owner: string, input: AccountsInput) =>
           categoryRefused(refusal.reason, { ...retry, category: input.category }),
         EnvelopeRefused: (refusal) =>
           refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
+        InstitutionNameRefused: () =>
+          refuse(BANK_NAME_REFUSED, {
+            action: "create",
+            name,
+            kind,
+            institution: "Riverside Bank",
+          }),
         QueryFailed: Effect.die,
       }),
     );
@@ -1079,6 +1558,7 @@ const changesSomething = (input: AccountsInput) =>
     input.credit_order,
     input.top_up_days,
     input.top_up_cap,
+    input.issuer_aliases,
     input.envelope,
     input.contribution_cap,
     input.envelope_key_date,
@@ -1094,7 +1574,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, envelope, contribution_cap, envelope_key_date, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, category, new_name or new_institution.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -1159,10 +1639,12 @@ const edit = (owner: string, input: AccountsInput) =>
         openedOn: input.opened_on ?? found.openedOn ?? undefined,
         settlesIntoAccountId: settlesInto,
         creditOrder: input.credit_order,
-        // Left out, the account keeps its category (#31), its top-up days and cap (#28).
+        // Left out, the account keeps its category (#31), its top-up days and cap (#28), its
+        // issuer's other names (#215).
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        issuerAliases: input.issuer_aliases,
         // Left out, the envelope's values stay, or take its rule's when it changes; a new currency
         // drops a cap of the old one (#253).
         ownEnvelope: clearedByEmpty(input.envelope),
@@ -1190,6 +1672,17 @@ const edit = (owner: string, input: AccountsInput) =>
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
         EnvelopeRefused: (refusal) =>
           refuse(ENVELOPE_REFUSALS[refusal.reason], envelopeRetry(refusal.reason, retry)),
+        InstitutionNameRefused: () =>
+          refuse(BANK_NAME_REFUSED, {
+            action: "edit",
+            ...namedBy(found),
+            new_institution: "Riverside Bank",
+          }),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Keeping ${named(found)} by its lines would delete its balance movements`,
+          ),
         QueryFailed: Effect.die,
       }),
     );
@@ -1198,7 +1691,7 @@ const edit = (owner: string, input: AccountsInput) =>
   });
 
 /** The account a call that needs only a name acts on. */
-const namedAccount = (owner: string, input: AccountsInput, action: "close" | "reopen") =>
+const namedAccount = (owner: string, input: AccountsInput, action: "close" | "reopen" | "delete") =>
   input.name === undefined
     ? refuse(`${action} needs the account's name, as list writes it.`, {
         action,
@@ -1263,6 +1756,50 @@ const NOTE_EXAMPLE: Encoded = {
   balance: "-149,500.00",
 };
 
+/**
+ * Removes the balance noted on `day` (#274), with its movement: `note_balance` with `balance` "".
+ * The day is never guessed: removing today's by default would remove what the caller did not name.
+ */
+const removeNoted = (owner: string, found: AccountRecord, day: string | undefined) =>
+  Effect.gen(function* () {
+    const retry: Encoded = { ...NOTE_EXAMPLE, ...namedBy(found), balance: "" };
+
+    if (day === undefined) {
+      return yield* refuse(
+        'Removing a noted balance needs its day: balance "" removes the balance noted on day.',
+        retry,
+      );
+    }
+
+    const removed = yield* removeBalance(owner, found.id, day).pipe(
+      Effect.catchTags({
+        AccountNotFound: () => gone(found.name),
+        AccountKeptByLines: () =>
+          refuse(`${named(found)} is kept by its lines: it has no noted balance to remove.`, {
+            action: "show",
+            ...namedBy(found),
+          }),
+        BalanceNotNoted: () =>
+          refuse(
+            `${named(found)} has no balance noted on ${day}: there is nothing to remove. Its noted balances' movements are among its lines.`,
+            { action: "show", ...namedBy(found) },
+          ),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Removing the balance noted on ${day} on ${named(found)} would delete its movement line`,
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return yield* writtenText(
+      owner,
+      found.id,
+      `Removed: the balance of ${amount({ minor: removed.minor, currency: found.currency })} noted on ${day} on ${named(found)}, with its movement line. The next noted balance's movement now counts from the one before it, or from the opening balance.`,
+    );
+  });
+
 const note = (owner: string, input: AccountsInput) =>
   Effect.gen(function* () {
     const { name, balance } = input;
@@ -1279,6 +1816,10 @@ const note = (owner: string, input: AccountsInput) =>
       ...namedBy(account),
     }));
 
+    if (balance.trim() === "") {
+      return yield* removeNoted(owner, found, input.day);
+    }
+
     const day = input.day ?? (yield* today);
     const retry: Encoded = { ...input, ...namedBy(found), day };
 
@@ -1287,7 +1828,7 @@ const note = (owner: string, input: AccountsInput) =>
       balance: sampleAmount(found.currency),
     });
 
-    yield* noteBalance(owner, found.id, day, minor).pipe(
+    const noted = yield* noteBalance(owner, found.id, day, minor).pipe(
       Effect.catchTags({
         AccountNotFound: () => gone(name),
         AccountKeptByLines: () =>
@@ -1295,14 +1836,23 @@ const note = (owner: string, input: AccountsInput) =>
             `${named(found)} is kept by its lines: its balance comes from them, and a balance is noted only on an account kept by a noted balance (or as its cash's value on an investment account). Import its statement instead, or edit it to mode balance.`,
             { action: "edit", ...namedBy(found), mode: "balance" },
           ),
-        BalanceAlreadyNoted: () =>
-          refuse(
-            `${named(found)} already has a balance noted on ${day}: one a day. Note another day's.`,
-            { action: "show", ...namedBy(found) },
-          ),
         QueryFailed: Effect.die,
       }),
     );
+
+    const held = amount({ minor, currency: found.currency });
+
+    // An investment account kept by its lines: what is noted is its cash's value alone (#253).
+    const cashOnly = found.kind === "investment" && found.mode === "lines";
+
+    const notedText = cashOnly
+      ? `Noted: the cash alone of ${named(found)}, its euro fund, was worth ${held} at the end of ${day}; its movement is the interest since the value before.`
+      : `Noted: ${named(found)} held ${held} at the end of ${day}.`;
+
+    const done =
+      noted.replacedMinor === null
+        ? notedText
+        : `Corrected: ${named(found)} held ${held} at the end of ${day}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
 
     // The movement line Gousset made of it (#31), among that day's lines of the account.
     const page = yield* searchLines(owner, {
@@ -1320,19 +1870,29 @@ const note = (owner: string, input: AccountsInput) =>
 
     const search = `lines ${JSON.stringify({ action: "search", account: found.name, institution: found.institution ?? undefined, from: day, to: day })}`;
 
-    const worth = amount({ minor, currency: found.currency });
-    const movement = page.lines.find((line) => line.fromBalance);
+    // On an investment account, the movement is a change in value (#270), counted from the balance
+    // noted before, else from the account's opening; on one kept by its lines, the interest of its
+    // cash (#253), said with its category as any other movement.
+    const before = yield* notedBefore(owner, found.id, day).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
 
-    // An investment account kept by its lines: what is noted is its cash's value alone (#253).
-    const notedText =
-      found.kind === "investment" && found.mode === "lines"
-        ? `Noted: the cash alone of ${named(found)}, its euro fund, was worth ${worth} at the end of ${day}; its movement is the interest since the value before.`
-        : `Noted: ${named(found)} held ${worth} at the end of ${day}.`;
+    const value =
+      (found.kind === "investment" && !cashOnly) || found.kind === "loan"
+        ? { kind: found.kind, account: named(found), since: before ?? found.openedOn }
+        : null;
 
     return yield* writtenText(
       owner,
       found.id,
-      [notedText, movementText(movement, search)].join("\n"),
+      [
+        done,
+        movementText(
+          page.lines.find((line) => line.fromBalance),
+          search,
+          value,
+        ),
+      ].join("\n"),
     );
   });
 
@@ -1440,11 +2000,559 @@ const setExpiry = (owner: string, input: AccountsInput) =>
     return yield* expirySetText(owner, set.lineId, set.accountId, set.expiresOn);
   });
 
+/** A loan's amortization schedule as a bank's table writes it (#286): three rows of a made-up loan. */
+export const SCHEDULE_EXAMPLE = [
+  "date;instalment;interest;insurance;capital;capital left",
+  "2026-02-10;640.00;208.00;25.00;407.00;119593.00",
+  "2026-03-10;640.00;207.00;25.00;408.00;119185.00",
+  "2026-04-10;640.00;206.00;25.00;409.00;118776.00",
+].join("\n");
+
+/** The columns a schedule cannot do without, as a refusal names them. */
+const NEEDED_COLUMNS = [
+  ["day", "a day"],
+  ["interest", "interest"],
+  ["capital", "capital"],
+  ["left", "capital left"],
+] as const satisfies ReadonlyArray<readonly [ScheduleColumn, string]>;
+
+const COLUMNS_SAID =
+  "Its first line names its columns, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past.";
+
+/** The row a refusal names: rows count from the first line after the header. */
+const rowText = (row: number | undefined) =>
+  row === undefined ? "A row" : `Row ${row} (row 1 is the first line after the header)`;
+
+/** Why a schedule was refused (#286), naming its row, each reason in its own words. */
+export function scheduleRefusedText(refused: ScheduleRefused, loan: AccountRecord): string {
+  const row = rowText(refused.row);
+
+  switch (refused.reason) {
+    case "empty": {
+      return `The schedule has no instalment: give the bank's table whole, a header line, then one line per instalment. ${COLUMNS_SAID}`;
+    }
+
+    case "too_many": {
+      return `The schedule has more than ${MAX_SCHEDULE_ROWS} instalments, fifty years of monthly ones, or more than ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters: give this loan's table alone, one line per instalment.`;
+    }
+
+    case "columns": {
+      const missing = (refused.detail ?? "").split(", ");
+
+      const words = NEEDED_COLUMNS.flatMap(([column, said]) =>
+        missing.includes(column) ? [said] : [],
+      );
+
+      return `The schedule's header names no column for ${words.length === 0 ? "what it needs" : words.join(", ")}. ${COLUMNS_SAID}`;
+    }
+
+    case "day": {
+      return `${row} has no day that can be read: "${refused.detail ?? ""}". Write a day as 2026-03-10 or 10/03/2026.`;
+    }
+
+    case "amount": {
+      const which = refused.detail === undefined ? "an amount" : `an amount (${refused.detail})`;
+
+      return `${row} has ${which} that cannot be read: write each amount in ${loan.currency}, as 1234.56 or 1234,56; a sign is read past.`;
+    }
+
+    case "order": {
+      return `${row} is due on ${refused.detail ?? "a day"}, not after the row before it: the rows go oldest first, one day each.`;
+    }
+
+    case "sum": {
+      return `${row}: its instalment is not its interest, insurance and capital added up, to the cent. Check it against the bank's table, or leave the instalment column out.`;
+    }
+
+    case "capital_left": {
+      return `${row}: its capital left is not the row before's less this row's capital. Check it against the bank's table: every row chains from what was borrowed, the first row's capital and capital left.`;
+    }
+
+    case "over_borrowed": {
+      return `${row}: the capital repaid up to it passes what was borrowed, the first row's capital and capital left. Check the rows against the bank's table.`;
+    }
+
+    case "not_a_loan": {
+      return `${named(loan)} is no loan: a schedule goes to an account of kind loan. Find the loan's name with accounts {"action":"list"}, or create the loan with kind loan.`;
+    }
+
+    case "changed": {
+      return `${named(loan)} changed while its schedule was read (its kind or its currency): nothing was kept. Send the schedule again.`;
+    }
+  }
+}
+
+/** The lines a schedule set again freed (#286): each a whole expense again. */
+export function freedText(freed: ReadonlyArray<FreedLine>): ReadonlyArray<string> {
+  if (freed.length === 0) {
+    return [];
+  }
+
+  return [
+    [
+      "Freed, each a whole expense again (no instalment of this schedule has its day and amount):",
+      ...freed.map(
+        (line) =>
+          `- ${line.bookedOn}: ${amount(line.amount)}, ${JSON.stringify(line.label)}; line: ${line.id}`,
+      ),
+    ].join("\n"),
+  ];
+}
+
+/**
+ * Sets a loan's amortization schedule from the bank's table (#286), in place of the one before:
+ * the lines paying its instalments are found and split again. The table is never written back in a
+ * refusal: up to 600 rows would pass an error's size, so the example is a table of three.
+ */
+const setSchedule = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { name, schedule: table } = input;
+
+    if (name === undefined || table === undefined) {
+      return yield* refuse(
+        "schedule needs the loan's name, as list writes it, and schedule: the bank's amortization table as text, a header line naming its columns, then one line per instalment.",
+        { action: "schedule", name: name ?? "Home loan", schedule: SCHEDULE_EXAMPLE },
+      );
+    }
+
+    const found = yield* accountOf(owner, name, input.institution, "schedule", (account) => ({
+      action: "schedule",
+      ...namedBy(account),
+      schedule: SCHEDULE_EXAMPLE,
+    }));
+
+    const { schedule, freed } = yield* setLoanSchedule(owner, found.id, table).pipe(
+      Effect.catchTags({
+        AccountNotFound: () => gone(name),
+        ScheduleRefused: (refused) =>
+          refuse(
+            scheduleRefusedText(refused, found),
+            refused.reason === "not_a_loan"
+              ? { action: "schedule", name: "Home loan", schedule: SCHEDULE_EXAMPLE }
+              : { action: "schedule", ...namedBy(found), schedule: SCHEDULE_EXAMPLE },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `The schedule of ${named(found)} is set: ${schedule.instalments.length} instalment(s) read and checked, in place of any schedule before. A line that paid an instalment of the same day and amount keeps it, as it was left; the lines paying the others were found and split.`,
+      ...freedText(freed),
+      scheduleText(schedule),
+      `Read it with the instalments around today: ${call({ action: "show", ...namedBy(found) })}`,
+    ].join("\n\n");
+  });
+
+const remove = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const found = yield* namedAccount(owner, input, "delete");
+
+    const deleted = yield* deleteAccount(owner, found.id).pipe(
+      Effect.catchTags({
+        AccountNotFound: () => gone(found.name),
+        AccountNotEmpty: (refusal) =>
+          refuse(
+            `${named(found)} cannot be deleted: ${refusedText(found, refusal.holdings)} Delete is only for an account made by mistake that holds nothing.`,
+            found.closedOn === null
+              ? { action: "close", ...namedBy(found) }
+              : { action: "show", ...namedBy(found) },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    const { rules } = deleted;
+
+    const changed =
+      rules.length === 0
+        ? []
+        : [
+            `Changed ${counted(rules.length, "rule")} that named it, kept with the user's rules (rules tool):`,
+            ...rules.map((each) => ruleChangeText(each, named(found))),
+          ];
+
+    return [
+      `Deleted ${named(found)}: it held nothing, and is gone from the user's accounts for good.`,
+      ...changed,
+      `Read the accounts with: ${call({ action: "list" })}`,
+    ].join("\n");
+  });
+
+/** A name as the caller gave it, cut so that one long argument never fills an error. */
+const clipped = (text: string) =>
+  text.length > MAX_INSTITUTION_NAME ? `${text.slice(0, MAX_INSTITUTION_NAME - 1)}…` : text;
+
+/** What the banks' list says of a bank's look (#204, #209): only what the user chose. */
+function lookNote(look: Look): string {
+  const color = look.color === null ? "" : `, colour ${look.color}`;
+
+  return look.logo === null ? color : `${color}, a logo`;
+}
+
+/** How many accounts are at a bank, the closed ones said apart. */
+function bankAccountsText(bank: InstitutionSummary): string {
+  const { open, closed } = bank.accounts;
+  const all = open + closed;
+
+  if (all === 0) {
+    return "no account";
+  }
+
+  return closed === 0 ? counted(all, "account") : `${counted(all, "account")} (${closed} closed)`;
+}
+
+/** A bank's total: its open accounts' balances, per currency, never converted. */
+function bankTotalsText(totals: ReadonlyArray<Money> | undefined): string {
+  if (totals === undefined || totals.length === 0) {
+    return "no open account";
+  }
+
+  return totals.length === 1
+    ? `total ${totals.map(amount).join("")}`
+    : `totals per currency, not converted: ${totals.map(amount).join(", ")}`;
+}
+
+const BANKS = call({ action: "institutions" });
+
+const NO_BANK_EXAMPLE: Encoded = {
+  action: "edit",
+  name: "Current account",
+  new_institution: "Northbank",
+};
+
+/**
+ * The user's banks (#209), as the accounts page groups the accounts by bank: each with how many
+ * accounts are at it, its look, and the total of its open ones, loans included.
+ */
+function banksText(banks: ReadonlyArray<InstitutionSummary>, list: AccountList): string {
+  if (banks.length === 0) {
+    return `The user has no bank yet: an account's institution names one, made with it, as in ${call(NO_BANK_EXAMPLE)}`;
+  }
+
+  const totalsOf = (id: string) =>
+    list.byInstitution.find((group) => group.institution?.id === id)?.totals;
+
+  const atNone = list.byInstitution.find((group) => group.institution === null);
+
+  const none =
+    atNone === undefined
+      ? []
+      : [`Open accounts at no bank: ${atNone.accounts.length}; ${bankTotalsText(atNone.totals)}.`];
+
+  return [
+    `The user's ${counted(banks.length, "bank")}, by name (bank: its accounts; its open accounts' total at the end of ${list.day}, loans included):`,
+    ...banks.map(
+      (bank) =>
+        `- ${bank.name}: ${bankAccountsText(bank)}${lookNote(bank.look)}; ${bankTotalsText(totalsOf(bank.id))}.`,
+    ),
+    ...none,
+    "Change a bank with institution_edit, merge two spellings of one bank with institution_merge, and give an account another bank with edit and new_institution.",
+  ].join("\n");
+}
+
+const banksListed = (owner: string) =>
+  Effect.gen(function* () {
+    const banks = yield* listInstitutions(owner);
+    const list = yield* listAccounts(owner);
+
+    return banksText(banks, list);
+  }).pipe(Effect.catchTag("QueryFailed", Effect.die));
+
+/**
+ * The user's bank a call names: by its exact name, or in another case when only one bank is so
+ * named; refused with the user's banks and `retry`, the call again for one of them (another than
+ * `except`, when there is one).
+ */
+const bankOf = (
+  owner: string,
+  name: string,
+  action: string,
+  retry: (bank: string) => Encoded,
+  except?: string,
+) =>
+  Effect.gen(function* () {
+    const banks = yield* listInstitutions(owner).pipe(Effect.catchTag("QueryFailed", Effect.die));
+    const [first] = banks;
+
+    if (first === undefined) {
+      return yield* refuse(
+        "The user has no bank yet: an account's institution names one, made with it.",
+        NO_BANK_EXAMPLE,
+      );
+    }
+
+    const written = name.trim();
+    const alike = banks.filter((bank) => bank.name.toLowerCase() === written.toLowerCase());
+    const [like] = alike;
+
+    const found =
+      banks.find((bank) => bank.name === written) ?? (alike.length === 1 ? like : undefined);
+
+    if (found === undefined) {
+      const other = like ?? banks.find((bank) => bank.id !== except) ?? first;
+      const exactly = alike.length > 1 ? " exactly" : "";
+
+      return yield* refuse(
+        `No bank of the user's is named "${clipped(written)}"${exactly}. Their banks: ${banks.map((bank) => bank.name).join(", ")}. Call ${action} again with one of these names, as institutions lists it.`,
+        retry(other.name),
+      );
+    }
+
+    return { found, banks };
+  });
+
+const bankGone = (name: string) =>
+  refuse(`The bank "${clipped(name)}" is gone: it was just merged or deleted.`, {
+    action: "institutions",
+  });
+
+/** The colour asked for: a key of the palette, or null for the automatic one. */
+const colorOf = (color: LookColor | "automatic"): LookColor | null =>
+  color === "automatic" ? null : color;
+
+const decodeBase64 = Schema.decodeUnknownExit(Schema.Uint8ArrayFromBase64);
+
+const LOGO_KIB = LOGO_MAX_BYTES / 1024;
+
+/** What a refused logo is retried with: another picture, never "", which removes the bank's own. */
+const LOGO_RETRY = `<base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most>`;
+
+const LOGO_REFUSALS = {
+  empty: 'logo holds no byte: give the picture\'s bytes in base64 ("" removes the logo).',
+  too_large: `logo is over ${LOGO_KIB} KiB: give a smaller picture (the user can shrink it).`,
+  type: "logo is neither PNG, JPEG nor WebP, by its bytes (SVG and others are refused): give one of the three, in base64.",
+} as const satisfies { readonly [Reason in LogoRefusal]: string };
+
+/**
+ * The logo an `institution_edit` gives: undefined when it gives none, null for "" (the logo
+ * removed), else its bytes, checked as the logo route checks them before anything is written.
+ */
+function logoOf(
+  logo: string | undefined,
+  retry: Encoded,
+): Effect.Effect<Uint8Array | null | undefined, ToolRefusal> {
+  if (logo === undefined) {
+    return Effect.succeed(undefined);
+  }
+
+  const written = logo.replaceAll(/\s/g, "");
+
+  if (written === "") {
+    return Effect.succeed(null);
+  }
+
+  const decoded = decodeBase64(written);
+
+  if (Exit.isFailure(decoded)) {
+    return refuse("logo is not valid base64: give the picture's bytes in base64.", retry);
+  }
+
+  const checked = checkLogo(decoded.value);
+
+  return Result.isFailure(checked)
+    ? refuse(LOGO_REFUSALS[checked.failure], retry)
+    : Effect.succeed(decoded.value);
+}
+
+const setBankLogo = (owner: string, bank: InstitutionSummary, logo: Uint8Array, retry: Encoded) =>
+  setInstitutionLogo(owner, bank.id, logo).pipe(
+    Effect.map(() => `${bank.name}'s logo is set: Gousset shows it beside each of its accounts.`),
+    Effect.catchTags({
+      InstitutionNotFound: () => bankGone(bank.name),
+      InstitutionLogoRefused: (refused) => refuse(LOGO_REFUSALS[refused.reason], retry),
+      QueryFailed: Effect.die,
+    }),
+  );
+
+const removeBankLogo = (owner: string, bank: InstitutionSummary) =>
+  removeInstitutionLogo(owner, bank.id).pipe(
+    Effect.map(() => `${bank.name} has no logo any more: its initials are shown.`),
+    Effect.catchTags({
+      InstitutionNotFound: () => bankGone(bank.name),
+      QueryFailed: Effect.die,
+    }),
+  );
+
+/** A bank's name, its colour or its logo (#209), as the settings change them. */
+const editBank = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution } = input;
+
+    if (
+      institution === undefined ||
+      [input.new_name, input.color, input.logo].every((value) => value === undefined)
+    ) {
+      return yield* refuse(
+        "institution_edit needs institution, the bank's name as institutions lists it, and what to change: new_name, color or logo.",
+        { action: "institution_edit", institution: institution ?? "Northbank", color: "teal" },
+      );
+    }
+
+    // The call again, its logo's base64 left out: up to 350,000 characters would pass an error's.
+    const again = (bank: string): Encoded => ({
+      action: "institution_edit",
+      institution: bank,
+      new_name: input.new_name === undefined ? undefined : clipped(input.new_name),
+      color: input.color,
+      logo: input.logo === undefined ? undefined : LOGO_RETRY,
+    });
+
+    const { found } = yield* bankOf(owner, institution, "institution_edit", again);
+    const retry = again(found.name);
+    // Checked before any write, so that a refused logo changes nothing.
+    const logo = yield* logoOf(input.logo, retry);
+
+    const change = {
+      name: input.new_name,
+      color: input.color === undefined ? undefined : colorOf(input.color),
+    };
+
+    const edited =
+      change.name === undefined && change.color === undefined
+        ? found
+        : yield* editInstitution(owner, found.id, change).pipe(
+            Effect.catchTags({
+              InstitutionNotFound: () => bankGone(found.name),
+              InstitutionNameRefused: (refused) =>
+                refuse(
+                  refused.reason === "blank"
+                    ? "new_name cannot be blank: give the bank's new name."
+                    : `new_name is at most ${MAX_INSTITUTION_NAME} characters: give a shorter name.`,
+                  { action: "institution_edit", institution: found.name, new_name: "Northbank" },
+                ),
+              InstitutionNameTaken: (taken) =>
+                refuse(
+                  `Another bank of the user's is named "${taken.name}" already: merge ${found.name} into it instead, its accounts moving there.`,
+                  { action: "institution_merge", institution: found.name, into: taken.name },
+                ),
+              QueryFailed: Effect.die,
+            }),
+          );
+
+    const renamed =
+      edited.name === found.name
+        ? []
+        : [`Renamed the bank ${found.name} to ${edited.name}: its accounts follow.`];
+
+    const colored =
+      input.color === undefined
+        ? []
+        : [
+            `${edited.name}'s avatar is now drawn on ${edited.look.color ?? "an automatic colour, chosen from its name"}.`,
+          ];
+
+    const logoDone =
+      logo === undefined
+        ? []
+        : [
+            logo === null
+              ? yield* removeBankLogo(owner, edited)
+              : yield* setBankLogo(owner, edited, logo, again(edited.name)),
+          ];
+
+    return [...renamed, ...colored, ...logoDone, `Read the banks with: ${BANKS}`].join("\n");
+  });
+
+/** Two spellings of one bank merged by the user (#209): the accounts move to the one kept. */
+const mergeBanks = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution, into } = input;
+
+    if (institution === undefined || into === undefined) {
+      return yield* refuse(
+        "institution_merge needs institution, the bank merged away, and into, the bank kept, each named as institutions lists it.",
+        {
+          action: "institution_merge",
+          institution: institution ?? "NorthBank",
+          into: into ?? "Northbank",
+        },
+      );
+    }
+
+    const from = yield* bankOf(owner, institution, "institution_merge", (bank) => ({
+      action: "institution_merge",
+      institution: bank,
+      into: clipped(into),
+    }));
+
+    const kept = yield* bankOf(
+      owner,
+      into,
+      "institution_merge",
+      (bank) => ({ action: "institution_merge", institution: from.found.name, into: bank }),
+      from.found.id,
+    );
+
+    const other = kept.banks.find((bank) => bank.id !== from.found.id);
+
+    const merged = yield* mergeInstitutions(owner, from.found.id, kept.found.id).pipe(
+      Effect.catchTags({
+        InstitutionNotFound: (missing) =>
+          bankGone(missing.institutionId === from.found.id ? from.found.name : kept.found.name),
+        InstitutionMergeRefused: () =>
+          other === undefined
+            ? refuse(
+                `${from.found.name} is the user's only bank: a bank is merged into another one, never into itself.`,
+                { action: "institutions" },
+              )
+            : refuse(
+                `${from.found.name} cannot be merged into itself: into names the bank kept, another one.`,
+                { action: "institution_merge", institution: from.found.name, into: other.name },
+              ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Merged ${merged.merged} into ${merged.into.name}: ${counted(merged.accountsMoved, "account")} moved, and ${merged.merged} deleted. ${merged.into.name} now has ${bankAccountsText(merged.into)}${lookNote(merged.into.look)}.`,
+      `Read the banks with: ${BANKS}`,
+    ].join("\n");
+  });
+
+/** A bank no account is at, deleted (#209); one with accounts is refused, saying how to empty it. */
+const deleteBank = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution } = input;
+
+    if (institution === undefined) {
+      return yield* refuse(
+        "institution_delete needs institution: the bank's name, as institutions lists it.",
+        { action: "institutions" },
+      );
+    }
+
+    const { found, banks } = yield* bankOf(owner, institution, "institution_delete", (bank) => ({
+      action: "institution_delete",
+      institution: bank,
+    }));
+
+    const other = banks.find((bank) => bank.id !== found.id);
+
+    const deleted = yield* deleteInstitution(owner, found.id).pipe(
+      Effect.catchTags({
+        InstitutionNotFound: () => bankGone(found.name),
+        InstitutionHasAccounts: (held) =>
+          refuse(
+            `${held.name} cannot be deleted: ${counted(held.accounts, "account")}, open or closed, ${held.accounts === 1 ? "is" : "are"} at it. Merge it into another bank with institution_merge, its accounts moving there, or give each account another bank with edit and new_institution ("" for none) first.`,
+            other === undefined
+              ? { action: "list" }
+              : { action: "institution_merge", institution: held.name, into: other.name },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Deleted the bank ${deleted.name}: no account was at it.`,
+      `Read the banks with: ${BANKS}`,
+    ].join("\n");
+  });
+
 /** The accounts family (docs/mcp.md, "Tools"): read, created and changed as the accounts page does. */
 export const accountsTool = defineTool<
   AccountsInput,
   Encoded,
-  AccountStore | LineStore | CategoryStore
+  AccountStore | LineStore | CategoryStore | UserData | Institutions
 >({
   name: "accounts",
   title: "Accounts",
@@ -1462,6 +2570,98 @@ export const accountsTool = defineTool<
     reopen: "write",
     note_balance: "write",
     set_expiry: "write",
+    schedule: "write",
+    delete: "write",
+    institutions: "read",
+    institution_edit: "write",
+    institution_merge: "write",
+    institution_delete: "write",
+  },
+  help: {
+    actions: {
+      list: {
+        line: "every account by group with its balance today, each group's totals per currency, closed accounts apart (reads).",
+        example: { action: "list" },
+      },
+      show: {
+        line: "one account's balance, its last lines, the check against its statement, a benefit account's credits, a loan's schedule (reads).",
+        example: { action: "show", name: "Livret A", institution: "Riverside Bank" },
+      },
+      create: {
+        line: "a new account, by name and kind; a repeat makes a second one (writes).",
+        example: {
+          action: "create",
+          name: "Deferred card",
+          kind: "card",
+          settles_into: "Current account",
+          opening_balance: "-120.40",
+        },
+      },
+      edit: {
+        line: "changes only what it is given (writes).",
+        example: { action: "edit", name: "Livret A", new_name: "Rainy day" },
+      },
+      close: {
+        line: "keeps the lines and leaves the totals (writes).",
+        example: { action: "close", name: "Deferred card" },
+      },
+      reopen: {
+        line: "undoes close (writes).",
+        example: { action: "reopen", name: "Deferred card" },
+      },
+      note_balance: {
+        line: "the balance of an account kept by a noted balance, one a day, with its movement line (writes).",
+        example: {
+          action: "note_balance",
+          name: "Mortgage",
+          day: "2026-10-31",
+          balance: "-149500",
+        },
+      },
+      set_expiry: {
+        line: "when a benefit credit expires, by its line's handle (writes).",
+        example: {
+          action: "set_expiry",
+          line: "<a handle lines search gave>",
+          expires_on: "2026-12-31",
+        },
+      },
+      schedule: {
+        line: "a loan's amortization schedule, from the bank's table, in place of the one before (writes).",
+      },
+      delete: {
+        line: "removes for good an account made by mistake that holds nothing, only on the user's word (writes).",
+        example: { action: "delete", name: "Livret A" },
+      },
+      institutions: {
+        line: "the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included (reads).",
+        detail:
+          "No argument. Each bank comes with how many accounts are at it, the closed ones said apart, its look (its avatar's colour when one was chosen, and a logo when it has one) and the total of its open accounts at the end of today, per currency, never converted, loans included; the open accounts at no bank come last, with their total. A bank is made by an account's institution, on create or on edit with new_institution, the user's bank of that exact name, made when none has it; with no bank yet, the answer says so with that call. The other bank actions name a bank as this list writes it.",
+        example: { action: "institutions" },
+      },
+      institution_edit: {
+        line: "a bank's new_name (its accounts follow), color, logo, in one call (writes).",
+        detail: `institution names the bank as institutions lists it: its exact name, or another case when only one bank is so named. Give at least one of: new_name, the bank's new name (not blank, ${MAX_INSTITUTION_NAME} characters at most), which every account at it follows; color, the bank's avatar colour, one of ${LOOK_COLORS.join(", ")}, or automatic: chosen from its name; logo, its logo in base64, PNG, JPEG or WebP by its bytes, ${LOGO_KIB} KiB at most, shown beside each of its accounts, "" removes it and its initials are shown. The logo is checked before anything is written: a refused one changes nothing, and the refusal writes the call again without its base64. Refused, saying what to do: no institution, or nothing to change; an unknown bank (the answer lists the user's banks); a blank or too long new_name; a new_name another bank has already (the answer proposes institution_merge into it); a logo that is not base64, holds no byte, is over ${LOGO_KIB} KiB, or is neither PNG, JPEG nor WebP (SVG among them).`,
+        example: {
+          action: "institution_edit",
+          institution: "Northbank",
+          new_name: "North Bank",
+          color: "teal",
+        },
+      },
+      institution_merge: {
+        line: "moves the accounts of institution to into, which keeps its look, then deletes institution (writes).",
+        detail:
+          "For two spellings of one bank. institution is the bank merged away, into the bank kept, by name, each as institutions lists it. Every account at institution, open or closed, moves to into; into keeps its name, its colour and its logo, taking the other's colour or logo when it has none; then institution is deleted. The answer says how many accounts moved and what into now has. Refused, saying what to do: institution or into left out; an unknown bank (the answer lists the user's banks); a bank merged into itself; a bank just merged or deleted.",
+        example: { action: "institution_merge", institution: "NorthBank", into: "Northbank" },
+      },
+      institution_delete: {
+        line: "deletes a bank no account is at, open or closed (writes).",
+        detail:
+          'institution names the bank as institutions lists it. Only a bank no account is at, open or closed, is deleted, with its logo. Refused, saying what to do: no institution; an unknown bank (the answer lists the user\'s banks); a bank an account is at: merge it into another bank with institution_merge, its accounts moving there, or give each account another bank with edit and new_institution ("" for none) first.',
+        example: { action: "institution_delete", institution: "Lakeside Bank" },
+      },
+    },
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -1499,6 +2699,30 @@ export const accountsTool = defineTool<
 
       case "set_expiry": {
         return setExpiry(caller.userId, input);
+      }
+
+      case "schedule": {
+        return setSchedule(caller.userId, input);
+      }
+
+      case "delete": {
+        return remove(caller.userId, input);
+      }
+
+      case "institutions": {
+        return banksListed(caller.userId);
+      }
+
+      case "institution_edit": {
+        return editBank(caller.userId, input);
+      }
+
+      case "institution_merge": {
+        return mergeBanks(caller.userId, input);
+      }
+
+      case "institution_delete": {
+        return deleteBank(caller.userId, input);
       }
     }
   },

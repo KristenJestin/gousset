@@ -2,8 +2,13 @@ import type { QueryFailed } from "@gousset/db/user-data";
 import { Context } from "effect";
 import type { Effect } from "effect";
 
+import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
+import type { LineKey } from "./line-order";
+import type { LineInstalment } from "./loans/loans";
+import type { NamedMerchant } from "./merchants/line-merchant";
+import type { SubjectName } from "./subjects/counting";
 
 /**
  * The bounds of a line's absolute amount, in minor units of one currency, both included: null for
@@ -18,6 +23,11 @@ export type LineQuery = {
   readonly text: string | null;
   /** Null for every account. */
   readonly accountId: string | null;
+  /**
+   * The lines of an expense attached to this subject or to any of its descendants (#37); null for
+   * any line. An id that names none of the user's subjects gives no line.
+   */
+  readonly subjectId: string | null;
   /** Booked on or after this day; null for no start. */
   readonly from: string | null;
   /** Booked on or before this day: never after today. */
@@ -34,8 +44,8 @@ export type LineQuery = {
   readonly alsoLineIds: ReadonlyArray<string>;
   /** These lines only, when given: whether one line is among those a search gives (#35). */
   readonly onlyLineIds?: ReadonlyArray<string>;
-  /** Lines strictly older than this one in the order (booked on, then id). */
-  readonly after: { readonly bookedOn: string; readonly id: string } | null;
+  /** Lines strictly older than this one in the order (`./line-order`). */
+  readonly after: LineKey | null;
   /** How many lines to give at most. */
   readonly limit: number;
 };
@@ -58,17 +68,40 @@ export type FoundLine = {
   };
   /** The category of its one entry; null for a line with none (held, of no amount) or split. */
   readonly category: LineCategory | null;
+  /**
+   * Who it paid, with its look (#204): its one entry's merchant, else its cleaned label's, when
+   * that is no intermediary (`LineMerchant.merchant`); null for none known.
+   */
+  readonly merchant: NamedMerchant | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
+  /** Its entries' subjects (#37), each once, by name: none for most lines. */
+  readonly subjects: ReadonlyArray<SubjectName>;
+  /** The subject it pays back (#217), which classifies it: it has no entry then; null for most. */
+  readonly payback: SubjectName | null;
+  /**
+   * Maybe a refund (#208): a line coming back that may cancel an expense, still classified by
+   * default, that the user has not answered; no income until answered (`maybeRefundsAmong`).
+   */
+  readonly maybeRefund: boolean;
+  /**
+   * A maybe refund proposed with other lines coming back as refunds of its likeliest expense
+   * (#207): those lines. Read for the lines to review only (`state: held`), and none otherwise.
+   */
+  readonly refundsWith?: ReadonlyArray<string>;
 };
 
 /** A line with all that its detail shows. */
 export type FoundLineDetail = FoundLine & {
+  /** The loan's instalment it pays (#286), which splits it; none when left out. */
+  readonly instalment?: LineInstalment | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly originalAmountMinor: number | null;
   readonly originalCurrency: string | null;
   readonly counterpartyIban: string | null;
   readonly expiresOn: string | null;
+  /** Its receipts (#217), the first attached first: none for most lines. */
+  readonly receipts: ReadonlyArray<Receipt>;
   /** A held line: the line it looks like, with its account's currency. */
   readonly duplicateOf: {
     readonly id: string;
@@ -97,7 +130,7 @@ export class LineStore extends Context.Service<
   LineStore,
   {
     /**
-     * Up to `limit` lines that match, newest first (booked on, then id), older than `after` when
+     * Up to `limit` lines that match, newest first (`./line-order`), older than `after` when
      * given, and how many match in all, whatever the page.
      */
     readonly search: (

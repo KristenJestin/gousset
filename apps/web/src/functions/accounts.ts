@@ -1,13 +1,18 @@
 import {
+  accountDeletion,
   closeAccount as closeCoreAccount,
   createAccount as createCoreAccount,
+  deleteAccount as deleteCoreAccount,
   editAccount as editCoreAccount,
   listAccounts,
   noteBalance,
+  removeBalance,
   reopenAccount as reopenCoreAccount,
   setCreditExpiry as setCoreCreditExpiry,
   showAccount,
 } from "@gousset/core";
+import type { AccountDeletion, MovementHoldsReceipts, NamingRule } from "@gousset/core";
+import type { AccountHolding } from "@gousset/core/account-values";
 import {
   AccountId,
   AccountInput,
@@ -36,7 +41,7 @@ export type AccountRefusalCode =
   | "ACCOUNT_ALREADY_CLOSED"
   | "ACCOUNT_NOT_CLOSED"
   | "ACCOUNT_KEPT_BY_LINES"
-  | "BALANCE_ALREADY_NOTED"
+  | "BALANCE_NOT_NOTED"
   | "DAY_RANGE_INVALID"
   | "LINE_NOT_FOUND"
   | "NOT_A_CREDIT"
@@ -44,9 +49,23 @@ export type AccountRefusalCode =
   | "BALANCE_CATEGORY_UNKNOWN"
   | "BALANCE_CATEGORY_ARCHIVED"
   | "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES"
-  | "ENVELOPE_VALUES_NEED_AN_ENVELOPE";
+  | "ENVELOPE_VALUES_NEED_AN_ENVELOPE"
+  | "BANK_NAME_BLANK"
+  | "BANK_NAME_TOO_LONG"
+  | "MOVEMENT_RECEIPTS";
 
 const refused = (code: AccountRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+/**
+ * Refused while balance movements the write would delete hold receipts (#347): which, by name and
+ * their line's day, for the page to say which to delete first.
+ */
+const receiptsKept = (refusal: MovementHoldsReceipts) =>
+  Effect.succeed({
+    ok: false as const,
+    code: "MOVEMENT_RECEIPTS" as const,
+    receipts: refusal.receipts.map(({ fileName, bookedOn }) => ({ fileName, bookedOn })),
+  });
 
 const SETTLEMENT_CODES = {
   required: "SETTLES_INTO_REQUIRED",
@@ -63,6 +82,9 @@ const ENVELOPE_CODES = {
   own_needs_savings_or_securities: "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES",
   no_envelope: "ENVELOPE_VALUES_NEED_AN_ENVELOPE",
 } as const;
+
+/** A bank's name refused when the bank is made with the account (#209), by its reason. */
+const BANK_NAME_CODES = { blank: "BANK_NAME_BLANK", too_long: "BANK_NAME_TOO_LONG" } as const;
 
 /** The accounts page: the four groups with their totals per currency, then the closed accounts. */
 export const getAccounts = createServerFn({ method: "GET" })
@@ -101,8 +123,9 @@ export const getAccount = createServerFn({ method: "GET" })
   });
 
 /**
- * Creates an account; a card's current account that is not right, or a category for its movements
- * that is none of the user's or archived, comes back as a code.
+ * Creates an account, at the user's bank of that name, made when they have none (#209); a card's
+ * current account that is not right, a category for its movements that is none of the user's or
+ * archived, or a new bank's name too long, comes back as a code.
  */
 export const createAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -115,6 +138,7 @@ export const createAccount = createServerFn({ method: "POST" })
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
           EnvelopeRefused: (refusal) => refused(ENVELOPE_CODES[refusal.reason]),
+          InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
         }),
       ),
     ),
@@ -123,7 +147,8 @@ export const createAccount = createServerFn({ method: "POST" })
 /**
  * Changes an account's settings, all at once. Refused with a code: an account the user does not
  * have, a new currency once it has a line or a balance, a card's current account that is not right,
- * a category for its movements that is none of the user's or archived (unless it has it already).
+ * a category for its movements that is none of the user's or archived (unless it has it already),
+ * kept by its lines while its movements hold receipts, a new bank's name too long (#209).
  */
 export const editAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -140,6 +165,8 @@ export const editAccount = createServerFn({ method: "POST" })
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
           EnvelopeRefused: (refusal) => refused(ENVELOPE_CODES[refusal.reason]),
+          InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
+          MovementHoldsReceipts: receiptsKept,
         }),
       ),
     ),
@@ -161,6 +188,84 @@ export const closeAccount = createServerFn({ method: "POST" })
     ),
   );
 
+/** A rule an account's deletion changes, as its confirmation names it (#287). */
+export type DeletionRuleView = {
+  readonly id: string;
+  /** What it sets: its merchant, its category and its subject, those it has. */
+  readonly sets: ReadonlyArray<string>;
+  /** In their place, the account its lines are transfers with (#214), by name. */
+  readonly transfer: string | null;
+  /** `turned_off`, or `condition_dropped`: it loses its condition leaving the account out. */
+  readonly fate: NamingRule["fate"];
+};
+
+/** An account's deletion as its page asks before it (#287): what it holds, the rules changed. */
+export type AccountDeletionView = {
+  readonly name: string;
+  /** None: it may be deleted. */
+  readonly holdings: ReadonlyArray<AccountHolding>;
+  readonly rules: ReadonlyArray<DeletionRuleView>;
+};
+
+function deletionView(deletion: AccountDeletion): AccountDeletionView {
+  return {
+    name: deletion.account.name,
+    holdings: deletion.holdings,
+    rules: deletion.rules.map(({ rule, fate }) => ({
+      id: rule.id,
+      sets: [
+        ...(rule.merchant === null ? [] : [rule.merchant.name]),
+        ...(rule.category === null ? [] : [rule.category.name]),
+        ...(rule.subject === null ? [] : [rule.subject.path]),
+      ],
+      transfer: rule.transfer?.account?.name ?? null,
+      fate,
+    })),
+  };
+}
+
+const AccountOnly = Schema.Struct({ accountId: AccountId });
+
+/**
+ * What an account holds and the rules that name it, which its page reads before deleting it: one
+ * that holds anything is refused there, with what it holds, before any confirmation (#287).
+ */
+export const getAccountDeletion = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(AccountOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      accountDeletion(context.owner, data.accountId).pipe(
+        Effect.map((deletion) => ({ ok: true as const, deletion: deletionView(deletion) })),
+        Effect.catchTags({ AccountNotFound: () => refused("ACCOUNT_NOT_FOUND") }),
+      ),
+    ),
+  );
+
+/**
+ * Deletes an account that holds nothing, and turns off the rules that name it (#287). One that holds
+ * anything comes back with what it holds; one the user does not have, as a code.
+ */
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(AccountOnly))
+  .handler(({ data, context }) =>
+    runCore(
+      deleteCoreAccount(context.owner, data.accountId).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
+          AccountNotEmpty: (refusal) =>
+            Effect.succeed({
+              ok: false as const,
+              code: "ACCOUNT_NOT_EMPTY" as const,
+              holdings: refusal.holdings,
+            }),
+        }),
+      ),
+    ),
+  );
+
 /** Reopens a closed account. */
 export const reopenAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -177,7 +282,10 @@ export const reopenAccount = createServerFn({ method: "POST" })
     ),
   );
 
-/** Notes the balance at the end of a day on an account kept by its balance: one a day. */
+/**
+ * Notes the balance at the end of a day on an account kept by its balance: one a day, so a balance
+ * already noted that day is corrected (#274).
+ */
 export const noteAccountBalance = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(NotedBalanceInput))
@@ -188,7 +296,24 @@ export const noteAccountBalance = createServerFn({ method: "POST" })
         Effect.catchTags({
           AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
           AccountKeptByLines: () => refused("ACCOUNT_KEPT_BY_LINES"),
-          BalanceAlreadyNoted: () => refused("BALANCE_ALREADY_NOTED"),
+        }),
+      ),
+    ),
+  );
+
+/** Removes the balance noted on a day, with its movement (#274), unless it holds a receipt (#347). */
+export const removeAccountBalance = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ accountId: AccountId, day: Day })))
+  .handler(({ data, context }) =>
+    runCore(
+      removeBalance(context.owner, data.accountId, data.day).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
+          AccountKeptByLines: () => refused("ACCOUNT_KEPT_BY_LINES"),
+          BalanceNotNoted: () => refused("BALANCE_NOT_NOTED"),
+          MovementHoldsReceipts: receiptsKept,
         }),
       ),
     ),

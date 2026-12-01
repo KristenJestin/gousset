@@ -4,11 +4,24 @@ import { fakePriceSource, fetchPrices, isinCheckDigit } from "@gousset/core";
 import { security } from "@gousset/db/schema/investments";
 import {
   account,
+  entry,
+  entrySubject,
+  instalmentPlan,
+  institution,
+  institutionLogo,
+  lineAttachment,
+  loanInstalment,
   merchant,
   merchantAlias,
+  merchantLogo,
   rule,
   statementImport,
   statementLine,
+  subject,
+  subjectAccount,
+  subjectEntryRefused,
+  subjectLoan,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { securityManualPrice, securityPrice, securitySymbol } from "@gousset/db/schema/prices";
 import { eq, sql } from "drizzle-orm";
@@ -20,6 +33,7 @@ import {
   APP_COLUMNS,
   JOBS_SCHEMA,
   PRICE_TABLES,
+  SEED_LOGO,
   SHARED_TABLES,
   USER_TABLES,
   keyArray,
@@ -454,6 +468,29 @@ test("a user never attaches a row to another user's row", async () => {
     ),
   ).toBe("23503");
 
+  // A logo of one's own on the other user's merchant (#204), one with no logo yet.
+  const samsMerchants = await data.asUser(sam, (transaction) =>
+    transaction
+      .select({ id: merchant.id, logo: merchantLogo.merchantId })
+      .from(merchant)
+      .leftJoin(merchantLogo, eq(merchantLogo.merchantId, merchant.id)),
+  );
+
+  const bare = samsMerchants.find((each) => each.logo === null);
+
+  expect(bare).toBeDefined();
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(merchantLogo).values({
+        merchantId: bare?.id ?? "",
+        userId: alex,
+        mediaType: "image/png",
+        content: Buffer.from(SEED_LOGO),
+        sha256: "0".repeat(64),
+      }),
+    ),
+  ).toBe("23503");
+
   // A rule of one's own that sets the other user's merchant (#25).
   expect(
     await data.refusal(alex, (transaction) =>
@@ -465,6 +502,246 @@ test("a user never attaches a row to another user's row", async () => {
           children: [{ kind: "rule", field: "label", operator: "contains", value: "THEIRS" }],
         },
         setMerchantId: samsMerchant?.id ?? "",
+        createdFrom: "user",
+      }),
+    ),
+  ).toBe("23503");
+
+  // An expense of one's own attached to the other user's subject (#37).
+  const [samsSubject] = await data.asUser(sam, (transaction) =>
+    transaction.select({ id: subject.id }).from(subject).limit(1),
+  );
+
+  expect(samsSubject).toBeDefined();
+
+  expect(
+    await data.refusal(alex, async (transaction) => {
+      const [own] = await transaction.select({ id: entry.id }).from(entry).limit(1);
+
+      await transaction
+        .insert(entrySubject)
+        .values({ userId: alex, entryId: own?.id ?? "", subjectId: samsSubject?.id ?? "" });
+    }),
+  ).toBe("23503");
+
+  const [samsEntry] = await data.asUser(sam, (transaction) =>
+    transaction.select({ id: entry.id }).from(entry).limit(1),
+  );
+
+  expect(samsEntry).toBeDefined();
+
+  const theirEntry = samsEntry?.id ?? "";
+  const theirSubject = samsSubject?.id ?? "";
+
+  // One's own subject, expense and account, each beside the other user's.
+  const own = await data.asUser(alex, async (transaction) => ({
+    subject: (await transaction.select({ id: subject.id }).from(subject).limit(1))[0]?.id ?? "",
+    entry: (await transaction.select({ id: entry.id }).from(entry).limit(1))[0]?.id ?? "",
+    account: (await transaction.select({ id: account.id }).from(account).limit(1))[0]?.id ?? "",
+  }));
+
+  expect(own.subject).not.toBe("");
+  expect(own.entry).not.toBe("");
+  expect(own.account).not.toBe("");
+
+  // The other user's expense attached to a subject of one's own.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(entrySubject)
+        .values({ userId: alex, entryId: theirEntry, subjectId: own.subject }),
+    ),
+  ).toBe("23503");
+
+  // A subject of one's own linked to the other user's account, and theirs to one's own account.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectAccount)
+        .values({ userId: alex, subjectId: own.subject, accountId: theirAccount }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectAccount)
+        .values({ userId: alex, subjectId: theirSubject, accountId: own.account }),
+    ),
+  ).toBe("23503");
+
+  // A subject of one's own inside the other user's subject (checked as the transaction commits).
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subject)
+        .values({ userId: alex, name: "Not their shed", parentId: theirSubject }),
+    ),
+  ).toBe("23503");
+
+  // A subject of one's own bought with the other user's loan.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subject)
+        .values({ userId: alex, name: "Not their van", loanAccountId: theirAccount }),
+    ),
+  ).toBe("23503");
+
+  // Since #295 its loans are rows of their own: the other user's loan on a subject of one's own,
+  // and one's own loan on theirs.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectLoan)
+        .values({ userId: alex, subjectId: own.subject, accountId: theirAccount }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectLoan)
+        .values({ userId: alex, subjectId: theirSubject, accountId: own.account }),
+    ),
+  ).toBe("23503");
+
+  // A proposal declined for a subject of one's own on the other user's expense, and the other way.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectEntryRefused)
+        .values({ userId: alex, subjectId: own.subject, entryId: theirEntry }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectEntryRefused)
+        .values({ userId: alex, subjectId: theirSubject, entryId: own.entry }),
+    ),
+  ).toBe("23503");
+
+  // A line of one's own paying back the other user's subject, and the other way (#217); the
+  // oldest line, which is no payback line of the seed's already.
+  const [theirLine] = await data.asUser(sam, (transaction) =>
+    transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .orderBy(statementLine.id)
+      .limit(1),
+  );
+
+  const [ownLine] = await data.asUser(alex, (transaction) =>
+    transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .orderBy(statementLine.id)
+      .limit(1),
+  );
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectPayback)
+        .values({ userId: alex, subjectId: theirSubject, lineId: ownLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectPayback)
+        .values({ userId: alex, subjectId: own.subject, lineId: theirLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+
+  // A receipt of one's own on the other user's line (#217).
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(lineAttachment).values({
+        userId: alex,
+        lineId: theirLine?.id ?? "",
+        fileName: "not-theirs.pdf",
+        mediaType: "application/pdf",
+        size: 10,
+        storedName: crypto.randomUUID(),
+      }),
+    ),
+  ).toBe("23503");
+
+  // An instalment plan of one's own starting on the other user's expense (#269).
+  const theirPlan = { userId: alex, firstEntryId: theirEntry, count: 4 };
+
+  expect(
+    await data.refusal(alex, (transaction) => transaction.insert(instalmentPlan).values(theirPlan)),
+  ).toBe("23503");
+
+  // An instalment of a loan's schedule (#286) on the other user's account, or paid by their line.
+  // Another day than the seed's own instalment (2026-10-10), so that no unique key refuses it first.
+  const instalment = {
+    userId: alex,
+    dueOn: "2026-09-10",
+    interestMinor: 20_700,
+    insuranceMinor: 2500,
+    capitalMinor: 40_800,
+    capitalLeftMinor: 11_959_200,
+  };
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(loanInstalment).values({ ...instalment, accountId: theirAccount }),
+    ),
+  ).toBe("23503");
+
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(loanInstalment)
+        .values({ ...instalment, accountId: own.account, lineId: theirLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+
+  // An account of one's own at the other user's bank (#209), and a logo of one's own on one of
+  // their banks with no logo yet.
+  const samsBanks = await data.asUser(sam, (transaction) =>
+    transaction
+      .select({ id: institution.id, logo: institutionLogo.institutionId })
+      .from(institution)
+      .leftJoin(institutionLogo, eq(institutionLogo.institutionId, institution.id)),
+  );
+
+  const bareBank = samsBanks.find((each) => each.logo === null);
+
+  expect(bareBank).toBeDefined();
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .update(account)
+        .set({ institutionId: bareBank?.id ?? "" })
+        .where(eq(account.id, own.account)),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(institutionLogo).values({
+        institutionId: bareBank?.id ?? "",
+        userId: alex,
+        mediaType: "image/png",
+        content: Buffer.from(SEED_LOGO),
+        sha256: "0".repeat(64),
+      }),
+    ),
+  ).toBe("23503");
+
+  // A rule of one's own that attaches the other user's subject.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(rule).values({
+        userId: alex,
+        conditions: {
+          kind: "group",
+          combinator: "and",
+          children: [{ kind: "rule", field: "label", operator: "contains", value: "THEIRS" }],
+        },
+        attachSubjectId: theirSubject,
         createdFrom: "user",
       }),
     ),

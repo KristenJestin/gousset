@@ -3,34 +3,64 @@ import {
   account,
   accountBalance,
   category,
+  rule,
   statementImport,
   statementLine,
+  subject,
+  subjectAccount,
+  subjectLoan,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, desc, eq, gt, inArray, lt, lte, ne, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
 import type {
   AccountChange,
+  AccountContents,
   AccountFacts,
+  AccountInstitution,
   AccountRecord,
   BalanceCategory,
   ChoosableCategory,
+  DeletionFacts,
   EditFacts,
   LineExpiry,
   LineFacts,
   NewAccount,
+  NotedBalance,
   StatementBalanceAt,
 } from "./account-store";
+import { movementReceiptsIn } from "./attachments/attachments";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
-import { AccountNotFound, BalanceAlreadyNoted, LineNotFound } from "./errors";
-import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
-import { matchTopUpsIn } from "./expenses/top-ups";
+import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
+import { afterCardsChanged } from "./expenses/cards-changed";
+import { institutionIdIn, institutionsIn } from "./institutions/institutions";
+import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
+import { subjectsOfLines } from "./line-store-database";
+import { freeScheduleLines, schedulesOf } from "./loans/loans";
+import type { ScheduleRow } from "./loans/schedule";
 import { classifyByMerchants } from "./merchants/default-classification";
+import { afterAccountGone } from "./rules/conditions";
+import type { RuleAfterAccount } from "./rules/conditions";
+import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
 // isolation"): each call is one transaction of the user's, which row-level security keeps to their
@@ -38,12 +68,30 @@ import { classifyByMerchants } from "./merchants/default-classification";
 
 type AccountRow = typeof account.$inferSelect;
 
-const record = (row: AccountRow): AccountRecord => ({
+/** Why a noted balance stays, besides what its caller decides. */
+type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
+
+/** The user's institutions by id (`institutionsIn`), which an account's bank is read from. */
+type InstitutionsById = ReadonlyMap<string, AccountInstitution>;
+
+/** The name of each institution of the user's, as a write checks the bank it names (#209). */
+const bankNames = (institutions: InstitutionsById) =>
+  [...institutions.values()].map((each) => each.name);
+
+/** The institution an account's row is at (#209); undefined for none. */
+const institutionOf = (row: AccountRow, institutions: InstitutionsById) =>
+  row.institutionId === null ? undefined : institutions.get(row.institutionId);
+
+/**
+ * An account as the logic reads it. Its bank is its institution's name: `account.institution`, the
+ * text the institutions replaced (#209), is read by nothing.
+ */
+const record = (row: AccountRow, institutions: InstitutionsById): AccountRecord => ({
   id: row.id,
   name: row.name,
   kind: row.kind,
   envelope: row.envelope,
-  institution: row.institution,
+  institution: institutionOf(row, institutions)?.name ?? null,
   currency: row.currency,
   mode: row.mode,
   openingBalanceMinor: row.openingBalanceMinor,
@@ -57,6 +105,7 @@ const record = (row: AccountRow): AccountRecord => ({
   contributionCapMinor: row.contributionCapMinor,
   envelopeKeyDate: row.envelopeKeyDate,
   envelopeName: row.envelopeName,
+  issuerAliases: row.issuerAliases,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
@@ -122,6 +171,7 @@ const counted = (accountId: string) =>
 
 async function readFacts(transaction: UserTransaction, day: string) {
   const accounts = await transaction.select().from(account).orderBy(asc(account.id));
+  const institutions = await institutionsIn(transaction);
 
   const countedSums = await transaction
     .select({ accountId: statementLine.accountId, minor: summed() })
@@ -202,6 +252,11 @@ async function readFacts(transaction: UserTransaction, day: string) {
     ? await namedCategories(transaction)
     : new Map<string, BalanceCategory>();
 
+  // A loan's schedule (#286) is what it owes on any day, whatever its mode.
+  const schedules = accounts.some((row) => row.kind === "loan")
+    ? await schedulesOf(transaction)
+    : new Map<string, ReadonlyArray<ScheduleRow>>();
+
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
   const depositsOf = new Map(depositSums.map((row) => [row.accountId, row.minor]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
@@ -254,12 +309,14 @@ async function readFacts(transaction: UserTransaction, day: string) {
   };
 
   return accounts.map((row): AccountFacts => ({
-    account: record(row),
+    account: record(row, institutions),
+    institution: institutionOf(row, institutions) ?? null,
     balanceCategory:
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
     depositsMinor: depositsOf.get(row.id) ?? 0,
     noted: notedOf.get(row.id) ?? [],
+    schedule: row.kind === "loan" ? (schedules.get(row.id) ?? []) : [],
     statements: statementsOf(row.id),
     importedTo: importedOf.get(row.id) ?? null,
   }));
@@ -272,7 +329,7 @@ async function findAccount(transaction: UserTransaction, accountId: string) {
 
   const [row] = await transaction.select().from(account).where(eq(account.id, accountId));
 
-  return row === undefined ? undefined : record(row);
+  return row === undefined ? undefined : record(row, await institutionsIn(transaction));
 }
 
 async function hasEntries(transaction: UserTransaction, accountId: string): Promise<boolean> {
@@ -289,6 +346,120 @@ async function hasEntries(transaction: UserTransaction, accountId: string): Prom
     .limit(1);
 
   return line !== undefined || balance !== undefined;
+}
+
+/**
+ * The balance the account has noted on a day, if any: one a day, and one value of its cash alone
+ * (`cashOnly`, #253), which an investment account kept by its lines notes.
+ */
+async function notedOn(
+  transaction: UserTransaction,
+  accountId: string,
+  day: string,
+  cashOnly: boolean,
+) {
+  const [found] = await transaction
+    .select({ id: accountBalance.id, minor: accountBalance.balanceMinor })
+    .from(accountBalance)
+    .where(
+      and(
+        eq(accountBalance.accountId, accountId),
+        eq(accountBalance.source, "noted"),
+        eq(accountBalance.day, day),
+        eq(accountBalance.cashOnly, cashOnly),
+      ),
+    )
+    .limit(1);
+
+  return found;
+}
+
+/** How many rows a query found, as a number. */
+const rowsOf = (found: ReadonlyArray<{ readonly rows: number }>) => found[0]?.rows ?? 0;
+
+/** What an account holds, as its deletion is decided from (#287). */
+async function contentsOf(
+  transaction: UserTransaction,
+  accountId: string,
+): Promise<AccountContents> {
+  const lines = await transaction
+    .select({ source: statementLine.source, rows: count() })
+    .from(statementLine)
+    .where(eq(statementLine.accountId, accountId))
+    .groupBy(statementLine.source);
+
+  const linesFrom = (source: (typeof lines)[number]["source"]) =>
+    rowsOf(lines.filter((each) => each.source === source));
+
+  const balances = await transaction
+    .select({ rows: count() })
+    .from(accountBalance)
+    .where(eq(accountBalance.accountId, accountId));
+
+  // An undone import took its lines with it, and a failed one never added any.
+  const imports = await transaction
+    .select({ rows: count() })
+    .from(statementImport)
+    .where(
+      and(
+        eq(statementImport.accountId, accountId),
+        notInArray(statementImport.status, ["undone", "failed"]),
+      ),
+    );
+
+  const cards = await transaction
+    .select({ name: account.name })
+    .from(account)
+    .where(eq(account.settlesIntoAccountId, accountId))
+    .orderBy(asc(account.name));
+
+  const loans = await transaction
+    .select({ name: subject.name })
+    .from(subjectLoan)
+    .innerJoin(subject, eq(subject.id, subjectLoan.subjectId))
+    .where(eq(subjectLoan.accountId, accountId))
+    .orderBy(asc(subject.name));
+
+  const linked = await transaction
+    .select({ name: subject.name })
+    .from(subjectAccount)
+    .innerJoin(subject, eq(subject.id, subjectAccount.subjectId))
+    .where(eq(subjectAccount.accountId, accountId))
+    .orderBy(asc(subject.name));
+
+  return {
+    lines: {
+      import: linesFrom("import"),
+      manual: linesFrom("manual"),
+      balance: linesFrom("balance"),
+      counterpart: linesFrom("counterpart"),
+    },
+    balances: rowsOf(balances),
+    imports: rowsOf(imports),
+    cards: cards.map((each) => each.name),
+    subjects: [...new Set([...loans, ...linked].map((each) => each.name))],
+  };
+}
+
+/** An account with what it holds and the rules turned on that name it, with what each becomes. */
+async function deletionFacts(
+  transaction: UserTransaction,
+  found: AccountRecord,
+): Promise<DeletionFacts> {
+  const { rules } = await rulesIn(transaction);
+
+  const naming = rules.flatMap((rule) => {
+    // A rule whose lines are transfers with it (#214) would make none: it is turned off.
+    const after: RuleAfterAccount | null = !rule.enabled
+      ? null
+      : rule.transfer?.account?.id === found.id
+        ? { fate: "turned_off", conditions: rule.conditions }
+        : afterAccountGone(rule.conditions, found.id);
+
+    return after === null ? [] : [{ ...after, rule }];
+  });
+
+  return { account: found, contents: await contentsOf(transaction, found.id), rules: naming };
 }
 
 /** `AccountStore` on the user's tables, through `UserData`. */
@@ -308,10 +479,7 @@ export const DatabaseAccountStore = Layer.effect(
           }
 
           // A cursor of another account's, or of no line, matches nothing: an empty page.
-          const older =
-            before === undefined
-              ? undefined
-              : sql`(${statementLine.bookedOn}, ${statementLine.id}) < (select cursor.booked_on, cursor.id from statement_line cursor where cursor.id = ${before}::uuid and cursor.account_id = ${accountId}::uuid)`;
+          const older = before === undefined ? undefined : olderThanLine(accountId, before);
 
           const rows = await transaction
             .select({
@@ -327,10 +495,18 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day), older))
-            .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+            .orderBy(...NEWEST_FIRST)
             .limit(limit + 1);
 
-          const lines = rows.slice(0, limit);
+          const shown = rows.slice(0, limit);
+
+          // What each line's expense is for (#37), as the operations show it.
+          const subjects = await subjectsOfLines(
+            transaction,
+            shown.map((line) => line.id),
+          );
+
+          const lines = shown.map((line) => ({ ...line, subjects: subjects.get(line.id) ?? [] }));
           const oldest = lines.at(-1);
 
           if (oldest === undefined) {
@@ -340,12 +516,7 @@ export const DatabaseAccountStore = Layer.effect(
           const [beyond] = await transaction
             .select({ minor: summed() })
             .from(statementLine)
-            .where(
-              and(
-                counted(accountId),
-                sql`(${statementLine.bookedOn}, ${statementLine.id}) < (${oldest.bookedOn}::date, ${oldest.id}::uuid)`,
-              ),
-            );
+            .where(and(counted(accountId), olderThan(keyOf(oldest))));
 
           return { lines, olderMinor: beyond?.minor ?? 0, more: rows.length > limit };
         }),
@@ -411,7 +582,27 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
-            .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+            .orderBy(...OLDEST_FIRST);
+        }),
+
+      notedBalances: (owner, accountId) =>
+        userData.transaction(owner, async (transaction) => {
+          if (!isId(accountId)) {
+            return [];
+          }
+
+          return transaction
+            .select({ day: accountBalance.day, minor: accountBalance.balanceMinor })
+            .from(accountBalance)
+            .where(
+              and(
+                eq(accountBalance.accountId, accountId),
+                eq(accountBalance.source, "noted"),
+                // A value of an investment account's cash alone (#253) is none of its balances.
+                eq(accountBalance.cashOnly, false),
+              ),
+            )
+            .orderBy(asc(accountBalance.day));
         }),
 
       create: <E>(
@@ -419,6 +610,7 @@ export const DatabaseAccountStore = Layer.effect(
         decide: (
           accounts: ReadonlyArray<AccountRecord>,
           categories: ReadonlyArray<ChoosableCategory>,
+          banks: ReadonlyArray<string>,
         ) => Result.Result<NewAccount, E>,
       ) =>
         userData
@@ -427,16 +619,29 @@ export const DatabaseAccountStore = Layer.effect(
             await takeCategoryTurn(transaction, owner);
 
             const accounts = await transaction.select().from(account);
+            const institutions = await institutionsIn(transaction);
             const categories = await choosableCategories(transaction);
-            const decided = decide(accounts.map(record), categories);
+
+            const decided = decide(
+              accounts.map((row) => record(row, institutions)),
+              categories,
+              bankNames(institutions),
+            );
 
             if (Result.isFailure(decided)) {
               return Result.fail(decided.failure);
             }
 
+            // Its bank, by name: the institution of that very name, made when the user has none.
+            const { institution: bank, ...settings } = decided.success;
+
             const [created] = await transaction
               .insert(account)
-              .values({ userId: owner, ...decided.success })
+              .values({
+                userId: owner,
+                ...settings,
+                institutionId: await institutionIdIn(transaction, owner, bank),
+              })
               .returning();
 
             if (created === undefined) {
@@ -445,7 +650,7 @@ export const DatabaseAccountStore = Layer.effect(
 
             await classifyByMerchants(transaction, { every: true });
 
-            return Result.succeed(record(created));
+            return Result.succeed(record(created, await institutionsIn(transaction)));
           })
           .pipe(Effect.flatMap(Effect.fromResult)),
 
@@ -468,21 +673,31 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const accounts = await transaction.select().from(account);
+              const institutions = await institutionsIn(transaction);
 
               const decided = decide({
                 account: found,
-                accounts: accounts.map(record),
+                accounts: accounts.map((row) => record(row, institutions)),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
+                banks: bankNames(institutions),
+                movementReceipts: await movementReceiptsIn(transaction, accountId),
               });
 
               if (Result.isFailure(decided)) {
                 return Result.fail(decided.failure);
               }
 
+              // Its bank, when the change names one, by name as `create` links it; left out, it
+              // stays where it is.
+              const { institution: bank, ...change } = decided.success;
+
+              const institutionId =
+                bank === undefined ? undefined : await institutionIdIn(transaction, owner, bank);
+
               const [changed] = await transaction
                 .update(account)
-                .set(decided.success)
+                .set({ ...change, institutionId })
                 .where(eq(account.id, accountId))
                 .returning();
 
@@ -492,19 +707,11 @@ export const DatabaseAccountStore = Layer.effect(
 
               await remakeBalanceLines(transaction, owner);
 
-              // A benefit card's issuer, days, cap and category shape what its top-ups are (#28).
-              // The defaults first, then the top-ups sent to a card's category or back from it.
-              await classifyByMerchants(transaction, { every: true });
+              // A benefit card's issuer, days, cap and category shape what its top-ups are (#28),
+              // as it was found: a category cleared or an issuer renamed sends them back too.
+              await afterCardsChanged(transaction, owner, found.kind === "benefit" ? [found] : []);
 
-              // Its top-ups as its old issuer and category had them: a category cleared or an
-              // issuer renamed sends them back too.
-              if (found.kind === "benefit") {
-                await topUpsToBalanceCategories(transaction, { every: true }, found);
-              }
-
-              await matchTopUpsIn(transaction, owner);
-
-              return Result.succeed(record(changed));
+              return Result.succeed(record(changed, await institutionsIn(transaction)));
             },
           )
           .pipe(Effect.flatMap(Effect.fromResult)),
@@ -517,10 +724,9 @@ export const DatabaseAccountStore = Layer.effect(
         userData
           .transaction(
             owner,
-            async (
-              transaction,
-            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceAlreadyNoted>> => {
-              // The movement line is made in this transaction (`./balance-lines`).
+            async (transaction): Promise<Result.Result<NotedBalance, E | AccountNotFound>> => {
+              // The movement lines are made again in this transaction (`./balance-lines`); the
+              // user's turn keeps two notes of the same day apart.
               await takeCategoryTurn(transaction, owner);
 
               const found = await findAccount(transaction, accountId);
@@ -538,39 +744,79 @@ export const DatabaseAccountStore = Layer.effect(
               const noted = decided.success;
               // On an account kept by its lines, what is noted is its cash's value alone (#253).
               const cashOnly = found.mode === "lines";
+              const taken = await notedOn(transaction, accountId, noted.day, cashOnly);
 
-              const [taken] = await transaction
-                .select({ id: accountBalance.id })
-                .from(accountBalance)
-                .where(
-                  and(
-                    eq(accountBalance.accountId, accountId),
-                    eq(accountBalance.source, "noted"),
-                    eq(accountBalance.day, noted.day),
-                    eq(accountBalance.cashOnly, cashOnly),
-                  ),
-                )
-                .limit(1);
-
-              if (taken !== undefined) {
-                return Result.fail(new BalanceAlreadyNoted({ accountId, day: noted.day }));
+              // A balance already noted that day is corrected in place (#274): its movement line
+              // stays its own, and gets a new entry if its amount changes.
+              if (taken === undefined) {
+                await transaction.insert(accountBalance).values({
+                  userId: owner,
+                  accountId,
+                  day: noted.day,
+                  balanceMinor: noted.minor,
+                  source: "noted",
+                  cashOnly,
+                });
+              } else {
+                await transaction
+                  .update(accountBalance)
+                  .set({ balanceMinor: noted.minor })
+                  .where(eq(accountBalance.id, taken.id));
               }
-
-              await transaction.insert(accountBalance).values({
-                userId: owner,
-                accountId,
-                day: noted.day,
-                balanceMinor: noted.minor,
-                source: "noted",
-                cashOnly,
-              });
 
               await remakeBalanceLines(transaction, owner);
 
-              return Result.succeed(noted);
+              return Result.succeed({ ...noted, replacedMinor: taken?.minor ?? null });
             },
           )
-          // Two calls noting the same day at once: the unique index refuses the second (23505).
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      removeBalance: <E>(
+        owner: string,
+        accountId: string,
+        decide: (account: AccountRecord) => Result.Result<string, E>,
+      ) =>
+        userData
+          .transaction(
+            owner,
+            async (transaction): Promise<Result.Result<DayBalance, E | BalanceKept>> => {
+              await takeCategoryTurn(transaction, owner);
+
+              const found = await findAccount(transaction, accountId);
+
+              if (found === undefined) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              const decided = decide(found);
+
+              if (Result.isFailure(decided)) {
+                return Result.fail(decided.failure);
+              }
+
+              const day = decided.success;
+              const taken = await notedOn(transaction, accountId, day, found.mode === "lines");
+
+              if (taken === undefined) {
+                return Result.fail(new BalanceNotNoted({ accountId, day }));
+              }
+
+              // A receipt goes with its line: one on the movement is deleted by the user first,
+              // never unsaid (#347). None is attached to a movement any more.
+              const receipts = await movementReceiptsIn(transaction, accountId, taken.id);
+
+              if (receipts.length > 0) {
+                return Result.fail(new MovementHoldsReceipts({ accountId, receipts }));
+              }
+
+              // Its movement line goes with it (`on delete cascade`), and the line's parts; the
+              // entry left with none, and the next balance's movement, go in the remake.
+              await transaction.delete(accountBalance).where(eq(accountBalance.id, taken.id));
+              await remakeBalanceLines(transaction, owner);
+
+              return Result.succeed({ day, minor: taken.minor });
+            },
+          )
           .pipe(Effect.flatMap(Effect.fromResult)),
 
       setLineExpiry: <E>(
@@ -606,7 +852,10 @@ export const DatabaseAccountStore = Layer.effect(
                 return Result.fail(new LineNotFound({ lineId }));
               }
 
-              const decided = decide({ ...found, account: record(found.account) });
+              const decided = decide({
+                ...found,
+                account: record(found.account, await institutionsIn(transaction)),
+              });
 
               if (Result.isFailure(decided)) {
                 return Result.fail(decided.failure);
@@ -624,6 +873,78 @@ export const DatabaseAccountStore = Layer.effect(
               return changed === undefined
                 ? Result.fail(new LineNotFound({ lineId }))
                 : Result.succeed({ lineId, ...changed });
+            },
+          )
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      deletion: (owner, accountId) =>
+        userData
+          .transaction(
+            owner,
+            async (transaction): Promise<Result.Result<DeletionFacts, AccountNotFound>> => {
+              const found = await findAccount(transaction, accountId);
+
+              return found === undefined
+                ? Result.fail(new AccountNotFound({ accountId }))
+                : Result.succeed(await deletionFacts(transaction, found));
+            },
+          )
+          .pipe(Effect.flatMap(Effect.fromResult)),
+
+      remove: <E>(
+        owner: string,
+        accountId: string,
+        decide: (facts: DeletionFacts) => Result.Result<void, E>,
+      ) =>
+        userData
+          .transaction(
+            owner,
+            async (transaction): Promise<Result.Result<DeletionFacts, E | AccountNotFound>> => {
+              if (!isId(accountId)) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              // Locked before it is read: a line, a balance or an import landing on it waits for
+              // this transaction, and finds it gone, rather than going with it uncounted.
+              const [row] = await transaction
+                .select()
+                .from(account)
+                .where(eq(account.id, accountId))
+                .for("update");
+
+              if (row === undefined) {
+                return Result.fail(new AccountNotFound({ accountId }));
+              }
+
+              const facts = await deletionFacts(
+                transaction,
+                record(row, await institutionsIn(transaction)),
+              );
+
+              const decided = decide(facts);
+
+              if (Result.isFailure(decided)) {
+                return Result.fail(decided.failure);
+              }
+
+              // Each rule as `afterAccountGone` says: one kept to the account's lines would match
+              // nothing, and is turned off; one that left them out loses that condition, true of
+              // every line once the account is gone, and stays on, matching the same lines.
+              for (const each of facts.rules) {
+                const change =
+                  each.fate === "turned_off" ? { enabled: false } : { conditions: each.conditions };
+
+                await transaction.update(rule).set(change).where(eq(rule.id, each.rule.id));
+              }
+
+              // A loan's schedule goes with it (#286): the lines that paid its instalments, on
+              // other accounts, are each a whole expense again first.
+              await freeScheduleLines(transaction, accountId);
+
+              // Its undone and failed imports, and an agent's upload for it, go with it.
+              await transaction.delete(account).where(eq(account.id, accountId));
+
+              return Result.succeed(facts);
             },
           )
           .pipe(Effect.flatMap(Effect.fromResult)),

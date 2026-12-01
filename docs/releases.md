@@ -5,7 +5,7 @@ whoever installs it. Two branches publish, each with a version that says where i
 
 | Branch | Image tags (example)           | Made by                                                    |
 | ------ | ------------------------------ | ---------------------------------------------------------- |
-| `dev`  | `0.1.3-beta.12`, `sha-<commit>`, `beta` | each push, once its `verify` passed (`ci.yml`, `beta`) |
+| `dev`  | `0.1.3-beta.12`, `sha-<commit>`, `beta` | each push, once its `verify` and `upgrade` passed (`ci.yml`, `beta`) |
 | `main` | `0.1.3`, `latest`, tag `v0.1.3` | a release pull request `dev → main`, then the `Release` workflow (`release.yml`) |
 
 The image is `ghcr.io/kristenjestin/gousset`. A published version is never replaced: a run again
@@ -97,16 +97,30 @@ Variables, from the shell or a `.env` file beside `docker-compose.yml`:
 | `BETTER_AUTH_URL`             | the address the app is reached at                          | `http://localhost:3001` |
 | `GOUSSET_PORT`                | the port it is published on (`127.0.0.1:3001` for loopback) | `3001`                 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | a collector of yours                                       | unset: no telemetry     |
+| `RECEIPT_MAX_MB`              | the largest receipt a user may attach, in megabytes (a million bytes) | `50`         |
+| `RECEIPT_TYPES`               | the kinds a receipt may be, among `pdf,jpeg,png,heic`      | all four                |
+
+**Receipts are files** (#217): the photos and PDFs users attach to lines are kept on disk, in the
+image's `/var/lib/gousset/receipts` (`RECEIPTS_DIRECTORY`), which `docker-compose.yml` mounts as
+the volume `gousset_receipts`; never in the database, so a dump alone does not hold them
+([Backing up and restoring](#backing-up-and-restoring)). The limits are read when the app starts:
+change one, then `docker compose up -d` again. A file's kind is read from its first bytes, never
+from its name; a word of `RECEIPT_TYPES` that is none of the four stops the app at its start.
 
 **Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set** (`docs/architecture.md`,
 "Telemetry"): Compose passes it to the app only when it is set. The image also turns off the usage
 statistics of Varlock's command line (`VARLOCK_TELEMETRY_DISABLED`): nothing leaves an
 installation unless its owner wants it to.
 
-**Updating**: back up first ([Backing up and restoring](#backing-up-and-restoring): a dump and
-`secrets/`), then `docker compose pull && docker compose up -d`; `migrate` runs again before the
+**Updating**: back up first ([Backing up and restoring](#backing-up-and-restoring): a dump, the
+receipts' volume and `secrets/`), then `docker compose pull && docker compose up -d`; `migrate` runs again before the
 app. Migrations only go forward: an update is undone by restoring that dump under the previous
 image ([Going back](#going-back)), never by running the previous image on the updated database.
+**The release that brings receipts (#217) asks for the new `docker-compose.yml` once**, which
+mounts the volume `receipts`: fetch it again before `up` (`curl -fsSLO …/docker-compose.yml`, as
+when installing, keeping your `.env`). With the older file, the image declares the directory a
+volume of its own, which Docker keeps when `up` recreates the container, but not past a
+`docker compose down`: receipts attached then would be left in a volume no container uses.
 An installation made before the app had a role of its own (#66) needs nothing more: its next
 `migrate` makes `gousset_app`, hands
 pg-boss's schema over to it and lets it log in, and the app then logs in as it, with the same
@@ -153,7 +167,7 @@ so a password, with an installation.
 
 ## Backing up and restoring
 
-An installation is its database and its two secrets. Each user takes their own data away from
+An installation is its database, its receipts' files and its two secrets. Each user takes their own data away from
 Settings, Data: an archive of JSON and CSV files, readable without Gousset, which a backup does
 not replace and which Gousset does not import back. The administrator backs up the whole
 installation, every user's data, password and connected MCP clients, from the folder of
@@ -174,6 +188,21 @@ docker compose exec -T postgres pg_dump -U gousset -d gousset --format=custom > 
 `-T` gives no terminal, so that the binary dump comes out whole. A dump holds the tables, their
 rows, pg-boss's jobs and the grants, never the roles: `gousset_app` and `gousset_user` belong to
 the Postgres server, not to one database, and the restore makes them first.
+
+**The receipts' files** (#217), in the volume `gousset_receipts`, copied right after the dump,
+while the app serves, with Postgres's image, which is already there:
+
+```sh
+docker run --rm -v gousset_receipts:/data:ro -v "$PWD":/backup postgres:18.7 tar -czf /backup/gousset-receipts-$(date +%F).tgz -C /data .
+```
+
+A file is written whole before its row, so a copy made after the dump holds every receipt the
+dump names; one attached in between is a file no row names, which the hourly sweep deletes once
+restored. A restore puts them back into the volume before the app starts (after `pg_restore`
+below): `docker run --rm -v gousset_receipts:/data -v "$PWD":/backup postgres:18.7 tar -xzf
+/backup/gousset-receipts-2026-11-23.tgz -C /data`. Restoring the dump without them leaves every
+receipt's row without its file: its download answers that it no longer exists. This copy is not
+tested.
 
 **Restoring a dump** into an empty installation (a new machine, or a lost volume): the same
 `docker-compose.yml`, the same `secrets/`, and the `GOUSSET_VERSION` the dump was made with
@@ -289,7 +318,92 @@ v0.1 carries `Release-As: 0.1.0`.
 - **`next/x.y` carries the next minor's milestone**, `next/0.2` today: its pull requests target it
   (by squash, as into `dev`), and its CI runs on each push as `dev`'s does, the `upgrade` job
   included. It has no beta and no release of its own: its versions come once it is in `dev`, where a
-  `Release-As: 0.2.0` footer moves the minor (above).
+  `Release-As: 0.2.0` footer moves the minor (above). It lands in `dev` in one pull request
+  ([Landing `next/x.y`](#landing-nextxy)).
+
+### Landing `next/x.y`
+
+A milestone reaches `dev` in **one pull request**, not `dev → next/x.y` then `next/x.y → dev`:
+`dev` is merged in once, on the branch that lands, whose tree is tested once with every browser
+and width (`docs/ci-strategy.md`, "How changes reach `dev`"). Once every pull request of the
+milestone is merged into `next/x.y` (v0.6 as the example):
+
+1. **A branch cut from `next/x.y`**: `git switch -c chore/<n>-0.6-into-dev origin/next/0.6`, #n
+   the issue that lands the milestone.
+2. **`dev` merged into it**: `git merge origin/dev`, its conflicts resolved, the merge committed
+   (`chore(repo): merge dev into next/0.6`). Migrations do not conflict: each is a folder of its
+   own.
+3. **The milestone's migrations dated again after `dev`'s**: `tools/migrations-after.sh origin/dev`
+   (below), then `vp check` and `vp test`, and a commit of its own,
+   `chore(db): date v0.6's migrations after dev's`.
+4. **Its tree tested once, in full**: `ci` run by hand on the branch (Actions, "Run workflow", the
+   branch chosen), every browser and width, which records its tree. Then its pull request into
+   `dev`: while the branch holds `dev`'s head, the pull request's tree is the branch's, and its run
+   reuses that run for `verify`, `ui` and `e2e` (`docs/ci-strategy.md`, "One full run per tree");
+   it runs `image` and `upgrade` (it touches `packages/db`) and `react-doctor` as any pull request.
+   The trailer `E2E-Matrix: full` on its last commit would run every browser in the pull request's
+   own run instead, which records nothing: the push of the squash would then run Chromium again.
+5. **Squashed into `dev`** as the milestone's squash: the subject says the milestone
+   (`feat(core): v0.6, investments (#n)`), the body what it brings, its `Closes #…`, and the footer
+   `Release-As: 0.6.0`. The push of the squash has the same tree: it reuses the same run, and builds
+   the image, checks it as an update and publishes its beta, `0.6.0-beta.N`.
+
+When `dev` moves before the merge (the ruleset asks for the branch up to date), merge
+`origin/dev` in again and run `tools/migrations-after.sh origin/dev` again: when `dev` brought a
+migration, it dates the milestone's again after it, and otherwise says their names stay. A pull
+request merged into `next/x.y` after the cut is brought the same way, `git merge origin/next/0.6`
+then the script. Each new tree is run by hand again.
+
+**Why the migrations may be renamed.** Forward only means that a migration an installation may
+have run is never changed (`docs/data-model.md`, "Migrations"). `next/x.y` has no beta and no
+release: none of its migrations has run on an installation, and its tests made their databases
+anew. Once landed they are `dev`'s, and never change again. A development database that ran them
+under their old names runs them again, and fails: it is made anew from an empty volume.
+
+**What generating again means for a milestone's migrations**, written by `drizzle-kit generate`
+or by hand with their snapshots (roles, policies, keys Drizzle cannot write), as `next/0.6`'s for
+#250, #251 and #253:
+
+- **the name**: the timestamp, its first 14 digits, comes after every migration of `dev`, the
+  milestone's in their order, one second apart, from now; what follows the timestamp stays
+  (`20261126105409_investments` becomes `20261201090000_investments`). Drizzle's migrator applies
+  the folders in the order of their names, so a fresh installation and an updated one apply
+  `dev`'s first, then the milestone's, in the same order;
+- **the SQL is not touched**: it is the SQL the milestone's pull requests reviewed and tested; a
+  hand-written migration could not be generated again from the schema anyway;
+- **the snapshot's `prevIds`**: a snapshot names the snapshots it builds on (`drizzle-kit` keeps
+  them as a graph, and builds the next migration on its leaves). The milestone's migrations become
+  one line after `dev`'s: the first, which built on a migration `dev` had when `next/x.y` was cut,
+  builds on `dev`'s last instead, and each next one on the one before it, two made side by side on
+  one parent included. Its `id`, its other fields and its deltas stay;
+- **what names a folder**: a declaration of `tools/check-upgrade.changes.json`, or a test that
+  reads a migration by its path, names the new folder. Markdown keeps the old names: a document's
+  example, or the history it tells.
+
+`tools/migrations-after.sh <base>` does all four, with `git mv`, and commits nothing. It refuses a
+tree with uncommitted changes, a base not merged in, and a branch that changed a migration of the
+base; it ends by checking that every snapshot builds on migrations named before it, and that one
+migration alone, the last, is no one's parent. `tools/migrations-after.sh --check` checks the first
+alone, on any tree, and `vp test` runs it on the repository (`tools/migrations-after.test.ts`).
+Then, where Node is installed, `pnpm --filter @gousset/db db:generate` must find nothing to
+generate: the snapshots, chained again, still describe the schema the code declares.
+
+**What `upgrade` checks then**, on the pull request and again on the push of its squash: the last
+release, filled with invented data, updates to the branch's image; `migrate` applies every
+migration the release does not have, `dev`'s since it and the milestone's, in their new order, and
+ends; each column and table they add is named in them, and no row changes but those
+`tools/check-upgrade.changes.json` declares; the schema it leaves is the one a fresh installation
+migrated with the same image gets, which a milestone's migration dated before one of `dev`'s could
+break ([Every release is an upgrade](#every-release-is-an-upgrade), steps 4 to 10).
+
+**`upgrade` on `next/x.y` until it lands.** A release of `dev` while `next/x.y` is open carries
+migrations `next/x.y` does not have, and `upgrade` fails on `next/x.y`'s pull requests for that
+reason alone (`migrate applied 54 migrations, the tree has 41`). The maintainer may lift it, in
+writing (`AGENTS.md`, "Git and pull requests": his words quoted on each pull request merged past
+it, with the cause and the other checks passed), for the pull requests into `next/x.y` until the
+landing; for v0.6: « Je lève upgrade pour les PR vers next/0.6 jusqu'à la réunion avec dev »
+(#334). Such a lifting ends with the landing: its pull request into `dev` passes `upgrade`, as
+every pull request and push after it does.
 
 ## Betas
 
@@ -300,13 +414,20 @@ beta), runs `tools/check-image.sh` on it and saves it as the run's `image` artif
 `upgrade` tests too: the image of a commit is built once. Once `verify` passed as well, `beta`
 checks the artifact is the one `image` saved (its SHA-256, passed as a job output, which no other
 job can replace), signs in to the registry and pushes it as
-`sha-<commit>` and `X.Y.Z-beta.N`; if `verify` failed, nothing is published. `image` runs the
+`sha-<commit>` and `X.Y.Z-beta.N`, once `upgrade` passed too: the last release updates to that
+image keeping every row ([Every release is an upgrade](#every-release-is-an-upgrade)). If `verify`
+or `upgrade` failed, nothing is published: an installation that follows `beta` never takes a commit
+that breaks its update. `image` runs the
 branch's code (the version, the build, the check) with a token that can only read; `beta` holds
 the token that writes images, checks nothing out and runs no code of the branch: it loads the saved
 image and pushes it. A version already published is reused only when it is that commit's image
 (`sha-<commit>`, same digest); another commit's under that name fails the job. `beta` moves only
 while the commit is still `dev`'s head: a push made since publishes its own. Each push's run has a
-concurrency group of its own, so that none waiting is cancelled: every push gets its beta.
+concurrency group of its own, so that none waiting is cancelled: every push gets its beta. When
+a push, a nightly run or a run by hand passed the pushed tree already (the squash of the pull request
+that lands `next/x.y`, whose tree a run by hand on its branch passed), `verify`, `ui` and `e2e` reuse that run
+(`docs/ci-strategy.md`, "One full run per tree"); `image`, `upgrade` and `beta` run on every push
+all the same.
 
 ## Releasing
 
@@ -337,14 +458,19 @@ and a squash add a commit `dev` does not have; GitHub's rebase always writes new
   given, it is of `dev` into `main` in this repository, open (or merged already, `main` at its head:
   a run again), and its head is a commit of `dev` that `main` is an ancestor of; something was
   committed since the last release. **Its checks passed**: the whole `ci` run of the commit's push
-  to `dev` (every job, where the beta needs only `verify`), with **its `upgrade` job**
+  to `dev` (every job, where the beta needs `verify` and `upgrade` alone), with **its `upgrade` job**
   ([Every release is an upgrade](#every-release-is-an-upgrade)); the pull request's own `ci` run
-  on that commit, which **runs `ui` and `e2e` with every browser and width** (`ci.yml` does on a
-  pull request into `main`; the release finds their shards, `ui full i/n` and `e2e full i/n`, each
-  passed); and its `pull-request` run (`react-doctor`, `privacy`, the commit messages). Each
-  workflow's last run counts, at its last attempt, and one not finished is refused like one that
-  failed. The first release, with no pull request, needs its push's run to be a full one
-  (`E2E-Matrix: full`).
+  on that commit, which **passes `ui` and `e2e` with every browser and width** (`ci.yml` asks for
+  them on a pull request into `main`): the release finds their shards, `ui full i/n` and
+  `e2e full i/n`, each passed, in that run, or, when it reused a run that passed them on the same
+  tree (one full run per tree, `docs/ci-strategy.md`), in that run, which `tools/tested-run.sh`
+  counts only when it is a push, a nightly run or a run by hand of this repository, on a commit of
+  that tree, a success at its last attempt; and its `pull-request` run (`privacy`, the commit
+  messages). Each workflow's last run counts, at its last attempt, and one not finished is refused
+  like one that failed. The first release, with no pull request, needs a full run of its tree that
+  counts: its push's, with `E2E-Matrix: full`, or one by hand. The `quarantine` workflow of that push (`quarantine.yml`,
+  the tests in quarantine, `AGENTS.md`, "Testing") is not read: it neither blocks nor delays a
+  release.
   Then, before writing anything,
   that **the beta of that commit was published** (`sha-<commit>`): a release is never built again.
   Any of these refused, nothing moves and the run fails, saying why.
@@ -378,7 +504,10 @@ The `upgrade` job of `ci.yml` runs on every push to `dev` and `next/**`, and on 
 (but the release's, whose commit was tested on its push) that touches what an update runs through
 (`packages/db`, `packages/auth`, the `Dockerfile`, the compose files, `tools/docker-entrypoint.sh`),
 what reads again the statement the release imported (the readers of `packages/import`, the import
-of `packages/core/src/imports`, the app's jobs and its import route, #132) or the jobs themselves
+of `packages/core/src/imports`, the app's jobs and its import route, #132), what the boot's jobs
+read again (the merchants of `packages/core/src/merchants`, the balance lines of
+`packages/core/src/balance-lines.ts` and `balance-movements.ts`, the transfers of
+`packages/core/src/transfers`, #219) or the jobs themselves
 (`tools/check-image.sh`, `tools/check-upgrade.*`, `tools/upgrade-rows.sh`, the workflow): it takes the commit's image from
 the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh project and volume:
 
@@ -395,16 +524,20 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    consent and tokens are written as the app would write them;
    and, where the release has its import route (from 0.2.0), a user uploads an invented statement
    (`tools/check-upgrade.ofx`, whose bank encodes entities twice, #132), read as that release
-   reads it, then an invented French export and an invented export of PayPal's activity into her
-   current account, each read with the profile the release ships for its style (#258: the update
-   gives her a copy of each as her own);
+   reads it, then a second one of English card labels (`tools/check-upgrade.cards.ofx`, #243),
+   whose merchant "Debit" she renames, then a third one of a well-known chain
+   (`tools/check-upgrade.known.ofx`, #196), one of whose two lines she classifies by hand where the
+   release has entries, then an invented French export and an invented export of PayPal's activity
+   into her current account, each read with the profile the release ships for its style (#258: the
+   update gives her a copy of each as her own);
 3. stops the app, as an update does, and reads every row of every table of the `public` schema;
    from a release that has entries, every counted line with an amount must already have its one
    entry: invented data the release could not hold fails here, not as the update's fault;
 4. puts the image under test in its place, as the [update](#installing) does, the compose file
    unchanged: **`migrate` runs and ends**, and has recorded every migration of the commit; run
    again, it applies nothing and changes nothing; the user's untouched default categories Bank
-   fees and Interest are marked with their operation (#194);
+   fees and Interest are marked with their operation (#194), and the fifteen the well-known
+   merchants go in with their preset (#196);
 5. reads every row again: **every table and column of before is still there, and every row is
    identical**, but in the columns and tables the new migrations add (those of the commit's
    `packages/db/src/migrations` the release did not have), each of which must be named in them
@@ -423,7 +556,15 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    line once: the boot makes them from a release older than 0.3.0, and from 0.3.0 the release's
    own import made them, so only the boot's making no second line is checked; the merchants a
    release before #194 made from an operation prefix, which the user never touched, are forgotten,
-   the shop's merchant is there, and the fee's entry is in Bank fees; once every boot job
+   the shop's merchant is there, and the fee's entry is in Bank fees; the merchants a release
+   before #193 made one per town of a shop's card labels (from 0.3.0: Pizza Nova and Freshmart,
+   each in two towns), which the user never touched, are one per shop, once, while Bookmill's,
+   which she split by town, and Cafe Bora Bora, of no sure town, stay as they were; the merchant
+   "Card" a release before #243 made of her English card labels, which she never touched, is
+   forgotten, once, and each of its lines names its shop, while the one she renamed stays as she
+   left it; the well-known chain's merchant, which a release before #196 left with no default
+   category, gets its category, once, its entry still classified by default goes in it, and the one
+   she classified by hand stays; once every boot job
    has ended, **her transfers kept before v0.3 are paired** (#192: a clear pair and one across her
    savings account's fortnight, never paired by the release, are transfers; an ambiguous one waits
    in the review; from 0.3.0, two whose side she classified, by hand and by a rule of hers, stay
@@ -436,13 +577,18 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`source = balance`) that the release did not hold, which the boot made, left out of the
    export's side;
 8. uploads the statement of step 2 again, through the updated app: **it adds nothing**, every line
-   found as a duplicate under the key the update gave it (`done 0 8`: nothing added, 8 found); and,
+   found as a duplicate under the key the update gave it (`done 0 15`: nothing added, 15 found); and,
    when the release read her French and PayPal files with its shipped profiles (#258), **she has a
    copy of each as her own, at the library's version 1**, and **her next files of those styles are
    read with them**; her French copy, marked as taken from a version 0 and never changed, is
    brought up to date by that upload and says from which version, while her PayPal one, marked so
    too but changed, is left as she made it (what a later update bringing a newer version does);
-9. migrates an empty database beside it with the same image: **the updated schema is a fresh
+9. gives one of the user's merchants **a look** (#204), which no release up to 0.4.0 had: a
+   logo uploaded through the updated app's own route (`/api/merchants/<id>/logo`) and a colour set
+   through the tables' owner (no plain HTTP route sets it: a server function does); runs
+   `migrate` a third time: the merchant keeps both, **the app serves the logo byte for byte**, and
+   the user's export carries the logo and the colour;
+10. migrates an empty database beside it with the same image: **the updated schema is a fresh
    installation's**, to the column order and the grant.
 
 It removes everything it started, whatever happened. To run it on a clone, with the release's tag
@@ -491,3 +637,29 @@ In the repository's settings, never in the repository:
 3. The release reads the runs of `ci.yml` and `pull-request.yml`, the `upgrade` job and the
    shards' names (`ui full i/n`, `e2e full i/n`): renaming one means changing `release.yml` with
    it.
+4. **`dev`'s ruleset lets the repository's administrator bypass it, for pull requests only.**
+   Without it, a pull request into `dev` whose required check fails cannot be merged at all, even
+   on the maintainer's written words (`AGENTS.md`, "Git and pull requests"). To set it:
+   1. the repository's **Settings**, then **Rules** › **Rulesets** in the left sidebar (under "Code,
+      planning, and automation", or "Code and automation", as GitHub's pages name it), and the name
+      of `dev`'s ruleset;
+   2. in its **Bypass list**, **Add bypass**: search for the administrator role (GitHub lists it as
+      "Repository admins"), select it under "Suggestions", then **Add Selected**;
+   3. to the right of "Always allow", open the menu beside it and choose **For pull requests
+      only**: the administrator still cannot push to `dev` past the rules, only merge a pull
+      request past them;
+   4. at the bottom of the page, **Save changes**.
+
+   Then, on a pull request into `dev` whose requirements are not met, the merge box offers the
+   administrator a checkbox, **Merge without waiting for requirements to be met** (GitHub's page
+   on the merge queue, the one that names it, ends it with "(bypass branch protections)"). **It
+   lifts every unmet requirement at once**, the branch being up to date with `dev` among them: the
+   rule uses it only for the failing check the maintainer's words name, on a branch up to date,
+   every other check finished and passed, and never when no check fails. GitHub records each
+   bypass: **Settings**, **Rules** › **Insights**, the "Rule Insights" page, where it is marked
+   "Bypass" and can be filtered by ruleset, branch, actor and period. **The agents act through the
+   maintainer's account, so the checkbox and the API that merges past the rules are theirs too**:
+   the rule of written words is the only safeguard. Sources, GitHub's documentation read on
+   2026-11-30: [creating rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#granting-bypass-permissions-for-your-branch-or-tag-ruleset),
+   [managing them and their insights](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository),
+   [the bypass checkbox, on the merge queue's page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).

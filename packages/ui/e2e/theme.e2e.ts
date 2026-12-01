@@ -12,6 +12,7 @@ const THEME_TOKENS = themeTokens(
 const TOKENS = "/iframe.html?id=theme-tokens--tokens&viewMode=story";
 const WITH_CHART = "/iframe.html?id=theme-colour-scheme--with-chart&viewMode=story";
 const DISABLED = "/iframe.html?id=theme-colour-scheme--disabled&viewMode=story";
+const PENDING = "/iframe.html?id=theme-colour-scheme--pending&viewMode=story";
 const MOTION = "/iframe.html?id=theme-motion--fade&viewMode=story";
 
 /**
@@ -96,8 +97,9 @@ test("the token page shows every token in both schemes", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(TOKENS);
-    // The text pairs and the floating surfaces' edges, each table with its header.
-    await expect(page.getByRole("row")).toHaveCount(42);
+    // The text pairs, the floating surfaces' edges and the palette (12 colours, each on 4 surfaces
+    // and 3 tiles, #205), each table with its header.
+    await expect(page.getByRole("row")).toHaveCount(42 + 1 + 12 * 7);
 
     const shown = await page.locator("li code").allTextContents();
 
@@ -233,4 +235,24 @@ test("a disabled picker cannot change the scheme", async ({ page }) => {
       `picker-disabled-${scheme}.png`,
     );
   }
+});
+
+// Issue #238: a picker whose choice the page is saving says so until the save ends.
+test("a pending picker is busy, its choices stay enabled and focusable; its loader only pulses under reduced motion", async ({
+  page,
+}) => {
+  await page.goto(PENDING);
+
+  const picker = page.getByRole("radiogroup", { name: "Colour scheme" });
+  const system = picker.getByRole("radio", { name: "System" });
+  const coin = page.locator('[data-slot="loader"] circle');
+
+  await expect(picker).toHaveAttribute("aria-busy", "true");
+  await expect(system).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Dark" })).toBeEnabled();
+  await system.focus();
+  await expect(system).toBeFocused();
+  await expect(coin).toHaveCSS("animation-name", "coin-fall");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(coin).toHaveCSS("animation-name", "coin-pulse");
 });

@@ -1,7 +1,8 @@
 /**
- * The server's instructions (docs/mcp.md, rule 15): under 600 words, what Gousset is, its words,
- * and which tool answers what. Every tool is named between backticks, and a test checks that
- * each name so written is a tool of the server.
+ * The server's instructions (docs/mcp.md, rule 15): under 3,500 characters, an index. What Gousset
+ * is, its words, and one line per tool, the concept and the question it answers; each tool's detail
+ * lives in its description. Every tool is named between backticks, and a test checks that each name
+ * so written is a tool of the server.
  */
 export const INSTRUCTIONS = `Gousset is a self-hosted personal finance app. It answers "where did my money go?" from the bank statements a person imports, reviewed month by month, and follows their investments. Every tool reads or changes only the signed-in user's data; amounts carry their currency.
 
@@ -18,16 +19,17 @@ Gousset's words, used in every result:
 - subject: what the money was spent for (a van, a trip), zero or more per expense.
 - benchmark: a suggested monthly mark for a category, not a budget.
 
-Which tool answers what:
-- \`month\`: the monthly review of the user's own data: summary (received, spent, set aside, left, movements, lines to review, imports, flags), spending by category or merchant, a row's days, subscriptions and benchmarks. Use it for "how did my month go?" or "am I spending more than usual?".
-- \`imports\`: imports a bank statement file into an account without duplicates, and lists, follows and undoes imports. Use it when the user gives a statement or asks what was imported.
-- \`accounts\`: the user's accounts by group (available, restricted, savings and investments, owed) with balances and totals per currency, and one account's last lines and balance check against its statement; creates, edits, closes and reopens accounts, notes the balance of one kept by its balance and sets a benefit credit's expiry. Use it for "how much do I have?", "does my balance match my bank's?" or to set accounts up before importing statements.
-- \`data\`: what an export of all the user's data holds, and where to download it. Use it to export or back up their data.
-- \`lines\`: searches every line by text, account, period, amount or to review, and shows one with its category, the import it came from and its transfer; classifies a line in a category or as a transfer, or undoes one; links, splits. Use it for "is this a transfer to my savings?".
-- \`merchants\`: lists, searches and shows the merchants with the cleaned labels that name them; renames one, merges two, splits one by moving a cleaned label to another merchant, or sets the category its entries go in by default. Use it for "which shop is this?" or to tidy merchants up.
-- \`categories\`: the expense and income categories on two levels, with their benchmarks and six-month averages; creates, renames, moves, merges and archives them. Name a category as listed, "Parent > Child" for a child.
-- \`rules\`: rules that classify lines by themselves; creates, edits, turns off, applies one to past lines. After a \`lines\` correction, propose the rule it writes.
+Which tool answers what (each tool's description says its actions):
+- \`month\`: the monthly review: summary, spending, a row's days, subscriptions and benchmarks. For "how did my month go?" or "am I spending more than usual?".
+- \`imports\`: bank statement files, imported without duplicates, and undone. For a statement the user gives, or "what was imported?".
+- \`accounts\`: the accounts by group, with their balances; set them up before importing statements. For "how much do I have?" or "does my balance match my bank's?".
+- \`data\`: what an export of all the user's data holds, and where to download it. For an export or a backup.
+- \`lines\`: every line, searched by text, account, subject, period or amount, and what each one is. For "is this a transfer to my savings?".
+- \`merchants\`: who was paid, recognised from the bank's labels. For "which shop is this?" or to tidy merchants up.
+- \`categories\`: the expense and income categories, on two levels, with their benchmarks. To list or change them.
+- \`rules\`: rules that classify lines by themselves. After a \`lines\` correction, propose the rule it writes.
 - \`review\`: what imports left undecided, line by line, each proposal to accept or correct. Any other change to a line: \`lines\`.
+- \`subjects\`: what the money was spent for, nested, with its cost and who pays it back. For "what did the van cost this year?".
 - \`investments\`: the positions of each investment account by ISIN, at cost and at value (the latest daily price, or one entered by hand), the net contributions (what came out of the user's pocket), gain and annualised return of each account and position, and their operations, entered, corrected or deleted by hand; a broker's operations file comes in through \`imports\`.
 
-Results are text, with names rather than ids. A long result comes in parts, its last line the next call to make. An error says what to do and gives a valid call. A write needs a connection allowed to write; a refusal says how to get it.`;
+Results are text, with names rather than ids. A long result comes in parts, its last line the next call to make: the cursor argument every tool takes is only for reading on, given as that call writes it. Every tool answers {"action":"help"} with its actions, one line each, and, with about set to an action or a field, its detail and a call to make. An error says what to do and gives a valid call. A write needs a connection allowed to write; a refusal says how to get it.`;

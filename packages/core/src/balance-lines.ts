@@ -1,7 +1,14 @@
-import { account, accountBalance, entryPart, statementLine } from "@gousset/db/schema/ledger";
+import {
+  account,
+  accountBalance,
+  category,
+  entry,
+  entryPart,
+  statementLine,
+} from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { balanceMovements } from "./balance-movements";
@@ -21,6 +28,13 @@ import { entriesForLines, settleEntries } from "./entries";
 const summed = () =>
   sql<number>`coalesce(sum(${statementLine.amountMinor}), 0)::bigint`.mapWith(Number);
 
+/** A movement line whose amount changed, with the amount it had. */
+type Changed = {
+  readonly id: string;
+  readonly amountMinor: number;
+  readonly wasMinor: number;
+};
+
 /** A movement line to make: one noted balance's. */
 type Fresh = {
   readonly accountId: string;
@@ -37,8 +51,9 @@ type Fresh = {
  *
  * - An account kept by its balance gets one line per noted balance, booked on its day, with no
  *   label (the interface names it). A line whose amount changed is written again with its new
- *   amount, and gets a new entry; one whose amount did not is left as it is, with its entry, so that
- *   a classification by hand stays. A movement of zero is a line of no amount, with no entry.
+ *   amount; it keeps its entry, so that a classification by hand stays, while it goes the same way
+ *   and is that entry's one part (#274), and gets a new entry otherwise. One whose amount did not
+ *   change is left as it is. A movement of zero is a line of no amount, with no entry.
  * - An account kept by its lines has none: its lines made from balances are deleted, with their
  *   entries.
  * - An entry of a movement still classified by default goes to its account's category when that
@@ -127,7 +142,7 @@ export async function remakeBalanceLines(
       .where(and(eq(statementLine.source, "balance"), inArray(statementLine.accountId, keptIds)));
 
     const madeOf = new Map(made.map((line) => [line.balanceId, line]));
-    const changed: Array<{ readonly id: string; readonly amountMinor: number }> = [];
+    const changed: Array<Changed> = [];
     const fresh: Array<Fresh> = [];
 
     for (const each of kept) {
@@ -151,7 +166,7 @@ export async function remakeBalanceLines(
             amountMinor,
           });
         } else if (line.amountMinor !== amountMinor) {
-          changed.push({ id: line.id, amountMinor });
+          changed.push({ id: line.id, amountMinor, wasMinor: line.amountMinor });
         }
       }
     }
@@ -163,10 +178,35 @@ export async function remakeBalanceLines(
         .where(eq(statementLine.id, line.id));
     }
 
-    const changedIds = changed.map((line) => line.id);
+    const keptEntries = new Set<string>();
 
-    // A movement that changed is an expense or an income of its new amount, maybe of the other kind:
-    // its entry is made again.
+    // A movement that changed but still goes the same way keeps its entry, and with it a
+    // classification by hand (#274): its one part takes the new amount. A movement split by the
+    // user, or whose entry has other parts, is made again below.
+    for (const line of changed) {
+      if (Math.sign(line.amountMinor) === Math.sign(line.wasMinor)) {
+        const [part] = await transaction
+          .update(entryPart)
+          .set({ amountMinor: Math.abs(line.amountMinor) })
+          .where(
+            and(
+              eq(entryPart.lineId, line.id),
+              sql`(select count(*) from entry_part q where q.line_id = entry_part.line_id) = 1`,
+              sql`(select count(*) from entry_part q where q.entry_id = entry_part.entry_id) = 1`,
+            ),
+          )
+          .returning({ lineId: entryPart.lineId });
+
+        if (part !== undefined) {
+          keptEntries.add(part.lineId);
+        }
+      }
+    }
+
+    const changedIds = changed.flatMap((line) => (keptEntries.has(line.id) ? [] : [line.id]));
+
+    // Any other movement that changed is an expense or an income of its new amount, maybe of the
+    // other kind, or of none at zero: its entry is made again.
     if (changedIds.length > 0) {
       await transaction.delete(entryPart).where(inArray(entryPart.lineId, changedIds));
     }
@@ -205,27 +245,141 @@ export async function remakeBalanceLines(
 
 /**
  * Puts the entries of the movements still classified by default in their account's category, or
- * back in their kind's fallback (`remakeBalanceLines` says when). Every value is a column: nothing
- * of the user's goes into the statements' text.
+ * back in their kind's fallback (`remakeBalanceLines` says when). What it needs is read table by
+ * table, each read bounded by the accounts or the ids before it, and joined here (#335): one update
+ * joining the five tables let the planner, which row-level security leads to expect about one row
+ * of the user's, read an account's lines again for each entry of theirs, past a second for 3,000
+ * lines.
  */
 async function placeBalanceEntries(transaction: UserTransaction): Promise<void> {
-  await transaction.execute(sql`
-    update entry e set category_id = a.balance_category_id
-    from entry_part p, statement_line l, account a, category c
-    where p.entry_id = e.id and l.id = p.line_id and l.source = 'balance'
-      and a.id = l.account_id and a.mode = 'balance' and c.id = a.balance_category_id
-      and c.kind = e.kind and c.archived_at is null
-      and e.classified_by = 'default' and e.category_id <> a.balance_category_id`);
+  const accounts = await transaction
+    .select({ id: account.id, mode: account.mode, categoryId: account.balanceCategoryId })
+    .from(account);
 
-  await transaction.execute(sql`
-    update entry e set category_id = f.id
-    from entry_part p, statement_line l, account a, category f
-    where p.entry_id = e.id and l.id = p.line_id and l.source = 'balance'
-      and a.id = l.account_id and f.user_id = e.user_id and f.is_fallback and f.kind = e.kind
-      and e.classified_by = 'default' and e.category_id <> f.id
-      and not exists (
-        select 1 from category c where c.id = a.balance_category_id and c.kind = e.kind
-      )`);
+  if (accounts.length === 0) {
+    return;
+  }
+
+  const accountIds = accounts.map((each) => each.id);
+
+  const lines = await transaction
+    .select({ id: statementLine.id, accountId: statementLine.accountId })
+    .from(statementLine)
+    .where(and(eq(statementLine.source, "balance"), inArray(statementLine.accountId, accountIds)));
+
+  if (lines.length === 0) {
+    return;
+  }
+
+  const lineIds = lines.map((line) => line.id);
+
+  const parts = await transaction
+    .select({ entryId: entryPart.entryId, lineId: entryPart.lineId })
+    .from(entryPart)
+    .where(inArray(entryPart.lineId, lineIds));
+
+  if (parts.length === 0) {
+    return;
+  }
+
+  const entryIds = [...new Set(parts.map((part) => part.entryId))];
+
+  const entries = await transaction
+    .select({ id: entry.id, kind: entry.kind, categoryId: entry.categoryId })
+    .from(entry)
+    .where(and(inArray(entry.id, entryIds), eq(entry.classifiedBy, "default")));
+
+  if (entries.length === 0) {
+    return;
+  }
+
+  const picked = accounts.flatMap((each) => (each.categoryId === null ? [] : [each.categoryId]));
+
+  const categories = await transaction
+    .select({
+      id: category.id,
+      kind: category.kind,
+      archivedAt: category.archivedAt,
+      isFallback: category.isFallback,
+    })
+    .from(category)
+    .where(
+      picked.length === 0
+        ? eq(category.isFallback, true)
+        : or(eq(category.isFallback, true), inArray(category.id, picked)),
+    );
+
+  const accountOf = new Map(accounts.map((each) => [each.id, each]));
+  const lineOf = new Map(lines.map((line) => [line.id, line]));
+  const entryOf = new Map(entries.map((each) => [each.id, each]));
+  const categoryOf = new Map(categories.map((each) => [each.id, each]));
+  const fallbackOf = new Map<string, string>();
+
+  for (const each of categories) {
+    if (each.isFallback) {
+      fallbackOf.set(each.kind, each.id);
+    }
+  }
+
+  // Each entry with the account of the movement it is a part of, and that account's category when
+  // it is of the entry's kind.
+  const placings = parts.flatMap((part) => {
+    const paid = entryOf.get(part.entryId);
+    const line = lineOf.get(part.lineId);
+    const held = line === undefined ? undefined : accountOf.get(line.accountId);
+
+    if (paid === undefined || held === undefined) {
+      return [];
+    }
+
+    const chosen = held.categoryId === null ? undefined : categoryOf.get(held.categoryId);
+
+    return [{ paid, mode: held.mode, chosen: chosen?.kind === paid.kind ? chosen : undefined }];
+  });
+
+  // Its account's category first, when not archived and the account is kept by its balance; then
+  // its kind's fallback, when the account has no category of its kind. An archived category of its
+  // kind keeps what it has.
+  const placed = new Map(entries.map((each) => [each.id, each.categoryId]));
+
+  for (const { paid, mode, chosen } of placings) {
+    if (mode === "balance" && chosen !== undefined && chosen.archivedAt === null) {
+      placed.set(paid.id, chosen.id);
+    }
+  }
+
+  for (const { paid, chosen } of placings) {
+    const fallback = fallbackOf.get(paid.kind);
+
+    if (chosen === undefined && fallback !== undefined) {
+      placed.set(paid.id, fallback);
+    }
+  }
+
+  const movedTo = new Map<string, Array<string>>();
+
+  for (const each of entries) {
+    const categoryId = placed.get(each.id);
+
+    if (categoryId === undefined || categoryId === each.categoryId) {
+      continue;
+    }
+
+    const moved = movedTo.get(categoryId);
+
+    if (moved === undefined) {
+      movedTo.set(categoryId, [each.id]);
+    } else {
+      moved.push(each.id);
+    }
+  }
+
+  // One update per category, by the entries' ids; written as before, `updated_at` left as it was.
+  for (const [categoryId, ids] of movedTo) {
+    await transaction.execute(
+      sql`update entry set category_id = ${categoryId} where ${inArray(entry.id, ids)}`,
+    );
+  }
 }
 
 /**

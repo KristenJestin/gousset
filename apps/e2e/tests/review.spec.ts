@@ -11,6 +11,7 @@ import {
   openBlock,
   seedReviewMonths,
   seedTwoStoppedPlans,
+  seedYearlyTax,
 } from "../src/review";
 import {
   addUser,
@@ -18,6 +19,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   slowServerFunctions,
   test,
@@ -217,8 +219,8 @@ test("where the money goes by category against the benchmark", async ({ page, ap
     "aria-selected",
     "true",
   );
-  // No subjects yet (v0.5).
-  await expect(spending.getByRole("tab")).toHaveCount(2);
+  // Categories, merchants and subjects (#37, subjects-operations.spec.ts).
+  await expect(spending.getByRole("tab")).toHaveText(["Categories", "Merchants", "Subjects"]);
 
   // The largest first; Leisure passed the €40 the user set: ⚠, and read as set.
   const rows = spending.getByRole("tabpanel").getByRole("button");
@@ -293,6 +295,7 @@ test("a test that closes a shared-layout panel and checks accessibility at once 
   app,
   user,
 }) => {
+  await fullMotion(page);
   await signedInWithMonths(page, app, user, "lucien");
   await visit(page, OCTOBER);
 
@@ -439,6 +442,38 @@ test("two stopped plans of one merchant are two flags", async ({ page, app, user
   await animationsDone(page);
 });
 
+// Issue #266, "How to verify": a tax paid once a year, three weeks early this time, is the payment
+// expected, the plan's last; no stop is flagged.
+test("a yearly payment made some weeks early is no stopped plan", async ({ page, app, user }) => {
+  const person = await addUser(app.baseURL, user, personOfItsOwn("mathis"));
+
+  await seedYearlyTax(data, await data.ownerOf(person.email));
+  await page.context().addCookies([...person.cookies]);
+  await fixDay(page, "2026-11-20");
+  await visit(page, OCTOBER);
+
+  // October's payment is the yearly plan's: paid, on the calendar; no payment missed.
+  const calendar = await openBlock(page, "Recurring payments");
+
+  const paid = calendar
+    .locator('[data-slot="recurring-agenda"] [data-slot="recurring-item"][data-kind="paid"]')
+    .filter({ hasText: "City tax office" });
+
+  await expect(paid).toHaveCount(1);
+  await expect(calendar.locator('[data-kind="stopped"]')).toHaveCount(0);
+  await closeBlock(page);
+
+  // November, today's month, flags no stop.
+  await visit(page, "/?month=2026-11");
+  await expect(monthSwitcher(page)).toContainText("November 2026");
+
+  const flagged = await openBlock(page, "Flagged");
+
+  await expect(flagged).not.toContainText("City tax office");
+  await closeBlock(page);
+  await animationsDone(page);
+});
+
 test("the lines to review lead into the review mode", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "gaspard");
   await visit(page, OCTOBER);
@@ -469,6 +504,7 @@ test("the lines to review lead into the review mode", async ({ page, app, user }
 });
 
 test("changing month keeps the page and moves the figures", async ({ page, app, user }) => {
+  await fullMotion(page);
   await signedInWithMonths(page, app, user, "hortense");
 
   // No month to come: November is today's, the last.

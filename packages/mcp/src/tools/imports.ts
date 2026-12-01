@@ -85,8 +85,7 @@ const ImportsInput = Schema.Struct({
     "update_profile",
     "keep_profile",
   ]).annotate({
-    description:
-      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the user's CSV import profiles, or those that read one import's file. test_profile: read a waiting CSV import's file with a profile you write. save_profile: keep that profile as the user's. confirm: import the waiting file with a profile. library (reads): Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until the user takes one: each one's key, version, checked on a real export or guessed; with profile (a key or name), that one with its profile file. take_profile (writes): profile (a library key or name): copies it into the user's profiles; a copy never changed takes the library's newer versions on its own. update_profile, keep_profile (writes): profile (the name of a copy the user changed): take the library's newer version in place of the changes, or keep the user's and stop saying it. profiles also says of a copy its version, whether the user changed it and a newer version, and with import the library's profiles that would read the file; a copy brought up to date by an import is said there until an import's answer or the import screen says it. A CSV file no profile of the user's reads can also start from the library: library, then take_profile, or test_profile with its profile file. Refused: a key or name the library does not have; update_profile or keep_profile on a profile that is no copy of the library's. Example: {\"action\":\"take_profile\",\"profile\":\"fr-debit-credit\"}",
+    description: "See the description.",
   }),
   file_name: Schema.optional(
     Schema.String.annotate({
@@ -171,7 +170,7 @@ Actions:
 - list (reads): the imports, newest first, 50 a page.
 - undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
 - profiles (reads): the user's CSV import profiles, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.
-- library (reads), take_profile, update_profile, keep_profile (writes): see action.
+- library (reads), take_profile, update_profile, keep_profile (writes): see help.
 - test_profile (reads): import (a CSV import waiting for its columns) and profile_json: the file's first row and lines as the profile reads them, or where it fails.
 - save_profile (writes): name, profile_json and import, once test_profile reads it: the user's profile, recognising the next such file.
 - confirm (writes): imports the waiting file with profile (a name) or profile_json, once it reads it; account if it waits for one.
@@ -949,7 +948,11 @@ function readsText(profile: Definition): string {
       ? `one signed amount in column ${amount.column}`
       : `debit in column ${amount.debit} and credit in column ${amount.credit}`;
 
-  return [...tableText(profile), amounts].join(", ");
+  // A CSV declares no period: the user said this bank's export goes up to its day (#264).
+  const reach =
+    profile.reachesImportDay === true ? ["the export reaching the day it is imported"] : [];
+
+  return [...tableText(profile), amounts, ...reach].join(", ");
 }
 
 /** What a copy of a library profile says of its link: its version, a change, a newer version. */
@@ -1594,6 +1597,87 @@ export const importsTool = defineTool<
     take_profile: "write",
     update_profile: "write",
     keep_profile: "write",
+  },
+  help: {
+    actions: {
+      upload: {
+        line: "imports one file, given in the call or through a file upload, and answers its summary (writes).",
+        example: {
+          action: "upload",
+          file_name: "october.ofx",
+          content: "OFXHEADER:100...",
+        },
+      },
+      create_upload: {
+        line: "a file upload's id and address, for a file sent from a shell (writes).",
+        example: { action: "create_upload", file_name: "2024-2026.ofx", size: 1_048_576 },
+      },
+      status: {
+        line: "one import's state, step and counts, or whether a file upload arrived (reads).",
+        example: { action: "status", import: "<the id that upload or list gave>" },
+      },
+      list: {
+        line: "the imports, newest first, 50 a page (reads).",
+        example: { action: "list" },
+      },
+      undo: {
+        line: "removes exactly the lines one import added (writes, destructive).",
+        example: { action: "undo", import: "<the id that upload or list gave>" },
+      },
+      profiles: {
+        line: "the CSV import profiles, and how each reads a file (reads).",
+        detail:
+          "With import (a CSV import's id): those that read its file, the one it used, and the library's profiles that would read it. Of a copy of a library profile it says its version, whether the user changed it and a newer version of the library's; a copy brought up to date by an import is said there until an import's answer or the import screen says it.",
+        example: { action: "profiles" },
+      },
+      test_profile: {
+        line: "reads a waiting CSV import's file with a profile you write: its first row and lines as the profile reads them, or where it fails (reads).",
+        detail:
+          "import (a CSV import waiting for its columns) and profile_json. A CSV file no profile of the user's reads can also start from the library: library, then take_profile, or test_profile with its profile file.",
+        example: {
+          action: "test_profile",
+          import: "<the id of the CSV import waiting for its columns>",
+          profile_json: STATEMENT_EXAMPLE,
+        },
+      },
+      save_profile: {
+        line: "keeps the profile test_profile read as the user's, recognising the next such file (writes).",
+        detail:
+          "name, profile_json and import, once test_profile reads it; profile: the key of the library profile it started from, to keep the link.",
+      },
+      confirm: {
+        line: "imports the waiting file with a profile, once it reads it (writes).",
+        detail:
+          "profile (a name, as profiles lists it) or profile_json; account if the file waits for one.",
+        example: {
+          action: "confirm",
+          import: "<the id of the CSV import waiting for its columns>",
+          profile: "<a profile's name, as profiles lists it>",
+        },
+      },
+      library: {
+        line: "Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until the user takes one: each one's key, version, checked on a real export or guessed (reads).",
+        detail:
+          "With profile (a key or name), that one with its profile file. Refused: a key or name the library does not have.",
+        example: { action: "library" },
+      },
+      take_profile: {
+        line: "copies a library profile, by its key or name in profile, into the user's profiles (writes).",
+        detail:
+          "A copy never changed takes the library's newer versions on its own. Refused: a key or name the library does not have.",
+        example: { action: "take_profile", profile: "fr-debit-credit" },
+      },
+      update_profile: {
+        line: "takes the library's newer version of a copy the user changed, in place of the changes (writes).",
+        detail:
+          "profile: the name of the user's copy. Refused on a profile that is no copy of the library's.",
+      },
+      keep_profile: {
+        line: "keeps the user's changes to a copy of a library profile, and stops saying its newer version (writes).",
+        detail:
+          "profile: the name of the user's copy. Refused on a profile that is no copy of the library's.",
+      },
+    },
   },
   run: (input, caller) => {
     const owner = caller.userId;

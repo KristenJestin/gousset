@@ -23,6 +23,8 @@ export type ExportTable = {
   readonly holds: string;
   /** In the order the CSV file gives them. */
   readonly columns: ReadonlyArray<ExportColumn>;
+  /** The columns its rows are ordered by: its id when left out, a table of links having none. */
+  readonly orderedBy?: ReadonlyArray<string>;
 };
 
 const ID = { name: "id", holds: "the row's id (a uuid), which other files refer to" };
@@ -40,7 +42,11 @@ export const ACCOUNTS: ExportTable = {
     { name: "name", holds: "the account's name, as you call it" },
     { name: "kind", holds: "current, savings, card, investment, loan or benefit" },
     { name: "envelope", holds: "its tax envelope: pea, life_insurance, livret_a, other, or empty" },
-    { name: "institution", holds: "the bank, broker or issuer" },
+    {
+      name: "institution",
+      holds:
+        "the bank as it was typed before institutions (#209), no longer kept up to date: institution_id names it",
+    },
     { name: "currency", holds: "the ISO 4217 code every amount of the account is in" },
     { name: "mode", holds: "lines (kept by its lines) or balance (kept by a balance noted)" },
     { name: "opening_balance_minor", holds: "the balance before its first line, in minor units" },
@@ -72,7 +78,16 @@ export const ACCOUNTS: ExportTable = {
       name: "top_up_cap_minor",
       holds: "a benefit account: the most it pays a day, in minor units; empty when unknown",
     },
-    // Added by v0.6 (#253).
+    {
+      name: "issuer_aliases",
+      holds: "a benefit account: the other names its issuer goes by on bank lines, a list",
+    },
+    // Added after the others (#209): the database keeps it last.
+    {
+      name: "institution_id",
+      holds: "the bank, broker or issuer (institutions.id) it is at; empty for none",
+    },
+    // Added by v0.6 (#253), whose migrations come after the ones above.
     {
       name: "contribution_cap_minor",
       holds: "its envelope's cap on what may be paid in, in minor units; empty when it has none",
@@ -82,6 +97,24 @@ export const ACCOUNTS: ExportTable = {
       holds: "its envelope's key date (a PEA's five years, a life insurance's eight), if any",
     },
     { name: "envelope_name", holds: "the name you gave an envelope of your own (other)" },
+  ],
+};
+
+export const INSTITUTIONS: ExportTable = {
+  table: "institution",
+  file: "institutions",
+  holds: "the banks, brokers and issuers your accounts are at",
+  columns: [
+    ID,
+    OWNER,
+    { name: "name", holds: "its name, as you see it" },
+    {
+      name: "color",
+      holds:
+        "the palette colour its avatar is drawn on (red, orange, amber, olive, green, teal, cyan, blue, indigo, violet, pink, grey); empty for the automatic one",
+    },
+    CREATED_AT,
+    UPDATED_AT,
   ],
 };
 
@@ -156,6 +189,15 @@ export const STATEMENT_LINES: ExportTable = {
     {
       name: "link_refused",
       holds: "true once you took the line out of an expense: Gousset no longer links it by itself",
+    },
+    {
+      name: "refund_refused",
+      holds:
+        "true once you said money coming back is no refund: it is an income, never proposed again",
+    },
+    {
+      name: "names_no_one",
+      holds: "true when its label names no one (a PayPal deposit): it makes no merchant",
     },
   ],
 };
@@ -268,6 +310,17 @@ export const CATEGORIES: ExportTable = {
       holds:
         "loan, fee or interest: the lines of that operation, which name no merchant, go in it by default; empty for none",
     },
+    // Added after the operation (#205).
+    {
+      name: "color",
+      holds: "the key of the colour it is shown in; empty: its parent's, or none at the top",
+    },
+    // Added after the colour (#196).
+    {
+      name: "preset",
+      holds:
+        "the child of the default set it is (supermarket, energy, streaming…): the well-known merchants go in it by default; empty for none",
+    },
   ],
 };
 
@@ -313,7 +366,8 @@ export const ENTRY_PARTS: ExportTable = {
     },
     {
       name: "amount_minor",
-      holds: "how much of the line, positive, in minor units of its account's currency",
+      holds:
+        "how much of the line, positive (0 for a loan's instalment of capital alone), in minor units of its account's currency",
     },
   ],
 };
@@ -342,6 +396,12 @@ export const MERCHANTS: ExportTable = {
     {
       name: "subscription_dismissed",
       holds: "true when you said its payments are no subscription: none is proposed for it",
+    },
+    // Added after the others (#204): the database keeps it last.
+    {
+      name: "color",
+      holds:
+        "the palette colour its avatar is drawn on (red, orange, amber, olive, green, teal, cyan, blue, indigo, violet, pink, grey); empty for the automatic one",
     },
   ],
 };
@@ -402,6 +462,180 @@ export const RULES: ExportTable = {
     },
     CREATED_AT,
     UPDATED_AT,
+    // Added after the others (#37): the database keeps it last.
+    {
+      name: "attach_subject_id",
+      holds: "the subject (subjects.id) it attaches its lines' expenses to; empty for none",
+    },
+    // Added after the others (#214): the database keeps them last.
+    {
+      name: "set_transfer",
+      holds: "true when it makes its lines transfers, in place of a category",
+    },
+    {
+      name: "transfer_account_id",
+      holds:
+        "the account kept by its balance (accounts.id) its lines are transfers with; empty for none, or once that account was deleted",
+    },
+  ],
+};
+
+export const SUBJECTS: ExportTable = {
+  table: "subject",
+  file: "subjects",
+  holds: "what you spend for (a van, a house, a trip), nested: a subject counts its children's",
+  columns: [
+    ID,
+    OWNER,
+    { name: "parent_id", holds: "the subject it is under (subjects.id); empty at the top" },
+    { name: "name", holds: "the subject's name" },
+    { name: "archived_at", holds: "when it was archived; empty while in use" },
+    {
+      name: "estimated_value_minor",
+      holds: "what it is worth, in minor units of value_currency; empty when it has no value",
+    },
+    { name: "value_currency", holds: "the ISO 4217 code of its estimated value" },
+    {
+      name: "loan_account_id",
+      holds:
+        "its one loan (accounts.id) before several were kept, in subject-loans; no longer used",
+    },
+    { name: "starts_on", holds: "the first day of its period; empty when it has no dates" },
+    { name: "ends_on", holds: "the last day of its period; empty while it goes on" },
+    CREATED_AT,
+    UPDATED_AT,
+    // Added after the others (#217): the database keeps them last.
+    {
+      name: "payback_from",
+      holds: "who pays it back, when someone else does; empty when it is not paid back",
+    },
+    { name: "payback_asked_on", holds: "the day you asked to be paid back; empty for none" },
+    {
+      name: "payback_settled_on",
+      holds: "the day you marked it paid back by hand; empty for none",
+    },
+  ],
+};
+
+export const ENTRY_SUBJECTS: ExportTable = {
+  table: "entry_subject",
+  file: "entry-subjects",
+  holds: "which subjects each expense is for: it counts in full in each",
+  columns: [
+    { name: "entry_id", holds: "the expense (entries.id)" },
+    { name: "subject_id", holds: "one of its subjects (subjects.id)" },
+    OWNER,
+  ],
+  orderedBy: ["entry_id", "subject_id"],
+};
+
+export const SUBJECT_ACCOUNTS: ExportTable = {
+  table: "subject_account",
+  file: "subject-accounts",
+  holds: "the accounts linked to each subject (a van's fuel card, say)",
+  columns: [
+    { name: "subject_id", holds: "the subject (subjects.id)" },
+    { name: "account_id", holds: "an account linked to it (accounts.id)" },
+    OWNER,
+  ],
+  orderedBy: ["subject_id", "account_id"],
+};
+
+export const SUBJECT_LOANS: ExportTable = {
+  table: "subject_loan",
+  file: "subject-loans",
+  holds:
+    "the loans each subject with a value is bought with (a home loan and a zero-rate loan, say)",
+  columns: [
+    { name: "subject_id", holds: "the subject (subjects.id)" },
+    { name: "account_id", holds: "one of its loans (accounts.id)" },
+    OWNER,
+  ],
+  orderedBy: ["subject_id", "account_id"],
+};
+
+export const SUBJECT_ENTRIES_REFUSED: ExportTable = {
+  table: "subject_entry_refused",
+  file: "subject-entries-refused",
+  holds: "the expenses of a dated subject's period you said are not its: no longer proposed for it",
+  columns: [
+    { name: "subject_id", holds: "the subject (subjects.id)" },
+    { name: "entry_id", holds: "the expense refused for it (entries.id)" },
+    OWNER,
+  ],
+  orderedBy: ["subject_id", "entry_id"],
+};
+
+export const SUBJECT_PAYBACKS: ExportTable = {
+  table: "subject_payback",
+  file: "subject-paybacks",
+  holds:
+    "the lines coming in that pay back a subject: each is no income, but what came back for it",
+  columns: [
+    { name: "line_id", holds: "the line that pays it back (statement-lines.id)" },
+    { name: "subject_id", holds: "the subject it pays back (subjects.id)" },
+    OWNER,
+    CREATED_AT,
+  ],
+  orderedBy: ["line_id"],
+};
+
+export const LINE_ATTACHMENTS: ExportTable = {
+  table: "line_attachment",
+  file: "line-attachments",
+  holds: "the receipts you attached to lines: each one's file is in receipt-files/<its id>/",
+  columns: [
+    ID,
+    OWNER,
+    { name: "line_id", holds: "the line it is attached to (statement-lines.id)" },
+    { name: "file_name", holds: "the file's name, as you attached it" },
+    {
+      name: "media_type",
+      holds: "what the file is: application/pdf, image/jpeg, image/png or image/heic",
+    },
+    { name: "size", holds: "the file's size, in bytes" },
+    { name: "stored_name", holds: "the file's name on the server, in its receipts directory" },
+    { name: "created_at", holds: "when it was attached" },
+  ],
+};
+
+export const INSTALMENT_PLANS: ExportTable = {
+  table: "instalment_plan",
+  file: "instalment-plans",
+  holds: "the series of payments you said are a purchase paid in instalments: no subscription",
+  columns: [
+    { name: "first_entry_id", holds: "the expense of its first instalment (entries.id)" },
+    OWNER,
+    { name: "count", holds: "how many monthly instalments pay it" },
+    CREATED_AT,
+  ],
+  orderedBy: ["first_entry_id"],
+};
+
+export const LOAN_INSTALMENTS: ExportTable = {
+  table: "loan_instalment",
+  file: "loan-instalments",
+  holds: "each loan's amortization schedule, one row per instalment, and the line that paid it",
+  columns: [
+    ID,
+    OWNER,
+    { name: "account_id", holds: "the loan (accounts.id)" },
+    { name: "due_on", holds: "the day the instalment is due" },
+    { name: "interest_minor", holds: "its interest, in minor units of the loan's currency" },
+    { name: "insurance_minor", holds: "its insurance, in minor units of the loan's currency" },
+    {
+      name: "capital_minor",
+      holds: "the capital it repays, in minor units of the loan's currency",
+    },
+    {
+      name: "capital_left_minor",
+      holds: "the capital still owed once it is paid, in minor units of the loan's currency",
+    },
+    {
+      name: "line_id",
+      holds: "the line that paid it, split by it (statement-lines.id); empty until found",
+    },
+    CREATED_AT,
   ],
 };
 
@@ -479,6 +713,7 @@ export const SECURITY_MANUAL_PRICES: ExportTable = {
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
+  INSTITUTIONS,
   ACCOUNT_BALANCES,
   STATEMENT_LINES,
   IMPORTS,
@@ -490,6 +725,15 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   MERCHANTS,
   MERCHANT_ALIASES,
   RULES,
+  SUBJECTS,
+  ENTRY_SUBJECTS,
+  SUBJECT_ACCOUNTS,
+  SUBJECT_ENTRIES_REFUSED,
+  SUBJECT_PAYBACKS,
+  LINE_ATTACHMENTS,
+  INSTALMENT_PLANS,
+  LOAN_INSTALMENTS,
+  SUBJECT_LOANS,
   SECURITIES,
   INVESTMENT_OPERATIONS,
   SECURITY_MANUAL_PRICES,
@@ -497,3 +741,12 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
 
 /** Where the files imported go: one folder per import, named by its id. */
 export const IMPORT_FILES_FOLDER = "import-files";
+
+/** Where the merchants' logos go (#204): one file each, named by its merchant's id. */
+export const MERCHANT_LOGOS_FOLDER = "merchant-logos";
+
+/** Where the institutions' logos go (#209): one file each, named by its institution's id. */
+export const INSTITUTION_LOGOS_FOLDER = "institution-logos";
+
+/** Where the receipts' files go (#217): one folder per receipt, named by its id. */
+export const RECEIPT_FILES_FOLDER = "receipt-files";

@@ -37,10 +37,12 @@ test.afterAll(async () => {
 });
 
 async function newAccount(name: string, kind: "current" | "benefit", institution: string) {
+  const institutionId = await data.institutionId(owner, institution);
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
-      .values({ userId: owner, name, kind, institution, currency: "EUR" })
+      .values({ userId: owner, name, kind, institutionId, currency: "EUR" })
       .returning({ id: account.id }),
   );
 

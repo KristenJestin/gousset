@@ -1,12 +1,18 @@
 import {
+  LOGO_MAX_BYTES,
+  LOOK_COLORS,
   MERCHANT_LINES_SCANNED,
   MERCHANT_LINES_SHOWN,
+  MAX_INSTALMENTS,
   MAX_MERCHANT_NAME,
   Merchants,
   assignLineMerchant,
+  clearInstalmentPlan,
   listMerchants,
+  markInstalmentPlan,
   markIntermediary,
   markSubscription,
+  merchantKey,
   ruleWords,
   setMerchantDefaultCategory,
   showLine,
@@ -15,17 +21,24 @@ import {
 import type {
   AliasMoved,
   CategoryStore,
+  InstalmentsMarked,
   LineCategory,
   LineMerchantAssigned,
   LineMerchantRefused,
   LineStore,
+  Look,
+  LookColor,
+  MerchantDeleted,
   MerchantDetail,
   MerchantLine,
   MerchantPage,
   MerchantSummary,
   Merged,
+  RuleNamed,
+  Subscriptions,
 } from "@gousset/core";
-import { Effect, Schema } from "effect";
+import { Day } from "@gousset/core/account-values";
+import { Effect, Exit, Schema } from "effect";
 
 import { ToolRefusal, defineTool } from "../tool";
 import { amount, named } from "./accounts";
@@ -37,9 +50,18 @@ const DEFAULT_MERCHANTS = 50;
 const MAX_MERCHANTS = 100;
 
 const MerchantsInput = Schema.Struct({
-  action: Schema.Literals(["list", "search", "show", "edit", "merge", "assign"]).annotate({
+  action: Schema.Literals([
+    "list",
+    "search",
+    "show",
+    "create",
+    "edit",
+    "merge",
+    "assign",
+    "delete",
+  ]).annotate({
     description:
-      "list: every merchant by name. search: those whose name or a cleaned label contains text. show: one merchant, its default category, cleaned labels and latest lines. edit: rename one, move one of its cleaned labels to another merchant, or set its default category. merge: fold one merchant into another. assign: who was paid on an intermediary's line.",
+      "See the description. show: one merchant, its default category, cleaned labels and latest lines. delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes a merchant of its labels again (create, with labels, makes one by hand); refused while a rule names it, with those rules to change or delete first.",
   }),
   text: Schema.optional(
     Schema.String.annotate({
@@ -60,10 +82,31 @@ const MerchantsInput = Schema.Struct({
   merchant: Schema.optional(
     Schema.String.annotate({
       description:
-        "show, edit, merge, assign: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
+        "show, edit, merge, assign, delete: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
     }),
   ),
-  name: Schema.optional(Schema.String.annotate({ description: "edit: the merchant's new name." })),
+  name: Schema.optional(
+    Schema.String.annotate({ description: "create: the new merchant's name. edit: its new name." }),
+  ),
+  labels: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "create, edit: bank labels that name it, cleaned as imports clean them; edit adds them.",
+    }),
+  ),
+  color: Schema.optional(
+    Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
+      description: "create, edit: its avatar's colour; automatic: chosen from its name.",
+    }),
+  ),
+  logo: Schema.optional(
+    Schema.String.annotate({
+      description: "edit: its logo in base64, PNG, JPEG or WebP, 256 KiB at most.",
+    }),
+  ),
+  clear_logo: Schema.optional(
+    Schema.Boolean.annotate({ description: "edit: true removes its logo." }),
+  ),
   alias: Schema.optional(
     Schema.String.annotate({
       description: "edit: one of the merchant's cleaned labels, as show lists it, to move with to.",
@@ -81,7 +124,7 @@ const MerchantsInput = Schema.Struct({
   category: Schema.optional(
     Schema.String.annotate({
       description:
-        'edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it.',
+        'create, edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it. A well-known merchant (a supermarket chain, a phone operator…) comes with one from the list Gousset ships; setting or clearing it replaces it for good.',
     }),
   ),
   clear_category: Schema.optional(
@@ -92,7 +135,7 @@ const MerchantsInput = Schema.Struct({
   kind: Schema.optional(
     Schema.Literals(["expense", "income"]).annotate({
       description:
-        'edit, with category: expense or income, when an expense and an income category share the name ("Other").',
+        'create, edit, with category: expense or income, when an expense and an income category share the name ("Other").',
     }),
   ),
   line: Schema.optional(
@@ -101,12 +144,40 @@ const MerchantsInput = Schema.Struct({
     }),
   ),
   intermediary: Schema.optional(
-    Schema.Boolean.annotate({ description: "edit: true marks it a payment intermediary." }),
+    Schema.Boolean.annotate({
+      description: "create, edit: true marks it a payment intermediary.",
+    }),
   ),
   subscription: Schema.optional(
     Schema.Boolean.annotate({
       description:
         "edit: false, its payments are no subscription and none is proposed again; true proposes them again.",
+    }),
+  ),
+  paid_on: Schema.optional(
+    Day.annotate({
+      description:
+        'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
+    }),
+  ),
+  instalments: Schema.optional(
+    Schema.Union([
+      Schema.Int.check(
+        Schema.isBetween(
+          { minimum: 2, maximum: MAX_INSTALMENTS },
+          {
+            message: `instalments is 2 to ${MAX_INSTALMENTS}: a plan is read from its first payment, and detection reads three years back. A longer one cannot be marked.`,
+          },
+        ),
+      ),
+      Schema.Literal(false),
+    ]).annotate({
+      description: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.`,
+    }),
+  ),
+  clear_instalments: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "edit, with paid_on: true takes back the user's answer, a plan or none.",
     }),
   ),
 });
@@ -117,22 +188,30 @@ type Encoded = typeof MerchantsInput.Encoded;
 
 const SCANNED = MERCHANT_LINES_SCANNED.toLocaleString("en-US");
 
+const LOGO_KIB = LOGO_MAX_BYTES / 1024;
+
+/** A logo's most characters in base64: four for every three bytes. */
+const LOGO_CHARACTERS = (Math.ceil(LOGO_MAX_BYTES / 3) * 4).toLocaleString("en-US");
+
 const DESCRIPTION = `Merchants: who was paid, recognised from the bank's labels. A label is cleaned ("CB GREENMARKET 2110 RIVERTON" becomes the cleaned label "GREENMARKET") and each cleaned label names one merchant; each import recognises its new lines' merchants. \`list\` gives them by name; \`search\` finds them by a piece of a name or of a cleaned label (\`text\`, any case); \`show\` gives one with its cleaned labels and latest lines.
 
 Use it for "who is this shop?" or to tidy merchants up. Use \`lines\` instead for lines by label, amount or period, \`accounts\` for balances, \`month\` for where the money went.
 
 Writes (need a connection allowed to read and write):
+- \`create\` with \`name\`, and optionally \`labels\`, \`category\`, \`intermediary\`, \`color\`: makes a merchant by hand; the next imported lines whose labels clean as one of \`labels\` are its. Refused: a name taken, a label that cleans to nothing, or one naming another merchant (move it with edit alias and to).
+- \`edit\` with \`color\` (a key, or automatic), \`labels\` (adds them, refused as create), \`logo\` (base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most, about ${LOGO_CHARACTERS} characters; it replaces the one it has; the user can also upload it in Gousset) or \`clear_logo: true\` (its initials again).
 - \`edit\` with \`name\`: renames; refused when another merchant has the name (merge instead).
 - \`edit\` with \`alias\` and \`to\`: moves one of the merchant's cleaned labels, and its lines, to the merchant named \`to\`, made when none has it: how a merchant is split.
 - \`edit\` with \`category\`: sets the merchant's default category, the one its entries go in by default, expense or income, named as \`categories\` lists it ("Parent > Child" for a child; add \`kind\` when an expense and an income category share the name). \`clear_category: true\`, alone, clears it. Its entries not classified yet (classified by default) of that kind move to it, and still count as to review; cleared, they go back to the fallback; the user's own choices stay. An archived or unknown category is refused. Merging categories moves it; archiving keeps it, shown archived, and it then classifies nothing new.
 - \`merge\`: moves every cleaned label of \`merchant\` to \`into\`, then deletes \`merchant\`; \`into\` keeps its default category, or takes \`merchant\`'s when it has none.
 - \`edit\` with \`intermediary\` true/false: marks it a payment intermediary (PayPal…), whose labels hide who was paid, or not.
 - \`edit\` with \`subscription\` false: its payments are no subscription, and \`month\` subscriptions never proposes them again; true proposes them again.
+- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back.
 - \`assign\` with \`line\` (a \`lines\` handle) and \`merchant\`: sets who was paid on an intermediary's line, made when none has the name, as the user's choice, and proposes the \`rules\` call for the next ones. Refused: a label naming no intermediary, a line not one whole expense or income, an intermediary as \`merchant\`.
 
 Names are any case. An unknown name is refused with close names; a blank name or one over ${MAX_MERCHANT_NAME} characters, a merge into itself, or a cleaned label the merchant lacks is refused with a valid call. \`limit\` is 1 to ${MAX_MERCHANTS}, ${DEFAULT_MERCHANTS} by default; when more remain, the result writes the next call with \`after\`: copy it.
 
-Examples: {"action":"search","text":"greenmarket"} · {"action":"edit","merchant":"Greenmarket","name":"Green Market"} · {"action":"edit","merchant":"Greenmarket","alias":"GREENMARKET FUEL","to":"Greenmarket Fuel"} · {"action":"edit","merchant":"Greenmarket","category":"Groceries > Supermarket"} · {"action":"edit","merchant":"Greenmarket","clear_category":true} · {"action":"merge","merchant":"Green Mkt","into":"Greenmarket"} · {"action":"edit","merchant":"Streamly","subscription":false}`;
+Examples: {"action":"search","text":"greenmarket"} · {"action":"create","name":"Riverside Bakery","labels":["CB RIVERSIDE BAKERY"],"color":"amber"} · {"action":"edit","merchant":"Greenmarket","name":"Green Market"} · {"action":"edit","merchant":"Greenmarket","alias":"GREENMARKET FUEL","to":"Greenmarket Fuel"} · {"action":"edit","merchant":"Greenmarket","category":"Groceries > Supermarket"} · {"action":"edit","merchant":"Greenmarket","clear_category":true} · {"action":"merge","merchant":"Green Mkt","into":"Greenmarket"} · {"action":"edit","merchant":"Streamly","subscription":false}`;
 
 const call = (input: Encoded) => `merchants ${JSON.stringify(input)}`;
 
@@ -159,6 +238,23 @@ function pageArguments(input: MerchantsInput): Encoded {
 const marked = (merchant: { readonly intermediary: boolean }) =>
   merchant.intermediary ? " (payment intermediary)" : "";
 
+/** What a list says of a look (#204): only what the user chose. */
+function lookNote(look: Look): string {
+  const color = look.color === null ? "" : `, colour ${look.color}`;
+
+  return look.logo === null ? color : `${color}, a logo`;
+}
+
+/** How a merchant is shown (#204), as show says it. */
+function lookText(look: Look): string {
+  const color =
+    look.color === null ? "an automatic colour (edit with color picks one)" : look.color;
+
+  return look.logo === null
+    ? `Shown as its initials on ${color}; no logo (edit with logo sets one).`
+    : `Shown with its logo (edit with clear_logo removes it); its initials' colour: ${color}.`;
+}
+
 /** A page of merchants: how many match, the merchants by name, and the call that reads on. */
 function pageText(page: MerchantPage, input: MerchantsInput): string {
   const text = input.text?.trim() ?? "";
@@ -177,7 +273,8 @@ function pageText(page: MerchantPage, input: MerchantsInput): string {
   const rows = [
     `These ${page.merchants.length}, by name (name: how many cleaned labels; show gives them):`,
     ...page.merchants.map(
-      (merchant) => `- ${merchant.name}${marked(merchant)}: ${labels(merchant.aliases)}`,
+      (merchant) =>
+        `- ${merchant.name}${marked(merchant)}: ${labels(merchant.aliases)}${lookNote(merchant.look)}`,
     ),
   ];
 
@@ -225,10 +322,13 @@ function showText(detail: MerchantDetail): string {
           ...detail.aliases.map((alias) => `- ${alias}`),
         ];
 
+  const total = `${detail.lineCount} line(s) in all are its own.`;
+
   const lines =
     detail.lines.length === 0
-      ? [`No line of its own among the ${SCANNED} newest lines of the user's accounts.`]
+      ? [total, `No line of its own among the ${SCANNED} newest lines of the user's accounts.`]
       : [
+          total,
           `Its latest ${detail.lines.length} line(s), newest first, found among the ${SCANNED} newest lines of the user's accounts, ${MERCHANT_LINES_SHOWN} at most (booked on, account: amount, label):`,
           ...detail.lines.map(lineText),
         ];
@@ -249,7 +349,7 @@ function showText(detail: MerchantDetail): string {
     : "";
 
   return [
-    `Merchant: ${detail.name}${intermediary}.\n${defaultText(detail)}${dismissed}`,
+    `Merchant: ${detail.name}${intermediary}.\n${defaultText(detail)}${dismissed}\n${lookText(detail.look)}`,
     aliases.join("\n"),
     [...lines, ...more].join("\n"),
   ].join("\n\n");
@@ -517,9 +617,295 @@ function dismiss(owner: string, merchant: string, subscription: boolean) {
   );
 }
 
+/** What an answer on instalments, or its taking back, changed (#269). */
+function instalmentsText(done: InstalmentsMarked): string {
+  const series = `${done.merchant}'s series first paid on ${done.firstOn}`;
+
+  switch (done.answer) {
+    case "plan": {
+      return `${series} is a purchase paid in ${done.count ?? 0} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment; the merchant's other series stay as they are. edit with paid_on and clear_instalments true takes it back.`;
+    }
+
+    case "none": {
+      return `${series} is no instalment plan: it is never proposed as one again, and month subscriptions reads it as any series, a subscription when it recurs. edit with paid_on and clear_instalments true takes it back.`;
+    }
+
+    case "taken_back": {
+      return `${series} is no longer answered on: month subscriptions reads it again as any series, and may propose it as instalments when its labels say so.`;
+    }
+  }
+}
+
+/** A valid call that answers on a series of the merchant, or takes the answer back. */
+function instalmentsCall(
+  merchant: string,
+  day: string,
+  clearing: boolean,
+  count: number | false = 4,
+): Encoded {
+  return clearing
+    ? { action: "edit", merchant, paid_on: day, clear_instalments: true }
+    : { action: "edit", merchant, paid_on: day, instalments: count };
+}
+
+/**
+ * Says one series of a merchant's is a purchase paid in instalments, or takes it back (#269): the
+ * series is named by a day one of its payments was made.
+ */
+function instalments(owner: string, merchant: string, input: MerchantsInput) {
+  const { paid_on: day, instalments: count } = input;
+  const clearing = input.clear_instalments === true;
+
+  if (count === undefined && !clearing) {
+    return refuse(
+      "clear_instalments is true or left out: true, with paid_on, takes back the user's answer on that series.",
+      instalmentsCall(merchant, day ?? "2026-06-05", true),
+    );
+  }
+
+  if (day === undefined) {
+    return refuse(
+      "instalments and clear_instalments need paid_on: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it.",
+      instalmentsCall(merchant, "2026-06-05", clearing, count),
+    );
+  }
+
+  return Effect.gen(function* () {
+    const found = yield* merchantNamed(owner, merchant);
+
+    return instalmentsText(
+      count === undefined
+        ? yield* clearInstalmentPlan(owner, found.id, day)
+        : yield* markInstalmentPlan(owner, found.id, day, count === false ? null : count),
+    );
+  }).pipe(
+    Effect.catchTags({
+      InstalmentSeriesNotFound: (refused) => {
+        const [newest] = refused.days;
+
+        const which = refused.marked
+          ? "No series the user answered on"
+          : "No subscription nor instalment plan";
+
+        return newest === undefined
+          ? Effect.fail(
+              new ToolRefusal({
+                message: `${which} of ${clip(merchant)} is detected: month subscriptions lists the series that can be marked.`,
+                example: `month ${JSON.stringify({ action: "subscriptions" })}`,
+              }),
+            )
+          : refuse(
+              `${which} of ${clip(merchant)} was paid on ${day}. Name a day one of its payments was made; the newest of each: ${refused.days.join(", ")}.`,
+              instalmentsCall(merchant, newest, clearing, count),
+            );
+      },
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+/** The colour asked for: a key of the palette, or null for the automatic one. */
+const colorOf = (color: LookColor | "automatic"): LookColor | null =>
+  color === "automatic" ? null : color;
+
+const gone = (merchant: string) =>
+  refuse(`The merchant "${clip(merchant)}" is gone: it was just merged or split away.`, {
+    action: "list",
+  });
+
+type TakenLabel = { readonly alias: string; readonly name: string };
+
+/** A label refused (#204): it cleans to nothing, or names another merchant already. */
+const labelRefusals = (retry: Encoded) => ({
+  MerchantLabelRefused: (refused: { readonly label: string }) =>
+    refuse(
+      `The label "${clip(refused.label)}" names no one once cleaned (only a date, a reference or a withdrawal): give the words of the bank's label that name the shop.`,
+      { ...retry, labels: ["CB RIVERSIDE BAKERY"] },
+    ),
+  MerchantLabelTaken: (taken: TakenLabel) =>
+    refuse(
+      `The label "${clip(taken.alias)}" names ${taken.name} already: a cleaned label names one merchant. Move it with the call below, or merge the two merchants.`,
+      {
+        action: "edit",
+        merchant: taken.name,
+        alias: taken.alias,
+        to: retry.name ?? retry.merchant,
+      },
+    ),
+});
+
+/**
+ * A label refused to `create` because another merchant has it (#204). Moving it first would make a
+ * bare merchant, and the create retried after would find the name taken: so the merchant is made
+ * first, as asked but for the labels cleaned as that one, and the label moved to it after.
+ */
+function takenOnCreate(input: MerchantsInput, name: string, taken: TakenLabel) {
+  const rest = (input.labels ?? []).filter((label) => merchantKey(label, null) !== taken.alias);
+
+  const move: Encoded = { action: "edit", merchant: taken.name, alias: taken.alias, to: name };
+
+  return refuse(
+    `The label "${clip(taken.alias)}" names ${taken.name} already: a cleaned label names one merchant. Make the merchant without it with the call below, then move the label to it: ${call(move)}\nOr merge the two merchants once it is made.`,
+    {
+      action: "create",
+      name,
+      labels: rest.length === 0 ? undefined : rest,
+      category: input.category,
+      kind: input.kind,
+      intermediary: input.intermediary,
+      color: input.color,
+    },
+  );
+}
+
+function createdText(made: MerchantSummary, input: MerchantsInput): string {
+  const named =
+    made.aliases === 0
+      ? " No cleaned label names it yet: edit with labels adds some, or move one to it."
+      : ` Its ${labels(made.aliases)} name the lines whose bank labels clean the same way, the next imported ones among them.`;
+
+  const category =
+    input.category === undefined ? "" : " Its entries go in its default category by default.";
+
+  return `Made the merchant ${made.name}${marked(made)}.${named}${category}`;
+}
+
+function create(owner: string, input: MerchantsInput) {
+  const { name, category } = input;
+  const example: Encoded = { action: "create", name: "Riverside Bakery" };
+
+  if (name === undefined || blank(name)) {
+    return refuse("create needs name: the new merchant's name.", example);
+  }
+
+  if (category !== undefined && blank(category)) {
+    return refuseWithCategories(
+      "category cannot be blank: name a category as categories list writes it, or leave category out.",
+    );
+  }
+
+  const retry: Encoded = { action: "create", name };
+
+  return Effect.gen(function* () {
+    const chosen =
+      category === undefined
+        ? null
+        : yield* namedCategory(owner, category, input.kind, (path, of) =>
+            call({ ...retry, category: path, kind: of }),
+          );
+
+    const merchants = yield* Merchants;
+
+    const made = yield* merchants.create(owner, {
+      name,
+      defaultCategoryId: chosen?.id ?? null,
+      intermediary: input.intermediary ?? false,
+      color: input.color === undefined ? null : colorOf(input.color),
+      aliases: input.labels ?? [],
+    });
+
+    return createdText(made, input);
+  }).pipe(
+    Effect.catchTags({
+      MerchantNameRefused: (refused) => nameRefusal(refused.reason, "name", example),
+      MerchantNameTaken: (taken) =>
+        refuse(
+          `A merchant is named "${taken.name}" already: change it with edit (its labels, its colour), or choose another name.`,
+          { action: "show", merchant: taken.name },
+        ),
+      ...labelRefusals(retry),
+      MerchantLabelTaken: (taken) => takenOnCreate(input, name, taken),
+      CategoryRefused: () =>
+        refuseWithCategories(
+          `"${clip(category?.trim() ?? "")}" is archived: it can no longer be chosen. Choose a category in use.`,
+        ),
+      CategoryNotFound: () =>
+        refuseWithCategories(
+          `The category "${clip(category ?? "")}" is gone: find the name it goes by now, then call create again.`,
+        ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+/** Sets a merchant's colour, or adds labels to it (#204). */
+function editLook(
+  owner: string,
+  merchant: string,
+  change: { readonly color?: LookColor | "automatic"; readonly labels?: ReadonlyArray<string> },
+) {
+  return Effect.gen(function* () {
+    const found = yield* merchantNamed(owner, merchant);
+    const merchants = yield* Merchants;
+
+    const edited = yield* merchants.edit(owner, found.id, {
+      color: change.color === undefined ? undefined : colorOf(change.color),
+      addAliases: change.labels,
+    });
+
+    return change.color === undefined
+      ? `${edited.name} now has ${labels(edited.aliases)}: the lines whose bank labels clean the same way are its, the next imported ones among them.`
+      : `${edited.name}'s avatar is now drawn on ${edited.look.color ?? "an automatic colour, chosen from its name"}.`;
+  }).pipe(
+    Effect.catchTags({
+      ...labelRefusals({ action: "edit", merchant }),
+      // Neither a name nor a category is changed here.
+      MerchantNameRefused: Effect.die,
+      MerchantNameTaken: Effect.die,
+      CategoryNotFound: Effect.die,
+      CategoryRefused: Effect.die,
+      MerchantNotFound: () => gone(merchant),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+const decodeBase64 = Schema.decodeUnknownExit(Schema.Uint8ArrayFromBase64);
+
+/** What a refused logo is retried with: another picture, never clear_logo, which deletes its own. */
+const LOGO_RETRY = `<base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most>`;
+
+const LOGO_REFUSALS = {
+  empty: "logo holds no byte: give the picture's bytes in base64.",
+  too_large: `logo is over ${LOGO_KIB} KiB: give a smaller picture (the user can shrink it).`,
+  type: "logo is neither PNG, JPEG nor WebP, by its bytes (SVG and others are refused): give one of the three, in base64.",
+} as const;
+
+/** Sets a merchant's logo from its base64, or removes it (#204). */
+function setLogo(owner: string, merchant: string, logo: string | null) {
+  const example: Encoded = { action: "edit", merchant, logo: LOGO_RETRY };
+  const decoded = logo === null ? undefined : decodeBase64(logo.replaceAll(/\s/g, ""));
+
+  if (decoded !== undefined && Exit.isFailure(decoded)) {
+    return refuse("logo is not valid base64: give the picture's bytes in base64.", example);
+  }
+
+  return Effect.gen(function* () {
+    const found = yield* merchantNamed(owner, merchant);
+    const merchants = yield* Merchants;
+
+    if (decoded === undefined) {
+      yield* merchants.removeLogo(owner, found.id);
+
+      return `${found.name} has no logo any more: its initials are shown.`;
+    }
+
+    yield* merchants.setLogo(owner, found.id, decoded.value);
+
+    return `${found.name}'s logo is set: Gousset shows it wherever ${found.name} is named.`;
+  }).pipe(
+    Effect.catchTags({
+      MerchantLogoRefused: (refused) => refuse(LOGO_REFUSALS[refused.reason], example),
+      MerchantNotFound: () => gone(merchant),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 function edit(owner: string, input: MerchantsInput) {
   const { merchant, name, alias, to, category, intermediary, subscription } = input;
   const clearing = input.clear_category === true;
+  const instalmentsAsked = input.instalments ?? input.clear_instalments;
 
   if (merchant === undefined || blank(merchant)) {
     return refuse(
@@ -529,18 +915,51 @@ function edit(owner: string, input: MerchantsInput) {
   }
 
   const asked =
-    [name, alias ?? to, category, intermediary, subscription].filter((each) => each !== undefined)
-      .length + (clearing ? 1 : 0);
+    [
+      name,
+      alias ?? to,
+      category,
+      intermediary,
+      subscription,
+      input.color,
+      input.labels,
+      input.logo,
+      input.clear_logo,
+      input.instalments,
+      input.clear_instalments,
+    ].filter((each) => each !== undefined).length + (clearing ? 1 : 0);
 
   if (asked > 1) {
     return refuse(
-      "edit does one thing at a time: either name (a rename), alias and to (a move), category (its default category) or clear_category. Make one call for each.",
+      "edit does one thing at a time: either name (a rename), alias and to (a move), category (its default category), clear_category, intermediary, subscription, color, labels, logo, clear_logo, or instalments or clear_instalments with paid_on. Make one call for each.",
       { action: "edit", merchant, name: name ?? merchant },
     );
   }
 
   if (clearing) {
     return clearDefault(owner, merchant);
+  }
+
+  if (instalmentsAsked !== undefined) {
+    return instalments(owner, merchant, input);
+  }
+
+  if (input.color !== undefined || input.labels !== undefined) {
+    return editLook(owner, merchant, { color: input.color, labels: input.labels });
+  }
+
+  if (input.logo !== undefined) {
+    return setLogo(owner, merchant, input.logo);
+  }
+
+  if (input.clear_logo !== undefined) {
+    return input.clear_logo
+      ? setLogo(owner, merchant, null)
+      : refuse("clear_logo is true or left out: true removes the merchant's logo.", {
+          action: "edit",
+          merchant,
+          clear_logo: true,
+        });
   }
 
   if (intermediary !== undefined) {
@@ -582,7 +1001,7 @@ function edit(owner: string, input: MerchantsInput) {
   }
 
   return refuse(
-    "edit needs either name, to rename the merchant, alias and to, to move one of its cleaned labels (show lists them) to another merchant, category, to set its default category, or clear_category: true, to clear it.",
+    "edit needs either name, to rename the merchant, alias and to, to move one of its cleaned labels (show lists them) to another merchant, category, to set its default category, clear_category: true, to clear it, color, labels, logo, clear_logo: true, or paid_on with instalments or clear_instalments: true.",
     { action: "show", merchant },
   );
 }
@@ -614,6 +1033,63 @@ function merge(owner: string, input: MerchantsInput) {
         refuse("One of the merchants is gone: it was just merged or split away.", {
           action: "list",
         }),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+/** The most rules a refused deletion names: the others are counted. */
+const MAX_RULES_NAMED = 10;
+
+/** The rules that name a merchant, by place and id, as `rules` list writes them. */
+function rulesText(rules: ReadonlyArray<RuleNamed>): string {
+  const shown = rules.slice(0, MAX_RULES_NAMED);
+  const named = shown.map((each) => `rule ${each.place} (Id: ${each.id})`);
+  const more = rules.length - MAX_RULES_NAMED;
+
+  return more > 0
+    ? `${named.join(", ")}, and ${more} more (rules list gives them all)`
+    : named.join(", ");
+}
+
+function deletedText(deleted: MerchantDeleted): string {
+  const lines =
+    deleted.lines === 0
+      ? "No line was its own."
+      : `Its ${deleted.lines} line(s) have no merchant now, and keep their category.`;
+
+  return `Deleted the merchant ${deleted.name} and its ${labels(deleted.aliases)}. ${lines} Its labels name no merchant from now on, new lines included: no import makes one of them again. To have it back, make it by hand with its bank labels: ${call({ action: "create", name: deleted.name, labels: ["<bank label>"] })}`;
+}
+
+/** Deletes a merchant (#333), refused while a rule names it. */
+function remove(owner: string, merchant: string | undefined) {
+  if (merchant === undefined || blank(merchant)) {
+    return refuse(
+      "delete needs merchant: the name of the merchant to delete, as list or search writes it.",
+      { action: "list" },
+    );
+  }
+
+  return Effect.gen(function* () {
+    const found = yield* merchantNamed(owner, merchant);
+    const merchants = yield* Merchants;
+
+    return deletedText(yield* merchants.delete(owner, found.id));
+  }).pipe(
+    Effect.catchTags({
+      MerchantNamedByRules: (refused) => {
+        const [first] = refused.rules;
+        const count = refused.rules.length === 1 ? "1 rule" : `${refused.rules.length} rules`;
+
+        return Effect.fail(
+          new ToolRefusal({
+            message: `${refused.name} is named by ${count}: ${rulesText(refused.rules)}. Deleting it would change what they do: change or delete them first with rules (edit or delete, by id), then delete it again.`,
+            // Never empty: a merchant no rule names is deleted.
+            example: `rules ${JSON.stringify({ action: "show", rule: first?.id ?? "" })}`,
+          }),
+        );
+      },
+      MerchantNotFound: () => gone(merchant),
       QueryFailed: Effect.die,
     }),
   );
@@ -703,13 +1179,13 @@ function assign(owner: string, input: MerchantsInput) {
 export const merchantsTool = defineTool<
   MerchantsInput,
   Encoded,
-  Merchants | CategoryStore | LineStore
+  Merchants | CategoryStore | LineStore | Subscriptions
 >({
   name: "merchants",
   title: "Merchants",
   description: DESCRIPTION,
-  // A repeated rename, move, merge or default category finds the work done, and changes nothing
-  // more.
+  // A repeated rename, move, merge, default category or deletion finds the work done, and changes
+  // nothing more.
   idempotent: true,
   input: MerchantsInput,
   example: { action: "search", text: "greenmarket" },
@@ -717,9 +1193,52 @@ export const merchantsTool = defineTool<
     list: "read",
     search: "read",
     show: "read",
+    create: "write",
     edit: "write",
     merge: "write",
     assign: "write",
+    delete: "write",
+  },
+  help: {
+    actions: {
+      list: {
+        line: "the merchants by name (reads).",
+        example: { action: "list" },
+      },
+      search: {
+        line: "finds merchants by a piece of a name or of a cleaned label (reads).",
+        example: { action: "search", text: "greenmarket" },
+      },
+      show: {
+        line: "one merchant with its cleaned labels, default category and latest lines (reads).",
+        example: { action: "show", merchant: "Greenmarket" },
+      },
+      create: {
+        line: "makes a merchant by hand, with the labels that name it (writes).",
+        example: {
+          action: "create",
+          name: "Riverside Bakery",
+          labels: ["CB RIVERSIDE BAKERY"],
+          color: "amber",
+        },
+      },
+      edit: {
+        line: "one change a call: name, a label moved, default category, mark, colour, labels, logo, subscriptions, instalments (writes).",
+        example: { action: "edit", merchant: "Greenmarket", name: "Green Market" },
+      },
+      merge: {
+        line: "moves every cleaned label of merchant to into, then deletes merchant (writes).",
+        example: { action: "merge", merchant: "Green Mkt", into: "Greenmarket" },
+      },
+      assign: {
+        line: "sets who was paid on an intermediary's line (writes).",
+        example: { action: "assign", line: "<a handle lines gave>", merchant: "Riverside Bakery" },
+      },
+      delete: {
+        line: "deletes a merchant with its cleaned labels and logo, its lines left without one (writes).",
+        example: { action: "delete", merchant: "Green Mkt" },
+      },
+    },
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -746,6 +1265,10 @@ export const merchantsTool = defineTool<
         return show(caller.userId, input.merchant);
       }
 
+      case "create": {
+        return create(caller.userId, input);
+      }
+
       case "edit": {
         return edit(caller.userId, input);
       }
@@ -756,6 +1279,10 @@ export const merchantsTool = defineTool<
 
       case "assign": {
         return assign(caller.userId, input);
+      }
+
+      case "delete": {
+        return remove(caller.userId, input.merchant);
       }
     }
   },

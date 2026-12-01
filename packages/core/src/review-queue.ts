@@ -18,7 +18,7 @@ import {
   NotHeld,
   ProposalChanged,
 } from "./errors";
-import { lineExpensesOf, linkLine } from "./expenses/expenses";
+import { lineExpensesOf, linkLines } from "./expenses/expenses";
 import { LineStore } from "./line-store";
 import type { FoundLine } from "./line-store";
 import { findLines, lineToReview, rowOf, showLine } from "./lines";
@@ -44,7 +44,7 @@ export type QueuedLine = { readonly line: LineRow; readonly proposal: ReviewProp
 
 /** A page of the queue, in the operations list's order and cursor. */
 export type ReviewQueuePage = {
-  /** Newest first: booked on, then id. */
+  /** Newest first, in the order of `./line-order`. */
   readonly lines: ReadonlyArray<QueuedLine>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;
@@ -239,19 +239,64 @@ export const keepHeldLine = (owner: string, lineId: string) =>
   });
 
 /**
+ * A line whose seen proposal was a refund of the expense a line paid (`refund:<line>…`), no longer to
+ * review because it is a refund of that very expense now: its group was accepted from another of
+ * its lines meanwhile (#207), a page listing one line of the group and the next page another. It is
+ * answered as that proposal accepted, with nothing more to do; undefined for any other line.
+ */
+const acceptedMeanwhile = (owner: string, lineId: string, seen: string) =>
+  Effect.gen(function* () {
+    const found = yield* lineExpensesOf(owner, lineId);
+    const [expense] = found.expenses;
+    const paid = expense?.payments.find((part) => seen.startsWith(`refund:${part.lineId}`));
+
+    if (found.role !== "refund" || expense === undefined || paid === undefined) {
+      return undefined;
+    }
+
+    const queued: QueuedLine = {
+      line: yield* showLine(owner, lineId),
+      proposal: {
+        kind: "refund",
+        expense: { line: paid, category: expense.category, net: expense.net, together: [] },
+        others: 0,
+      },
+    };
+
+    return queued;
+  });
+
+/**
  * Does what a line to review's proposal says, through the function that does it, with its locks: a
  * held line discarded; a transfer paired with its candidate (both lines then reviewed); a line
- * linked as a refund of the expense proposed; a line kept in its category as the user's choice
+ * linked as a refund of the expense proposed, with the refunds proposed with it (#207), each then
+ * reviewed; a line kept in its category as the user's choice
  * (`classified_by = user`). The line leaves the queue, `review_state = done`. `seen` is the key of
  * the proposal the user saw (`proposalKey`): a proposal changed since fails with `ProposalChanged`,
- * and nothing is done; a category proposal naming no category has none to keep, and fails with
+ * and nothing is done, but for a line its group's acceptance linked meanwhile (`acceptedMeanwhile`); a category proposal naming no category has none to keep, and fails with
  * `CategoryRequired`: the line is corrected instead. Fails with `LineNotFound`,
  * `LineAlreadyReviewed`, and what each function it calls refuses (`TransferRefused`, `LinkRefused`,
  * `LineNotClassifiable`, `CategoryRefused`…).
  */
 export const acceptProposal = (owner: string, lineId: string, seen: string) =>
   Effect.gen(function* () {
-    const queued = yield* queuedLine(owner, lineId);
+    const current = yield* queuedLine(owner, lineId).pipe(
+      Effect.map((queued) => ({ queued, meanwhile: false })),
+      Effect.catchTag("LineAlreadyReviewed", (reviewed) =>
+        Effect.gen(function* () {
+          const done = yield* acceptedMeanwhile(owner, lineId, seen);
+
+          return done === undefined ? yield* reviewed : { queued: done, meanwhile: true };
+        }),
+      ),
+    );
+
+    // Linked already with its group, from another of its lines (#207): nothing more to do.
+    if (current.meanwhile) {
+      return current.queued;
+    }
+
+    const { queued } = current;
     const { proposal } = queued;
 
     if (proposalKey(proposal) !== seen) {
@@ -270,8 +315,11 @@ export const acceptProposal = (owner: string, lineId: string, seen: string) =>
       }
 
       case "refund": {
-        yield* linkLine(owner, lineId, proposal.expense.line.lineId);
-        yield* markReviewed(owner, lineId, false);
+        // With the refunds proposed with it (#207), all linked or none, and each one's review done,
+        // in one transaction.
+        const others = proposal.expense.together.map((part) => part.lineId);
+
+        yield* linkLines(owner, [lineId, ...others], proposal.expense.line.lineId, true);
         break;
       }
 

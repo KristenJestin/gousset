@@ -340,3 +340,72 @@ export function seedTwoStoppedPlans(data: ReturnType<typeof openUserData>, owner
     }
   });
 }
+
+/**
+ * A tax paid once a year to one merchant, City tax office, a little higher each year, its last
+ * payment three weeks before the day the one before leads to (issue #266): €610.00 on 24 October
+ * 2024, €625.00 on 27 October 2025, €640.00 on 6 October 2026. Every name and amount is invented.
+ */
+export function seedYearlyTax(data: ReturnType<typeof openUserData>, owner: string) {
+  return data.asUser(owner, async (transaction) => {
+    const [everyday] = await transaction
+      .insert(account)
+      .values({ userId: owner, name: "Everyday account", kind: "current", currency: "EUR" })
+      .returning({ id: account.id });
+
+    const [taxOffice] = await transaction
+      .insert(merchant)
+      .values({ userId: owner, name: "City tax office" })
+      .returning({ id: merchant.id });
+
+    if (everyday === undefined || taxOffice === undefined) {
+      throw new Error("The account or the merchant was not made.");
+    }
+
+    const taxes = await categoryNamed(transaction, "expense", "Fees and taxes");
+
+    const payments = [
+      { bookedOn: "2024-10-24", amountMinor: 61_000 },
+      { bookedOn: "2025-10-27", amountMinor: 62_500 },
+      { bookedOn: "2026-10-06", amountMinor: 64_000 },
+    ];
+
+    for (const { bookedOn, amountMinor } of payments) {
+      const [line] = await transaction
+        .insert(statementLine)
+        .values({
+          userId: owner,
+          accountId: everyday.id,
+          source: "manual",
+          bookedOn,
+          amountMinor: -amountMinor,
+          label: "PRLV SEPA CITY TAX OFFICE",
+        })
+        .returning({ id: statementLine.id });
+
+      const [made] = await transaction
+        .insert(entry)
+        .values({
+          userId: owner,
+          kind: "expense",
+          happenedOn: bookedOn,
+          categoryId: taxes,
+          merchantId: taxOffice.id,
+          classifiedBy: "user",
+        })
+        .returning({ id: entry.id });
+
+      if (line === undefined || made === undefined) {
+        throw new Error("The line or its entry was not made.");
+      }
+
+      await transaction.insert(entryPart).values({
+        userId: owner,
+        entryId: made.id,
+        lineId: line.id,
+        role: "payment",
+        amountMinor,
+      });
+    }
+  });
+}

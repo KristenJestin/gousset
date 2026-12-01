@@ -1,11 +1,16 @@
 import { minorDigits } from "@gousset/import";
 import { Effect, Result } from "effect";
 
+import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
+import type { NamedMerchant } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
+import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
+import type { LineInstalment } from "./loans/loans";
 import type { Money } from "./month";
+import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
 
 // Every line of every account, searched and read for the operations page and the MCP door alike
@@ -20,6 +25,11 @@ export type LineSearch = {
   readonly text?: string;
   /** One account's lines; an id that names none of the user's accounts gives no line. */
   readonly accountId?: string;
+  /**
+   * The lines of the expenses attached to this subject or to any of its descendants (#37); an id
+   * that names none of the user's subjects gives no line.
+   */
+  readonly subjectId?: string;
   /** Booked on or after this day, `YYYY-MM-DD`. */
   readonly from?: string;
   /** Booked on or before this day, `YYYY-MM-DD`. */
@@ -70,12 +80,35 @@ export type LineRow = {
    * (held, of no amount) or split across several.
    */
   readonly category: LineCategory | null;
+  /**
+   * Who it paid, with its look (#204): its one entry's merchant, else its cleaned label's, when
+   * that is no payment intermediary; null for none known.
+   */
+  readonly merchant: NamedMerchant | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
+  /** Its entries' subjects (#37), each once, by name: none for most lines. */
+  readonly subjects: ReadonlyArray<SubjectName>;
+  /**
+   * The subject it pays back (#217): such a line is classified by it, as a transfer's side is by its
+   * transfer, and has no category; null for most lines.
+   */
+  readonly payback: SubjectName | null;
+  /**
+   * Maybe a refund (#208): a line coming back that may cancel an expense, still classified by
+   * default, that the user has not answered. It counts as no income until answered: confirmed, it
+   * is linked as a refund; refused, it is an ordinary income.
+   */
+  readonly maybeRefund: boolean;
+  /**
+   * Among the lines to review, how many other lines coming back are proposed with it as refunds of
+   * one purchase (#207), listed once with it; left out when the store did not read it.
+   */
+  readonly refundsWith?: number;
 };
 
 export type LinePage = {
-  /** Newest first: booked on, then id. */
+  /** Newest first, in the order of `./line-order`. */
   readonly lines: ReadonlyArray<LineRow>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;
@@ -90,6 +123,13 @@ export type LineDetail = LineRow & {
   readonly counterpartyIban: string | null;
   /** A benefit account's credit: the day it expires. */
   readonly expiresOn: string | null;
+  /** Its receipts (#217), the first attached first: none for most lines. */
+  readonly receipts: ReadonlyArray<Receipt>;
+  /**
+   * The loan's instalment it pays (#286): its schedule splits it, interest and insurance its
+   * expense, the capital the debt going down; null or left out for most lines.
+   */
+  readonly instalment?: LineInstalment | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   /** A held line: the line it looks like. */
   readonly duplicateOf: {
@@ -117,7 +157,9 @@ export const MAX_SEARCH_LINES = 500;
 const DECIMAL = /^[+-]?(\d{1,11})(?:[.,](\d+))?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const CURSOR = /^(\d{4}-\d{2}-\d{2})_(.+)$/;
+
+/** The day, whether the line takes money out, and its id (`./line-order`'s key). */
+const CURSOR = /^(\d{4}-\d{2}-\d{2})_(in|out)_(.+)$/;
 
 /** An exact decimal: `value` × 10^-`scale`. */
 type Decimal = { readonly value: bigint; readonly scale: number };
@@ -177,16 +219,17 @@ function isDay(text: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
-const cursorOf = (line: FoundLine) => `${line.bookedOn}_${line.id}`;
+const cursorOf = (line: FoundLine) =>
+  `${line.bookedOn}_${line.amountMinor < 0 ? "out" : "in"}_${line.id}`;
 
-function afterOf(cursor: string) {
+function afterOf(cursor: string): LineKey | undefined {
   const match = CURSOR.exec(cursor);
   const bookedOn = match?.[1];
-  const id = match?.[2];
+  const id = match?.[3];
 
   return bookedOn === undefined || id === undefined || !isDay(bookedOn) || !UUID.test(id)
     ? undefined
-    : { bookedOn, id };
+    : { bookedOn, outgoing: match?.[2] === "out", id };
 }
 
 const refused = (reason: LineSearchRefused["reason"]) =>
@@ -250,6 +293,7 @@ function queryOf(search: LineSearch, day: string): Result.Result<LineQuery, Line
   return Result.succeed({
     text: text === "" ? null : text,
     accountId: search.accountId ?? null,
+    subjectId: search.subjectId ?? null,
     from: from ?? null,
     // As on the account page, a line booked after today is not shown: it is not counted in any
     // balance yet either (./accounts, `showAccount`).
@@ -281,7 +325,12 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     },
     toReview: line.state === "held" || reviewing,
     category: line.category,
+    merchant: line.merchant,
     fromBalance: line.fromBalance,
+    subjects: line.subjects,
+    payback: line.payback,
+    maybeRefund: line.maybeRefund,
+    refundsWith: line.refundsWith?.length,
   };
 }
 
@@ -300,6 +349,25 @@ export const searchLines = (owner: string, search: LineSearch = {}) =>
 
     return page;
   });
+
+/**
+ * The lines to review with each group of refunds of one purchase proposed together listed once
+ * (#207): a line is left out when a line listed after it on the page (older) is proposed with it,
+ * and it with that one, whose review links them all. The page's cursor stays its last line's.
+ */
+export function onceEachGroup(lines: ReadonlyArray<FoundLine>): ReadonlyArray<FoundLine> {
+  const at = new Map(lines.map((line, index) => [line.id, index]));
+  const withOf = new Map(lines.map((line) => [line.id, line.refundsWith ?? []]));
+  const listedLater = (lineId: string, index: number) => (at.get(lineId) ?? -1) > index;
+
+  return lines.filter((line, index) => {
+    const group = line.refundsWith ?? [];
+
+    return !group.some(
+      (other) => listedLater(other, index) && (withOf.get(other) ?? []).includes(line.id),
+    );
+  });
+}
 
 /**
  * A page of `searchLines`, its lines as the store found them, with those among them that wait for
@@ -327,7 +395,7 @@ export const findLines = (owner: string, search: LineSearch = {}) =>
     const last = lines.at(-1);
 
     return {
-      lines,
+      lines: reviewing ? onceEachGroup(lines) : lines,
       next: found.lines.length > query.limit && last !== undefined ? cursorOf(last) : null,
       total: found.total,
       toChoose: new Set(toChoose),
@@ -349,6 +417,7 @@ export const lineToReview = (owner: string, lineId: string) =>
     const found = yield* store.search(owner, {
       text: null,
       accountId: null,
+      subjectId: null,
       from: null,
       to: day,
       amount: null,
@@ -387,6 +456,8 @@ export const showLine = (owner: string, lineId: string) =>
           : money(line.originalAmountMinor, line.originalCurrency),
       counterpartyIban: line.counterpartyIban,
       expiresOn: line.expiresOn,
+      receipts: line.receipts,
+      instalment: line.instalment ?? null,
       source: line.source,
       duplicateOf:
         line.duplicateOf === null

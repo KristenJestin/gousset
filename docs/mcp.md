@@ -82,15 +82,33 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
    | Family | Arrives in |
    |---|---|
-   | `month` | v0.1 (made-up data; since 0.2.1 it says the review is not available yet, with no figure), then v0.4 on the user's own data: `subscriptions` (#34), `benchmarks` (#33), `summary`, `spending` (by category or merchant) and `days` (#32) |
+   | `month` | v0.1 (made-up data; since 0.2.1 it says the review is not available yet, with no figure), then v0.4 on the user's own data: `subscriptions` (#34; since #269 with the purchases paid in instalments apart), `benchmarks` (#33), `summary`, `spending` (by category or merchant) and `days` (#32) |
    | `accounts`, `lines`, `imports` | v0.2 |
    | `data` (what an export holds, and where to download it) | v0.2 |
    | `categories`, `merchants`, `rules` (`list`, `show`, `create`, `edit`, `disable`, `delete`, `apply_to_past`) | v0.3 |
    | `review` (`list`, `accept`, `correct`: the lines to review, each with its proposal) | v0.4 |
-   | `subjects` | v0.5 |
+   | `subjects` (`list`, `show`, `create`, `edit`, `attach`: the subjects' tree, a subject's costs and a dated one's proposals, attached only once the user says yes; `attach_payback` (#217): the lines coming in that pay back a subject paid back by someone else (`payback_from`), its state, spent, paid back and difference in `list` and `show`, its candidates in `show`, and `list` with `waiting: true` for what the user still waits for, with how much. `lines` and `month` name a payback line's subject: a payback, never an income; `lines` `show` lists a line's receipts, name, type, size and day, and `subjects` `show` a subject's, each with its line, 30 at a time (`after` reads on), with the address the user downloads each from (and the subject's zip), signed in, never the bytes; `lines` `delete_receipt` (a write) deletes one, its file with it, by the handle `show` gives it; a receipt is attached in the browser alone, see below; since #301, `delete` (a write, only on the user's word): a subject with none within, gone for good and its name free, its expenses detached with their category kept, the rules that attach only it deleted and the others rid of it, each rule named in the answer and, before it, at the end of `show`, which says first what keeps it; refused while a subject is within it or lines pay it back, with a valid call. The description only stops saying "archived rather than deleted" (3,838 characters before, 3,829 after): the `action` field's description says what `delete` does; the tool lists in 8,652 characters (8,100 before) and the listing in 56,200 (55,648 before); since #300, `list` says a subject with subjects within is a group whose figure counts theirs, and gives one with nothing this year the month of its last expense, and `show` leads a group with each subject within and its cost in the period, then the group's own part, and says when a subject with nothing in the period last cost, with the call that reads that year: the results say it, the description and the schema are unchanged, and the tool still lists in 8,652 characters and the listing in 56,673, measured in CI; since #357, `show` names each subject within a paid-back one whose own lines pay it back, with their sum and their count, as its page does: the results say it, the description and the schema are unchanged; since #295, `create` and `edit` take `loans`, the loan accounts a subject with a value is bought with (`[]` removes every one), `loan` staying one release as a one-item `loans`, both together refused with a valid call; a loan given in `accounts` too stays a loan, listed once, which the answer says; `show` gives the loans apart, what is owed on them and what is owned in it, per currency, then the other linked accounts: the tool lists in 8,965 characters (8,625 before) and the listing in 58,819 (58,479 before), measured in CI) | v0.5 |
    | `investments` | v0.6: positions at cost and operations (`list`, `show`, `add_operation`, `edit_operation`, `delete_operation`, #250); each position's value at its latest price, with the price's day, where it comes from (fetched or entered by hand), stale or not, or why it has none, an account's total when every position is valued in its currency, and the prices entered by hand (`enter_price`, `delete_price`, #251) |
 
+   `merchants` gives `list`, `search`, `show`, `create` (#204: a merchant made by hand, with the labels that name it, its default category, its mark and its colour), `edit` (one change a call: its name, a label moved, its default category, its mark, its subscriptions, and since #204 its colour, labels added, its logo or its logo cleared, since #269 one series answered on, named by a day it was paid: a purchase in instalments (2 to 36), or none, or the answer taken back), `merge`, `assign` and, since #333, `delete`: a merchant deleted with its cleaned labels and logo, its lines left without one and its labels naming no merchant again until `create` makes one by hand with them, refused while a rule names it with those rules' places and ids and a `rules` call that reads one. The description, at 3,994 of its 4,000 characters, does not say `delete`: the `action` field's description says what it does, and the `merchant` field's names it. A logo comes as base64 in `edit`'s `logo`: 256 KiB at most, about 350,000 characters, well within the 4 MB a request to the door carries; it is refused, with a valid call, as the logo route refuses it (too large, neither PNG, JPEG nor WebP by its bytes, empty). `show` and `list` say a merchant's colour and whether it has a logo.
+
+   A loan's amortization schedule (#286) goes through `accounts`: `schedule` (a write) sets it from the bank's table as text (`schedule`, a header naming its columns then one line per instalment, 200,000 characters at most), in place of the one before, and says the lines it freed; `show` of a loan gives its summary (borrowed, capital left today, what the instalments due so far cost and repaid, the lines matched, the next one) and the instalments around today, and `instalments_from` (a day) reads them all, 24 a page, the next call written. The tool's description, at its own cap of 2,048 characters, does not say it: the `action`, `schedule` and `instalments_from` fields' descriptions do. `lines` `show` says the split of a line that pays an instalment, `month` `summary` the capital repaid within set aside, `subjects` `show` what is owed on a subject's loans and what is owned in it (#295).
+
+   A line coming back that may be a refund, not answered yet, is no income (#208, v0.4): `month` `summary` leaves it out of received, says how many such lines wait and how much, and lists each among the movements flagged "maybe a refund" with the call that shows it; `lines` `search` and `show` and `review` `list` flag it the same way. `show` writes both answers: `lines` `link` confirms it as a refund, and `lines` `refuse_refund` (a write) makes it an ordinary income, classified as it was, never proposed again; answering again changes nothing, and a line with no refund proposed is refused with the call that shows it.
+
+   Several refunds of one purchase (#207, #213): `lines` `show` writes, under the purchase proposed, the other lines coming back proposed with this one (never together past what it costs), what it would cost once all are linked, and the call that links them all at once, `lines` `link` with `lines` (several handles) in place of `line`: all linked, or none with the refusal of the first refused. Leaving a handle out keeps that line apart. `review` `list` lists such a group once per page, on one of its lines, and names the others; `accept` links them all. A group cut by a page's end shows on both pages: accepting the second line after the first answers it as accepted, nothing more done. The detail of `lines` `link` sat in the `lines` field's description, the tool's own description being at its limit; since #329 it is in `lines`' help, about `link` and about `lines`.
+
+   A line coming in that pays back a subject (#217) is no income either, and never a maybe refund: attached with `subjects` `attach_payback`, it loses its entry, while #208 flags only a line counted as an income. `month` `summary` leaves it out of received and lists it among the movements as "payback of <subject>, not income", from its payer; the list's heading then reads "Incomes and transfers in, and paybacks of subjects", and ", and lines that may be refunds" joins it when such lines are listed too. `lines` `search` and `show` say "pays back <subject>". A line already confirmed as a refund (#27) is refused as a payback; one that may be a refund can be attached, and is then no longer proposed as one.
+
+   `accounts` gives `list`, `show`, `create`, `edit`, `close`, `reopen`, `note_balance`, `set_expiry` and, since #287, `delete` (a write, only on the user's word, as `lines` `delete_receipt`): an account made by mistake that holds nothing is removed for good in one call, and the rules whose conditions name it change, the answer saying for each, with its id for `rules`, whether it was turned off or lost its condition "account is not" it. `show` says first what keeps an account from deletion, or that it holds nothing, with what its deletion would do to those rules and the call that deletes it. One that holds anything (a line of any source, a balance, an import done or under way, an opening balance other than zero, a card debited from it, a subject that names it) is refused with each thing counted, how to empty it by where its lines come from, and a valid call: `close` for an open account, which keeps its history, `show` for one closed already ([`data-model.md`](data-model.md#accounts)). The detail is in `action`'s description in the input schema, not in the tool's description, which its test keeps under 2,048 characters. Since #215, `create` and `edit` take `issuer_aliases`, the other names a benefit account's issuer goes by on bank lines (`[]` removes them, left out keeps them; a name with a comma, too short or an 11th is refused with a valid call), which a write's answer reads back; the tool's description is unchanged (2,034 characters), the tool lists in 7,012 characters (6,714 before) and the listing in 56,673 (56,375 before), measured in CI. Since #209, an account's bank is an institution of the user's: `create` takes `institution` by name, the user's bank of that exact name, made when none has it ("NorthBank" stays another bank than "Northbank" until the user merges them), and `edit` moves an account with `new_institution` (`""` for none), `institution` there naming the bank of the account to find; `list` and `show` name each account's bank, as before. `institutions` lists the user's banks by name, each with its accounts (the closed ones said apart), its colour and whether it has a logo, and the total of its open accounts per currency, loans included, never converted, as the accounts page groups them by bank, then the open accounts at no bank. `institution_edit` (a write) renames a bank (`new_name`, its accounts follow), gives it a colour of the palette (`color`, `automatic` for the automatic one) and a logo in base64 as `merchants` `edit` takes one (`logo`, `""` removes it), the logo checked before anything is written; `institution_merge` (a write) moves the accounts of `institution` to `into`, which keeps its look and takes the merged one's colour or logo when it has none, then deletes `institution`; `institution_delete` (a write) deletes a bank no account is at, open or closed, and refuses one with accounts with a valid `institution_merge` call. A bank is named exactly, or in another case when only one bank is so named; an unknown one is refused with the user's banks and a valid call, and a new bank's name over 100 characters on `create` or `edit` too. The tool's description is unchanged (2,034 characters): the `action`, `institution`, `new_name`, `color`, `logo` and `into` fields say it, about 1,160 characters more in the listing by count of the diff (the four actions in `action`'s enum and description, the three new fields, two descriptions extended), and 11 more for `data`, whose `export` says the banks' logos (`institution-logos/`) beside the merchants'. Measured in CI by a temporary test of `guards.test.ts`, removed before the merge, with `dev`'s `accounts` and `data` and with this change's, on one base (`dev` at `670ebe9f`): `accounts` lists in 10,196 characters (9,033 before), `data` in 1,344 (1,333 before), and the listing in 54,778 (53,604 before).
+
+   `rules` takes, since #214, `transfer` on `create` and `edit`: in place of `merchant`, `category` and `subject`, the account kept by its balance a rule's lines are transfers with (a PEA), by name as `accounts` lists it, its institution in brackets when two share the name (`"PEA (NorthBroker)"`); Gousset makes that account's side as `lines` `pair` with `account` does, the transfer paired by a rule ([`data-model.md`](data-model.md#v03-classify), `rule`). Choosing it clears the merchant, category and subject, choosing one of those clears it, and `null` clears it. `list` and `show` say "transfer with <account>", and why it makes none now: an account kept by its lines or closed since, or deleted ("transfer with no account", the rule off). Refused with a valid call: a transfer beside a merchant, a category or a subject, an account kept by its lines or closed, and a rule whose account was deleted turned on or changed without one. `accounts` `delete` names such a rule as turned off. The tool's description is unchanged, held by its test within 2,048 characters: the `transfer` field's description says it, with an example call. The field adds 475 characters to the listing (the field, 474, and its comma): from 56,673 to 57,148 on `dev` at `400b3f05`, measured in CI by a temporary line of `guards.test.ts`, removed before the merge.
+
+   `categories` `edit` takes, since #197, `operation`: `loan`, `fee` or `interest` makes the category the one of its kind that takes the lines whose label says they are a loan's instalment, a bank fee or interest, taken from the one that held it; `none` clears its mark ([`data-model.md`](data-model.md#v03-classify), "The user marks it"). The answer says what the category takes now, which category the mark was taken from, the mark it lost, and how many entries still classified by default followed. `list` writes each marked category "takes loan instalments", "takes bank fees" or "takes interest", and its header says what that means. Refused with a valid call: an operation that is none of the four, and an operation for an archived category, before anything of the call is saved. The detail is in the `operation` field's description; the tool's description only names `operation` among what `edit` sets (its words: "or `operation` (the bank's lines it takes)"), nothing of it shortened. The listing goes from 57,785 characters (`dev` at `d22acba6`) to 58,149 (#197's branch merged with it, at `3a78b743`), 364 more, measured in CI by `guards.test.ts`.
+
    The administration of users (creating one, a ban, a password reset) has no tool: it stays on the users page, an act of the administrator in person. A tool would let an agent holding the administrator's token reset a user's password and sign in with the temporary one before the user does, unattended.
+
+   Attaching a receipt (#217) has no tool either: a receipt is a photo or a PDF of up to 50 MB by default (`RECEIPT_MAX_MB`), past the 4 MB a request to the door carries, and MCP carries no file. It is attached in the browser, from a line's detail. Reading a line's or a subject's receipts and deleting one go through MCP: `lines` `delete_receipt` is refused, with a valid call, for a handle that is none of the user's receipts, whether deleted already or another user's. A noted balance's movement takes no receipt (#347); one attached to it before keeps its balance: `accounts` `note_balance` removing the balance, or `edit` to `mode` lines, is refused while the movement holds one, naming each with its handle, the valid call being `lines` `delete_receipt` for the first ([`data-model.md`](data-model.md#receipts)). The `mode` and `balance` fields' descriptions say it: 125 characters more in the listing.
 
 8. **Every tool has a `title`, a description following §3, and annotations**:
    - `readOnlyHint` on reads;
@@ -100,15 +118,22 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 9. **The tool list comes in a fixed order**, the same for both revisions.
 10. **No deprecated feature**: no roots, sampling, logging or elicitation. A tool never asks for input mid-call.
 
+**Every family tool answers `help`** (#328, [§6](#6-a-surface-that-grows-without-raising-its-caps), lead 2): `{"action":"help"}` lists its actions, one line each; `{"action":"help","about":"<action or field>"}` answers that action's or field's examples, edge cases and details, with the call to make. A tool declares the texts in `defineTool` (`help`: a line per action, its detail and a valid call, and a text per field where it has one); the framework answers them, with no logic of its own. `help` is a read whatever the tool's other actions: a token with the read scope calls it, and the tool's annotations, which are per tool, do not change. It answers as any result (rule 13: under 20,000 characters, paged, the next call written); an unknown `about` is refused with the names it takes and a valid call (rule 14). The error of a wrong argument names the `help` call of the action it names, or the tool's when it names none of its actions. Telemetry records `help` as an action like any other (rule 16). The listing grows only by `help` among each tool's actions and an `about` field listed without a description, like `cursor`: the instructions say it once, in their last paragraph.
+
 ### The budget
 
-Two guards, held by tests, say when the list grows too big to be read well:
+These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
-- the tool listing stays under 56,000 characters (Kris, 2026-11-26), to fit subjects and investments (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, and from 52,000);
-- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong.
+- the tool listing stays under 60,000 characters (Kris, 2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, and from 56,000);
+- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong;
+- the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
+
+**Moved, never lost** (Kris, 2026-11-30, decision 2 of [§6](#decisions-kris-2026-11-30)): a text of a description may move to the tool's `help` or to the instructions, never be dropped. The pull request that moves one lists each text moved and where it is now, and an end-to-end test reads it there.
+
+How the surface should grow without raising them again: [§6](#6-a-surface-that-grows-without-raising-its-caps). Until its issues land, these guards hold as they are.
 
 ### Results and errors
 
@@ -119,7 +144,7 @@ They are not a number to trim to. **A tool keeps the description and the example
 
 ### Server instructions
 
-15. **Under 750 words (Kris, 2026-11-26), to fit subjects and investments**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), which tool answers what. A test checks that every tool they name exists.
+15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, `help`, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description or its `help`: a text moves between them, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
 
 ### Telemetry
 
@@ -129,7 +154,7 @@ They are not a number to trim to. **A tool keeps the description and the example
 
 ### Every feature ticket adds its tools
 
-A feature is reachable from the MCP server in the same pull request that builds it: its family tool and actions, following this file, with end-to-end tests through a real MCP client. The one exception is the administration of users, which has no tool (rule 7, under the planned families).
+A feature is reachable from the MCP server in the same pull request that builds it: its family tool and actions, following this file, with end-to-end tests through a real MCP client. Two exceptions: the administration of users, which has no tool, and attaching a receipt, which stays in the browser (rule 7, under the planned families).
 
 ### Review of every tool change
 
@@ -145,3 +170,148 @@ The lead reviews every change to the tools against this file before merging:
 ### Measuring
 
 Once per milestone, if the tools changed, the lead runs about ten real tasks through an agent on the made-up data and reads the result: calls, tokens, errors, and the transcripts.
+
+The tasks that use `lines` (#329), each in the user's words:
+
+1. "When did I last pay Corner Bistro?"
+2. "What was this 42.90 I paid, and which import brought it?"
+3. "Put the Lantern Stores purchase in Home and garden, under Shopping."
+4. "Split the 75 at Market Hall: 30 of groceries, 45 for the home and garden."
+5. "The two Harbor Home payments, 25 and 50 on two accounts, are one purchase of 75: count it once."
+6. "Sam Example sent me 20 back for the Harbor Home purchase: it lowers what it cost."
+7. "The 40 I sent to my Projects savings went into it: it is a transfer, not spending. That account is kept by its balance."
+8. "The 30 that came back from PixelPlay is no refund: it is income."
+
+`apps/e2e/tests/lines-tasks-mcp.spec.ts` replays them in CI, through the official client, on made-up lines of a user of its own: for each task, the calls an agent makes, reading the `lines` listing first and, when the listing does not say what a call needs, that action's `help`, which must say it. It writes in the log, per task, the calls, the errors and the characters read (the listing and every answer; tokens estimated at four characters each, no tokenizer run), so that a change of a tool's texts compares them before and after. **Its limit: a script is no model.** It makes the calls a careful agent makes; the wrong calls a real model would make, reading a shorter description, are not measured. That needs a session of an agent (Claude Code, for one) on a test installation with the made-up data, given the prompts above; no merge waits for it.
+
+## 6. A surface that grows without raising its caps
+
+The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
+
+### What it costs today
+
+Measured on `dev` at `6cd4b68e` by a temporary test of `packages/mcp` (pull request #315, removed before its merge): it listed the tools through the official client, as `guards.test.ts` does, and printed each tool's parts in CI's log. A figure is a length in the listing's JSON, as the guard counts it: a quote or a line break in a description costs two characters there. No tokenizer was run: tokens are not counted.
+
+| Tool | Listed | Description | Input schema | of which field descriptions | of which `action`'s | Fields | Actions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lines` | 9,141 | 4,105 | 4,868 | 3,914 | 918 | 20 | 10 |
+| `subjects` | 8,100 | 3,942 | 3,984 | 2,647 | 129 | 24 | 6 |
+| `merchants` | 7,115 | 3,862 | 3,077 | 2,219 | 415 | 20 | 7 |
+| `accounts` | 5,949 | 2,096 | 3,678 | 2,572 | 273 | 25 | 8 |
+| `imports` | 5,518 | 3,352 | 1,983 | 1,457 | 317 | 12 | 6 |
+| `categories` | 5,374 | 2,537 | 2,659 | 2,102 | 283 | 13 | 5 |
+| `month` | 4,358 | 3,437 | 691 | 397 | 36 | 5 | 5 |
+| `rules` | 4,025 | 2,102 | 1,754 | 531 | 187 | 12 | 7 |
+| `review` | 2,466 | 1,423 | 873 | 587 | 155 | 7 | 3 |
+| `data` | 1,441 | 954 | 316 | 176 | 96 | 2 | 1 |
+| **All** | **53,498** | **27,810 (52 %)** | **23,883 (45 %)** | **16,602 (31 %)** | **2,809** | | |
+
+- The name, the title and the annotations take the rest, about 180 characters a tool (1,794 in all). A field description is counted as written, `"description":"…"` included.
+- The `cursor` every tool takes carries the same 80-character description ten times: 720 characters repeat. No other field description repeats word for word from tool to tool.
+- The `action` field's description says in a line what each action does, which the description says too: 2,809 characters in all, 918 of them in `lines`.
+- No schema uses `$defs`.
+- The instructions: 3,957 characters, 688 words, of which 2,635 characters (454 words) say which tool answers what.
+
+On `next/0.6`, not run with that test: `investments` adds a tool of about 3,900 characters (its description, 1,909, from the guard's figures; its schema, about 1,750, counted by reading `investments.ts`), the imports of a broker's file lengthen `imports`' description by about 660, and #251 adds about 770. **When `next/0.6` joins `dev`, the listing comes to about 59,000 to 60,000 characters**, past the 56,000 its guard had then. **The instructions** gain `investments`' line (208 characters) and come to about 4,165 characters: past the 4,096 Claude Code keeps (§2), while the word guard (about 721 of 750) passes. Their last paragraph, how results, errors and writes work, would be cut with no guard failing.
+
+### What a client reads, and when
+
+- **An upfront client** (Claude Code with `ENABLE_TOOL_SEARCH=false`, or with `auto` while the tools stay under its threshold, and a client without tool search) reads the instructions and the whole listing, about 57,500 characters, in every request of a session, whether it calls a tool or not.
+- **Claude Code by default** (tool search, §2) reads the instructions and the tools' names (67 characters) on connecting, as its documentation describes it (not checked in a session), and a tool's whole definition when its search loads it: from 1,441 characters (`data`) to 9,141 (`lines`).
+
+The instructions are the one part every client reads on connecting; the listing's cap protects the upfront clients. Of a tool, choosing it needs what it does and when to use it rather than another, its description's first sentences; the rest (each action's arguments, the examples, the edge cases) serves only once it is called.
+
+### The leads
+
+1. **Instructions as an index.** Most of their characters (2,635 of 3,957) say again what each description's first sentence says. Kept: what Gousset is, its words, and one line per tool of about a dozen words, the concept and the question it answers. They come to about 2,900 characters for eleven tools (estimated): within the cut, with room for the 15th tool. Naming no tool at all would save about 1,300 more but leaves Claude Code's tool search with the names alone: keep the line. Cost: one change and its guard. Risk for existing clients: none; a client that ignores the instructions already routes on the descriptions.
+2. **Detail on demand, in a `help` action.** Each family tool answers `help` (`{"action":"help","about":"split"}`) with its examples, its edge cases and its fields' details, and the call to make. Not a resource nor a prompt: the application chooses which resources reach the model, the user chooses a prompt (MCP specification, "Resources" and "Prompts"), so a model cannot count on reading either, while every client calls tools. The description keeps what the tool does, when to use it, one line per action with its effect, its refusals, and one valid call where an argument is easy to get wrong. Gain: with descriptions of 1,500 characters at most and field descriptions a third of today's, about 24,000 characters (estimated), the listing from 53,498 to about 29,000 on `dev`. Cost: `help` in the framework (read-only, idempotent, no logic of its own), one text per tool, end-to-end tests, and each tool's move reviewed on its own. Risk: a model that skips `help` makes more wrong calls; the errors already answer with what to do and a valid call (rule 14), which bounds it, and the measuring (§5) says by how much. Nothing breaks: names, actions and arguments stay, and `help` is one more value of `action`. It changes the rule of [The budget](#the-budget): the detail is moved, never lost (decided, below).
+3. **Fewer, broader tools, or more, narrower ones.** Merging two tools shrinks nothing: their descriptions add up, and the merged tool's fields and actions grow (`accounts` already takes 25 fields for 8 actions, each action using some of them), where a model goes wrong. Splitting adds about 180 characters a tool, spends the cap of 15, and helps only tool search, which loads a narrower tool for less. Neither pays: one family per concept stays (rule 7); a new concept is a new tool, a new action of a concept stays in its family.
+4. **Shared definitions in the schemas.** MCP shares none between tools: each `inputSchema` stands alone (2026-07-28 adds requirements for resolving `$ref` within a schema, SEP-2106, and no definitions shared between tools). Within a tool, `$defs` would serve a shape used twice, and none is. What repeats is text: `cursor`'s description ten times and the actions in `action`'s description, about 3,500 characters (measured). Said once (the `cursor` in the instructions, a one-line description of `action` pointing to the description, after checking that the description says all it said), they come to about 3,000 fewer (estimated), and no argument changes. Cost: small. Risk: none for clients.
+5. **What the specification and other servers do.**
+   - `tools/list` is paginated, but a client reads every page before it lists the tools to the model: no context saved.
+   - Toolsets the model turns on (GitHub's MCP server: `enable_toolset`, then the list changes) need a list that varies per connection, which 2026-07-28 removed, and Gousset's server is stateless: out.
+   - Toolsets chosen in the configuration (GitHub's, by a flag) would be each user's setting, for about ten tools: not now.
+   - Tool search on the client (Anthropic's deferred tools, Claude Code's default) already spares what the listing's cap protects; on the server, it asks only names and first sentences that tell a tool apart.
+   - Code that the model writes against the tools (Cloudflare's Code Mode) needs a sandbox where the agent runs: out of Gousset's hands.
+   - Annotations are set already, and shrink nothing.
+
+### Recommendation
+
+Keep one family per concept, and make what a client reads on connecting small and bounded per tool:
+
+1. the instructions an index: Gousset, its words, one line per tool, within Claude Code's cut;
+2. what repeats in the schemas said once;
+3. a `help` action in every family tool, holding the examples, the edge cases and the fields' details, moved from the descriptions and never lost;
+4. a budget per tool in place of a total that grows with each feature: a feature fits its family's budget or goes to its `help`;
+5. each step measured with the real tasks of §5, before and after.
+
+### Decisions (Kris, 2026-11-30)
+
+1. **v0.6 first**: the listing's guard goes to 60,000 characters now, so that `next/0.6` joins `dev`; the reforms come after.
+2. **Moved, never lost**: a text of a description may move to the tool's `help` or to the instructions; it is never dropped.
+3. **The guards below are accepted**: 4,000 characters per listed tool, its schema included; 2,000 per description; 3,500 characters of instructions in place of 750 words; at most 15 tools. They replace the listing's total once the reforms are done.
+
+The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters Claude Code keeps whatever the listing's guard says. Issue 1 below lands on `dev` before `next/0.6` joins it.
+
+### The guards that follow
+
+- **At most 15 tools**, as today: the comfortable ceiling for one agent (§3).
+- **Each tool under 4,000 characters in the listing** (name, title, description, schema, annotations). With 15 tools, the listing can never pass 60,000, about what v0.6 needs today, whatever features come; a feature in a family is paid in that family's budget. The largest tool after its move, `lines`, comes to about 3,900 (estimated: a description of 1,500, field descriptions a third of today's).
+- **Each description under 2,000 characters**: the cut of Claude Code's older versions (2,048, §2), so that every version reads it whole.
+- **The instructions under 3,500 characters**, in place of 750 words: under Claude Code's cut of 4,096 characters, with room for a line per tool up to 15. In characters, because the cut is.
+- **`help` answers as any result**: under 20,000 characters, paged (rule 13).
+- The listing's 60,000 holds until every tool meets its budget, then goes: the two guards above bound it.
+
+### The issues, in order
+
+None breaks a client: tool names, actions and arguments stay, and a client that keeps the listing (`ttlMs`) reads the new texts at its next listing.
+
+1. **`fix(mcp)`: the instructions within Claude Code's cut.** An index, one line per tool; their guard in characters (3,500) in place of words; every tool still named. On `dev`, before `next/0.6` joins it: without it, v0.6's instructions lose their end in Claude Code.
+2. **`refactor(mcp)`: what repeats in the schemas said once.** The `cursor` described in the instructions, `action`'s description one line; about 3,000 characters fewer (estimated), with no instruction to the model lost. The listing of v0.6 then comes to about 56,000 to 57,000 (estimated), under the 60,000 of decision 1.
+
+   **Done (#327), 2,280 characters fewer, not 3,000.** `cursor` is listed with no description; the instructions' paragraph on long results says what it is for (91 characters more there: 2,660 to 2,751). Every `action` field's description now opens with "See the description.", and what the tool's description already said went. What it did not say stayed in `action`, word for word, since moving it would push a description past its guard (decision 2, moved, never lost; the lead's decision on #327): `lines` (3,997 of 4,000): what `link` does with a side of a transfer from a benefit account, `unlink` unfunding, `refuse_refund` and `delete_receipt`; `accounts` (held under 2,048 by its test): `delete`; `merchants` (3,994): that `show` gives the default category, and `delete`; `subjects`: `delete`. `rules` has no description of `action`, and kept none. No name changed. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge, on `dev` at `55bd34f8` before and on the branch merged with `71314f11` after (#300 changed no text of the listing):
+
+   | Tool | Listed before | Listed after | `action` before | `action` after |
+   |---|---:|---:|---:|---:|
+   | `lines` | 9,426 | 9,100 | 1,045 | 800 |
+   | `subjects` | 8,652 | 8,592 | 635 | 656 |
+   | `merchants` | 8,183 | 7,798 | 829 | 525 |
+   | `accounts` | 7,012 | 6,696 | 906 | 671 |
+   | `imports` | 5,518 | 5,156 | 403 | 122 |
+   | `categories` | 5,424 | 5,096 | 351 | 104 |
+   | `month` | 4,784 | 4,703 | 120 | 120 |
+   | `rules` | 4,516 | 4,435 | 91 | 91 |
+   | `review` | 2,642 | 2,442 | 208 | 89 |
+   | `data` | 1,441 | 1,300 | 144 | 84 |
+   | **All** | **57,609** | **55,329** | | |
+
+   `cursor` went from 98 characters to 17 in each tool (810 in all); `action`, from 4,732 to 3,262 (1,470). Moving what stayed in `action` waits for `help` (issue 3).
+3. **`feat(mcp)`: a `help` action in every family tool.** In `defineTool`: a help text per action, answered by the framework, read-only; the errors of wrong arguments point to it; the rule of [The budget](#the-budget) becomes "moved, never lost"; end-to-end tests through a real client. No tool's text moves yet.
+
+   **Done (#328).** Each tool's minimal help is one line per action, written from its description (copied, not moved: no description, no field description changed). `about` is listed with no description, like `cursor`; the instructions' last paragraph says `help` once (2,751 characters before, 2,897 after). Every tool lists 33 characters more: `"help"` among its actions (7, with its comma) and `"about":{"type":"string"}` (26, with its comma); `data`, whose one action Effect lists as a choice of one value, takes `help` in that choice's values. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge: before on `dev` at `270b50e5`, and #374 adding 152 to `merchants` since (not measured again: its own figure); after on the branch merged with `d22acba6`:
+
+   | Tool | Listed before | Listed after |
+   |---|---:|---:|
+   | `month` | 4,703 | 4,736 |
+   | `imports` | 5,156 | 5,189 |
+   | `accounts` | 9,000 | 9,033 |
+   | `data` | 1,300 | 1,333 |
+   | `lines` | 9,100 | 9,133 |
+   | `merchants` | 7,950 | 7,983 |
+   | `categories` | 5,096 | 5,129 |
+   | `rules` | 4,435 | 4,468 |
+   | `review` | 2,442 | 2,475 |
+   | `subjects` | 8,592 | 8,625 |
+   | **All** | **57,785** | **58,115** |
+4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
+
+   **`lines` done (#329).** Its description keeps what it does, when to use it rather than `accounts`, `month` or `categories`, one line per action, its refusals in a sentence and the call of `classify`. Everything else moved to its help word for word: the description's detail by action (`search` with the names, amounts, period and `limit`, and its examples; `show`; `classify` with its refusals; `pair` and `unpair`; `link`, `unlink` and `split` with what an expense counts), what the `action` field said of `link`, `unlink`, `refuse_refund` and `delete_receipt`, and each field's description as it was, by field. A field's description now says what a call needs; `kind` and the shares' own fields, whose names and values say it, have none. `lines-help-mcp.spec.ts` reads each moved text in its help. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge: `lines` before on `dev` at `baabdfe2`, unchanged on `dev` since; after on the branch merged with `fbacd153`, where #378 and #295 had changed `categories` and `subjects` (their figures are those of `dev`: this change touches no other tool). A figure is a length in the listing's JSON; a description's raw length is in brackets:
+
+   | `lines` | Before | After |
+   |---|---:|---:|
+   | Listed | 9,133 | 3,918 |
+   | Description | 4,107 (3,997) | 1,586 (1,532) |
+   | Input schema | 4,860 | 2,166 |
+
+   The listing: 58,819 characters before on `dev` at `fbacd153`, 53,604 after (−5,215). The tasks of §5 that use `lines`, replayed before and after: 16 calls then 21 (five reads of `help`: `search`, `link` twice, `pair`, `refuse_refund`; `classify` and `split` find what they need in their fields), no error either time, 79,849 characters read then 43,699 (about 19,960 tokens then 10,930, estimated). Wrong calls of a real model are not measured (§5).
+5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

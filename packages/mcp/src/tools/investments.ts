@@ -71,10 +71,7 @@ const InvestmentsInput = Schema.Struct({
     "delete_operation",
     "enter_price",
     "delete_price",
-  ]).annotate({
-    description:
-      "list: the investment accounts and their open positions. show: an account's operations, or one position. The others write.",
-  }),
+  ]).annotate({ description: "See the description." }),
   account: Schema.optional(
     Schema.String.annotate({
       description: "An investment account's name, as list writes it (any case).",
@@ -1097,6 +1094,36 @@ export const investmentsTool = defineTool<
     delete_operation: "write",
     enter_price: "write",
     delete_price: "write",
+  },
+  help: {
+    actions: {
+      list: {
+        line: "the investment accounts, each with its envelope, cash, open positions at cost and at value, net contributions, gain and return (reads).",
+        example: LIST,
+      },
+      show: {
+        line: "an account's operations, newest first, with its envelope and returns; or, with isin, one position, its returns and its operations (reads).",
+        example: { action: "show", account: "Northbank PEA" },
+      },
+      add_operation: {
+        line: "enters one operation by hand on an investment account kept by its lines; a repeat adds a second (writes).",
+        example: PURCHASE_EXAMPLE,
+      },
+      edit_operation: {
+        line: "corrects one operation, by its operation handle from show and its account, given whole as for add_operation (writes).",
+      },
+      delete_operation: {
+        line: "deletes one operation and its cash line (writes).",
+      },
+      enter_price: {
+        line: "enters a security's price by hand on a day up to today, in its currency, in place of that day's (writes).",
+        example: PRICE_EXAMPLE,
+      },
+      delete_price: {
+        line: "deletes a price entered by hand, by isin and day (writes).",
+        example: { action: "delete_price", isin: "XX0000000002", day: "2026-11-27" },
+      },
+    },
   },
   run: (input, caller) => {
     switch (input.action) {

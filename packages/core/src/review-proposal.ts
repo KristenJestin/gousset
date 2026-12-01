@@ -22,7 +22,7 @@ export type RepeatedLine = {
  * - `transfer`: a line whose transfer's other side the user chooses among several is paired with
  *   `candidate`, the first as a line's detail orders them (nearest first), `others` more remaining;
  * - `refund`: a line coming back, which may cancel expenses, is linked as a refund of `expense`, the
- *   likeliest, `others` more remaining;
+ *   likeliest, with the lines proposed with it as its other refunds (#207), `others` more remaining;
  * - `category`: the line keeps the category Gousset put it in (its kind's fallback, its merchant's
  *   default or its top-up card's), as the user's choice; with its merchant when one is known.
  */
@@ -75,6 +75,20 @@ export function proposalOf(facts: ProposalFacts): ReviewProposal {
   return { kind: "category", category: facts.category, merchant: facts.merchant };
 }
 
+/**
+ * A short digest of handles, the same in any order: a polynomial hash of them sorted, in base 36.
+ * Only told apart, never read back.
+ */
+function digestOf(ids: ReadonlyArray<string>): string {
+  let hash = 7;
+
+  for (const character of ids.toSorted().join(" ")) {
+    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) % 2_147_483_647;
+  }
+
+  return hash.toString(36);
+}
+
 /** What a proposal names: the line or the category its key carries after its kind. */
 function namedBy(proposal: ReviewProposal): string | null {
   switch (proposal.kind) {
@@ -87,7 +101,12 @@ function namedBy(proposal: ReviewProposal): string | null {
     }
 
     case "refund": {
-      return proposal.expense.line.lineId;
+      const { line, together } = proposal.expense;
+
+      // The refunds linked with it (#207): accepting links what the user saw, or nothing.
+      return together.length === 0
+        ? line.lineId
+        : `${line.lineId}+${together.length}.${digestOf(together.map((part) => part.lineId))}`;
     }
 
     case "category": {
@@ -98,8 +117,9 @@ function namedBy(proposal: ReviewProposal): string | null {
 
 /**
  * What a proposal does, as one key, its kind then what it names (`transfer:<line>`): the line a
- * duplicate repeats, the transfer's candidate, the line that paid the expense refunded, the category
- * kept; the kind alone when it names nothing. Accepting a line gives the key of the proposal the user
+ * duplicate repeats, the transfer's candidate, the line that paid the expense refunded (with how
+ * many refunds are linked with it, and a digest of them), the category kept; the kind alone when it
+ * names nothing. Accepting a line gives the key of the proposal the user
  * saw, so that a proposal changed meanwhile, even to another kind naming the same line, is never
  * accepted in its place.
  */

@@ -135,11 +135,16 @@ test("a new user's CSV in a former shipped style is not read by any profile unti
   });
   await choose(page, "Account of first.csv", ACCOUNT);
   await page.getByRole("button", { name: "Import into this account" }).click();
+  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+    timeout: 30_000,
+  });
+  // Its columns are confirmed in the side sheet its card opens (#231).
+  await page.getByRole("button", { name: "Confirm the columns" }).click();
   await expect(page.getByRole("table", { name: "The first lines of first.csv" })).toBeVisible({
     timeout: 30_000,
   });
 
-  // The screen says what to do: map it and save it, or start from the library.
+  // The sheet says what to do: map it and save it, or start from the library.
   await expect(page.getByText("No profile of yours reads this file.")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Start from the library" })).toBeVisible();
 

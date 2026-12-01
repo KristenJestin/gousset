@@ -34,16 +34,19 @@ import { saveImportedOperations } from "../investments/import-operations";
 import type { ImportedOperation } from "../investments/import-operations";
 import { checkOperation } from "../investments/operation-input";
 import { investmentAccountIn } from "../investments/rows";
+import { matchLoanInstalments } from "../loans/loans";
 import { recogniseIn } from "../merchants/merchants";
 import { applyRulesToImport } from "../rules/rules";
 import { ImportFailed } from "./errors";
 import { dedupKeys, NEAR_DAYS, nearDuplicates } from "./keys";
 import type { ExistingLine, ImportFormat, ReadLine } from "./keys";
 import { operationDedupKeys } from "./operation-keys";
+import { importPeriod } from "./period";
 import { StatementReader } from "./read";
 import type { ReadOperation, ReadStatement } from "./read";
 import { ProfileLibrary } from "./library";
 import { candidatesFor, fileDestination, matchProfile, profileCandidates } from "./profiles";
+import { localDay } from "../today";
 import { pairTransfers } from "../transfers/pair-lines";
 import { isId } from "./rows";
 import type { ImportStep } from "./summary";
@@ -197,6 +200,8 @@ async function balanceOn(
 
 type Loaded = {
   readonly status: string;
+  /** The day the import was made, in the server's time zone: its period ends on it at the latest. */
+  readonly importedOn: string;
   readonly format: ImportFormat;
   readonly account: { readonly id: string; readonly currency: string } | undefined;
   readonly bytes: Uint8Array;
@@ -206,6 +211,7 @@ async function load(transaction: UserTransaction, importId: string): Promise<Loa
   const [row] = await transaction
     .select({
       status: statementImport.status,
+      createdAt: statementImport.createdAt,
       format: statementImport.format,
       accountId: account.id,
       currency: account.currency,
@@ -222,6 +228,7 @@ async function load(transaction: UserTransaction, importId: string): Promise<Loa
 
   return {
     status: row.status,
+    importedOn: localDay(row.createdAt),
     format: row.format,
     account:
       row.accountId === null || row.currency === null
@@ -470,18 +477,30 @@ export function runImport(
     const { operations } = statement;
     const linesRead = operations?.length ?? statement.lines.length;
 
+    // The days its lines (a broker's operations' lines) span, where near duplicates and transfers
+    // are looked for; the period the import covers is what the file declares, which may run past
+    // them (#264).
     const days = [...(operations ?? []), ...statement.lines]
       .map((each) => each.bookedOn)
       .toSorted();
 
-    const periodFrom = days[0] ?? statement.balance?.on ?? null;
-    const periodTo = days.at(-1) ?? statement.balance?.on ?? null;
+    const linesFrom = days[0] ?? statement.balance?.on ?? null;
+    const linesTo = days.at(-1) ?? statement.balance?.on ?? null;
+
+    const period = importPeriod(statement, {
+      importedOn: loaded.importedOn,
+      // A broker's operations profile says nothing of it: only a statement's profile does.
+      reachesImportDay:
+        csvProfile !== null &&
+        !readsOperations(csvProfile) &&
+        csvProfile.reachesImportDay === true,
+    });
 
     yield* setStatus({
       accountId: target.id,
       linesRead,
-      periodFrom,
-      periodTo,
+      periodFrom: period.from,
+      periodTo: period.to,
     });
 
     if (operations === null) {
@@ -524,7 +543,7 @@ export function runImport(
       const fresh = keyed.filter((line) => !known.has(line.dedupKey));
 
       const candidates: ReadonlyArray<ExistingLine> =
-        fresh.length === 0 || periodFrom === null || periodTo === null
+        fresh.length === 0 || linesFrom === null || linesTo === null
           ? []
           : yield* inTransaction((transaction) =>
               transaction
@@ -543,8 +562,8 @@ export function runImport(
                     // A side the app made for a transfer is replaced by the file's line, never held
                     // against it (the pairing below).
                     ne(statementLine.source, "counterpart"),
-                    gte(statementLine.bookedOn, shiftDay(periodFrom, -NEAR_DAYS)),
-                    lte(statementLine.bookedOn, shiftDay(periodTo, NEAR_DAYS)),
+                    gte(statementLine.bookedOn, shiftDay(linesFrom, -NEAR_DAYS)),
+                    lte(statementLine.bookedOn, shiftDay(linesTo, NEAR_DAYS)),
                     or(isNull(statementLine.importId), ne(statementLine.importId, importId)),
                   ),
                 ),
@@ -608,6 +627,8 @@ export function runImport(
                 // A payment in another currency, as the file gives it (PayPal's conversions, #201).
                 originalAmountMinor: line.original?.amountMinor ?? null,
                 originalCurrency: line.original?.currency ?? null,
+                // A label that names no one makes no merchant (PayPal's deposits, #290).
+                namesNoOne: line.namesNoOne,
                 bankId: line.bankId,
                 dedupKey: line.dedupKey,
                 duplicateOfLineId: line.duplicateOf,
@@ -675,13 +696,13 @@ export function runImport(
 
       // The transfers its lines make with the user's other lines (#26), in the transaction that ends
       // the import: an attempt that stops before it pairs nothing, and the next one pairs them.
-      if (periodFrom !== null && periodTo !== null) {
+      if (linesFrom !== null && linesTo !== null) {
         await pairTransfers(transaction, owner, {
           kind: "import",
           importId,
           accountId: target.id,
-          from: periodFrom,
-          to: periodTo,
+          from: linesFrom,
+          to: linesTo,
         });
       }
 
@@ -700,11 +721,15 @@ export function runImport(
       await recogniseIn(transaction, owner);
 
       // The user's rules classify the lines it added (#25), after their merchants' defaults.
-      await applyRulesToImport(transaction, importId);
+      await applyRulesToImport(transaction, owner, importId);
 
       // A benefit card's line and the bank line its issuer charged the rest to are one expense
       // (#28), once the rules have classified each.
       await matchTopUpsIn(transaction, owner);
+
+      // A line that pays an instalment of a loan's schedule is split by it (#286): interest and
+      // insurance its expense, the capital the debt going down.
+      await matchLoanInstalments(transaction);
 
       const of = (state: string) => states.find((row) => row.state === state)?.lines ?? 0;
       const added = of("counted");

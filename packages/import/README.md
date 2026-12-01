@@ -71,11 +71,21 @@ controls):
   - `original`: `{ amountMinor, currency }`, what the line was in another currency, when the file
     says so; left out otherwise. Only PayPal's activity gives it (below): its readers' formats
     give none.
+  - `namesNoOne`: `true` when the label names no one but says what the line is, so that no
+    merchant is made of it; left out otherwise. Only PayPal's activity gives it (below, #290).
 - `openingBalance`: `{ amountMinor, on }`, the balance before the statement's first line, at the end
   of the day `on`, or `null`: CAMT.053 and MT940 only (below).
 - `balance`: `{ amountMinor, on }`, the closing balance, at the end of the day `on`, or `null`. OFX:
   the ledger balance (`LEDGERBAL`), never the available one. CAMT.053: `CLBD`. MT940: `:62F:`, never a
   page's `:62M:`. QIF: see below.
+- `period`: `{ from, to }`, the days the file says it covers, either `null` when not given; left
+  out when the file declares neither (#264). OFX: the transaction list's `DTSTART` and `DTEND`, a
+  time and a time zone read past. CAMT.053: `FrToDt`'s `FrDtTm` and `ToDtTm`, from the earliest
+  statement's start to the latest's end. QIF, MT940 and CSV declare none: MT940's days are its
+  balances'. A quiet account's statement covers days with no line, so the period may run past them.
+  A period's date that cannot be read (`T24:00:00`, a day that is none, a zone never closed) is
+  `null`, never a refusal: the period only widens how far an import reaches, and a file whose lines
+  read is never refused for it.
 
 A balance is given as the file writes it, zero included: a reader cannot tell an empty account from
 a bank that writes 0.00 for one that is not (some OFX exports do). The import decides, with the
@@ -148,7 +158,10 @@ is the file a user exports to share a profile, decoded by the `CsvProfile` schem
   `{ kind: "debit-credit", debit, credit }`;
 - `layout`, left out for a plain table of one line per row: `"paypal-activity"` reads PayPal's
   activity, its columns found by their names ([PayPal's activity](#paypals-activity)). A profile
-  made from it on the import screen, or saved there, keeps it.
+  made from it on the import screen, or saved there, keeps it;
+- `reachesImportDay`, left out unless the user said so: the bank's export goes up to the day it is
+  downloaded (#264). A CSV declares no period; the import, not the reader, then makes the import
+  reach the day it was made (`docs/data-model.md`, "The period an import covers").
 
 The name, the institution and the kind (`statement`, or a broker's `operations` from v0.6) are the
 table's columns, not the definition's. `normalizeHeader` and `readCsvHeader` give the header row as
@@ -236,10 +249,11 @@ Impact` (`Debit`, `Credit` or `Memo`) selected by default; days and amounts writ
 account's country writes them (`MM/DD/YYYY` for the US).
 
 - **Its columns are found by their names**, in English, or in French as an account in France names
-  them (`Nom`, `État`, `Devise`, `Numéro de transaction`, `Numéro de transaction de référence`,
-  `Impact sur le solde`): names compared trimmed, in any case, accents aside. PayPal does not
-  document its French names publicly: those are a guess, and the invented French export of the
-  tests is built on it. A header lacking one of `Date`, `Name`, `Type`, `Status`, `Currency`,
+  them (`Nom`, `État`, `Devise`, `Numéro de transaction`, `Numéro de transaction de référence` or
+  `Numéro de la transaction de référence` (#290), `Titre de l'objet`, `Impact sur le solde`): names
+  compared trimmed, in any case, accents aside. `Item Title` (`Titre de l'objet`) is read when
+  selected. PayPal does not document its French names publicly: those are a guess, and the
+  invented French export of the tests is built on it. A header lacking one of `Date`, `Name`, `Type`, `Status`, `Currency`,
   `Net` or `Transaction ID` is not PayPal's activity (`MalformedFile`, naming the column).
   `headerMatches` and `matchCsvHeader` recognise a file by those names, never by its whole header,
   and so does a copy of the profile imported from a file with no header: the profile's `header` and
@@ -258,18 +272,20 @@ account's country writes them (`MM/DD/YYYY` for the US).
   in another currency is taken from this one by its conversion, a row in the account's currency
   that names nobody and refers to the payment (`Reference Txn ID`): when the payment it refers to is
   in another currency and moves money the same way, the conversion is the line, labelled with the
-  payment's `Name`, and the payment's amount is its `original`. The payment is another balance's:
-  when its `Net` cannot be read, the conversion is still read, labelled with its `Type` and without
-  an `original`, rather than failing the file. So is it when the payment's `Currency`, which the line
-  would keep, is no ISO 4217 code (`US$`, `€`, nothing). With no account chosen (a test read),
+  payment's `Name`, its `memo` the payment's `Item Title` (its own `Type` without one: a
+  subscription's `Streamio Plus - Monthly`, #290), and the payment's amount is its `original`. The
+  payment is another balance's: when its `Net` cannot be read, the conversion is still read,
+  labelled with its `Type` and without an `original`, rather than failing the file. So is it when
+  the payment's `Currency`, which the line would keep, is no ISO 4217 code (`US$`, `€`, nothing). With no account chosen (a test read),
   every row is read, in its own currency.
 - **A line** is booked on `Date` (the day PayPal completed it; its time is read past, its zone
   only for the order of the day's numbers, below),
   its amount the `Net` (`Gross` less PayPal's fee: the fee is folded, as the balance moved), its
   `label` the `Name`, or the `Type` when it names nobody (the money PayPal takes from a bank or a
-  card, `Bank Deposit to PP Account`, `General Card Deposit`), its `memo` the `Type` when the label
-  is the name, its `bankId` the `Transaction ID`, which PayPal makes unique to each row: the import
-  keys the line by it (`bank:`), as OFX's `FITID`.
+  card, `Bank Deposit to PP Account`, `General Card Deposit`, a conversion read alone), and then
+  `namesNoOne`: the label says what the line is, and the import makes no merchant of it (#290).
+  Its `memo` is the `Type` when the label is the name, its `bankId` the `Transaction ID`, which
+  PayPal makes unique to each row: the import keys the line by it (`bank:`), as OFX's `FITID`.
 - **Days and amounts as the file writes them**: the order of a day's two first numbers is the one
   a number above 12 says; otherwise day first in French, and in English the one the rows'
   `TimeZone` says: month first in the United States' and Canada's zones (`PDT`, `EST`,

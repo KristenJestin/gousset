@@ -4,9 +4,11 @@ import {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Today,
@@ -22,10 +24,12 @@ import type {
   AccountRecord,
   CategoryRecord,
   Charge,
+  InstalmentCharge,
   MemoryLineRows,
   MonthAccount,
   MonthPart,
   MonthRows,
+  MonthValueLine,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -52,6 +56,7 @@ function charge(merchant: string, day: string, amountMinor: number): Charge {
     id: `00000000-0000-4000-8000-${String(made).padStart(12, "0")}`,
     merchantId: `merchant-${merchant}`,
     merchant,
+    look: { color: null, logo: null },
     day,
     amountMinor,
     currency: "EUR",
@@ -85,7 +90,12 @@ type Month = {
   firstDay: string | null;
   benefitLines: Array<MonthRows["benefitLines"][number]>;
   reach: Array<MonthRows["reach"][number]>;
+  subjects: Array<MonthRows["subjects"][number]>;
+  entrySubjects: Array<MonthRows["entrySubjects"][number]>;
   charges: Array<Charge>;
+  maybeRefunds: Array<string>;
+  valueLines: Array<MonthValueLine>;
+  loanCapital: Array<NonNullable<MonthRows["loanCapital"]>[number]>;
 };
 
 const empty = (): Month => ({
@@ -98,11 +108,16 @@ const empty = (): Month => ({
   firstDay: null,
   benefitLines: [],
   reach: [],
+  subjects: [],
+  entrySubjects: [],
   charges: [],
+  maybeRefunds: [],
+  valueLines: [],
+  loanCapital: [],
 });
 
 type Connection = {
-  readonly charges?: ReadonlyArray<Charge>;
+  readonly charges?: ReadonlyArray<InstalmentCharge>;
   readonly asked?: Array<Range>;
   readonly month?: Month;
   readonly lines?: MemoryLineRows;
@@ -136,6 +151,8 @@ function connect(given: Connection = {}) {
               Layer.mock(Expenses, {}),
               Layer.mock(UserData, {}),
               Layer.mock(RuleJobs, {}),
+              Layer.mock(ReceiptStorage, {}),
+              Layer.mock(Institutions, {}),
               Layer.succeed(Subscriptions, {
                 charges: (_owner, range) =>
                   Effect.sync(() => {
@@ -143,6 +160,8 @@ function connect(given: Connection = {}) {
 
                     return charges.filter((each) => each.day >= range.from && each.day <= range.to);
                   }),
+                markInstalments: () => Effect.void,
+                clearInstalments: () => Effect.void,
               }),
               Layer.succeed(MonthFacts, {
                 read: (_owner, scope) =>
@@ -198,6 +217,30 @@ describe("month subscriptions", () => {
     );
   });
 
+  test("lists the purchases paid in instalments apart, proposed until the user confirms them", async () => {
+    // A purchase in four instalments that its labels number (#269), three of them paid.
+    const instalments = ["2026-09-05", "2026-10-05", "2026-11-05"].map((day, index) => ({
+      ...charge("Bigshop", day, 4972),
+      instalment: {
+        numbered: { n: index + 1, of: 4 },
+        viaCredit: false,
+        marked: null,
+        refused: false,
+      },
+    }));
+
+    const { text, isError } = await month(
+      { action: "subscriptions", month: "2026-11" },
+      { charges: [...CHARGES, ...instalments] },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
+    );
+    expect(text).not.toContain("- Bigshop: monthly");
+  });
+
   test("reads the current month when none is given, from the three years of charges up to today", async () => {
     const asked: Array<Range> = [];
     const { text, isError } = await month({ action: "subscriptions" }, { asked });
@@ -251,7 +294,12 @@ describe("month subscriptions", () => {
   });
 });
 
-function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAccount {
+function account(
+  rows: Month,
+  name: string,
+  kind: MonthAccount["kind"],
+  change: Partial<MonthAccount> = {},
+): MonthAccount {
   const opened: MonthAccount = {
     id: memoryId(),
     name,
@@ -263,6 +311,7 @@ function account(rows: Month, name: string, kind: MonthAccount["kind"]): MonthAc
     openedOn: null,
     closedOn: null,
     creditOrder: "oldest_first",
+    ...change,
   };
 
   rows.accounts.push(opened);
@@ -279,7 +328,7 @@ function category(rows: Month, kind: "expense" | "income", name: string, change 
 }
 
 function merchant(rows: Month, name: string, intermediary = false) {
-  const known = { id: memoryId(), name, intermediary };
+  const known = { id: memoryId(), name, intermediary, look: { color: null, logo: null } };
 
   rows.merchants.push(known);
   rows.aliases.push({ alias: merchantKey(name.toUpperCase(), null) ?? name, merchantId: known.id });
@@ -373,6 +422,7 @@ function toReview(current: MonthAccount): MemoryLineRows {
     contributionCapMinor: null,
     envelopeKeyDate: null,
     envelopeName: null,
+    issuerAliases: [],
   };
 
   return {
@@ -388,7 +438,14 @@ function toReview(current: MonthAccount): MemoryLineRows {
         memo: null,
         counterpartyName: null,
         classifiedBy: "default",
-        category: { id: "other", name: "Other", parentName: null, kind: "expense" },
+        category: {
+          id: "other",
+          name: "Other",
+          parentName: null,
+          kind: "expense",
+          icon: null,
+          color: null,
+        },
       },
     ],
   };
@@ -432,6 +489,79 @@ describe("month summary", () => {
     expect(text.length).toBeLessThan(RESULT_LIMIT);
   });
 
+  test("the capital a loan's instalment repaid is set aside, and said so", async () => {
+    const { rows, current } = ada();
+
+    rows.loanCapital.push({
+      lineId: memoryId(),
+      accountId: current.id,
+      loanAccountId: memoryId(),
+      bookedOn: "2026-10-10",
+      capitalMinor: 40_800,
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Set aside 908.00 EUR (net, onto savings and investment accounts; of which capital repaid on loans: 408.00 EUR).",
+    );
+    expect(text).toContain("Left 1,247.00 EUR.");
+  });
+
+  test("a month with no instalment split says nothing of capital repaid", async () => {
+    const { rows } = ada();
+    const { text } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(text).not.toContain("capital repaid");
+  });
+
+  test("a line coming back that may be a refund is not received: counted apart, and flagged among the movements", async () => {
+    const { rows, current } = ada();
+    const other = category(rows, "income", "Other");
+    const back = memoryId();
+
+    rows.parts.push({
+      entryId: memoryId(),
+      kind: "income",
+      happenedOn: "2026-10-04",
+      categoryId: other.id,
+      entryMerchantId: null,
+      role: "payment",
+      amountMinor: 3000,
+      lineId: back,
+      label: "CARD PIXELPLAY STORE",
+      counterpartyName: null,
+      accountId: current.id,
+    });
+    rows.maybeRefunds.push(back);
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain(
+      "Not in received: 1 line(s) coming back that may be refunds, 30.00 EUR in all, waiting for the user's answer (each among the movements below). Show one with lines, then link it as a refund or refuse_refund.",
+    );
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Incomes and transfers in, and lines that may be refunds (3, oldest first):",
+    );
+    expect(text).toContain(
+      `- 2026-10-04, maybe a refund, not counted as income until the user answers: CARD PIXELPLAY STORE → Current account, 30.00 EUR; lines {"action":"show","line":"${back}"}`,
+    );
+    expect(text).not.toContain("income: CARD PIXELPLAY STORE");
+  });
+
+  test("without a maybe refund, the summary says nothing of them", async () => {
+    const { rows } = ada();
+    const { text } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(text).toContain("Incomes and transfers in (2, oldest first):");
+    expect(text).not.toContain("may be refunds");
+    expect(text).not.toContain("maybe a refund");
+  });
+
   // Issue #235: a benefit account kept by lines entered by hand, never imported, expects no file.
   test("an account kept by hand, never imported, is neither counted nor flagged as not imported", async () => {
     const { rows, current } = ada();
@@ -456,6 +586,66 @@ describe("month summary", () => {
       "Imported: no account that expects statements was open in the month; one kept by hand, never imported, expects none.",
     );
     expect(read.text).toContain("Nothing flagged.");
+  });
+
+  // Issue #270: a balance noted on an investment account is a change in value, no income.
+  test("a balance noted on an investment account is a change in value, apart from received", async () => {
+    const { rows } = ada();
+    const broker = account(rows, "Securities account", "investment", { mode: "balance" });
+    const gains = category(rows, "income", "Investment income");
+
+    spend(rows, { category: gains, account: broker }, "2026-10-25", 6420, "", "income");
+    rows.valueLines.push({
+      lineId: rows.parts.at(-1)?.lineId ?? "",
+      accountId: broker.id,
+      day: "2026-10-25",
+      amountMinor: 6420,
+      since: "2026-03-02",
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Not in received, spent nor left: investment accounts kept by their balance changed in value, beyond the transfers in and out: Securities account +64.20 EUR since 2026-03-02 (noted 2026-10-25).",
+    );
+    expect(text).toContain("Incomes and transfers in, and changes in value (3, oldest first):");
+    expect(text).toContain(
+      "- 2026-10-25, value noted, not income: Securities account, +64.20 EUR in value since 2026-03-02",
+    );
+    expect(text).not.toContain("Investment income");
+  });
+
+  // Issue #285: a balance noted on a loan is the debt changing, no income.
+  test("a balance noted on a loan is the debt going down, apart from received", async () => {
+    const { rows } = ada();
+    const loan = account(rows, "Home loan", "loan", { mode: "balance" });
+    const otherIncome = category(rows, "income", "Other income");
+
+    spend(rows, { category: otherIncome, account: loan }, "2026-10-10", 29_000, "", "income");
+    rows.valueLines.push({
+      lineId: rows.parts.at(-1)?.lineId ?? "",
+      accountId: loan.id,
+      day: "2026-10-10",
+      amountMinor: 29_000,
+      since: "2026-01-10",
+    });
+
+    const { text, isError } = await month({ action: "summary", month: "2026-10" }, { month: rows });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain(
+      "Not in received, spent nor left: loans kept by their balance changed in debt, beyond the transfers in and out: Home loan debt down 290.00 EUR since 2026-01-10 (noted 2026-10-10).",
+    );
+    expect(text).toContain("Incomes and transfers in, and changes in debt (3, oldest first):");
+    expect(text).toContain(
+      "- 2026-10-10, balance noted, not income: Home loan, debt down 290.00 EUR since 2026-01-10",
+    );
+    expect(text).not.toContain("Other income");
   });
 
   test("a user with nothing yet reads an empty month", async () => {
@@ -510,6 +700,63 @@ describe("month spending", () => {
     expect(text).toContain(
       "- no merchant: spent 15.00 EUR; average 0.00 EUR; previous month 0.00 EUR (expenses naming several merchants, or none)",
     );
+  });
+
+  test("by subject: each by its path, a parent counting an expense once, saying the rows never add up", async () => {
+    const { rows } = ada();
+    const house = { id: memoryId(), parentId: null, name: "House", archived: false };
+    const shed = { id: memoryId(), parentId: house.id, name: "Garden shed", archived: false };
+    const van = { id: memoryId(), parentId: null, name: "Van", archived: true };
+
+    rows.subjects.push(house, shed, van);
+
+    const entryOf = (label: string) =>
+      rows.parts.find((part) => part.label === label && part.happenedOn === "2026-10-03")
+        ?.entryId ?? "";
+
+    const groceries = entryOf("GREENMARKET");
+    const leisure = rows.parts.find((part) => part.label === "PAYPAL")?.entryId ?? "";
+
+    // The groceries on the house and on its shed count once in the house.
+    rows.entrySubjects.push(
+      { entryId: groceries, subjectId: house.id },
+      { entryId: groceries, subjectId: shed.id },
+      { entryId: leisure, subjectId: van.id },
+    );
+
+    const { text, isError } = await month(
+      { action: "spending", by: "subject", month: "2026-10" },
+      { month: rows },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Where the money went in 2026-10, by subject, in EUR, each at its net cost",
+    );
+    expect(text).toContain("these rows never add up, nor make the month's spending.");
+    expect(text).toContain("\n- House: spent 240.00 EUR;");
+    expect(text).toContain("\n- House > Garden shed: spent 240.00 EUR;");
+    expect(text).toContain("\n- Van (archived): spent 90.00 EUR;");
+    expect(text).not.toMatch(/[\da-f]{8}-[\da-f]{4}-/);
+    expect(text).toContain(
+      'month {"action":"days","by":"subject","name":"House","month":"2026-10"}',
+    );
+
+    const days = await month(
+      { action: "days", by: "subject", month: "2026-10", name: "house > garden shed" },
+      { month: rows },
+    );
+
+    expect(days.isError, days.text).toBe(false);
+    expect(days.text).toContain("House > Garden shed (subject) in 2026-10, in EUR");
+    expect(days.text).toContain("2026-10-03: 240.00 EUR");
+
+    const none = await month(
+      { action: "spending", by: "subject", month: "2026-10" },
+      { month: ada().rows },
+    );
+
+    expect(none.text).toContain("No expense of the month is attached to a subject.");
   });
 
   test("a long list of merchants is cut, saying what the rest holds and how to read it", async () => {

@@ -34,6 +34,11 @@ export type LineFundsProps = {
   funds?: FundedExpenseView;
   /** The expenses it may fund, the nearest day first: what the dialog offers. */
   candidates: ReadonlyArray<FundedExpenseView>;
+  /**
+   * Funding none, the user's own money taken back from the card (#273): no works council refund,
+   * so the block says nothing is proposed; the dialog still lets the user fund one by hand.
+   */
+  ownMoney?: boolean;
   /** Goes to the funded expense's line. */
   onOpenExpense: (id: string) => void;
   /** Funds the expense of the line chosen: true once funded, which closes the dialog. */
@@ -89,8 +94,9 @@ const sideOf = (expense: FundedExpenseView): TransferSideView => ({
  * transfer from a benefit account may fund one of the user's expenses (#29), which keeps its cost.
  * Funding one, it shows that expense as a button to its line, and "Unfund". Funding none, "Fund an
  * expense" opens a `Dialog` where the user chooses among the expenses offered (a radio group, the
- * nearest checked), then funds it; nothing is funded unasked. A refusal shows in the dialog, which
- * stays open, or under the block.
+ * nearest checked), then funds it; nothing is funded unasked. The user's own money taken back from
+ * the card (`ownMoney`, #273) says so, and that nothing is proposed: the dialog is there to fund one
+ * by hand. A refusal shows in the dialog, which stays open, or under the block.
  *
  * Motion: none of its own. The dialog is `Dialog`'s (it fades and grows in 200 ms; on a phone it
  * rises in 300 ms), a row's hover colour moves in 150 ms, and going to the expense is the detail's
@@ -99,6 +105,7 @@ const sideOf = (expense: FundedExpenseView): TransferSideView => ({
 export function LineFunds({
   funds,
   candidates,
+  ownMoney = false,
   onOpenExpense,
   onFund,
   onUnfund,
@@ -149,7 +156,9 @@ export function LineFunds({
       </p>
       {funds === undefined ? (
         <>
-          <p className="text-xs text-muted-foreground">{words.fundsNone}</p>
+          <p className="text-xs text-muted-foreground">
+            {ownMoney ? words.fundsOwnMoney : words.fundsNone}
+          </p>
           <div className="flex">
             <Button
               variant="secondary"

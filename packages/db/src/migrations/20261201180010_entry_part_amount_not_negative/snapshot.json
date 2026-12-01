@@ -1,0 +1,45 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b8d2e5f0-4a17-4c93-9e6b-0f3a7c1d5e28",
+  "prevIds": ["3f9a6d21-c4e7-4b85-a2d0-5e8b1f7c6a39"],
+  "footprints": [
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "entry_part"],
+      "writes": [
+        "s|chk|public.entry_part.entry_part_amount_positive",
+        "n|chk|public.entry_part.entry_part_amount_positive",
+        "e|chk|public.entry_part.entry_part_amount_positive"
+      ],
+      "reads": ["n|tbl|public.entry_part", "n|sch|public"]
+    },
+    {
+      "statementType": "create_check",
+      "statementTarget": ["table", "public", "entry_part"],
+      "writes": [
+        "s|chk|public.entry_part.entry_part_amount_not_negative",
+        "n|chk|public.entry_part.entry_part_amount_not_negative",
+        "e|chk|public.entry_part.entry_part_amount_not_negative"
+      ],
+      "reads": ["n|tbl|public.entry_part", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"entry_part\",\"entry_part_amount_positive\"]"
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "entry_part",
+        "name": "entry_part_amount_not_negative",
+        "value": "\"amount_minor\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

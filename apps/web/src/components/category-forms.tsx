@@ -1,15 +1,20 @@
-import type { Benchmark, EntryKind } from "@gousset/core";
+import type { Benchmark, CategoryColorKey } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { Button } from "@gousset/ui/components/button";
 import { CategoryPicker } from "@gousset/ui/components/category-picker";
 import type { CategoryChoice } from "@gousset/ui/components/category-picker";
+import { CategorySheet } from "@gousset/ui/components/category-sheet";
+import type {
+  CategoryDraft,
+  CategoryKind,
+  CategoryParent,
+  CategorySheetErrors,
+} from "@gousset/ui/components/category-sheet";
 import { Dialog } from "@gousset/ui/components/dialog";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { SegmentedChoice } from "@gousset/ui/components/segmented-choice";
 import { Select } from "@gousset/ui/components/select";
-import type { ChoiceItem } from "@gousset/ui/components/select";
-import { TextField } from "@gousset/ui/components/text-field";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -109,26 +114,8 @@ function CategoryDialog({
   );
 }
 
-function NameField({
-  value,
-  onChange,
-  error,
-}: {
-  value: string;
-  onChange: (name: string) => void;
-  error: string | undefined;
-}) {
-  return (
-    <TextField
-      label={m.fieldName()}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      error={error}
-      autoComplete="off"
-      required
-    />
-  );
-}
+/** A top-level category one may go under, with its colour, which a child without its own takes. */
+type Parent = { id: string; name: string; color: CategoryColorKey | null };
 
 /** "At the top level", then each top-level category one may go under. */
 function parentItems(parents: ReadonlyArray<{ id: string; name: string }>) {
@@ -138,90 +125,50 @@ function parentItems(parents: ReadonlyArray<{ id: string; name: string }>) {
   ];
 }
 
-const KINDS = ["expense", "income"] as const satisfies ReadonlyArray<EntryKind>;
-
-function isKind(value: string): value is EntryKind {
-  return value === "expense" || value === "income";
-}
-
-/** "Add a category": its kind, its name, and the top-level category it goes under, if any. */
-export function CreateCategoryDialog({
-  initialKind,
-  parentsOfKind,
-  onCreate,
+/**
+ * "Add a category" and "Edit Groceries" (#294): one sheet for a category's name, colour and icon,
+ * and for a new one its kind and place, sent in one change. A refused name is said under its field,
+ * any other refusal above the buttons; the sheet closes once the change is done. `key` it at the
+ * call site by each opening, so that it starts afresh.
+ */
+export function CategoryForm({
+  editing,
+  initial,
+  parents,
+  onSave,
   ...opened
 }: Opened & {
-  initialKind: EntryKind;
+  /** The category edited, by its name; none for a new one. */
+  editing: string | null;
+  initial: CategoryDraft;
   /** The top-level categories in use of each kind. */
-  parentsOfKind: (kind: EntryKind) => ReadonlyArray<{ id: string; name: string }>;
-  onCreate: (input: {
-    kind: EntryKind;
-    name: string;
-    parentId: string | null;
-  }) => Promise<CategoryAnswer>;
+  parents: { [Kind in CategoryKind]: ReadonlyArray<CategoryParent> };
+  onSave: (draft: CategoryDraft) => Promise<CategoryAnswer>;
 }) {
-  const [kind, setKind] = useState<EntryKind>(initialKind);
-  const [name, setName] = useState("");
-  const [parent, setParent] = useState(TOP);
-
-  const kindItems: ReadonlyArray<ChoiceItem> = KINDS.map((value) => ({
-    value,
-    label: value === "expense" ? m.categoriesKindExpense() : m.categoriesKindIncome(),
-  }));
+  const [errors, setErrors] = useState<CategorySheetErrors>({});
 
   return (
-    <CategoryDialog
+    <CategorySheet
       {...opened}
-      title={m.categoriesCreateTitle()}
-      submitLabel={m.categoriesCreateSubmit()}
-      onSubmit={() => onCreate({ kind, name, parentId: parent === TOP ? null : parent })}
-    >
-      {(nameError) => (
-        <>
-          <Select
-            label={m.fieldKind()}
-            items={kindItems}
-            value={kind}
-            onValueChange={(value) => {
-              if (value !== null && isKind(value) && value !== kind) {
-                setKind(value);
-                // A parent of the other kind cannot be kept.
-                setParent(TOP);
-              }
-            }}
-            required
-          />
-          <NameField value={name} onChange={setName} error={nameError} />
-          <Select
-            label={m.categoriesFieldParent()}
-            items={parentItems(parentsOfKind(kind))}
-            value={parent}
-            onValueChange={(value) => setParent(value ?? TOP)}
-            required
-          />
-        </>
-      )}
-    </CategoryDialog>
-  );
-}
+      editing={editing}
+      initial={initial}
+      parents={parents}
+      errors={errors}
+      onSave={async (draft) => {
+        const answer = await onSave(draft);
 
-/** "Rename": its name only. */
-export function RenameCategoryDialog({
-  name: initial,
-  onRename,
-  ...opened
-}: Opened & { name: string; onRename: (name: string) => Promise<CategoryAnswer> }) {
-  const [name, setName] = useState(initial);
+        if (!answer.ok) {
+          const message = categoryRefusalMessage(answer.code, answer.fallback);
 
-  return (
-    <CategoryDialog
-      {...opened}
-      title={m.categoriesRenameTitle({ name: initial })}
-      submitLabel={m.categoriesRenameSubmit()}
-      onSubmit={() => onRename(name)}
-    >
-      {(nameError) => <NameField value={name} onChange={setName} error={nameError} />}
-    </CategoryDialog>
+          setErrors(NAME_REFUSALS.has(answer.code) ? { name: message } : { form: message });
+
+          return;
+        }
+
+        setErrors({});
+        opened.onOpenChange(false);
+      }}
+    />
   );
 }
 
@@ -235,7 +182,7 @@ export function MoveCategoryDialog({
 }: Opened & {
   name: string;
   parentId: string | null;
-  parents: ReadonlyArray<{ id: string; name: string }>;
+  parents: ReadonlyArray<Parent>;
   onMove: (parentId: string | null) => Promise<CategoryAnswer>;
 }) {
   const [parent, setParent] = useState(parentId ?? TOP);

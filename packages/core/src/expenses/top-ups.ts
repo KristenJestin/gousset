@@ -1,14 +1,16 @@
 import { account, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
 import { MAX_TOP_UP_DAYS } from "../account-values";
 import { takeCategoryTurn } from "../category-turn";
+import { institutionNameOf } from "../institutions/columns";
+import { OLDEST_FIRST } from "../line-order";
 import { shiftDay } from "../transfers/pairing";
 import { linkIn } from "./expenses";
-import { drainingLines, issuerKey, namesIssuer, topUpPairs } from "./top-up-match";
+import { drainingLines, issuerKeys, namesIssuer, topUpPairs, unsureLines } from "./top-up-match";
 import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 
 // Meal-voucher top-ups matched into one expense (#28; docs/data-model.md, `entry_part`): a benefit
@@ -17,7 +19,9 @@ import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 // runs at the end of each import, after the rules, once at every boot after the recognition of the
 // merchants, and when a benefit account's settings change. It never touches a line the user
 // classified, split, linked or took out of an expense (`link_refused`), and a second run finds
-// nothing left to do. Two candidates make nothing: the lines wait in the review.
+// nothing left to do. Two candidates make nothing: the lines wait in the review. So does a card
+// line that reached the cap or emptied the card on a day of several debits (#215): with no time of
+// day, which purchase the issuer topped up is not known.
 
 /**
  * The day passed to `linkIn` as today: the matching reads every line, whatever its booking day, so
@@ -59,6 +63,8 @@ async function readLines(
       classifiedBy: entry.classifiedBy,
       refused: statementLine.linkRefused,
       parts: sql<number>`(select count(*)::int from entry_part p where p.entry_id = ${entry.id})`,
+      // A line paying a loan's instalment (#286) is split by its schedule: never matched.
+      paysInstalment: sql<boolean>`exists (select 1 from loan_instalment i where i.line_id = ${entryPart.lineId})`,
     })
     .from(entryPart)
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
@@ -79,6 +85,7 @@ async function readLines(
         row.parts !== 1 ||
         row.kind !== "expense" ||
         row.refused ||
+        row.paysInstalment ||
         classifiedBy === "user"
         ? []
         : [[row.lineId, { classifiedBy }]];
@@ -125,19 +132,19 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
       .select({
         id: account.id,
         currency: account.currency,
-        institution: account.institution,
+        institution: institutionNameOf(account.institutionId),
         openingBalanceMinor: account.openingBalanceMinor,
         topUpDays: account.topUpDays,
         topUpCapMinor: account.topUpCapMinor,
+        issuerAliases: account.issuerAliases,
       })
       .from(account)
-      .where(
-        and(eq(account.kind, "benefit"), eq(account.mode, "lines"), isNotNull(account.institution)),
-      )
+      .where(and(eq(account.kind, "benefit"), eq(account.mode, "lines")))
   ).flatMap((card) => {
-    const issuer = issuerKey(card.institution);
+    // The issuer's every name (#215): its institution and the aliases it goes by on bank lines.
+    const issuers = issuerKeys(card.institution, card.issuerAliases);
 
-    return issuer === null ? [] : [{ ...card, issuer }];
+    return issuers.length === 0 ? [] : [{ ...card, issuers }];
   });
 
   if (cards.length === 0) {
@@ -162,14 +169,20 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
         eq(statementLine.state, "counted"),
       ),
     )
-    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+    .orderBy(...OLDEST_FIRST);
 
-  // Each card's balance is replayed in order: the lines that paid all it could are candidates.
+  // Each card's balance is replayed in order: the lines that paid all it could are candidates. One
+  // whose day holds another debit of the card's is a candidate never matched (#215).
   const candidates: Array<TopUpCardLine> = [];
+  const unsure = new Set<string>();
 
   for (const card of cards) {
     const own = cardRows.filter((row) => row.accountId === card.id);
     const drained = drainingLines(card.openingBalanceMinor, own, card.topUpCapMinor);
+
+    for (const id of unsureLines(own, drained)) {
+      unsure.add(id);
+    }
 
     for (const row of own) {
       if (drained.has(row.id) && row.source !== "balance") {
@@ -177,7 +190,7 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
           id: row.id,
           bookedOn: row.bookedOn,
           currency: card.currency,
-          issuer: card.issuer,
+          issuers: card.issuers,
           days: card.topUpDays,
         });
       }
@@ -215,7 +228,7 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
       ),
     );
 
-  const issuers = [...new Set(cards.map((card) => card.issuer))];
+  const issuers = [...new Set(cards.flatMap((card) => card.issuers))];
 
   const banks = pool.flatMap((row): ReadonlyArray<TopUpBankLine> => {
     const texts = [row.label, row.memo, row.counterpartyName];
@@ -242,6 +255,7 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
     banks.filter((line) => paying.has(line.id)),
   ).filter(
     (pair) =>
+      !unsure.has(pair.cardLineId) &&
       alone.has(pair.cardLineId) &&
       alone.has(pair.bankLineId) &&
       locked.has(pair.cardLineId) &&

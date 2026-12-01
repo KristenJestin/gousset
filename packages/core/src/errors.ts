@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { AccountHolding } from "./account-values";
+
 /** No line of the user's has this id. */
 export class LineNotFound extends Schema.TaggedError<LineNotFound>()("LineNotFound", {
   lineId: Schema.String,
@@ -25,7 +27,7 @@ export class LineSearchRefused extends Schema.TaggedError<LineSearchRefused>()(
  * candidate (`no_candidate`) or with several (`several_candidates`), for the user to choose. Paired
  * with an account kept by its balance (#31), whose side the app makes: an account kept by its lines
  * (`account_kept_by_lines`, which shows its own side), or of another currency than the line's
- * (`other_currency`).
+ * (`other_currency`). A line that pays back a subject, to detach from it first (`payback`, #217).
  */
 export class TransferRefused extends Schema.TaggedError<TransferRefused>()("TransferRefused", {
   reason: Schema.Literals([
@@ -41,6 +43,7 @@ export class TransferRefused extends Schema.TaggedError<TransferRefused>()("Tran
     "several_candidates",
     "account_kept_by_lines",
     "other_currency",
+    "payback",
   ]),
   lineId: Schema.String,
 }) {}
@@ -58,7 +61,8 @@ export class NotATransfer extends Schema.TaggedError<NotATransfer>()("NotATransf
  * (`investment_operation`, v0.6), a side of a transfer, never an expense (`transfer`), a line split across several categories (`split`), a line that is
  * part of an expense with other lines already, to unlink first (`linked`), a line already in that
  * expense (`already_linked`), a line of another currency than the expense's (`currency`), a refund
- * bigger than what the expense still costs (`exceeds`). `lineId` names the line refused.
+ * bigger than what the expense still costs (`exceeds`), a line that pays back a subject, to detach
+ * from it first (`payback`, #217). `lineId` names the line refused.
  */
 export class LinkRefused extends Schema.TaggedError<LinkRefused>()("LinkRefused", {
   reason: Schema.Literals([
@@ -73,6 +77,7 @@ export class LinkRefused extends Schema.TaggedError<LinkRefused>()("LinkRefused"
     "already_linked",
     "currency",
     "exceeds",
+    "payback",
   ]),
   lineId: Schema.String,
 }) {}
@@ -106,6 +111,18 @@ export class NotFunding extends Schema.TaggedError<NotFunding>()("NotFunding", {
   lineId: Schema.String,
 }) {}
 
+/**
+ * No refund is proposed for the line (#208): it is not a line coming back on its own that may cancel
+ * an expense (linked, split, classified by the user, or with no expense it may cancel), so there is
+ * nothing to refuse.
+ */
+export class RefundNotProposed extends Schema.TaggedError<RefundNotProposed>()(
+  "RefundNotProposed",
+  {
+    lineId: Schema.String,
+  },
+) {}
+
 /** The line is the only line of its expense: there is nothing to unlink it from. */
 export class NotLinked extends Schema.TaggedError<NotLinked>()("NotLinked", {
   lineId: Schema.String,
@@ -118,7 +135,10 @@ export class NotLinked extends Schema.TaggedError<NotLinked>()("NotLinked", {
  * part of an expense with other lines (`linked`), the line of an expense a transfer funds, to unfund
  * first (`funded`, #29), no share or more than `MAX_SHARES` (`count`),
  * shares that do not add up to the line (`sum`); the share at `index` has no positive amount of the
- * line's currency (`amount`), a category of the other kind (`kind`) or an archived one (`archived`).
+ * line's currency (`amount`), a category of the other kind (`kind`) or an archived one (`archived`),
+ * a subject that is none of the user's (`subject_unknown`) or an archived one (`subject_archived`),
+ * or subjects on a share of money coming in: only expenses have subjects (`subject_income`, #37);
+ * a line that pays back a subject, to detach from it first (`payback`, #217).
  */
 export class SplitRefused extends Schema.TaggedError<SplitRefused>()("SplitRefused", {
   reason: Schema.Literals([
@@ -133,8 +153,42 @@ export class SplitRefused extends Schema.TaggedError<SplitRefused>()("SplitRefus
     "amount",
     "kind",
     "archived",
+    "subject_unknown",
+    "subject_archived",
+    "subject_income",
+    "payback",
   ]),
   index: Schema.optional(Schema.Number),
+}) {}
+
+/**
+ * A loan's amortization schedule cannot be read (#286), from its text or its rows: no row (`empty`),
+ * more than `MAX_SCHEDULE_ROWS` (`too_many`), a header that names no day, interest, capital or
+ * capital left (`columns`, `detail` naming the missing ones); at the data row `row` (1 for the first
+ * after the header): a day that is no date (`day`), an amount that cannot be read (`amount`, `detail`
+ * naming its column), a day that does not follow the row before (`order`), an instalment that is not
+ * its interest, insurance and capital (`sum`), a capital left that is not the one before less this
+ * row's capital (`capital_left`), or capital repaid beyond what was borrowed (`over_borrowed`). A
+ * schedule given to an account that is no loan (`not_a_loan`), or to a loan that changed kind or
+ * currency while it was read (`changed`): to send again. A text longer than `MAX_SCHEDULE_TEXT` is
+ * `too_many` too.
+ */
+export class ScheduleRefused extends Schema.TaggedError<ScheduleRefused>()("ScheduleRefused", {
+  reason: Schema.Literals([
+    "empty",
+    "too_many",
+    "columns",
+    "day",
+    "amount",
+    "order",
+    "sum",
+    "capital_left",
+    "over_borrowed",
+    "not_a_loan",
+    "changed",
+  ]),
+  row: Schema.optional(Schema.Number),
+  detail: Schema.optional(Schema.String),
 }) {}
 
 /**
@@ -235,6 +289,15 @@ export class AccountNotClosed extends Schema.TaggedError<AccountNotClosed>()("Ac
 }) {}
 
 /**
+ * The account holds something, each thing in `holdings`: only an account that holds nothing is
+ * deleted (#287); closing it keeps its history.
+ */
+export class AccountNotEmpty extends Schema.TaggedError<AccountNotEmpty>()("AccountNotEmpty", {
+  accountId: Schema.String,
+  holdings: Schema.NonEmptyArray(AccountHolding),
+}) {}
+
+/**
  * A balance is noted on an account kept by its balance, or as its cash's value on an investment
  * account kept by its lines (#253); this one is another kept by its lines.
  */
@@ -243,11 +306,11 @@ export class AccountKeptByLines extends Schema.TaggedError<AccountKeptByLines>()
   { accountId: Schema.String },
 ) {}
 
-/** The account has a noted balance on that day already: one a day. */
-export class BalanceAlreadyNoted extends Schema.TaggedError<BalanceAlreadyNoted>()(
-  "BalanceAlreadyNoted",
-  { accountId: Schema.String, day: Schema.String },
-) {}
+/** The account has no balance noted on that day: there is none to remove (#274). */
+export class BalanceNotNoted extends Schema.TaggedError<BalanceNotNoted>()("BalanceNotNoted", {
+  accountId: Schema.String,
+  day: Schema.String,
+}) {}
 
 /**
  * The category an account kept by its balance sends its movement to (#31) is none of the user's
@@ -293,7 +356,8 @@ export class CategoryNameTaken extends Schema.TaggedError<CategoryNameTaken>()(
  * - `name`: a name empty or longer than 100 characters once trimmed, or holding `>`;
  * - `too_many`: the user has 300 categories already, archived ones included;
  * - `benchmark`: a fixed benchmark that is no whole number of minor units from 0;
- * - `icon`: an icon that is no key (lower case letters, digits and `-`, 64 at most);
+ * - `icon`: an icon that is none of the category icons (`CATEGORY_ICONS`, `./category-looks`);
+ * - `color`: a colour that is none of the palette's (`CATEGORY_COLORS`, `./category-looks`);
  * - `position`: a position that is no whole number from 0 to 1,000,000.
  */
 export class CategoryRefused extends Schema.TaggedError<CategoryRefused>()("CategoryRefused", {
@@ -308,6 +372,7 @@ export class CategoryRefused extends Schema.TaggedError<CategoryRefused>()("Cate
     "too_many",
     "benchmark",
     "icon",
+    "color",
     "position",
   ]),
   fallback: Schema.optional(Schema.String),
@@ -336,11 +401,15 @@ export class CategoryNameAmbiguous extends Schema.TaggedError<CategoryNameAmbigu
 /**
  * A line's category is chosen through its one entry: a line held, discarded or of no amount has
  * none (`no_entry`), nor has a side of a transfer, which is the transfer (`transfer`, #26), and a
- * line split across several entries is classified entry by entry (`split`).
+ * line split across several entries is classified entry by entry (`split`); a line that pays back a
+ * subject has none either: its subject classifies it, to detach it from first (`payback`, #217).
  */
 export class LineNotClassifiable extends Schema.TaggedError<LineNotClassifiable>()(
   "LineNotClassifiable",
-  { lineId: Schema.String, reason: Schema.Literals(["no_entry", "transfer", "split"]) },
+  {
+    lineId: Schema.String,
+    reason: Schema.Literals(["no_entry", "transfer", "split", "payback"]),
+  },
 ) {}
 
 /** A line's kind follows its sign: an expense category for money out, an income one for money in. */
@@ -359,3 +428,18 @@ export class DayRangeRefused extends Schema.TaggedError<DayRangeRefused>()("DayR
   to: Schema.String,
   maxDays: Schema.Number,
 }) {}
+
+/**
+ * No series of the merchant, a subscription or an instalment plan, has a payment on `day` (#269);
+ * to take a plan back, no plan the user marked has one (`marked`). `days` gives the newest payment
+ * of each series that could be meant, to choose from.
+ */
+export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSeriesNotFound>()(
+  "InstalmentSeriesNotFound",
+  {
+    merchantId: Schema.String,
+    day: Schema.String,
+    marked: Schema.Boolean,
+    days: Schema.Array(Schema.String),
+  },
+) {}

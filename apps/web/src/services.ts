@@ -11,6 +11,7 @@ import {
   handPricesLayer,
   importProfilesLayer,
   importsLayer,
+  institutionsLayer,
   investmentsLayer,
   profileLibraryLayer,
   merchantsLayer,
@@ -27,10 +28,12 @@ import type {
   HandPrices,
   ImportProfiles,
   Imports,
+  Institutions,
   Investments,
   LineStore,
   Merchants,
   MonthFacts,
+  ReceiptStorage,
   RuleJobs,
   Subscriptions,
   Transfers,
@@ -44,6 +47,7 @@ import { ENV } from "./env.server";
 import { importJobs } from "./jobs/import-jobs.server";
 import { ruleJobs } from "./jobs/rule-jobs.server";
 import { E2E_DAY_COOKIE, today } from "./lib/today";
+import { receiptStorage } from "./receipts.server";
 
 export { db } from "./database.server";
 
@@ -54,8 +58,9 @@ export const auth = createAuth(ENV, db);
  * profiles (#19) and their library (#258), the export (#22), every line searched across accounts
  * (#21), the transfers between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
- * from (#34), the rows of a month (#32), the positions and operations of the investment
- * accounts (#250), and the prices entered by hand (#251).
+ * from (#34), the rows of a month (#32), the receipts' directory (#217), the banks the accounts
+ * are at (#209), the positions and operations of the investment accounts (#250), and the prices
+ * entered by hand (#251).
  */
 export type CoreServices =
   | AccountStore
@@ -71,6 +76,8 @@ export type CoreServices =
   | Expenses
   | Subscriptions
   | MonthFacts
+  | ReceiptStorage
+  | Institutions
   | Investments
   | HandPrices;
 
@@ -86,9 +93,10 @@ const core = ManagedRuntime.make(
     Layer.provide(DatabaseCategoryStore, userData),
     importsLayer.pipe(Layer.provide(Layer.mergeAll(userData, importJobs, profileLibraryLayer))),
     importProfilesLayer.pipe(Layer.provide(Layer.mergeAll(userData, profileLibraryLayer))),
-    dataExportLayer.pipe(Layer.provide(userData)),
+    dataExportLayer.pipe(Layer.provide(Layer.mergeAll(userData, receiptStorage))),
     transfersLayer.pipe(Layer.provide(userData)),
     merchantsLayer.pipe(Layer.provide(userData)),
+    institutionsLayer.pipe(Layer.provide(userData)),
     userData,
     ruleJobs,
     expensesLayer.pipe(Layer.provide(userData)),
@@ -96,6 +104,7 @@ const core = ManagedRuntime.make(
     monthFactsLayer.pipe(Layer.provide(userData)),
     investmentsLayer.pipe(Layer.provide(userData)),
     handPricesLayer.pipe(Layer.provide(userData)),
+    receiptStorage,
   ),
 );
 

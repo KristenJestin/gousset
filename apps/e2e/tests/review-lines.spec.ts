@@ -9,7 +9,16 @@ import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { openBlock } from "../src/review";
-import { addUser, animationsDone, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  animationsDone,
+  expect,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import type { WorkerEnvironment } from "../src/app-server";
 import { openUserData } from "../src/user-data";
 
@@ -401,40 +410,61 @@ test("with single-key shortcuts off, the review's keys do nothing and its button
   await expect(page).toHaveURL(/[?&]line=/);
 });
 
-const Heights = Schema.Array(Schema.Number);
+const Height = Schema.NullOr(Schema.Number);
+
+/** One frame of the page's clock, as its `requestAnimationFrame` counts them. */
+const FRAME_MS = 16;
+
+/** Frames enough for a fold of 200 ms (13 of them), and to spare. */
+const FOLD_FRAMES = 40;
 
 /**
- * Samples, each animation frame until `window.__e2eStop`, the height of the row whose text holds
- * `label`, while it is in the page: 47 px whole, 0 folded. Its content's (`clientHeight`), its 1 px
- * bottom border left out: a row at its folded height of 0 still draws that border until it is
- * removed, which is no frame of a fold. Install before the action that removes it.
+ * The height of the row whose text holds `label` at each frame of its way out of the page, once
+ * `leave` has started it: from whole to gone. `whole` is its height before. Its content's
+ * (`clientHeight`), its 1 px bottom border left out: a row at its folded height of 0 still draws
+ * that border until it is removed, which is no frame of a fold.
+ *
+ * Motion draws a fold from script, a frame at a time, by the page's clock: on a runner too busy to
+ * run a frame for 200 ms just after the fold began, the row went from whole to gone with nothing
+ * between (#338). So the page's clock (Playwright's, since `fixDay`) is paused before `leave`,
+ * which waits until the row has started to leave, then moved on one frame at a time, the row read
+ * after each: every frame of the fold is run and read, however slow the machine. The clock runs
+ * again before this returns.
  */
-async function sampleRowHeights(page: Page, label: string) {
-  await page.evaluate(`(() => {
-    window.__e2eHeights = [];
-    window.__e2eStop = false;
+async function heightsAsItLeaves(page: Page, label: string, leave: () => Promise<void>) {
+  const read = `(() => {
+    const found = [...document.querySelectorAll('[data-slot="operation-row"]')].find((element) =>
+      (element.textContent ?? "").includes(${JSON.stringify(label)}),
+    );
 
-    const sample = () => {
-      const found = [...document.querySelectorAll('[data-slot="operation-row"]')].find((element) =>
-        (element.textContent ?? "").includes(${JSON.stringify(label)}),
-      );
+    return found === undefined ? null : found.clientHeight;
+  })()`;
 
-      if (found !== undefined) {
-        window.__e2eHeights.push(found.clientHeight);
+  const whole = Schema.decodeUnknownSync(Schema.Number)(await page.evaluate(read));
+  const heights: Array<number> = [];
+
+  // At the time `fixDay` fixed, which `Date` keeps: the page's timers and frames stop there.
+  await page.clock.pauseAt(new Date(`${TODAY}T12:00:00Z`));
+
+  try {
+    await leave();
+
+    for (let frame = 0; frame < FOLD_FRAMES; frame += 1) {
+      await page.clock.runFor(FRAME_MS);
+
+      const height = Schema.decodeUnknownSync(Height)(await page.evaluate(read));
+
+      if (height === null) {
+        break;
       }
 
-      if (!window.__e2eStop) {
-        requestAnimationFrame(sample);
-      }
-    };
+      heights.push(height);
+    }
+  } finally {
+    await page.clock.resume();
+  }
 
-    requestAnimationFrame(sample);
-  })()`);
-
-  return {
-    read: async () => Schema.decodeUnknownSync(Heights)(await page.evaluate("window.__e2eHeights")),
-    stop: () => page.evaluate("window.__e2eStop = true"),
-  };
+  return { whole, heights };
 }
 
 for (const reduced of [false, true]) {
@@ -445,10 +475,7 @@ for (const reduced of [false, true]) {
     app,
     user,
   }) => {
-    if (reduced) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-    }
-
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     await reviewer(page, app, user, reduced ? "zelie" : "lisandro");
     await openReview(page);
     await expect(page.locator("html")).toHaveAttribute("data-motion", reduced ? "reduced" : "full");
@@ -457,15 +484,22 @@ for (const reduced of [false, true]) {
     await expect(proposalOf(page, GYM.label)).toBeVisible();
     await animationsDone(page);
 
-    const heights = await sampleRowHeights(page, GYM.label);
+    const { whole, heights } = await heightsAsItLeaves(page, GYM.label, async () => {
+      await proposalOf(page, GYM.label)
+        .getByRole("button", { name: `Accept the proposal for ${GYM.label}` })
+        .click();
+      // The rows that stay count one line less in the render that starts the accepted one's exit.
+      await expect(
+        page.locator('[data-slot="operation-row"][aria-setsize="4"]').first(),
+      ).toBeAttached();
+    });
 
-    await proposalOf(page, GYM.label)
-      .getByRole("button", { name: `Accept the proposal for ${GYM.label}` })
-      .click();
     await expect(row(page, GYM.label)).toHaveCount(0);
-    await heights.stop();
 
-    const folding = (await heights.read()).filter((height) => height > 0 && height < 47);
+    const folding = heights.filter((height) => height > 0 && height < whole);
+
+    // On its way out, its height only goes down.
+    expect(heights).toEqual(heights.toSorted((a, b) => b - a));
 
     if (reduced) {
       // From whole to gone, nothing between.
@@ -486,6 +520,7 @@ test("on a phone, the line opens in a sheet and Correct's dialog rises from the 
 }) => {
   test.skip(!onPhone(page), "On a wide screen Correct's dialog is centred");
 
+  await fullMotion(page);
   await reviewer(page, app, user, "timeo");
   await openReview(page);
   await row(page, GROCER.label).getByRole("button").click();

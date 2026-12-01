@@ -3,17 +3,35 @@ import {
   category,
   entry,
   entryPart,
+  entrySubject,
   merchantAlias,
   statementLine,
+  subject,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import { minorDigits } from "@gousset/import";
-import { and, asc, desc, eq, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Result } from "effect";
 
+import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines, settleEntries } from "../entries";
@@ -24,19 +42,41 @@ import {
   LinkRefused,
   NotFunding,
   NotLinked,
+  RefundNotProposed,
   SplitRefused,
 } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { operationCash } from "../investments/cash";
+import { OLDEST_FIRST } from "../line-order";
 import type { LineAccount } from "../lines";
+import { releaseInstalmentLines } from "../loans/loans";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import { today } from "../today";
+import { transferCandidatesOf } from "../transfers/pair-lines";
 import { shiftDay } from "../transfers/pairing";
-import { FUND_DAYS, fundDecision, fundingCandidates, fundsFromBenefit } from "./funding";
-import type { FundingTarget, FundingTransfer } from "./funding";
-import { REFUND_DAYS, netOf, refundProposals, roleOf, sharesOf } from "./parts";
-import type { EntryKind, PartRole, ProposalLine } from "./parts";
+import {
+  FUND_DAYS,
+  fundDecision,
+  fundingCandidates,
+  fundsFromBenefit,
+  takesBackOwnMoney,
+} from "./funding";
+import type { CardMove, FundingTarget, FundingTransfer } from "./funding";
+import type { SubjectName } from "../subjects/counting";
+import {
+  REFUND_DAYS,
+  comesFromOwnAccount,
+  netOf,
+  refundGroup,
+  refundProposals,
+  refundsByPurchase,
+  roleOf,
+  sameMerchant,
+  sharesOf,
+} from "./parts";
+import type { BackLine, EntryKind, OtherSide, PartRole, ProposalLine } from "./parts";
 
 // Expenses paid in several parts, and refunds (#27; docs/vision.md, "An expense is not a bank
 // line"), as the operations page and the MCP door both read and change them: a line's expense with
@@ -94,6 +134,8 @@ export type Expense = {
   readonly fundings: ReadonlyArray<Funding>;
   /** What they fund together; nothing when none does. */
   readonly funded: Money;
+  /** What it is for (#37): its subjects, by name; none for most, and for an income. */
+  readonly subjects: ReadonlyArray<SubjectName>;
 };
 
 /** An expense a transfer funds, or may fund: its day, category and cost, and its first payment. */
@@ -114,6 +156,11 @@ export type FundedExpense = {
 export type TransferFunding = {
   readonly funds: FundedExpense | null;
   readonly candidates: ReadonlyArray<FundedExpense>;
+  /**
+   * Funding none, the user's own money taken back (#273, `takesBackOwnMoney`): a transfer, no works
+   * council refund, so nothing is proposed; `candidates` are only what the user may fund by hand.
+   */
+  readonly ownMoney: boolean;
 };
 
 /** An expense a line coming back may cancel: one of its lines, its category and its net cost. */
@@ -122,7 +169,15 @@ export type RefundProposal = {
   readonly line: ExpensePart;
   readonly category: LineCategory;
   readonly net: Money;
+  /**
+   * The other lines coming back that may refund that same expense, proposed with this one (#207),
+   * oldest first: together with it they never pass `net` (`refundGroup`). None when it is alone.
+   */
+  readonly together: ReadonlyArray<ExpensePart>;
 };
+
+/** An expense a line coming back may cancel, before the other refunds proposed with it are read. */
+type Proposed = Omit<RefundProposal, "together">;
 
 /** What a line is to the expenses. */
 export type LineExpenses = {
@@ -139,6 +194,13 @@ export type LineExpenses = {
    * unasked: the user confirms one by linking the line to it.
    */
   readonly proposals: ReadonlyArray<RefundProposal>;
+  /**
+   * Maybe a refund (#208): a line coming back with proposals, still classified by default and not
+   * answered by the user. It is no income until the user answers: confirmed, it is linked as a
+   * refund; refused (`refuseRefund`), it is an ordinary income. A rule's line keeps its proposals
+   * but counts as the rule says.
+   */
+  readonly maybeRefund: boolean;
   /** A side of a transfer out of a benefit account: what it funds, or may; null for any other. */
   readonly funding: TransferFunding | null;
 };
@@ -146,8 +208,15 @@ export type LineExpenses = {
 /** A line linked to an expense: its part there, and the expense as it is now. */
 export type Linked = { readonly role: PartRole; readonly expense: Expense };
 
-/** One category's share of a split line, typed in major units of the line's currency ("30.00"). */
-export type Share = { readonly categoryId: string; readonly amount: string };
+/**
+ * One category's share of a split line, typed in major units of the line's currency ("30.00"),
+ * with its subjects (#37): given, exactly those; left out, the subjects the line's expense had.
+ */
+export type Share = {
+  readonly categoryId: string;
+  readonly amount: string;
+  readonly subjectIds?: ReadonlyArray<string>;
+};
 
 type Failure = QueryFailed;
 
@@ -169,6 +238,19 @@ export class Expenses extends Context.Service<
       owner: string,
       lineId: string,
       toLineId: string,
+    ) => Effect.Effect<Linked, LineNotFound | LinkRefused | Failure>;
+    /**
+     * Links each of `lineIds` into the expense `toLineId` is part of, in their order, as `link` does
+     * one: all of them, or none when one is refused (#207, several refunds of one purchase confirmed
+     * at once). The refusal names the line refused; refunds that together would pass what the
+     * expense costs are refused (`exceeds`) on the first that passes it. With `reviewed`, each line's
+     * review is done in the same transaction (#35: a group of refunds accepted at once).
+     */
+    readonly linkAll: (
+      owner: string,
+      lineIds: readonly [string, ...ReadonlyArray<string>],
+      toLineId: string,
+      reviewed: boolean,
     ) => Effect.Effect<Linked, LineNotFound | LinkRefused | Failure>;
     /**
      * Takes a line out of an expense made of several lines: it is an expense or an income of its
@@ -204,17 +286,20 @@ export class Expenses extends Context.Service<
       owner: string,
       transferLineId: string,
     ) => Effect.Effect<LineExpenses, LineNotFound | NotFunding | Failure>;
+    /**
+     * The user's answer that a line coming back is no refund (#208): its proposals go, never to come
+     * back, and it is an ordinary income, classified as it was. Answering again changes nothing; a
+     * line with no refund proposed fails with `RefundNotProposed`. Linking it by hand lifts it.
+     */
+    readonly refuseRefund: (
+      owner: string,
+      lineId: string,
+    ) => Effect.Effect<LineExpenses, LineNotFound | RefundNotProposed | Failure>;
   }
 >()("@gousset/core/Expenses") {}
 
 /** How many expenses of a transfer's days are read for the ones it may fund, the nearest first. */
 const FUND_POOL = 100;
-
-/**
- * How many lines before a line coming back are read for its proposals, those of its exact amount
- * first, then the nearest: the merchant is compared once they are read.
- */
-const PROPOSAL_POOL = 500;
 
 const parent = alias(category, "parent");
 
@@ -227,8 +312,9 @@ const lineColumns = {
   counterpartyName: statementLine.counterpartyName,
   state: statementLine.state,
   source: statementLine.source,
+  refundRefused: statementLine.refundRefused,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   currency: account.currency,
   operationCash,
 };
@@ -242,6 +328,7 @@ type ReadLine = {
   readonly counterpartyName: string | null;
   readonly state: "counted" | "held" | "discarded";
   readonly source: "import" | "manual" | "balance" | "counterpart";
+  readonly refundRefused: boolean;
   readonly accountName: string;
   readonly institution: string | null;
   readonly currency: string;
@@ -323,6 +410,16 @@ async function isTransferSide(transaction: UserTransaction, lineId: string): Pro
   return found.length > 0;
 }
 
+/** Whether the line pays back a subject (#217): classified by it, it joins no expense. */
+async function isPaybackLine(transaction: UserTransaction, lineId: string): Promise<boolean> {
+  const found = await transaction
+    .select({ lineId: subjectPayback.lineId })
+    .from(subjectPayback)
+    .where(eq(subjectPayback.lineId, lineId));
+
+  return found.length > 0;
+}
+
 /** The entries the line has a part in, in the order they were made. */
 async function entryIdsOf(
   transaction: UserTransaction,
@@ -352,7 +449,7 @@ async function fundingsOf(
       amountMinor: statementLine.amountMinor,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(transfer)
@@ -382,6 +479,31 @@ async function fundingsOf(
   return byEntry;
 }
 
+/** Each of the entries' subjects, by name (#37). */
+export async function subjectsOfEntries(
+  transaction: UserTransaction,
+  entryIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<SubjectName>>> {
+  if (entryIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .select({ entryId: entrySubject.entryId, id: subject.id, name: subject.name })
+    .from(entrySubject)
+    .innerJoin(subject, eq(subject.id, entrySubject.subjectId))
+    .where(inArray(entrySubject.entryId, [...entryIds]))
+    .orderBy(asc(subject.name), asc(subject.id));
+
+  const byEntry = new Map<string, Array<SubjectName>>();
+
+  for (const row of rows) {
+    byEntry.set(row.entryId, [...(byEntry.get(row.entryId) ?? []), { id: row.id, name: row.name }]);
+  }
+
+  return byEntry;
+}
+
 /** The entries `entryIds` name, each with its category and every part, in that order. */
 async function readExpenses(
   transaction: UserTransaction,
@@ -401,6 +523,9 @@ async function readExpenses(
       categoryName: category.name,
       parentName: parent.name,
       categoryKind: category.kind,
+      categoryIcon: category.icon,
+      categoryColor: category.color,
+      parentColor: parent.color,
       role: entryPart.role,
       partMinor: entryPart.amountMinor,
       lineId: statementLine.id,
@@ -408,7 +533,7 @@ async function readExpenses(
       label: statementLine.label,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(entry)
@@ -418,9 +543,10 @@ async function readExpenses(
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
     .innerJoin(account, eq(account.id, statementLine.accountId))
     .where(inArray(entry.id, [...entryIds]))
-    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id), asc(entryPart.role));
+    .orderBy(...OLDEST_FIRST, asc(entryPart.role));
 
   const fundings = await fundingsOf(transaction, entryIds);
+  const subjects = await subjectsOfEntries(transaction, entryIds);
 
   return entryIds.flatMap((entryId) => {
     const own = rows.filter((row) => row.entryId === entryId);
@@ -444,12 +570,15 @@ async function readExpenses(
       id: entryId,
       kind: head.kind,
       happenedOn: head.happenedOn,
-      category: {
+      category: lineCategoryOf({
         id: head.categoryId,
         name: head.categoryName,
-        parentName: head.parentName,
         kind: head.categoryKind,
-      },
+        icon: head.categoryIcon,
+        color: head.categoryColor,
+        parentName: head.parentName,
+        parentColor: head.parentColor,
+      }),
       classifiedBy: head.classifiedBy,
       payments: own.flatMap((row) => (row.role === "payment" ? [partOf(row)] : [])),
       refunds: own.flatMap((row) => (row.role === "refund" ? [partOf(row)] : [])),
@@ -462,6 +591,7 @@ async function readExpenses(
         minor: funding.reduce((sum, each) => sum + each.amount.minor, 0),
         currency: head.currency,
       },
+      subjects: subjects.get(entryId) ?? [],
     };
 
     return [expense];
@@ -470,6 +600,22 @@ async function readExpenses(
 
 const lineIdsOf = (expense: Expense) =>
   new Set([...expense.payments, ...expense.refunds].map((part) => part.lineId));
+
+/** The user's lines among `lineIds`, whatever their state or day. */
+async function linesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ReadLine>> {
+  if (lineIds.length === 0) {
+    return [];
+  }
+
+  return transaction
+    .select(lineColumns)
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(inArray(statementLine.id, [...lineIds]));
+}
 
 /** The merchant each cleaned label names, by its alias. */
 async function merchantsOf(
@@ -490,13 +636,29 @@ async function merchantsOf(
   return new Map(rows.map((row) => [row.alias, row.merchantId]));
 }
 
-/** The expenses a line coming back may cancel (`refundProposals`), read with their category. */
-async function proposalsFor(
+/**
+ * The expenses each line coming back among `lines` may cancel (`refundProposals`), read with their
+ * category, in one pass for them all: each line's purchases are those of its own days (up to
+ * `REFUND_DAYS` before it), currency and amount, and only those of its merchant are read further.
+ */
+async function proposedOfLines(
   transaction: UserTransaction,
-  line: ReadLine,
-  day: string,
-): Promise<ReadonlyArray<RefundProposal>> {
-  const back = Math.abs(line.amountMinor);
+  lines: ReadonlyArray<ReadLine>,
+): Promise<ReadonlyMap<string, ReadonlyArray<Proposed>>> {
+  const back = lines.filter((line) => line.amountMinor > 0);
+
+  if (back.length === 0) {
+    return new Map();
+  }
+
+  const windows = back.map((line) =>
+    and(
+      eq(account.currency, line.currency),
+      sql`abs(${statementLine.amountMinor}) >= ${line.amountMinor}`,
+      gte(statementLine.bookedOn, shiftDay(line.bookedOn, -REFUND_DAYS)),
+      lte(statementLine.bookedOn, line.bookedOn),
+    ),
+  );
 
   const pool = await transaction
     .select(lineColumns)
@@ -506,28 +668,78 @@ async function proposalsFor(
       and(
         eq(statementLine.state, "counted"),
         ne(statementLine.source, "balance"),
-        ne(statementLine.id, line.id),
-        eq(account.currency, line.currency),
         lt(statementLine.amountMinor, 0),
-        sql`abs(${statementLine.amountMinor}) >= ${back}`,
-        gte(statementLine.bookedOn, shiftDay(line.bookedOn, -REFUND_DAYS)),
-        lte(statementLine.bookedOn, line.bookedOn),
-        lte(statementLine.bookedOn, day),
+        or(...windows),
         // A payment of an expense: no side of a transfer, no refund of another one.
         sql`exists (select 1 from entry_part p where p.line_id = ${statementLine.id} and p.role = 'payment')`,
       ),
-    )
-    // The exact amount first, as `refundProposals` orders them, so that a cancellation is read
-    // whatever the user paid since; then the nearest day.
-    .orderBy(
-      sql`abs(${statementLine.amountMinor}) = ${back} desc`,
-      desc(statementLine.bookedOn),
-      desc(statementLine.id),
-    )
-    .limit(PROPOSAL_POOL);
+    );
 
   if (pool.length === 0) {
-    return [];
+    return new Map();
+  }
+
+  // Money coming back from another of the user's own accounts is a transfer, never a refund
+  // (#273): the lines that may be its other side, read with their accounts' names.
+  const otherSides = await transferCandidatesOf(
+    transaction,
+    back.map((line) => line.id),
+  );
+
+  const others = await linesOf(
+    transaction,
+    [...otherSides.values()].flatMap((found) => found.map((each) => each.id)),
+  );
+
+  const keyOf = (each: ReadLine) => merchantKey(each.label, each.counterpartyName);
+
+  const merchants = await merchantsOf(
+    transaction,
+    [...back, ...pool, ...others].flatMap((each) => keyOf(each) ?? []),
+  );
+
+  const proposalLine = (each: ReadLine, netMinor: number): ProposalLine => {
+    const key = keyOf(each);
+
+    return {
+      id: each.id,
+      currency: each.currency,
+      bookedOn: each.bookedOn,
+      amountMinor: each.amountMinor,
+      merchantId: key === null ? null : (merchants.get(key) ?? null),
+      key,
+      netMinor,
+    };
+  };
+
+  const otherOf = new Map(others.map((each) => [each.id, each]));
+
+  const otherSideOf = (each: ReadLine): OtherSide => ({
+    ...proposalLine(each, 0),
+    accountNames: [each.accountName, each.institution],
+  });
+
+  const coming = back.flatMap((line) => {
+    const own = proposalLine(line, 0);
+
+    const sides = (otherSides.get(line.id) ?? []).flatMap((each) => {
+      const read = otherOf.get(each.id);
+
+      return read === undefined ? [] : [otherSideOf(read)];
+    });
+
+    return comesFromOwnAccount(own, [line.label, line.counterpartyName], sides) ? [] : [own];
+  });
+
+  // A purchase of no line's merchant is proposed to none: its expense is not read.
+  const named = pool.filter((each) => {
+    const paid = proposalLine(each, 0);
+
+    return coming.some((line) => sameMerchant(line, paid));
+  });
+
+  if (named.length === 0) {
+    return new Map();
   }
 
   // Each line's entries; a split line, or a side of a transfer (which has none), is no purchase.
@@ -537,7 +749,7 @@ async function proposalsFor(
     .where(
       inArray(
         entryPart.lineId,
-        pool.map((each) => each.id),
+        named.map((each) => each.id),
       ),
     );
 
@@ -558,28 +770,7 @@ async function proposalsFor(
   const expenses = await readExpenses(transaction, [...new Set(entryOf.values())]);
   const expenseOf = new Map(expenses.map((expense) => [expense.id, expense]));
 
-  const keyOf = (each: ReadLine) => merchantKey(each.label, each.counterpartyName);
-
-  const merchants = await merchantsOf(
-    transaction,
-    [line, ...pool].flatMap((each) => keyOf(each) ?? []),
-  );
-
-  const proposalLine = (each: ReadLine, netMinor: number): ProposalLine => {
-    const key = keyOf(each);
-
-    return {
-      id: each.id,
-      currency: each.currency,
-      bookedOn: each.bookedOn,
-      amountMinor: each.amountMinor,
-      merchantId: key === null ? null : (merchants.get(key) ?? null),
-      key,
-      netMinor,
-    };
-  };
-
-  const candidates = pool.flatMap((each) => {
+  const candidates = named.flatMap((each) => {
     const expense = expenseOf.get(entryOf.get(each.id) ?? "");
 
     // The line pays an expense: a purchase, not a refund of one, nor an income.
@@ -590,9 +781,9 @@ async function proposalsFor(
       : [proposalLine(each, expense.net.minor)];
   });
 
-  const lineOf = new Map(pool.map((each) => [each.id, each]));
+  const lineOf = new Map(named.map((each) => [each.id, each]));
 
-  return refundProposals(proposalLine(line, 0), candidates).flatMap((proposed) => {
+  const proposalOf = (proposed: ProposalLine): ReadonlyArray<Proposed> => {
     const paid = lineOf.get(proposed.id);
     const expense = expenseOf.get(entryOf.get(proposed.id) ?? "");
 
@@ -615,7 +806,217 @@ async function proposalsFor(
             net: expense.net,
           },
         ];
-  });
+  };
+
+  return new Map(
+    coming.map((line) => [line.id, refundProposals(line, candidates).flatMap(proposalOf)]),
+  );
+}
+
+/** Who classified the one entry of each of the lines `lineIds`. */
+async function classesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, "default" | "rule" | "user">> {
+  if (lineIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .selectDistinct({ lineId: entryPart.lineId, classifiedBy: entry.classifiedBy })
+    .from(entryPart)
+    .innerJoin(entry, eq(entry.id, entryPart.entryId))
+    .where(inArray(entryPart.lineId, [...lineIds]));
+
+  return new Map(rows.map((row) => [row.lineId, row.classifiedBy]));
+}
+
+/** A line as a part of an expense: all of it, positive. */
+const partOfLine = (line: ReadLine): ExpensePart => ({
+  lineId: line.id,
+  bookedOn: line.bookedOn,
+  label: line.label,
+  account: { id: line.accountId, name: line.accountName, institution: line.institution },
+  amount: { minor: Math.abs(line.amountMinor), currency: line.currency },
+});
+
+/**
+ * The other lines coming back that may refund the purchases `paid` (#207): of their currency,
+ * booked from each purchase's day to `REFUND_DAYS` after it, and each a maybe refund: counted, made
+ * from no balance, on its own in its entry, still classified by default, not refused as a refund.
+ * Whether each proposes that purchase first is read after.
+ */
+async function mayRefund(
+  transaction: UserTransaction,
+  paid: ReadonlyArray<ExpensePart>,
+  besides: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ReadLine>> {
+  if (paid.length === 0) {
+    return [];
+  }
+
+  const windows = paid.map((purchase) =>
+    and(
+      eq(account.currency, purchase.amount.currency),
+      gte(statementLine.bookedOn, purchase.bookedOn),
+      lte(statementLine.bookedOn, shiftDay(purchase.bookedOn, REFUND_DAYS)),
+    ),
+  );
+
+  return transaction
+    .select(lineColumns)
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        ne(statementLine.source, "balance"),
+        gt(statementLine.amountMinor, 0),
+        eq(statementLine.refundRefused, false),
+        besides.length === 0 ? undefined : notInArray(statementLine.id, [...besides]),
+        or(...windows),
+        // One part, in an entry still classified by default that has no other line: a maybe
+        // refund, never a line a rule or the user classified, which no group links unasked.
+        sql`(select count(*) from entry_part p where p.line_id = ${statementLine.id}) = 1`,
+        sql`exists (select 1 from entry_part p join entry e on e.id = p.entry_id where p.line_id = ${statementLine.id} and e.classified_by = 'default' and not exists (select 1 from entry_part q where q.entry_id = e.id and q.line_id <> p.line_id))`,
+      ),
+    );
+}
+
+/**
+ * `proposedOfLines`, each proposal with the other lines coming back proposed with it as refunds of
+ * the same expense (#207): those whose likeliest proposal it is, oldest first, kept while together
+ * they do not pass what it costs (`refundGroup`).
+ */
+async function proposalsOfLines(
+  transaction: UserTransaction,
+  lines: ReadonlyArray<ReadLine>,
+): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
+  const proposed = await proposedOfLines(transaction, lines);
+
+  const purchases = new Map<string, ExpensePart>();
+
+  for (const proposal of [...proposed.values()].flat()) {
+    purchases.set(proposal.line.lineId, proposal.line);
+  }
+
+  const others = await mayRefund(
+    transaction,
+    [...purchases.values()],
+    lines.map((line) => line.id),
+  );
+
+  const othersProposed = await proposedOfLines(transaction, others);
+  const lineOf = new Map([...lines, ...others].map((line) => [line.id, line]));
+  const classOf = await classesOf(transaction, [...lineOf.keys()]);
+
+  const backs: Array<BackLine<ReadLine>> = [];
+
+  for (const [lineId, proposals] of [...proposed, ...othersProposed]) {
+    const line = lineOf.get(lineId);
+
+    if (line !== undefined) {
+      backs.push({
+        line,
+        purchases: proposals.map((proposal) => proposal.line.lineId),
+        // A line of no single entry has no class to read: never linked along.
+        classifiedBy: classOf.get(lineId) ?? "user",
+      });
+    }
+  }
+
+  const backOf = refundsByPurchase(backs);
+
+  const withOthers = new Map<string, ReadonlyArray<RefundProposal>>();
+
+  for (const [lineId, proposals] of proposed) {
+    const line = lineOf.get(lineId);
+
+    if (line !== undefined) {
+      withOthers.set(
+        lineId,
+        proposals.map((proposal) => {
+          const back = backOf.get(proposal.line.lineId) ?? [];
+          const group = refundGroup(line, back, proposal.net.minor);
+
+          return { ...proposal, together: group.slice(1).map(partOfLine) };
+        }),
+      );
+    }
+  }
+
+  return withOthers;
+}
+
+/**
+ * Among the lines `lineIds` that may be refunds (`maybeRefundsAmong`), the other lines proposed with
+ * each as refunds of its likeliest expense (#207), as its detail proposes them; a line proposed alone
+ * is left out. What the lines to review read to list such a group once.
+ */
+export async function refundsWithAmong(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
+  const ids = [...new Set(lineIds.filter(isId))];
+
+  if (ids.length === 0) {
+    return new Map();
+  }
+
+  const proposals = await proposalsOfLines(transaction, await linesOf(transaction, ids));
+  const withOthers = new Map<string, ReadonlyArray<string>>();
+
+  for (const [lineId, [first]] of proposals) {
+    if (first !== undefined && first.together.length > 0) {
+      withOthers.set(
+        lineId,
+        first.together.map((part) => part.lineId),
+      );
+    }
+  }
+
+  return withOthers;
+}
+
+/**
+ * Among `lineIds`, the lines that may be refunds and wait for the user's answer (#208, "Maybe a
+ * refund"): counted, made from no balance, coming back, the only line of their one entry, still
+ * classified by default, not refused by the user (`refund_refused`), with at least one expense they
+ * may cancel. Computed on read, as their proposals are: only the user's answer is stored. Such a
+ * line is no income until it is answered.
+ */
+export async function maybeRefundsAmong(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(lineIds.filter(isId))];
+
+  if (ids.length === 0) {
+    return new Set();
+  }
+
+  const lines = await transaction
+    .select(lineColumns)
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        inArray(statementLine.id, ids),
+        eq(statementLine.state, "counted"),
+        ne(statementLine.source, "balance"),
+        gt(statementLine.amountMinor, 0),
+        eq(statementLine.refundRefused, false),
+        // One part, in an entry still classified by default that has no other line.
+        sql`(select count(*) from entry_part p where p.line_id = ${statementLine.id}) = 1`,
+        sql`exists (select 1 from entry_part p join entry e on e.id = p.entry_id where p.line_id = ${statementLine.id} and e.classified_by = 'default' and not exists (select 1 from entry_part q where q.entry_id = e.id and q.line_id <> p.line_id))`,
+      ),
+    );
+
+  const proposals = await proposedOfLines(transaction, lines);
+
+  return new Set(
+    lines.flatMap((line) => ((proposals.get(line.id)?.length ?? 0) > 0 ? [line.id] : [])),
+  );
 }
 
 const outLine = alias(statementLine, "out_line");
@@ -633,6 +1034,7 @@ async function transferOfSide(transaction: UserTransaction, lineId: string) {
       fundsEntryId: transfer.fundsEntryId,
       bookedOn: outLine.bookedOn,
       outAmountMinor: outLine.amountMinor,
+      outAccountId: outAccount.id,
       outKind: outAccount.kind,
       currency: outAccount.currency,
       inKind: inAccount.kind,
@@ -724,6 +1126,44 @@ async function candidatesToFund(
   ).flatMap((each) => fundedOf(each.expense));
 }
 
+/** The transfers in and out of the benefit account `accountId`, each by its side there (#273). */
+async function cardMovesOf(
+  transaction: UserTransaction,
+  accountId: string,
+): Promise<ReadonlyArray<CardMove>> {
+  const rows = await transaction
+    .select({
+      outLineId: transfer.outLineId,
+      inLineId: transfer.inLineId,
+      fundsEntryId: transfer.fundsEntryId,
+      outOn: outLine.bookedOn,
+      inOn: inLine.bookedOn,
+      outAmountMinor: outLine.amountMinor,
+      inAmountMinor: inLine.amountMinor,
+      outAccountId: outLine.accountId,
+      outKind: outAccount.kind,
+      inKind: inAccount.kind,
+    })
+    .from(transfer)
+    .innerJoin(outLine, eq(outLine.id, transfer.outLineId))
+    .innerJoin(outAccount, eq(outAccount.id, outLine.accountId))
+    .innerJoin(inLine, eq(inLine.id, transfer.inLineId))
+    .innerJoin(inAccount, eq(inAccount.id, inLine.accountId))
+    .where(or(eq(outLine.accountId, accountId), eq(inLine.accountId, accountId)));
+
+  return rows.map((row) => {
+    const out = row.outAccountId === accountId;
+
+    return {
+      lineId: out ? row.outLineId : row.inLineId,
+      bookedOn: out ? row.outOn : row.inOn,
+      amountMinor: out ? row.outAmountMinor : row.inAmountMinor,
+      otherKind: out ? row.inKind : row.outKind,
+      funds: out && row.fundsEntryId !== null,
+    };
+  });
+}
+
 /** What a side of a transfer out of a benefit account funds, or may; null for any other line. */
 async function transferFunding(
   transaction: UserTransaction,
@@ -740,7 +1180,7 @@ async function transferFunding(
   if (found.fundsEntryId !== null) {
     const [funded] = (await readExpenses(transaction, [found.fundsEntryId])).flatMap(fundedOf);
 
-    return { funds: funded ?? null, candidates: [] };
+    return { funds: funded ?? null, candidates: [], ownMoney: false };
   }
 
   const read = fundingTransferOf(found);
@@ -749,15 +1189,18 @@ async function transferFunding(
     return null;
   }
 
-  return { funds: null, candidates: await candidatesToFund(transaction, read) };
+  // The user's own money taken back from the card is a transfer, no works council refund (#273):
+  // nothing is proposed for it, though the user may still fund an expense by hand.
+  const ownMoney = takesBackOwnMoney(
+    await cardMovesOf(transaction, found.outAccountId),
+    found.outLineId,
+  );
+
+  return { funds: null, candidates: await candidatesToFund(transaction, read), ownMoney };
 }
 
 /** What `line` is to the expenses, read in `transaction`. */
-async function lineExpenses(
-  transaction: UserTransaction,
-  line: ReadLine,
-  day: string,
-): Promise<LineExpenses> {
+async function lineExpenses(transaction: UserTransaction, line: ReadLine): Promise<LineExpenses> {
   const expenses = await readExpenses(transaction, await entryIdsOf(transaction, line.id));
   const [only, ...others] = expenses;
 
@@ -765,7 +1208,7 @@ async function lineExpenses(
     // A line of no expense may be a works council refund's side (#29).
     const funding = only === undefined ? await transferFunding(transaction, line.id) : null;
 
-    return { expenses, role: null, proposals: [], funding };
+    return { expenses, role: null, proposals: [], maybeRefund: false, funding };
   }
 
   const role = only.refunds.some((part) => part.lineId === line.id) ? "refund" : "payment";
@@ -778,12 +1221,19 @@ async function lineExpenses(
     alone &&
     line.amountMinor > 0 &&
     only.classifiedBy !== "user" &&
+    !line.refundRefused &&
     line.state === "counted" &&
     line.source !== "balance"
-      ? await proposalsFor(transaction, line, day)
+      ? ((await proposalsOfLines(transaction, [line])).get(line.id) ?? [])
       : [];
 
-  return { expenses, role, proposals, funding: null };
+  return {
+    expenses,
+    role,
+    proposals,
+    maybeRefund: proposals.length > 0 && only.classifiedBy === "default",
+    funding: null,
+  };
 }
 
 /** Why the line cannot be part of an expense with another line, or undefined when it can. */
@@ -857,6 +1307,10 @@ export async function linkIn(
     if (refused !== undefined) {
       return linkRefused(refused, each.id);
     }
+
+    if (await isPaybackLine(transaction, each.id)) {
+      return linkRefused("payback", each.id);
+    }
   }
 
   // The expenses themselves take turns too: two links into one expense through two of its lines,
@@ -905,19 +1359,25 @@ export async function linkIn(
     return linkRefused("exceeds", line.id);
   }
 
+  // A line that pays a loan's instalment (#286) is its expense's whole again, once nothing refuses
+  // the link: the user's link wins over the schedule.
+  if (by === "user") {
+    await releaseInstalmentLines(transaction, [line.id, target.id]);
+  }
+
   // The line's own entry goes, its part with it: the line is now the expense's. The transfers that
   // funded it fund that expense now (#29); an income is funded by none, and they fund nothing.
-  if (own.length > 0) {
-    const ownIds = own.map((each) => each.id);
+  const ownIds = await entryIdsOf(transaction, line.id);
 
+  if (ownIds.length > 0) {
     if (expense.kind === "expense") {
       await transaction
         .update(transfer)
         .set({ fundsEntryId: expense.id })
-        .where(inArray(transfer.fundsEntryId, ownIds));
+        .where(inArray(transfer.fundsEntryId, [...ownIds]));
     }
 
-    await transaction.delete(entry).where(inArray(entry.id, ownIds));
+    await transaction.delete(entry).where(inArray(entry.id, [...ownIds]));
   }
 
   await transaction.insert(entryPart).values({
@@ -938,7 +1398,7 @@ export async function linkIn(
   if (by === "user") {
     await transaction
       .update(statementLine)
-      .set({ linkRefused: false })
+      .set({ linkRefused: false, refundRefused: false })
       .where(inArray(statementLine.id, [line.id, target.id]));
   }
 
@@ -947,6 +1407,65 @@ export async function linkIn(
   return linked === undefined
     ? Result.fail(new LineNotFound({ lineId: toLineId }))
     : Result.succeed({ role, expense: linked });
+}
+
+/** What undid a savepoint of `linkAllIn`: the refusal of a line, kept to be answered once undone. */
+type LinkAllRefusal = { failure: LineNotFound | LinkRefused | null };
+
+/**
+ * Links each of `lineIds` into the expense of `toLineId` in `transaction`, in their order, as the
+ * user's links (`Expenses.linkAll`): in a savepoint, undone whole when one of them is refused, the
+ * refusal then answered as `linkIn` gives it. A line named twice is linked once. `reviewed`: each
+ * line's review is done too (`review_state`), in that same savepoint.
+ */
+async function linkAllIn(
+  transaction: UserTransaction,
+  owner: string,
+  lineIds: readonly [string, ...ReadonlyArray<string>],
+  toLineId: string,
+  day: string,
+  reviewed: boolean,
+): Promise<Result.Result<Linked, LineNotFound | LinkRefused>> {
+  const [first] = lineIds;
+  const rest = [...new Set(lineIds)].filter((lineId) => lineId !== first);
+
+  // Every line in one order first, as two changes of the same lines must take turns.
+  await lockLines(transaction, [...lineIds, toLineId]);
+
+  const refusal: LinkAllRefusal = { failure: null };
+
+  try {
+    return await transaction.transaction(async (savepoint) => {
+      let linked = await linkIn(savepoint, owner, first, toLineId, day, "user");
+
+      for (const lineId of rest) {
+        if (Result.isSuccess(linked)) {
+          linked = await linkIn(savepoint, owner, lineId, toLineId, day, "user");
+        }
+      }
+
+      if (Result.isFailure(linked)) {
+        refusal.failure = linked.failure;
+        savepoint.rollback();
+      }
+
+      if (reviewed) {
+        await savepoint
+          .update(statementLine)
+          .set({ reviewState: "done" })
+          .where(inArray(statementLine.id, [first, ...rest]));
+      }
+
+      return linked;
+    });
+  } catch (error) {
+    // The savepoint undone for a refusal: answered as that refusal; any other failure goes on.
+    if (refusal.failure !== null) {
+      return Result.fail(refusal.failure);
+    }
+
+    throw error;
+  }
 }
 
 async function unlinkIn(
@@ -978,10 +1497,13 @@ async function unlinkIn(
     .delete(entryPart)
     .where(and(eq(entryPart.entryId, expense.id), eq(entryPart.lineId, line.id)));
 
-  // The user's "not one expense" holds: the matching of top-ups never links the line again (#28).
+  // The user's "not one expense" holds: the matching of top-ups never links the line again (#28),
+  // and a refund taken out is no refund to propose again (#208).
+  const wasRefund = expense.refunds.some((part) => part.lineId === line.id);
+
   await transaction
     .update(statementLine)
-    .set({ linkRefused: true })
+    .set(wasRefund ? { linkRefused: true, refundRefused: true } : { linkRefused: true })
     .where(eq(statementLine.id, line.id));
 
   // The expense loses this line: with refunds past its payments, it loses them; with no payment
@@ -996,7 +1518,7 @@ async function unlinkIn(
   );
   await entriesForLines(transaction, owner, [line.id]);
 
-  return Result.succeed(await lineExpenses(transaction, line, day));
+  return Result.succeed(await lineExpenses(transaction, line));
 }
 
 const splitRefused = (reason: SplitRefused["reason"], index?: number) =>
@@ -1029,6 +1551,10 @@ async function splitIn(
     refused === "transfer"
   ) {
     return splitRefused(refused);
+  }
+
+  if (await isPaybackLine(transaction, line.id)) {
+    return splitRefused("payback");
   }
 
   const expenses = await readExpenses(transaction, await entryIdsOf(transaction, line.id));
@@ -1079,10 +1605,20 @@ async function splitIn(
     }
   }
 
+  const subjects = await shareSubjects(transaction, shares, kind, expenses);
+
+  if (Result.isFailure(subjects)) {
+    return Result.fail(subjects.failure);
+  }
+
   const happenedOn = expenses.reduce(
     (first, each) => (each.happenedOn < first ? each.happenedOn : first),
     line.bookedOn,
   );
+
+  // A line that pays a loan's instalment (#286) leaves it, once nothing refuses the split: the
+  // user's shares are the whole line, the capital included, and none of it is set aside any more.
+  await releaseInstalmentLines(transaction, [line.id]);
 
   if (expenses.length > 0) {
     await transaction.delete(entry).where(
@@ -1116,9 +1652,82 @@ async function splitIn(
       role: "payment",
       amountMinor: minor,
     });
+
+    const own = subjects.success[index] ?? [];
+
+    if (own.length > 0) {
+      await transaction
+        .insert(entrySubject)
+        .values(own.map((subjectId) => ({ userId: owner, entryId: made.id, subjectId })));
+    }
   }
 
-  return Result.succeed(await lineExpenses(transaction, line, day));
+  return Result.succeed(await lineExpenses(transaction, line));
+}
+
+/**
+ * Each share's subjects (#37): those it names, each one of the user's and not archived unless the
+ * line's expenses had it before the split (kept, as a rule keeps an archived category: the split
+ * form gives each share the line's subjects), or, named none, the subjects the line's expenses had
+ * before the split. A share of money coming in has none.
+ */
+async function shareSubjects(
+  transaction: UserTransaction,
+  shares: ReadonlyArray<Share>,
+  kind: EntryKind,
+  expenses: ReadonlyArray<Expense>,
+): Promise<Result.Result<ReadonlyArray<ReadonlyArray<string>>, SplitRefused>> {
+  const named = [...new Set(shares.flatMap((share) => share.subjectIds ?? []))];
+
+  const known =
+    named.length === 0
+      ? []
+      : await transaction
+          .select({ id: subject.id, archivedAt: subject.archivedAt })
+          .from(subject)
+          .where(inArray(subject.id, named.filter(isId)));
+
+  const before =
+    expenses.length === 0
+      ? []
+      : await transaction
+          .selectDistinct({ subjectId: entrySubject.subjectId })
+          .from(entrySubject)
+          .where(
+            inArray(
+              entrySubject.entryId,
+              expenses.map((each) => each.id),
+            ),
+          )
+          .orderBy(asc(entrySubject.subjectId));
+
+  const had = new Set(before.map((each) => each.subjectId));
+
+  for (const [index, share] of shares.entries()) {
+    const ids = share.subjectIds ?? [];
+
+    if (ids.length > 0 && kind !== "expense") {
+      return splitRefused("subject_income", index);
+    }
+
+    for (const subjectId of ids) {
+      const found = known.find((each) => each.id === subjectId);
+
+      if (found === undefined) {
+        return splitRefused("subject_unknown", index);
+      }
+
+      if (found.archivedAt !== null && !had.has(subjectId)) {
+        return splitRefused("subject_archived", index);
+      }
+    }
+  }
+
+  const kept = kind === "expense" ? before.map((each) => each.subjectId) : [];
+
+  return Result.succeed(
+    shares.map((share) => (share.subjectIds === undefined ? kept : [...new Set(share.subjectIds)])),
+  );
 }
 
 /** The lines the entries `entryIds` have a part of. */
@@ -1240,7 +1849,37 @@ async function unfundIn(
   // The transfer stays; the expense it funded keeps its cost, as it always did.
   await transaction.update(transfer).set({ fundsEntryId: null }).where(eq(transfer.id, found.id));
 
-  return Result.succeed(await lineExpenses(transaction, side, day));
+  return Result.succeed(await lineExpenses(transaction, side));
+}
+
+async function refuseIn(
+  transaction: UserTransaction,
+  lineId: string,
+  day: string,
+): Promise<Result.Result<LineExpenses, LineNotFound | RefundNotProposed>> {
+  await lockLines(transaction, [lineId]);
+
+  const line = await readLine(transaction, lineId, day);
+
+  if (line === undefined) {
+    return Result.fail(new LineNotFound({ lineId }));
+  }
+
+  if (line.refundRefused) {
+    return Result.succeed(await lineExpenses(transaction, line));
+  }
+
+  if ((await lineExpenses(transaction, line)).proposals.length === 0) {
+    return Result.fail(new RefundNotProposed({ lineId: line.id }));
+  }
+
+  // Only the answer is written: the line's entry stays as it was, an income classified as before.
+  await transaction
+    .update(statementLine)
+    .set({ refundRefused: true })
+    .where(eq(statementLine.id, line.id));
+
+  return Result.succeed(await lineExpenses(transaction, { ...line, refundRefused: true }));
 }
 
 /** What a line is to the expenses (`Expenses.ofLine`). */
@@ -1259,6 +1898,19 @@ export const linkLine = (owner: string, lineId: string, toLineId: string) =>
     return yield* expenses.link(owner, lineId, toLineId);
   });
 
+/** Links several lines into another line's expense, all or none (`Expenses.linkAll`). */
+export const linkLines = (
+  owner: string,
+  lineIds: readonly [string, ...ReadonlyArray<string>],
+  toLineId: string,
+  reviewed = false,
+) =>
+  Effect.gen(function* () {
+    const expenses = yield* Expenses;
+
+    return yield* expenses.linkAll(owner, lineIds, toLineId, reviewed);
+  });
+
 /** Takes a line out of its expense of several lines (`Expenses.unlink`). */
 export const unlinkLine = (owner: string, lineId: string) =>
   Effect.gen(function* () {
@@ -1273,6 +1925,14 @@ export const splitLine = (owner: string, lineId: string, shares: ReadonlyArray<S
     const expenses = yield* Expenses;
 
     return yield* expenses.split(owner, lineId, shares);
+  });
+
+/** The user's answer that a line coming back is no refund (`Expenses.refuseRefund`). */
+export const refuseRefund = (owner: string, lineId: string) =>
+  Effect.gen(function* () {
+    const expenses = yield* Expenses;
+
+    return yield* expenses.refuseRefund(owner, lineId);
   });
 
 /** Makes a transfer out of a benefit account fund an expense (`Expenses.fund`). */
@@ -1305,7 +1965,7 @@ export const expensesLayer = Layer.effect(
           const found = yield* userData.transaction(owner, async (transaction) => {
             const line = await readLine(transaction, lineId, day);
 
-            return line === undefined ? undefined : lineExpenses(transaction, line, day);
+            return line === undefined ? undefined : lineExpenses(transaction, line);
           });
 
           return found === undefined ? yield* new LineNotFound({ lineId }) : found;
@@ -1318,6 +1978,17 @@ export const expensesLayer = Layer.effect(
           return yield* userData
             .transaction(owner, (transaction) =>
               linkIn(transaction, owner, lineId, toLineId, day, "user"),
+            )
+            .pipe(Effect.flatMap(Effect.fromResult));
+        }),
+
+      linkAll: (owner, lineIds, toLineId, reviewed) =>
+        Effect.gen(function* () {
+          const day = yield* today;
+
+          return yield* userData
+            .transaction(owner, (transaction) =>
+              linkAllIn(transaction, owner, lineIds, toLineId, day, reviewed),
             )
             .pipe(Effect.flatMap(Effect.fromResult));
         }),
@@ -1357,6 +2028,15 @@ export const expensesLayer = Layer.effect(
 
           return yield* userData
             .transaction(owner, (transaction) => unfundIn(transaction, owner, transferLineId, day))
+            .pipe(Effect.flatMap(Effect.fromResult));
+        }),
+
+      refuseRefund: (owner, lineId) =>
+        Effect.gen(function* () {
+          const day = yield* today;
+
+          return yield* userData
+            .transaction(owner, (transaction) => refuseIn(transaction, lineId, day))
             .pipe(Effect.flatMap(Effect.fromResult));
         }),
     };

@@ -1,4 +1,4 @@
-import type { AccountDetail, AccountLine } from "@gousset/core";
+import type { AccountDetail, AccountLine, DayBalance } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { AccountFigures, AccountFiguresSkeleton } from "@gousset/ui/components/account-figures";
 import { AccountLines, AccountLinesSkeleton } from "@gousset/ui/components/account-lines";
@@ -10,30 +10,38 @@ import { BalanceCheck, BalanceCheckSkeleton } from "@gousset/ui/components/balan
 import { BenefitCredits, BenefitCreditsSkeleton } from "@gousset/ui/components/benefit-credits";
 import { Button } from "@gousset/ui/components/button";
 import { DatePicker } from "@gousset/ui/components/date-picker";
-import { Dialog } from "@gousset/ui/components/dialog";
+import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { EnvelopeRules, EnvelopeRulesSkeleton } from "@gousset/ui/components/envelope-rules";
 import { FormMessage } from "@gousset/ui/components/form-message";
+import { LoanScheduleSkeleton } from "@gousset/ui/components/loan-schedule";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
+import { formatMoney } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 
 import { AccountForm, accountFormInput } from "@/components/account-form";
 import type { AccountFormResult, AccountFormValues } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
+import { LoanScheduleBlock } from "@/components/loan-schedule-block";
 import {
   closeAccount,
+  deleteAccount,
   editAccount,
   getAccount,
+  getAccountDeletion,
   noteAccountBalance,
+  removeAccountBalance,
   reopenAccount,
   setCreditExpiry,
 } from "@/functions/accounts";
+import type { AccountDeletionView } from "@/functions/accounts";
+import { accountDeletionDescription, accountHoldingsMessage } from "@/i18n/account-deletion";
 import { accountRefusalMessage } from "@/i18n/messages";
-import { longDay, monthLabel, shortDay } from "@/lib/account-day";
+import { longDay, monthLabel, otherYear, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
 import {
@@ -43,8 +51,10 @@ import {
   creditOrderLabel,
 } from "@/lib/benefit-credits";
 import { whileBusy } from "@/lib/while-busy";
+import { accountKeys } from "@/queries/account-keys";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
+import { invalidateRules } from "@/queries/rules";
 
 export const Route = createFileRoute("/_authed/accounts/$accountId")({
   loader: async ({ context: { queryClient }, params }) => {
@@ -100,6 +110,12 @@ function AccountPage() {
   const [closeError, setCloseError] = useState<string>();
   const [reopenBusy, setReopenBusy] = useState(false);
   const [reopenError, setReopenError] = useState<string>();
+  const [deletion, setDeletion] = useState<AccountDeletionView>();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string>();
+  const navigate = useNavigate();
+  const locale = usePageLanguage();
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteOpened, setNoteOpened] = useState(0);
   const [noteSaved, setNoteSaved] = useState<string>();
@@ -167,6 +183,49 @@ function AccountPage() {
     await invalidateAccounts(queryClient);
   }
 
+  // What it holds is read first: an account that holds anything is refused here, saying what it
+  // holds, and only one that holds nothing is asked about, naming the rules turned off with it.
+  async function handleAskDelete() {
+    const result = await whileBusy(setDeleteBusy, () =>
+      getAccountDeletion({ data: { accountId: account.id } }),
+    );
+
+    if (!result.ok) {
+      setDeleteError(accountRefusalMessage(result.code));
+
+      return;
+    }
+
+    if (result.deletion.holdings.length > 0) {
+      setDeleteError(accountHoldingsMessage(account, result.deletion.holdings, locale));
+
+      return;
+    }
+
+    setDeleteError(undefined);
+    setDeletion(result.deletion);
+    setDeleteOpen(true);
+  }
+
+  async function handleDelete() {
+    const result = await deleteAccount({ data: { accountId: account.id } });
+
+    if (result.ok) {
+      await navigate({ to: "/accounts" });
+      // Gone: its page is never read again, and the list and the rules are.
+      queryClient.removeQueries({ queryKey: accountKeys.of(account.id) });
+      await Promise.all([invalidateAccounts(queryClient), invalidateRules(queryClient)]);
+
+      return;
+    }
+
+    setDeleteError(
+      result.code === "ACCOUNT_NOT_EMPTY"
+        ? accountHoldingsMessage(account, result.holdings, locale)
+        : accountRefusalMessage(result.code),
+    );
+  }
+
   return (
     <Page
       title={account.name}
@@ -199,10 +258,14 @@ function AccountPage() {
               {m.accountReopen()}
             </Button>
           )}
+          <Button variant="secondary" loading={deleteBusy} onClick={() => void handleAskDelete()}>
+            {m.accountDelete()}
+          </Button>
         </>
       }
     >
       {account.closedOn === null ? null : <FormMessage message={reopenError} />}
+      <FormMessage message={deleteError} />
       <StatusMessage message={noteSaved} />
       <DataBlock
         title={m.accountBlockFigures()}
@@ -248,6 +311,15 @@ function AccountPage() {
       >
         <Chart accountId={accountId} />
       </DataBlock>
+      {account.kind === "loan" ? (
+        <DataBlock
+          title={m.accountBlockSchedule()}
+          skeleton={<LoanScheduleSkeleton />}
+          resetKey={accountId}
+        >
+          <LoanScheduleBlock accountId={accountId} />
+        </DataBlock>
+      ) : null}
       <DataBlock
         title={m.accountBlockSettings()}
         skeleton={<AccountSettingsSkeleton />}
@@ -271,6 +343,7 @@ function AccountPage() {
           accountId={accountId}
           currency={account.currency}
           day={detail.day}
+          noted={detail.noted}
           onSaved={setNoteSaved}
         />
       ) : null}
@@ -293,6 +366,7 @@ function AccountPage() {
           balanceCategoryId: account.balanceCategory?.id ?? null,
           topUpDays: account.topUpDays,
           topUpCapMinor: account.topUpCap?.minor ?? null,
+          issuerAliases: account.issuerAliases,
           // Only an envelope of the user's own has a name of its own.
           ownEnvelope: account.envelopeFigures?.name ?? null,
           contributionCapMinor: account.envelopeOwn.capMinor,
@@ -300,7 +374,17 @@ function AccountPage() {
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
+        today={detail.day}
         onSubmit={handleEdit}
+      />
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={m.accountDeleteTitle({ name: account.name })}
+        description={accountDeletionDescription(account.name, deletion?.rules ?? [], locale)}
+        confirmLabel={m.accountDeleteSubmit()}
+        destructive
+        onConfirm={handleDelete}
       />
       <CloseDialog
         open={closeOpen}
@@ -371,7 +455,7 @@ function Figures({ accountId }: { accountId: string }) {
 
   return (
     <AccountFigures
-      balanceDay={shortDay(detail.day, locale)}
+      balanceDay={shortDay(detail.day, locale, detail.day)}
       balance={detail.balance}
       period={monthLabel(detail.day, locale)}
       in={detail.monthIn}
@@ -421,7 +505,7 @@ function Check({ accountId }: { accountId: string }) {
   }
 
   const earlierMismatches = check.earlierMismatches.map((mismatch) => ({
-    day: shortDay(mismatch.day, locale),
+    day: shortDay(mismatch.day, locale, detail.day),
     app: mismatch.app,
     statement: mismatch.statement,
     difference: mismatch.difference,
@@ -432,7 +516,7 @@ function Check({ accountId }: { accountId: string }) {
       state="agrees"
       app={check.app}
       statement={check.statement}
-      day={shortDay(check.day, locale)}
+      day={shortDay(check.day, locale, detail.day)}
       earlierMismatches={earlierMismatches}
     />
   ) : (
@@ -440,7 +524,7 @@ function Check({ accountId }: { accountId: string }) {
       state="disagrees"
       app={check.app}
       statement={check.statement}
-      day={shortDay(check.day, locale)}
+      day={shortDay(check.day, locale, detail.day)}
       difference={check.difference}
       earlierMismatches={earlierMismatches}
     />
@@ -622,12 +706,14 @@ function balanceCategoryLabel(account: AccountDetail["account"]): string {
 function toRow(line: AccountLine, today: string, locale: string): AccountLineRow {
   return {
     id: line.id,
-    day: shortDay(line.bookedOn, locale),
+    day: shortDay(line.bookedOn, locale, today),
+    year: otherYear(line.bookedOn, today),
     // The movement a noted balance makes has no label of its own.
     label: line.fromBalance ? m.lineFromBalance() : line.label,
     amount: line.amount,
     balanceAfter: line.balanceAfter ?? undefined,
     tag: creditExpiryTag(line.expiresOn, today, locale),
+    subjects: line.subjects,
   };
 }
 
@@ -682,6 +768,8 @@ function Lines({ accountId }: { accountId: string }) {
   return (
     <AccountLines
       rows={rows}
+      // A column of subjects (#37) once a line has one: most accounts' lines have none.
+      withSubjects={rows.some((row) => (row.subjects ?? []).length > 0)}
       emptyText={account.mode === "balance" ? m.accountLinesEmptyBalance() : undefined}
       onShowOlder={olderBefore === null ? undefined : () => void showOlder()}
       loadingOlder={loadingOlder}
@@ -690,9 +778,16 @@ function Lines({ accountId }: { accountId: string }) {
   );
 }
 
+/** The balance noted on a day, null for none. */
+function notedMinorOn(noted: ReadonlyArray<DayBalance>, day: string): number | null {
+  return noted.find((each) => each.day === day)?.minor ?? null;
+}
+
 /**
  * A balance-mode account: note its balance at the end of a day, one a day, in a dialog the page's
- * "Note a balance" button opens (an action that asks for input never sits inline in a page).
+ * "Note a balance" button opens (an action that asks for input never sits inline in a page). A day
+ * already noted shows its balance, which saving corrects, and a "Remove" button that asks first
+ * (#274).
  */
 function NoteBalanceDialog({
   open,
@@ -700,6 +795,7 @@ function NoteBalanceDialog({
   accountId,
   currency,
   day,
+  noted,
   onSaved,
 }: {
   open: boolean;
@@ -707,22 +803,56 @@ function NoteBalanceDialog({
   accountId: string;
   currency: string;
   day: string;
+  noted: ReadonlyArray<DayBalance>;
   onSaved: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [noteDay, setNoteDay] = useState(day);
-  const [balanceMinor, setBalanceMinor] = useState<number | null>(null);
+  // What was typed for the day chosen, read when the form is sent and never shown: `undefined`
+  // until the field changes, which keeps the day's noted balance, `null` while it is empty.
+  const typedMinor = useRef<number | null | undefined>(undefined);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const already = notedMinorOn(noted, noteDay);
+
+  function chooseDay(chosen: string) {
+    setNoteDay(chosen);
+    // The field starts again from the day's noted balance, or empty (its `key` below).
+    typedMinor.current = undefined;
+  }
+
+  async function remove() {
+    const result = await whileBusy(setBusy, () =>
+      removeAccountBalance({ data: { accountId, day: noteDay } }),
+    );
+
+    // A receipt on its movement keeps it, named so that it is deleted first (#347).
+    if (!result.ok) {
+      const receipts = "receipts" in result ? result.receipts : [];
+
+      setError(accountRefusalMessage(result.code, { receipts, today: day }));
+
+      return;
+    }
+
+    setError(undefined);
+    onSaved(m.accountNoteBalanceRemoved({ day: shortDay(noteDay, locale, day) }));
+    // Its movement went with it, and the next one counts from the balance before.
+    await Promise.all([invalidateAccounts(queryClient), invalidateCategories(queryClient)]);
+    onOpenChange(false);
+  }
 
   async function submit() {
-    if (balanceMinor === null) {
+    const typed =
+      typedMinor.current === undefined ? notedMinorOn(noted, noteDay) : typedMinor.current;
+
+    if (typed === null) {
       return;
     }
 
     const result = await whileBusy(setBusy, () =>
-      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor } }),
+      noteAccountBalance({ data: { accountId, day: noteDay, balanceMinor: typed } }),
     );
 
     if (!result.ok) {
@@ -732,7 +862,13 @@ function NoteBalanceDialog({
     }
 
     setError(undefined);
-    onSaved(m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale) }));
+
+    onSaved(
+      already === null
+        ? m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale, day) })
+        : m.accountNoteBalanceCorrected({ day: shortDay(noteDay, locale, day) }),
+    );
+
     // The balance made its movement, and the one after it again: the months and the categories
     // count them.
     await Promise.all([invalidateAccounts(queryClient), invalidateCategories(queryClient)]);
@@ -751,21 +887,49 @@ function NoteBalanceDialog({
         void submit();
       }}
       actions={
-        <Button type="submit" loading={busy}>
-          {m.accountNoteBalanceSubmit()}
-        </Button>
+        <>
+          {already === null ? null : (
+            <AlertDialog
+              trigger={
+                <Button type="button" variant="secondary" disabled={busy}>
+                  {m.accountNoteBalanceRemove()}
+                </Button>
+              }
+              title={m.accountNoteBalanceRemoveTitle({ day: shortDay(noteDay, locale, day) })}
+              description={m.accountNoteBalanceRemoveDescription()}
+              confirmLabel={m.accountNoteBalanceRemove()}
+              destructive
+              onConfirm={remove}
+            />
+          )}
+          <Button type="submit" loading={busy}>
+            {already === null ? m.accountNoteBalanceSubmit() : m.accountNoteBalanceCorrect()}
+          </Button>
+        </>
       }
     >
       <DatePicker
         label={m.fieldDay()}
         value={noteDay}
-        onValueChange={(value) => setNoteDay(value ?? noteDay)}
+        onValueChange={(value) => chooseDay(value ?? noteDay)}
         required
       />
       <MoneyField
+        // A day already noted starts from its balance, another from an empty field.
+        key={noteDay}
         label={m.fieldAmount()}
         currency={currency}
-        onValueChange={setBalanceMinor}
+        defaultValue={already}
+        description={
+          already === null
+            ? undefined
+            : m.accountNoteBalanceAlready({
+                amount: formatMoney({ minor: already, currency }, { locale }),
+              })
+        }
+        onValueChange={(minor) => {
+          typedMinor.current = minor;
+        }}
         required
       />
       <FormMessage message={error} />

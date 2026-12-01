@@ -1,11 +1,32 @@
 import { appConnection } from "@gousset/db/app-role";
 import type { APP_ROLE } from "@gousset/db/app-role";
 import { relations } from "@gousset/db/relations";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { authOauthClient, authOauthConsent, authUser } from "@gousset/db/schema/auth";
 import { security } from "@gousset/db/schema/investments";
-import { importProfile, importUpload, merchant, rule } from "@gousset/db/schema/ledger";
+import {
+  account,
+  entry,
+  entryPart,
+  entrySubject,
+  importProfile,
+  importUpload,
+  instalmentPlan,
+  institution,
+  institutionLogo,
+  lineAttachment,
+  loanInstalment,
+  merchant,
+  merchantLogo,
+  rule,
+  subject,
+  subjectAccount,
+  statementLine,
+  subjectEntryRefused,
+  subjectLoan,
+  subjectPayback,
+} from "@gousset/db/schema/ledger";
 import { securityManualPrice } from "@gousset/db/schema/prices";
 import { databasePriceStore, recogniseMerchants } from "@gousset/core";
 import { seedMadeUpData } from "@gousset/db/seed";
@@ -22,7 +43,7 @@ import { databaseUrl } from "./database";
 export type UserTable = { name: string; key: string; rows: string };
 
 /**
- * Every table holding a user's rows (docs/data-model.md, v0.2, v0.3 and v0.6). A table added later must be listed
+ * Every table holding a user's rows (docs/data-model.md, v0.2 to v0.6). A table added later must be listed
  * here: the isolation spec fails until it is, then tries every rule on it.
  */
 export const ACCOUNTS: UserTable = { name: "account", key: "id", rows: "accounts" };
@@ -41,7 +62,19 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "transfer", key: "id", rows: "transfers" },
   { name: "merchant", key: "id", rows: "merchants" },
   { name: "merchant_alias", key: "id", rows: "merchants' cleaned labels" },
+  { name: "merchant_logo", key: "merchant_id", rows: "merchants' logos" },
   { name: "rule", key: "id", rows: "rules" },
+  { name: "subject", key: "id", rows: "subjects" },
+  { name: "entry_subject", key: "entry_id", rows: "expenses' subjects" },
+  { name: "subject_account", key: "account_id", rows: "subjects' accounts" },
+  { name: "subject_loan", key: "account_id", rows: "subjects' loans" },
+  { name: "subject_entry_refused", key: "entry_id", rows: "proposals refused for a subject" },
+  { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
+  { name: "line_attachment", key: "id", rows: "lines' receipts" },
+  { name: "instalment_plan", key: "first_entry_id", rows: "instalment plans" },
+  { name: "institution", key: "id", rows: "banks" },
+  { name: "institution_logo", key: "institution_id", rows: "banks' logos" },
+  { name: "loan_instalment", key: "id", rows: "loans' instalments" },
   { name: "security", key: "id", rows: "securities" },
   { name: "investment_operation", key: "id", rows: "investment operations" },
   { name: "security_manual_price", key: "id", rows: "prices entered by hand" },
@@ -66,6 +99,14 @@ export const APP_COLUMNS: ReadonlyArray<string> = ["security.isin SELECT"];
  * once imported and within minutes otherwise (#129); its import, once made, is exported.
  */
 export const NOT_EXPORTED: ReadonlySet<string> = new Set(["import_upload"]);
+
+/**
+ * A merchant's logo (#204) and a bank's (#209) for the seed: a PNG's first bytes, made here, no
+ * real picture.
+ */
+export const SEED_LOGO = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 /** The client the seeded file uploads' grant is for: no test authorizes it, none revokes it. */
 const SEED_CLIENT_ID = "gousset-e2e-seed";
@@ -276,6 +317,37 @@ export function openUserData(database: string) {
       return found.id;
     },
 
+    /**
+     * The id of `owner`'s institution named `name` (#209), made in their own transaction when they
+     * have none yet, as `packages/core`'s `institutionIdIn` does for an account's bank: unique
+     * `(user_id, name)`, the name compared exactly.
+     */
+    async institutionId(owner: string, name: string): Promise<string> {
+      return Effect.runPromise(
+        transaction(owner, async (each) => {
+          const [existing] = await each
+            .select({ id: institution.id })
+            .from(institution)
+            .where(eq(institution.name, name));
+
+          if (existing !== undefined) {
+            return existing.id;
+          }
+
+          const [made] = await each
+            .insert(institution)
+            .values({ userId: owner, name })
+            .returning({ id: institution.id });
+
+          if (made === undefined) {
+            throw new Error(`The institution ${name} was not made.`);
+          }
+
+          return made.id;
+        }),
+      );
+    },
+
     /** Whether the default categories of the user of this e-mail are marked as in their language. */
     async defaultsSettled(email: string): Promise<boolean | undefined> {
       const [found] = await db
@@ -284,6 +356,38 @@ export function openUserData(database: string) {
         .where(eq(authUser.email, email));
 
       return found?.settled;
+    },
+
+    /**
+     * Marks `owner` as a user made before #193, whose merchants made one per town the next boot's
+     * merchants job merges, once (`auth_user.merchant_towns_merged`).
+     */
+    async madeBeforeTowns(owner: string): Promise<void> {
+      await db.update(authUser).set({ merchantTownsMerged: false }).where(eq(authUser.id, owner));
+    },
+
+    /**
+     * Marks `owner` as a user made before #243, whose merchants made from the start of an English
+     * card label the next boot's merchants job reads again, once
+     * (`auth_user.merchant_card_labels_reread`).
+     */
+    async madeBeforeCardLabels(owner: string): Promise<void> {
+      await db
+        .update(authUser)
+        .set({ merchantCardLabelsReread: false })
+        .where(eq(authUser.id, owner));
+    },
+
+    /**
+     * Marks `owner` as a user made before #196, whose untouched merchants of a well-known name the
+     * next boot's merchants job gives their default category, once
+     * (`auth_user.known_merchant_defaults_given`).
+     */
+    async madeBeforeKnownMerchants(owner: string): Promise<void> {
+      await db
+        .update(authUser)
+        .set({ knownMerchantDefaultsGiven: false })
+        .where(eq(authUser.id, owner));
     },
 
     /**
@@ -313,10 +417,24 @@ export function openUserData(database: string) {
 
               yield* recogniseMerchants(owner);
 
-              // A rule of the user's (#25), naming one of their merchants, so that every table
-              // holds a row of theirs.
+              // A rule of the user's (#25), naming one of their merchants, and that merchant's
+              // colour and logo (#204), so that every table holds a row of theirs.
               yield* userData.transaction(owner, async (each) => {
                 const [shop] = await each.select({ id: merchant.id }).from(merchant).limit(1);
+
+                if (shop !== undefined) {
+                  await each
+                    .update(merchant)
+                    .set({ color: "teal" })
+                    .where(eq(merchant.id, shop.id));
+                  await each.insert(merchantLogo).values({
+                    merchantId: shop.id,
+                    userId: owner,
+                    mediaType: "image/png",
+                    content: Buffer.from(SEED_LOGO),
+                    sha256: createHash("sha256").update(SEED_LOGO).digest("hex"),
+                  });
+                }
 
                 await each.insert(rule).values({
                   userId: owner,
@@ -344,6 +462,183 @@ export function openUserData(database: string) {
                     price: "101.25",
                   });
                 }
+              });
+
+              // A bank of the user's (#209), its colour and its logo, so that its tables hold a row
+              // of theirs: the made-up accounts are each at their bank already (packages/db's seed),
+              // the first by name given its look.
+              yield* userData.transaction(owner, async (each) => {
+                const [bank] = await each
+                  .select({ id: institution.id })
+                  .from(institution)
+                  .orderBy(institution.name)
+                  .limit(1);
+
+                if (bank === undefined) {
+                  throw new Error("The seed wrote no bank.");
+                }
+
+                await each
+                  .update(institution)
+                  .set({ color: "teal" })
+                  .where(eq(institution.id, bank.id));
+                await each.insert(institutionLogo).values({
+                  institutionId: bank.id,
+                  userId: owner,
+                  mediaType: "image/png",
+                  content: Buffer.from(SEED_LOGO),
+                  sha256: createHash("sha256").update(SEED_LOGO).digest("hex"),
+                });
+              });
+
+              // A subject of the user's (#37), linked to an account, with an expense attached and
+              // another refused as a proposal, paid back by someone (#217) with a line of its own,
+              // so that its tables hold rows of theirs too.
+              yield* userData.transaction(owner, async (each) => {
+                const [van] = await each
+                  .insert(subject)
+                  .values({ userId: owner, name: "Van", startsOn: "2026-09-01" })
+                  .returning({ id: subject.id });
+
+                const [linked] = await each.select({ id: account.id }).from(account).limit(1);
+
+                const expenses = await each
+                  .select({ id: entry.id })
+                  .from(entry)
+                  .where(eq(entry.kind, "expense"))
+                  .orderBy(entry.id)
+                  .limit(2);
+
+                const [attached, refused] = expenses;
+
+                if (
+                  van === undefined ||
+                  linked === undefined ||
+                  attached === undefined ||
+                  refused === undefined
+                ) {
+                  throw new Error("The seed wrote no account, or fewer than two expenses.");
+                }
+
+                await each
+                  .insert(subjectAccount)
+                  .values({ userId: owner, subjectId: van.id, accountId: linked.id });
+
+                await each
+                  .insert(entrySubject)
+                  .values({ userId: owner, subjectId: van.id, entryId: attached.id });
+
+                await each
+                  .insert(subjectEntryRefused)
+                  .values({ userId: owner, subjectId: van.id, entryId: refused.id });
+
+                // A subject of its own, with no expense, and a line of no entry, as a payback line
+                // is: discarded, so that it changes no balance nor figure the seed's specs read.
+                const [trip] = await each
+                  .insert(subject)
+                  .values({ userId: owner, name: "Work trip", paybackFrom: "Example Fleet Ltd" })
+                  .returning({ id: subject.id });
+
+                const [payback] = await each
+                  .insert(statementLine)
+                  .values({
+                    userId: owner,
+                    accountId: linked.id,
+                    source: "manual",
+                    state: "discarded",
+                    bookedOn: "2026-10-20",
+                    amountMinor: 4200,
+                    label: "VIR EXAMPLE FLEET LTD EXPENSES",
+                  })
+                  .returning({ id: statementLine.id });
+
+                if (trip === undefined || payback === undefined) {
+                  throw new Error("The paid-back subject or its line was not made.");
+                }
+
+                await each
+                  .insert(subjectPayback)
+                  .values({ userId: owner, subjectId: trip.id, lineId: payback.id });
+
+                // A loan's row (#295), on the subject of its own: its row alone, which the
+                // isolation spec tries every rule on; the database leaves the account's kind to
+                // packages/core.
+                await each
+                  .insert(subjectLoan)
+                  .values({ userId: owner, subjectId: trip.id, accountId: linked.id });
+              });
+
+              // A receipt's row on a line (#217): its row alone, no file on disk; the receipts'
+              // spec attaches real files through the app.
+              yield* userData.transaction(owner, async (each) => {
+                const [line] = await each
+                  .select({ id: statementLine.id })
+                  .from(statementLine)
+                  .orderBy(statementLine.id)
+                  .limit(1);
+
+                if (line === undefined) {
+                  throw new Error("The seed wrote no line.");
+                }
+
+                await each.insert(lineAttachment).values({
+                  userId: owner,
+                  lineId: line.id,
+                  fileName: "seeded-receipt.pdf",
+                  mediaType: "application/pdf",
+                  size: 1024,
+                  storedName: randomUUID(),
+                });
+              });
+
+              // An instalment plan the user marked (#269), on a fuel expense: its amounts vary, so
+              // that no series the seed's specs read starts or ends with it.
+              yield* userData.transaction(owner, async (each) => {
+                const [fuel] = await each
+                  .select({ id: entry.id })
+                  .from(entry)
+                  .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+                  .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+                  .where(
+                    and(
+                      eq(entry.kind, "expense"),
+                      eq(statementLine.label, "CB FUELSTOP 0412 RIVERTON"),
+                    ),
+                  )
+                  .orderBy(entry.id)
+                  .limit(1);
+
+                if (fuel === undefined) {
+                  throw new Error("The seed wrote no fuel expense.");
+                }
+
+                await each
+                  .insert(instalmentPlan)
+                  .values({ userId: owner, firstEntryId: fuel.id, count: 2 });
+              });
+
+              // An instalment of a loan's schedule (#286), on an account that is no loan, so that
+              // no balance reads it and no line is matched to it: its odd amounts pay nothing.
+              yield* userData.transaction(owner, async (each) => {
+                const [first] = await each
+                  .select({ id: account.id })
+                  .from(account)
+                  .orderBy(account.id)
+                  .limit(1);
+
+                if (first === undefined) {
+                  throw new Error("The seed wrote no account.");
+                }
+
+                await each.insert(loanInstalment).values({
+                  userId: owner,
+                  accountId: first.id,
+                  dueOn: "2026-10-10",
+                  interestMinor: 1234,
+                  insuranceMinor: 0,
+                  capitalMinor: 5678,
+                  capitalLeftMinor: 94_322,
+                });
               });
             }),
           ),

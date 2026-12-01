@@ -7,6 +7,7 @@ import {
   createUser,
   expect,
   expectAccessible,
+  fullMotion,
   signInStatus,
   test,
   visit,
@@ -288,7 +289,7 @@ test("the users page is a section of the settings, reached from the settings", a
   await visit(secondUserPage, "/settings");
   await expect(
     secondUserPage.getByRole("navigation", { name: "Settings" }).getByRole("link"),
-  ).toHaveText(["General", "Account", "Categories", "Merchants", "Rules", "Data"]);
+  ).toHaveText(["General", "Account", "Categories", "Merchants", "Banks", "Rules", "Data"]);
 });
 
 test("a new password equal to the current one is refused", async ({ page, app, user }) => {
@@ -406,6 +407,7 @@ test("form errors fade in and out, and do not move under reduced motion", async 
   page,
   user,
 }) => {
+  await fullMotion(page);
   await visit(page, "/sign-in");
 
   // Found by its role attribute: once it fades out, it leaves the accessibility tree. In the page

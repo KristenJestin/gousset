@@ -2,6 +2,7 @@ import { Result } from "effect";
 
 import { shiftDay } from "../transfers/pairing";
 import { MAX_SHARES } from "../values";
+import { issuerKey, namesIssuer } from "./top-up-match";
 
 export { MAX_SHARES } from "../values";
 
@@ -125,7 +126,7 @@ const compactOf = (key: string) => key.replaceAll(/[^A-Z\d]/g, "");
  * Whether two lines are the same merchant's: the same merchant by their aliases, or a cleaned label
  * that holds the other's ("AVOIR CORNER BISTRO" and "CORNER BISTRO"), letters and digits only.
  */
-function sameMerchant(a: ProposalLine, b: ProposalLine): boolean {
+export function sameMerchant(a: ProposalLine, b: ProposalLine): boolean {
   if (a.merchantId !== null && a.merchantId === b.merchantId) {
     return true;
   }
@@ -144,6 +145,34 @@ function sameMerchant(a: ProposalLine, b: ProposalLine): boolean {
     shorter.length >= MIN_KEY &&
     longer.includes(shorter)
   );
+}
+
+/** A line that may be the other side of a line coming back, and the names of its account. */
+export type OtherSide = ProposalLine & {
+  /** Its account's name and institution, which a label may name. */
+  readonly accountNames: ReadonlyArray<string | null>;
+};
+
+/**
+ * Whether a line coming back is money from one of the user's own accounts (#273), and so no refund:
+ * one of the lines that may be its transfer's other side is the same merchant's (`sameMerchant`),
+ * or on an account its texts (its label, its counterparty) name, by its name or its institution, as
+ * a top-up names its issuer. An opposite amount on another account alone is no proof: it may be
+ * there by chance.
+ */
+export function comesFromOwnAccount(
+  line: ProposalLine,
+  texts: ReadonlyArray<string | null>,
+  others: ReadonlyArray<OtherSide>,
+): boolean {
+  const named = (other: OtherSide) =>
+    other.accountNames.some((name) => {
+      const key = issuerKey(name);
+
+      return key !== null && namesIssuer(texts, key);
+    });
+
+  return others.some((other) => sameMerchant(line, other) || named(other));
 }
 
 /**
@@ -179,4 +208,67 @@ export function refundProposals(
         a.id.localeCompare(b.id),
     )
     .slice(0, PROPOSALS_SHOWN);
+}
+
+/** What weighing a refund among others reads of its line. */
+export type RefundLine = Pick<ProposalLine, "id" | "bookedOn" | "amountMinor">;
+
+/** A line coming back, the purchases it is proposed against (the likeliest first), its class. */
+export type BackLine<Line extends RefundLine> = {
+  readonly line: Line;
+  readonly purchases: ReadonlyArray<string>;
+  readonly classifiedBy: "default" | "rule" | "user";
+};
+
+/**
+ * The lines coming back that may go along with each purchase as its refunds (#207), by the
+ * purchase's line: each line under its likeliest purchase only, so that one linked along with
+ * another never leaves the purchase it refunds exactly unanswered; and only a line still
+ * classified by default (a maybe refund). A line a rule or the user classified keeps its proposals
+ * in its own detail, but is never linked along with another.
+ */
+export function refundsByPurchase<Line extends RefundLine>(
+  backs: ReadonlyArray<BackLine<Line>>,
+): ReadonlyMap<string, ReadonlyArray<Line>> {
+  const byPurchase = new Map<string, Array<Line>>();
+
+  for (const { line, purchases, classifiedBy } of backs) {
+    const [likeliest] = purchases;
+
+    if (likeliest !== undefined && classifiedBy === "default") {
+      byPurchase.set(likeliest, [...(byPurchase.get(likeliest) ?? []), line]);
+    }
+  }
+
+  return byPurchase;
+}
+
+/**
+ * The lines coming back proposed together as refunds of one purchase (#207): `line` first, then
+ * `others` oldest first, each kept while the refunds together stay within the purchase's net cost,
+ * `netMinor`, since an expense never costs less than nothing (#27). One that would pass it is left
+ * out, and the next ones are still weighed: three refunds of 40 against 90 are never all proposed.
+ */
+export function refundGroup<Line extends RefundLine>(
+  line: Line,
+  others: ReadonlyArray<Line>,
+  netMinor: number,
+): ReadonlyArray<Line> {
+  const group = [line];
+  let total = Math.abs(line.amountMinor);
+
+  const oldestFirst = others
+    .filter((other) => other.id !== line.id)
+    .toSorted((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
+
+  for (const other of oldestFirst) {
+    const amount = Math.abs(other.amountMinor);
+
+    if (total + amount <= netMinor) {
+      group.push(other);
+      total += amount;
+    }
+  }
+
+  return group;
 }

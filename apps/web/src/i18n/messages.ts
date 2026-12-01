@@ -1,5 +1,9 @@
 import { PASSWORD_LENGTH } from "@gousset/auth/password";
 import { m } from "@gousset/i18n/messages";
+import { getLocale } from "@gousset/i18n/runtime";
+import type { Locale } from "@gousset/i18n/runtime";
+
+import { shortDay } from "../lib/account-day";
 
 /** What a failed job says, by its failure's code (`JobFailed`, `FAILURES`): what to do. */
 export function jobFailureMessage(code: string | null): string {
@@ -15,8 +19,38 @@ export function jobFailureMessage(code: string | null): string {
   }
 }
 
-/** An account write or read's refusal (`AccountRefusalCode`), by its code. */
-export function accountRefusalMessage(code: string): string {
+const lists = {
+  en: new Intl.ListFormat("en", { type: "conjunction" }),
+  fr: new Intl.ListFormat("fr", { type: "conjunction" }),
+} satisfies { [Language in Locale]: Intl.ListFormat };
+
+/** A receipt a refusal names: its name, and its line's day. */
+type NamedReceipt = { readonly fileName: string; readonly bookedOn: string };
+
+/**
+ * The receipts a refusal names, and `today` on the server's clock, which gives a day of another
+ * year its year (#288).
+ */
+type RefusingReceipts = {
+  readonly receipts: ReadonlyArray<NamedReceipt>;
+  readonly today: string;
+};
+
+/** "statement.pdf (31 Oct.)", each receipt with its line's day, listed in the page's language. */
+function receiptsNamed({ receipts, today }: RefusingReceipts): string {
+  const locale = getLocale();
+
+  const named = (receipt: NamedReceipt) =>
+    `${receipt.fileName} (${shortDay(receipt.bookedOn, locale, today)})`;
+
+  return lists[locale].format(receipts.map(named));
+}
+
+/**
+ * An account write or read's refusal (`AccountRefusalCode`), by its code; `refusing`, the receipts
+ * on the balance movements the write would delete (`MOVEMENT_RECEIPTS`, #347).
+ */
+export function accountRefusalMessage(code: string, refusing?: RefusingReceipts): string {
   switch (code) {
     case "ACCOUNT_NOT_FOUND":
       return m.accountRefusalNotFound();
@@ -34,8 +68,8 @@ export function accountRefusalMessage(code: string): string {
       return m.accountRefusalNotClosed();
     case "ACCOUNT_KEPT_BY_LINES":
       return m.accountRefusalKeptByLines();
-    case "BALANCE_ALREADY_NOTED":
-      return m.accountRefusalBalanceAlreadyNoted();
+    case "BALANCE_NOT_NOTED":
+      return m.accountRefusalBalanceNotNoted();
     case "DAY_RANGE_INVALID":
       return m.accountRefusalDayRangeInvalid();
     case "LINE_NOT_FOUND":
@@ -52,6 +86,14 @@ export function accountRefusalMessage(code: string): string {
       return m.accountRefusalOwnEnvelopeNeedsSavings();
     case "ENVELOPE_VALUES_NEED_AN_ENVELOPE":
       return m.accountRefusalEnvelopeValuesNeedOne();
+    case "BANK_NAME_BLANK":
+      return m.bankRefusalNameBlank();
+    case "BANK_NAME_TOO_LONG":
+      return m.accountRefusalBankNameTooLong();
+    case "MOVEMENT_RECEIPTS":
+      return m.accountRefusalMovementReceipts({
+        receipts: refusing === undefined ? "" : receiptsNamed(refusing),
+      });
     default:
       return m.errorUnknown();
   }
@@ -59,10 +101,15 @@ export function accountRefusalMessage(code: string): string {
 
 /**
  * A refusal of a change of the categories (`CategoryRefusalCode`) or of a line's category
- * (`LineRefusalCode`), by its code. An icon or a position the page never sends falls to the
- * general message. `fallback` names the fallback a refusal is about, as the user called it.
+ * (`LineRefusalCode`), by its code. A position the page never sends falls to the general message.
+ * `fallback` names the fallback a refusal is about, as the user called it; `subject`, the subject
+ * a line pays back (#217), when the refusal is that.
  */
-export function categoryRefusalMessage(code: string, fallback?: string | null): string {
+export function categoryRefusalMessage(
+  code: string,
+  fallback?: string | null,
+  subject?: string,
+): string {
   switch (code) {
     case "CATEGORY_NOT_FOUND":
       return m.categoryRefusalNotFound();
@@ -86,10 +133,17 @@ export function categoryRefusalMessage(code: string, fallback?: string | null): 
       return m.categoryRefusalTooMany();
     case "CATEGORY_BENCHMARK":
       return m.categoryRefusalBenchmark();
+    case "CATEGORY_ICON":
+    case "CATEGORY_COLOR":
+      return m.categoryRefusalLook();
     case "CATEGORY_KIND_MISMATCH":
       return m.categoryRefusalKindMismatch();
     case "LINE_NOT_CLASSIFIABLE":
       return m.categoryRefusalNotClassifiable();
+    case "LINE_PAYBACK_NOT_CLASSIFIABLE":
+      return subject === undefined
+        ? m.categoryRefusalPaybackSome()
+        : m.categoryRefusalPayback({ subject });
     case "LINE_NOT_FOUND":
       return m.categoryRefusalLineNotFound();
     default:
@@ -99,9 +153,10 @@ export function categoryRefusalMessage(code: string, fallback?: string | null): 
 
 /**
  * A refusal of the review of a line (`ReviewRefusalCode`, #35), by its code; `FAILED` when the
- * server failed. A refusal of the category chosen says what the operations page says of it.
+ * server failed. A refusal of the category chosen says what the operations page says of it;
+ * `subject`, the subject the line pays back (#217), when it does.
  */
-export function reviewRefusalMessage(code: string): string {
+export function reviewRefusalMessage(code: string, subject?: string): string {
   switch (code) {
     case "LINE_NOT_FOUND":
       return m.operationsTransferLineGone();
@@ -118,10 +173,11 @@ export function reviewRefusalMessage(code: string): string {
     case "CATEGORY_REQUIRED":
       return m.reviewRefusalCategoryRequired();
     case "LINE_NOT_CLASSIFIABLE":
+    case "LINE_PAYBACK_NOT_CLASSIFIABLE":
     case "CATEGORY_NOT_FOUND":
     case "CATEGORY_KIND_MISMATCH":
     case "CATEGORY_ARCHIVED":
-      return categoryRefusalMessage(code);
+      return categoryRefusalMessage(code, null, subject);
     case "FAILED":
       return m.operationsTransferFailed();
     default:
@@ -132,9 +188,9 @@ export function reviewRefusalMessage(code: string): string {
 /**
  * A merchant write or read's refusal (`MerchantRefusalCode`), by its code; `name` is the merchant
  * it is about, when the refusal names one (the one that has the name already, the intermediary
- * chosen as who was paid).
+ * chosen as who was paid, the one a label names already); `label` the label refused (#204).
  */
-export function merchantRefusalMessage(code: string, name?: string): string {
+export function merchantRefusalMessage(code: string, name?: string, label?: string): string {
   switch (code) {
     case "MERCHANT_NOT_FOUND":
       return m.merchantRefusalNotFound();
@@ -162,6 +218,46 @@ export function merchantRefusalMessage(code: string, name?: string): string {
       return m.merchantRefusalNotOneEntry();
     case "INTERMEDIARY_CHOSEN":
       return name === undefined ? m.errorUnknown() : m.merchantRefusalIntermediaryChosen({ name });
+    case "LABEL_NO_KEY":
+      return label === undefined ? m.errorUnknown() : m.merchantRefusalLabelNoKey({ label });
+    case "LABEL_TAKEN":
+      return name === undefined || label === undefined
+        ? m.errorUnknown()
+        : m.merchantRefusalLabelTaken({ name, label });
+    case "LOGO_TOO_LARGE":
+      return m.merchantRefusalLogoTooLarge();
+    case "LOGO_TYPE":
+      return m.merchantRefusalLogoType();
+    case "LOGO_EMPTY":
+      return m.merchantRefusalLogoEmpty();
+    default:
+      return m.errorUnknown();
+  }
+}
+
+/**
+ * A bank write's refusal (`InstitutionRefusalCode`, #209), or its logo's (the codes of the logo
+ * route, which a merchant's logo shares), by its code; `name` is the bank it is about, when the
+ * refusal names one (the one that has the name already, the one that holds accounts).
+ */
+export function bankRefusalMessage(code: string, name?: string): string {
+  switch (code) {
+    case "INSTITUTION_NOT_FOUND":
+      return m.bankRefusalNotFound();
+    case "NAME_BLANK":
+      return m.bankRefusalNameBlank();
+    case "NAME_TOO_LONG":
+      return m.bankRefusalNameTooLong();
+    case "NAME_TAKEN":
+      return name === undefined ? m.errorUnknown() : m.bankRefusalNameTaken({ name });
+    case "MERGE_INTO_ITSELF":
+      return m.bankRefusalMergeIntoItself();
+    case "HAS_ACCOUNTS":
+      return name === undefined ? m.errorUnknown() : m.bankRefusalHasAccounts({ name });
+    case "LOGO_TOO_LARGE":
+    case "LOGO_TYPE":
+    case "LOGO_EMPTY":
+      return merchantRefusalMessage(code);
     default:
       return m.errorUnknown();
   }
@@ -190,6 +286,8 @@ export function ruleRefusalMessage(
       return m.ruleRefusalConditionInvalid({ index: condition });
     case "CONDITION_UNKNOWN_ACCOUNT":
       return m.ruleRefusalUnknownAccount({ index: condition });
+    case "CONDITION_UNKNOWN_MERCHANT":
+      return m.ruleRefusalUnknownMerchant({ index: condition });
     case "NOTHING_SET":
       return m.ruleRefusalNothingSet();
     case "CATEGORY_ARCHIVED":
@@ -200,12 +298,113 @@ export function ruleRefusalMessage(
       return m.ruleRefusalMerchantNotFound();
     case "MERCHANT_INTERMEDIARY":
       return m.ruleRefusalMerchantIntermediary();
+    case "SUBJECT_ARCHIVED":
+      return m.ruleRefusalSubjectArchived();
+    case "SUBJECT_NOT_FOUND":
+      return m.ruleRefusalSubjectNotFound();
+    case "TRANSFER_WITH_OTHER":
+      return m.ruleRefusalTransferWithOther();
+    case "TRANSFER_KEPT_BY_LINES":
+      return m.ruleRefusalTransferKeptByLines();
+    case "TRANSFER_CLOSED":
+      return m.ruleRefusalTransferClosed();
+    case "TRANSFER_ACCOUNT_MISSING":
+      return m.ruleRefusalTransferAccountMissing();
+    case "TRANSFER_ACCOUNT_NOT_FOUND":
+      return m.ruleRefusalTransferAccountNotFound();
     case "TOO_MANY_RULES":
       return m.ruleRefusalTooMany({ max: limit ?? 0 });
     case "JOB_UNAVAILABLE":
       return m.ruleRefusalJobUnavailable();
     case "LINE_NOT_FOUND":
       return m.ruleRefusalLineNotFound();
+    default:
+      return m.errorUnknown();
+  }
+}
+
+/**
+ * A refusal of a subject's read or change (`SubjectRefusalCode`, #37), by its code; `limit` the most
+ * rules, when a subject's merchants would pass it.
+ */
+export function subjectRefusalMessage(code: string, limit: number | null = null): string {
+  switch (code) {
+    case "SUBJECT_NOT_FOUND":
+      return m.subjectRefusalNotFound();
+    case "SUBJECT_NAME":
+      return m.subjectRefusalName();
+    case "SUBJECT_NAME_TAKEN":
+      return m.subjectRefusalNameTaken();
+    case "SUBJECT_PARENT_MISSING":
+      return m.subjectRefusalParentMissing();
+    case "SUBJECT_PARENT_ARCHIVED":
+      return m.subjectRefusalParentArchived();
+    case "SUBJECT_CYCLE":
+      return m.subjectRefusalCycle();
+    case "SUBJECT_VALUE":
+      return m.subjectRefusalValue();
+    case "SUBJECT_LOAN":
+      return m.subjectRefusalLoan();
+    case "SUBJECT_ACCOUNT":
+      return m.subjectRefusalAccount();
+    case "SUBJECT_DATES":
+      return m.subjectRefusalDates();
+    case "SUBJECT_TOO_MANY":
+      return m.subjectRefusalTooMany();
+    case "SUBJECT_ARCHIVED":
+      return m.subjectRefusalArchived();
+    case "SUBJECT_NOT_AN_EXPENSE":
+      return m.subjectRefusalNotAnExpense();
+    case "SUBJECT_ENTRIES":
+      return m.subjectRefusalEntries();
+    case "SUBJECT_PERIOD":
+      return m.subjectRefusalPeriod();
+    case "SUBJECT_PAYBACK":
+      return m.subjectRefusalPayback();
+    case "SUBJECT_PAYBACK_LINES":
+      return m.subjectRefusalPaybackLines();
+    case "ENTRY_NOT_FOUND":
+      return m.subjectRefusalEntryNotFound();
+    case "MERCHANT_NOT_FOUND":
+    case "TOO_MANY_RULES":
+      // A subject's merchants are rules: their refusals are the rules'.
+      return ruleRefusalMessage(code, null, limit);
+    default:
+      return m.errorUnknown();
+  }
+}
+
+/** A refusal of attaching or detaching a payback line (`PaybackRefusalCode`, #217), by its code. */
+export function paybackRefusalMessage(code: string): string {
+  switch (code) {
+    case "SUBJECT_NOT_FOUND":
+      return m.subjectRefusalNotFound();
+    case "PAYBACK_LINE_NOT_FOUND":
+      return m.paybackRefusalLineNotFound();
+    case "PAYBACK_GOING_OUT":
+      return m.paybackRefusalGoingOut();
+    case "PAYBACK_NOT_COUNTED":
+      return m.paybackRefusalNotCounted();
+    case "PAYBACK_ZERO_AMOUNT":
+      return m.paybackRefusalZeroAmount();
+    case "PAYBACK_MADE_FROM_BALANCE":
+      return m.paybackRefusalMadeFromBalance();
+    case "PAYBACK_SPLIT":
+      return m.paybackRefusalSplit();
+    case "PAYBACK_LINKED":
+      return m.paybackRefusalLinked();
+    case "PAYBACK_TRANSFER":
+      return m.paybackRefusalTransfer();
+    case "PAYBACK_CURRENCY":
+      return m.paybackRefusalCurrency();
+    case "PAYBACK_OTHER_SUBJECT":
+      return m.paybackRefusalOtherSubject();
+    case "PAYBACK_NOT_PAID_BACK":
+      return m.paybackRefusalNotPaidBack();
+    case "PAYBACK_ARCHIVED":
+      return m.paybackRefusalArchived();
+    case "PAYBACK_LINES":
+      return m.paybackRefusalLines();
     default:
       return m.errorUnknown();
   }

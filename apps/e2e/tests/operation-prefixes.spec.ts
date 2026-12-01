@@ -196,7 +196,7 @@ test("an MCP client reads the cancellation as a refund at the shop, and no merch
   expect(shown).toContain("costing 30.00 EUR");
 });
 
-test("a fee and interest go to the categories of their operation, still to review; a loan stays in Other", async ({
+test("a fee, interest and a loan go to the categories of their operation, still to review", async ({
   app,
   user,
 }) => {
@@ -226,7 +226,7 @@ test("a fee and interest go to the categories of their operation, still to revie
   ).toEqual([
     `${CANCELLATION}:  > Other, default`,
     `${PAYMENT}:  > Other, default`,
-    "ECH PRET 0000001:  > Other, default",
+    "ECH PRET 0000001: Fees and taxes > Loans, default",
     "F COTISATION CARTE: Fees and taxes > Bank fees, default",
     "FRAIS TENUE DE COMPTE: Fees and taxes > Bank fees, default",
     "INTERETS: Investment income > Interest, default",
@@ -287,7 +287,7 @@ test("the boot job forgets the merchants a release made from a prefix, unless th
 
   const reread = await run(rereadMerchants(owner));
 
-  expect(reread).toEqual({ forgotten: 2, merchants: 0, aliases: 0 });
+  expect(reread).toEqual({ forgotten: 2, merged: 0, merchants: 0, aliases: 0 });
   expect(await merchantsOf(owner)).toEqual([
     "Account Fees: FRAIS TENUE DE COMPTE",
     "Ech Pret: ECH PRET",
@@ -301,7 +301,12 @@ test("the boot job forgets the merchants a release made from a prefix, unless th
   expect((await run(lineMerchant(owner, cancellation))).merchant?.name).toBe("Shoply");
 
   // Run again, it finds nothing to do.
-  expect(await run(rereadMerchants(owner))).toEqual({ forgotten: 0, merchants: 0, aliases: 0 });
+  expect(await run(rereadMerchants(owner))).toEqual({
+    forgotten: 0,
+    merged: 0,
+    merchants: 0,
+    aliases: 0,
+  });
 });
 
 test("the boot job moves a fee still in Other into Bank fees, with no new label to recognise", async ({
@@ -334,7 +339,12 @@ test("the boot job moves a fee still in Other into Bank fees, with no new label 
   });
 
   // Every label names a merchant already: the re-read recognises nothing new.
-  expect(await run(rereadMerchants(owner))).toEqual({ forgotten: 0, merchants: 0, aliases: 0 });
+  expect(await run(rereadMerchants(owner))).toEqual({
+    forgotten: 0,
+    merged: 0,
+    merchants: 0,
+    aliases: 0,
+  });
 
   const [moved] = await data.asUser(owner, (transaction) =>
     transaction

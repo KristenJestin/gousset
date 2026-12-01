@@ -9,7 +9,10 @@
 # fresh installation gets; that the app answers, that every user signs in with the same
 # password (a banned one still cannot), that a session made before still works, that a user's
 # export holds their rows as they were, and that a statement the release imported adds nothing
-# when imported again. Removes everything it started, whatever happened.
+# when imported again, and that a merchant's colour and logo (#204) set after the update survive
+# migrate run again and come out in the export; from a release that kept an account's bank as text,
+# that each user's bank of one exact text became one bank of theirs, its accounts linked to it
+# (#209). Removes everything it started, whatever happened.
 #   tools/check-upgrade.sh <tag>                   from the last release (the highest tag vX.Y.Z)
 #   tools/check-upgrade.sh --from 0.1.1 <tag>
 #   docker build -t ghcr.io/kristenjestin/gousset:local . && tools/check-upgrade.sh local
@@ -229,14 +232,115 @@ statement=$root/tools/check-upgrade.ofx
 first_import=$(upload camille "$statement")
 if [ -n "$first_import" ]; then
   ended=$(settled "$first_import")
-  [ "$ended" = "done 8 0" ] ||
-    fail "$from did not import $(basename "$statement") whole: $ended, not \"done 8 0\"."
+  [ "$ended" = "done 15 0" ] ||
+    fail "$from did not import $(basename "$statement") whole: $ended, not \"done 15 0\"."
   say "Camille imported $(basename "$statement") through $from's own route."
   # A release before #194 named merchants from a label's operation prefix: the update reads them
   # again at boot, below.
   prefixed=$(sql "select count(*) from merchant where user_id = '$camille'
     and name in ('Ann Carte Cafe Exemple', 'F Cotisation')")
   say "$from made $prefixed merchant(s) of an operation prefix."
+  # A release from 0.3.0 to before #193 (fixed by #229, in 0.5.0) made a merchant per town of a
+  # shop's card labels: the update merges those Camille never touched, once, at boot, below. Pizza
+  # Nova, Freshmart and Bookmill, each paid in Riverton and in Lakeside, show the towns. Camille
+  # split Bookmill's by town herself (after merging them): the boot leaves it so. Cafe Bora Bora
+  # ends with a doubled word, which is no sure town: the boot leaves it whole. From 0.5.0 the
+  # release's import makes one merchant per shop already, as the boot names them below.
+  per_town=$(sql "select count(*) from merchant where user_id = '$camille' and name in
+    ('Pizza Nova Riverton', 'Pizza Nova Lakeside', 'Freshmart Riverton', 'Freshmart Lakeside',
+     'Bookmill Riverton', 'Bookmill Lakeside', 'Cafe Bora Bora')")
+  # Camille's merchants of a shop in two towns, by cleaned label.
+  shops_now() {
+    sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
+      from merchant m join merchant_alias a on a.merchant_id = m.id
+      where m.user_id = '$camille' and a.alias in ('PIZZA NOVA RIVERTON', 'PIZZA NOVA LAKESIDE',
+        'FRESHMART RIVERTON', 'FRESHMART LAKESIDE', 'BOOKMILL RIVERTON', 'BOOKMILL LAKESIDE',
+        'CAFE BORA BORA')"
+  }
+  one_per_shop="Bookmill:BOOKMILL LAKESIDE,Bookmill:BOOKMILL RIVERTON,Cafe:CAFE BORA BORA"
+  one_per_shop="$one_per_shop,Freshmart:FRESHMART LAKESIDE,Freshmart:FRESHMART RIVERTON,Pizza Nova:PIZZA NOVA LAKESIDE,Pizza Nova:PIZZA NOVA RIVERTON"
+  case $from in
+    0.1.* | 0.2.*) ;;
+    0.3.* | 0.4.*)
+      [ "$per_town" = 7 ] || fail "$from made $per_town merchant(s) of a shop in a town, not 7."
+      # Her merge of Bookmill's two merchants, as the release does it: the labels move, the merged
+      # one goes, the one kept is changed. Then her split: a new merchant, named as recognition
+      # names it, takes the Lakeside label.
+      sql "update merchant_alias set merchant_id = (select id from merchant where user_id = '$camille'
+        and name = 'Bookmill Riverton') where user_id = '$camille' and alias = 'BOOKMILL LAKESIDE';
+        delete from merchant where user_id = '$camille' and name = 'Bookmill Lakeside';
+        update merchant set updated_at = clock_timestamp() where user_id = '$camille'
+          and name = 'Bookmill Riverton'" > /dev/null
+      sql "insert into merchant (user_id, name) values ('$camille', 'Bookmill Lakeside');
+        update merchant_alias set merchant_id = (select id from merchant where user_id = '$camille'
+        and name = 'Bookmill Lakeside') where user_id = '$camille' and alias = 'BOOKMILL LAKESIDE'" > /dev/null
+      say "$from made $per_town merchant(s) of a shop in a town."
+      ;;
+    *)
+      [ "$per_town" = 0 ] || fail "$from made $per_town merchant(s) of a shop in a town, not 0."
+      made=$(shops_now)
+      [ "$made" = "$one_per_shop" ] ||
+        fail "$from made the merchants \"$made\" of a shop in two towns, not \"$one_per_shop\"."
+      say "$from made one merchant per shop of a shop in two towns."
+      ;;
+  esac
+  # A release from 0.3.0 to before #243 (fixed by #268, in 0.5.0) cleaned an English card label that
+  # starts with `CARD` and a date to `CARD`, and `POS DEBIT` to `DEBIT`: Noodle Bar and Hillside
+  # Pharmacy, paid by card, made one merchant "Card", and Greenmarket one "Debit", which Camille
+  # renamed. The update reads them again once, at boot, below. Their statement comes apart, after
+  # the first one's recognition: the first's `CARD PIXELPLAY STORE` and `CARD BRICOBOX EXEMPLE` have
+  # their merchants then, so that "Card" is made by the cut alone. From 0.5.0 the release's import
+  # names each shop already, as the boot names them below.
+  english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Noodle Bar:NOODLE BAR"
+  # Camille's merchants of her English card labels, by cleaned label.
+  cards_now() {
+    sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
+      from merchant m join merchant_alias a on a.merchant_id = m.id
+      where m.user_id = '$camille' and (m.name in ('Card', 'Debit', 'Market Stall')
+        or a.alias in ('CARD', 'DEBIT', 'NOODLE BAR', 'HILLSIDE PHARMACY', 'GREENMARKET'))"
+  }
+  cards=$root/tools/check-upgrade.cards.ofx
+  ended=$(settled "$(upload camille "$cards")")
+  [ "$ended" = "done 3 0" ] ||
+    fail "$from did not import $(basename "$cards") whole: $ended, not \"done 3 0\"."
+  case $from in
+    0.1.* | 0.2.*) say "Camille imported $(basename "$cards")." ;;
+    0.3.* | 0.4.*)
+      english_cut=$(sql "select coalesce(string_agg(m.name || ':' || a.alias, ',' order by m.name, a.alias), '')
+        from merchant m join merchant_alias a on a.merchant_id = m.id
+        where m.user_id = '$camille' and m.name in ('Card', 'Debit')")
+      [ "$english_cut" = "Card:CARD,Debit:DEBIT" ] ||
+        fail "$from made the merchants \"$english_cut\" of its English card labels, not \"Card:CARD,Debit:DEBIT\"."
+      # Her rename, as the release does it: the merchant is changed.
+      sql "update merchant set name = 'Market Stall', updated_at = clock_timestamp()
+        where user_id = '$camille' and name = 'Debit'" > /dev/null
+      say "Camille imported $(basename "$cards"): $from cleaned its English card labels to CARD and DEBIT."
+      ;;
+    *)
+      made=$(cards_now)
+      [ "$made" = "$english_cards" ] ||
+        fail "$from made the merchants \"$made\" of its English card labels, not \"$english_cards\"."
+      say "Camille imported $(basename "$cards"): $from named the shop of each English card label."
+      ;;
+  esac
+  # A release before #196 gave no merchant a default category: Carrefour, a well-known chain, is
+  # made with none, and its lines' entries stay in Other. Where the release has entries (from
+  # 0.3.0), Camille classifies the second one by hand, in Restaurants. The update gives Carrefour
+  # its category once, at boot, below, and leaves her entry as she classified it.
+  known=$root/tools/check-upgrade.known.ofx
+  ended=$(settled "$(upload camille "$known")")
+  [ "$ended" = "done 2 0" ] ||
+    fail "$from did not import $(basename "$known") whole: $ended, not \"done 2 0\"."
+  hand_known=
+  if [ "$(sql "select to_regclass('public.entry_part') is not null")" = t ]; then
+    sql "update entry set classified_by = 'user', category_id = (select c.id from category c
+        join category p on p.id = c.parent_id where c.user_id = '$camille' and c.kind = 'expense'
+        and c.name = 'Restaurants' and p.name = 'Eating out')
+      where id = (select p.entry_id from entry_part p join statement_line l on l.id = p.line_id
+        where l.user_id = '$camille' and l.label = 'CB CARREFOUR 1511 RIVERTON')" > /dev/null
+    hand_known=yes
+  fi
+  say "Camille imported $(basename "$known"): $from gave Carrefour no default category."
 else
   say "$from has no import route: $(basename "$statement") is not imported."
 fi
@@ -291,6 +395,8 @@ fi
 
 # 4. The data as the release leaves it, the app stopped (an owner's update replaces it).
 "${compose[@]}" stop web > /dev/null 2>&1
+# Whether the release has the user's banks already (#209), or keeps an account's bank as text.
+had_banks=$(sql "select to_regclass('public.institution') is not null")
 columns "$work/columns-before"
 : > "$work/none"
 dump "$work/columns-before" "$work/none" "$work/before"
@@ -371,6 +477,32 @@ migrate "$work/migrate-2"
 dump "$work/columns-before" "$work/added" "$work/again"
 diff -q "$work/after" "$work/again" > /dev/null || fail "migrate run again changed rows."
 
+# Banks typed as text become each user's own (#209), by the update's migration, once: one bank per
+# user and exact text, each account with a bank's text linked to its user's bank of that very name,
+# none without. Camille's two accounts typed "Northbank" end up under one bank, her "NorthBank",
+# spelled otherwise, stays apart (tools/check-upgrade.sql), and the administrator's "Northbank" is
+# a bank of his own. Every other column of the accounts is as it was: the rows' comparison above.
+# From a release that has banks, its own app made them, and this file's accounts have none.
+if [ "$had_banks" = f ]; then
+  banks=$(sql "select coalesce(string_agg(i.name || ':' || (select count(*) from account a
+      where a.institution_id = i.id), ',' order by i.name collate \"C\"), '')
+    from institution i where i.user_id = '$camille' and i.name in ('Northbank', 'NorthBank')")
+  [ "$banks" = "NorthBank:1,Northbank:2" ] ||
+    fail "Camille's banks and their accounts after the update are \"$banks\", not \"NorthBank:1,Northbank:2\"."
+  astray=$(sql "select count(*) from account a left join institution i on i.id = a.institution_id
+    where case when a.institution is null then a.institution_id is not null
+      else i.id is null or i.user_id <> a.user_id or i.name <> a.institution end")
+  [ "$astray" = 0 ] ||
+    fail "$astray account(s) are not at their user's bank of their very text after the update."
+  made=$(sql "select count(*) from institution")
+  typed=$(sql "select count(*) from (select distinct user_id, institution from account
+    where institution is not null) typed")
+  [ "$made" = "$typed" ] ||
+    fail "the update made $made bank(s), not one per user and text typed: $typed."
+  say "each user's bank typed as text is a bank of theirs: Camille's two Northbank accounts share one,"
+  say "  her NorthBank stays apart, and the administrator's Northbank is his own."
+fi
+
 # Every counted line with an amount has its one entry, paid by the whole line (v0.3, #23), but a
 # side of a transfer (#26), which has none: the update gives one to each line the release held,
 # once, however often migrate runs.
@@ -386,9 +518,17 @@ marked=$(sql "select string_agg(name || ':' || operation, ',' order by name) fro
   fail "Camille's categories marked with an operation are \"$marked\", not Bank fees and Interest."
 say "Camille's Bank fees and Interest take the fees and the interest."
 
+# The categories the well-known merchants go in (#196): Camille's untouched defaults, the fifteen
+# children of the set the list names, are marked with their preset by the update's migration.
+presets=$(sql "select count(*) from category where user_id = '$camille' and preset is not null")
+[ "$presets" = 15 ] ||
+  fail "Camille has $presets categories marked with a preset, not the 15 the well-known merchants go in."
+say "Camille's 15 default categories the well-known merchants go in are marked with their preset."
+
 # Two of Camille's old transfer lines, classified where the release could (from 0.3.0,
 # tools/check-upgrade.sql), one by hand, one by a rule of hers: their expenses before the app
-# starts, which the boot must leave as they are.
+# starts, which the boot must leave as they are. Beside them she classified only the refund of
+# BRICOBOX by hand (#208, below), and a payment to Carrefour (#196, below).
 line() { printf '019a0000-0000-7000-8000-000000000%s' "$1"; }
 decided() {
   sql "select coalesce(string_agg(to_jsonb(e)::text, ' ' order by p.line_id), '') from entry e
@@ -397,8 +537,41 @@ decided() {
       or (p.line_id = '$(line 415)' and e.classified_by = 'rule' and e.rule_id is not null)"
 }
 hand=$(decided)
-[ -z "$hand" ] || [ "$(sql "select count(*) from entry where classified_by <> 'default' and user_id = '$camille'")" = 2 ] ||
+[ -z "$hand" ] || [ "$(sql "select count(*) from entry e where e.classified_by <> 'default' and e.user_id = '$camille'
+  and not exists (select 1 from entry_part p where p.entry_id = e.id and p.line_id = '$(line 416)')
+  and not exists (select 1 from entry_part p join statement_line l on l.id = p.line_id
+    where p.entry_id = e.id and l.label = 'CB CARREFOUR 1511 RIVERTON')")" = 2 ] ||
   fail "Camille's two old transfer lines are not classified, one by hand and one by a rule, before the boot."
+
+# Camille's rows of the release (the dump of step 4) that a table names, kept by a jq filter.
+held_rows() { # <table> <jq filter>
+  awk -F '\t' -v t="$1" '$1 == t { print $2 }' "$work/before" |
+    jq -s --arg u "$camille" "[.[] | select(.user_id == \$u) | select($2)] | length"
+}
+
+# Money coming back that may be a refund is no income until the user answers (#208), read from
+# the lines and only the user's answer stored (statement_line.refund_refused): the refund Camille
+# left unanswered on the release (tools/check-upgrade.sql, from 0.3.0) is answered by nothing after
+# the update, still the only line of its income classified by default, with the purchase it may
+# cancel, so the app shows it apart; the one she classified by hand stays hers, an income.
+if [ "$(held_rows entry_part '.line_id == "019a0000-0000-7000-8000-000000000409"')" = 1 ]; then
+  waiting=$(sql "select count(*) from statement_line l
+    join entry_part p on p.line_id = l.id join entry e on e.id = p.entry_id
+    where l.id = '019a0000-0000-7000-8000-000000000409' and not l.refund_refused
+      and e.kind = 'income' and e.classified_by = 'default'
+      and (select count(*) from entry_part q where q.entry_id = e.id) = 1
+      and exists (select 1 from statement_line b join entry_part bp on bp.line_id = b.id
+        where b.id = '019a0000-0000-7000-8000-000000000408' and bp.role = 'payment'
+          and b.label = l.label and b.booked_on <= l.booked_on and -b.amount_minor >= l.amount_minor)")
+  [ "$waiting" = 1 ] ||
+    fail "the refund Camille left unanswered on $from is no longer one that waits for her answer."
+  kept=$(sql "select e.kind || ' ' || e.classified_by || ' ' || l.refund_refused from statement_line l
+    join entry_part p on p.line_id = l.id join entry e on e.id = p.entry_id
+    where l.id = '019a0000-0000-7000-8000-000000000416'")
+  [ "$kept" = "income user false" ] ||
+    fail "the refund Camille classified by hand on $from reads \"$kept\", not \"income user false\"."
+  say "Camille's unanswered refund waits apart for her answer; the one she classified stays an income."
+fi
 
 # 8. The installation as `docker compose up` brings it back: migrate, then the app.
 booted=$(sql "select now()")
@@ -409,12 +582,6 @@ migrated=$("${compose[@]}" ps --all --format '{{.ExitCode}}' migrate)
 code=$(health)
 [ "$code" = 200 ] || fail "/health of $tag answered $code."
 say "$tag serves: /health answers 200."
-
-# Camille's rows of the release (the dump of step 4) that a table names, kept by a jq filter.
-held_rows() { # <table> <jq filter>
-  awk -F '\t' -v t="$1" '$1 == t { print $2 }' "$work/before" |
-    jq -s --arg u "$camille" "[.[] | select(.user_id == \$u) | select($2)] | length"
-}
 
 # At boot the app sends each user's merchants job and balances job (apps/web, jobs/runtime.server.ts):
 # the checks below read Camille's rows once both have completed, as pg-boss records them.
@@ -435,6 +602,7 @@ done
 # the free text of her `VIR` transfers between her own accounts (tools/check-upgrade.sql), which
 # names no one; only an update from before merchants shows that it makes them.
 held_aliases=$(held_rows merchant_alias '.alias != "ANN CARTE CAFE EXEMPLE" and .alias != "F COTISATION"
+  and .alias != "CARD"
   and (.alias | (startswith("VERS LIVRET") or startswith("DEPUIS COMPTE") or startswith("EPARGNE PROJET")) | not)')
 recognised=$(sql "select count(*) from merchant_alias where user_id = '$camille'")
 [ "$recognised" != 0 ] || fail "Camille's lines got no merchant at the app's start."
@@ -483,6 +651,97 @@ if [ -n "$first_import" ]; then
   [ -n "$reread" ] ||
     fail "the merchants $from made from an operation prefix were not read again, or its fee not put in Bank fees, within a minute of the app's start."
   say "the $prefixed merchant(s) $from made from an operation prefix were read again at boot, and its fee went to Bank fees."
+
+  # The merchants the release made one per town (#193), which Camille never touched, are one per
+  # shop after the boot, named after it, each with both its cleaned labels; Bookmill's, which she
+  # split, and Cafe Bora Bora stay as they were. From a release before merchants, the boot's
+  # recognition names each shop without its town, and Cafe Bora Bora after its doubled word; from
+  # 0.5.0, the release's import named them so, and the boot leaves them as they are.
+  case $from in
+    0.3.* | 0.4.*)
+      one_per_shop="Bookmill Lakeside:BOOKMILL LAKESIDE,Bookmill Riverton:BOOKMILL RIVERTON,Cafe Bora Bora:CAFE BORA BORA"
+      one_per_shop="$one_per_shop,Freshmart:FRESHMART LAKESIDE,Freshmart:FRESHMART RIVERTON,Pizza Nova:PIZZA NOVA LAKESIDE,Pizza Nova:PIZZA NOVA RIVERTON"
+      ;;
+  esac
+  shops=
+  for _ in $(seq 60); do
+    shops=$(shops_now)
+    [ "$shops" != "$one_per_shop" ] || break
+    sleep 1
+  done
+  [ "$shops" = "$one_per_shop" ] ||
+    fail "Camille's merchants of a shop in two towns are \"$shops\" a minute after the app's start, not \"$one_per_shop\"."
+  [ "$(sql "select merchant_towns_merged from auth_user where id = '$camille'")" = t ] ||
+    fail "Camille is not marked as having had her merchants of a shop in a town merged."
+  case $from in
+    0.3.* | 0.4.*)
+      say "the $per_town merchant(s) $from made per town are one per shop after the boot, once: Pizza Nova and"
+      say "  Freshmart; Bookmill's, which Camille split, and Cafe Bora Bora, of no sure town, stay as they were."
+      ;;
+    *) say "Camille's merchants of a shop in two towns are one per shop after the boot." ;;
+  esac
+
+  # The merchants the release made from the start of an English card label (#243): "Card", which
+  # Camille never touched, is forgotten at boot, once, and each of its lines names its shop; "Debit",
+  # which she renamed Market Stall, stays as she left it, with its cleaned label, while its line
+  # names its shop too. From a release before merchants, the boot names each shop at once; from
+  # 0.5.0, the release's import named each already, and the boot leaves them as they are.
+  case $from in
+    0.3.* | 0.4.*) english_cards="Greenmarket:GREENMARKET,Hillside Pharmacy:HILLSIDE PHARMACY,Market Stall:DEBIT,Noodle Bar:NOODLE BAR" ;;
+  esac
+  for _ in $(seq 60); do
+    cards_after=$(cards_now)
+    [ "$cards_after" != "$english_cards" ] || break
+    sleep 1
+  done
+  [ "$cards_after" = "$english_cards" ] ||
+    fail "Camille's merchants of her English card labels are \"$cards_after\" a minute after the app's start, not \"$english_cards\"."
+  [ "$(sql "select merchant_card_labels_reread from auth_user where id = '$camille'")" = t ] ||
+    fail "Camille is not marked as having had her merchants of an English card label read again."
+  case $from in
+    0.3.* | 0.4.*)
+      say "the merchant Card $from made of English card labels is forgotten at boot, once, and each line names"
+      say "  its shop; Market Stall, which Camille renamed, stays as she left it."
+      ;;
+    *) say "each of Camille's English card labels names its shop after the boot." ;;
+  esac
+
+  # The well-known merchants (#196): Carrefour, which the release made with no default category
+  # and Camille never touched, gets Groceries > Supermarket at boot, once; its entry still
+  # classified by default goes in it and stays so, to review, while the one she classified by hand
+  # stays in Restaurants. From a release before entries, both go in it.
+  known_now() {
+    sql "select coalesce((select coalesce(p.name || ' > ', '') || c.name from merchant m
+        join category c on c.id = m.default_category_id left join category p on p.id = c.parent_id
+        where m.user_id = '$camille' and m.name = 'Carrefour'), 'none') || ': ' || coalesce(
+      string_agg(coalesce(p.name || ' > ', '') || c.name || ' by ' || e.classified_by, ', '
+        order by l.label), '')
+      from statement_line l join entry_part ep on ep.line_id = l.id and ep.role = 'payment'
+      join entry e on e.id = ep.entry_id join category c on c.id = e.category_id
+      left join category p on p.id = c.parent_id
+      where l.user_id = '$camille' and l.label like 'CB CARREFOUR %'"
+  }
+  known_expected="Groceries > Supermarket: Groceries > Supermarket by default, "
+  if [ -n "$hand_known" ]; then
+    known_expected="${known_expected}Eating out > Restaurants by user"
+  else
+    known_expected="${known_expected}Groceries > Supermarket by default"
+  fi
+  for _ in $(seq 60); do
+    known_after=$(known_now)
+    [ "$known_after" != "$known_expected" ] || break
+    sleep 1
+  done
+  [ "$known_after" = "$known_expected" ] ||
+    fail "Camille's Carrefour and its entries are \"$known_after\" a minute after the app's start, not \"$known_expected\"."
+  [ "$(sql "select known_merchant_defaults_given from auth_user where id = '$camille'")" = t ] ||
+    fail "Camille is not marked as having had her well-known merchants given their default category."
+  if [ -n "$hand_known" ]; then
+    say "Carrefour, a well-known chain $from left with no default category, gets Groceries > Supermarket"
+    say "  at boot, once: its entry classified by default goes in it, the one Camille classified stays."
+  else
+    say "Carrefour, a well-known chain, gets Groceries > Supermarket at boot, and its entries go in it."
+  fi
 fi
 
 # The boot jobs of <n> starts of the app, for every user, ended: none waits or runs any more, and
@@ -629,9 +888,9 @@ if [ -n "$first_import" ]; then
   second_import=$(upload camille-after "$statement")
   [ -n "$second_import" ] || fail "$tag has no import route."
   ended=$(settled "$second_import")
-  [ "$ended" = "done 0 8" ] ||
-    fail "$(basename "$statement") imported again after the update: $ended, not \"done 0 8\" (nothing added, 8 found)."
-  say "$(basename "$statement"), imported again on $tag, adds nothing: its 8 lines are found."
+  [ "$ended" = "done 0 15" ] ||
+    fail "$(basename "$statement") imported again after the update: $ended, not \"done 0 15\" (nothing added, 15 found)."
+  say "$(basename "$statement"), imported again on $tag, adds nothing: its 15 lines are found."
 fi
 
 # 11b. The profiles shipped until 0.6 (#258): Camille has a copy of each she read a file with, as
@@ -675,6 +934,40 @@ if [ -n "$shipped_read" ]; then
     fail "Camille's changed PayPal copy is \"$paypal_copy\" after her upload, not left as she made it."
   say "a copy never changed is brought up to date from a version 0 to 1; one changed is left as it is."
 fi
+
+# 11c. A merchant's look (#204), which no release up to 0.4.0 had: Camille gives one of her
+# merchants a logo through the app's own route, and a colour as the tables' owner (no plain HTTP
+# route sets it: a server function does); both survive migrate run again, the app serves the logo
+# byte for byte, and her export carries both.
+look_merchant=$(sql "select id from merchant where user_id = '$camille' order by id limit 1")
+[ -n "$look_merchant" ] || fail "Camille has no merchant to give a look to."
+printf '\x89PNG\r\n\x1a\n\0\0\0\r' > "$work/logo.png"
+logo_answer=$(curl --silent --show-error --max-time 20 --cookie "$work/camille-after" \
+  --cookie-jar "$work/camille-after" --header "Origin: $origin" \
+  --header 'Content-Type: application/octet-stream' --data-binary "@$work/logo.png" \
+  --write-out '\n%{http_code}' "$base/api/merchants/$look_merchant/logo") ||
+  fail "the upload of Camille's logo did not answer."
+[ "${logo_answer##*$'\n'}" = 200 ] ||
+  fail "the upload of Camille's logo answered ${logo_answer##*$'\n'}: ${logo_answer%$'\n'*}"
+logo_version=$(printf '%s\n' "${logo_answer%$'\n'*}" | jq -r .version)
+sql "update merchant set color = 'teal' where id = '$look_merchant'" > /dev/null
+migrate "$work/migrate-3"
+[ "$(sql "select coalesce(color, '') from merchant where id = '$look_merchant'")" = teal ] ||
+  fail "Camille's merchant lost its colour when migrate ran again."
+[ "$(sql "select left(sha256, 16) from merchant_logo where merchant_id = '$look_merchant'")" = "$logo_version" ] ||
+  fail "Camille's merchant lost its logo when migrate ran again."
+logo_bytes=$(od -An -tx1 -v "$work/logo.png" | tr -d ' \n')
+served=$(curl --silent --show-error --fail --max-time 20 --cookie "$work/camille-after" \
+  "$base/api/merchants/$look_merchant/logo?v=$logo_version" | od -An -tx1 -v | tr -d ' \n') ||
+  fail "Camille's logo is not served."
+[ "$served" = "$logo_bytes" ] || fail "Camille's logo is not served as she uploaded it."
+curl --silent --show-error --fail --max-time 30 --cookie "$work/camille-after" \
+  --output "$work/export-look.zip" "$base/api/export" || fail "Camille's export failed."
+exported_logo=$(unzip -p "$work/export-look.zip" "merchant-logos/$look_merchant.png" | od -An -tx1 -v | tr -d ' \n')
+[ "$exported_logo" = "$logo_bytes" ] || fail "Camille's export does not carry her merchant's logo."
+[ "$(unzip -p "$work/export-look.zip" merchants.json | jq -r --arg id "$look_merchant" '.[] | select(.id == $id) | .color')" = teal ] ||
+  fail "Camille's export does not carry her merchant's colour."
+say "Camille's merchant keeps its colour and logo when migrate runs again, and her export carries them."
 
 # 12. The upgraded schema is a fresh installation's.
 sql "create database gousset_fresh" > /dev/null

@@ -1,10 +1,12 @@
 import type {
   CategorySpending,
+  DaysBy,
   MerchantSpending,
   Money,
   MonthFlag,
   MonthReview,
-  SpendingBy,
+  Movement,
+  SubjectSpending,
   SubscriptionCalendar,
 } from "@gousset/core";
 import { addMonths } from "@gousset/core/values";
@@ -20,12 +22,12 @@ import type { DeltaListItem } from "@gousset/ui/components/delta";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FlagList, FlagListSkeleton } from "@gousset/ui/components/flag-list";
 import { Folded } from "@gousset/ui/components/folded";
-import { isIconName } from "@gousset/ui/components/icons";
 import type { IconName } from "@gousset/ui/components/icons";
 import { MonthBar, MonthBarSkeleton } from "@gousset/ui/components/month-bar";
 import { MovementList, MovementListSkeleton } from "@gousset/ui/components/movement-list";
 import { RecurringCalendar } from "@gousset/ui/components/recurring-calendar";
 import type { RecurringItem } from "@gousset/ui/components/recurring-calendar";
+import { RecurringListSkeleton } from "@gousset/ui/components/recurring-list";
 import {
   CountChip,
   CountChipSkeleton,
@@ -46,12 +48,17 @@ import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { AppButtonLink, AppLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { MonthSwitch } from "@/components/month-switch";
+import { RecurringAnswers } from "@/components/recurring-block";
 import { shortDay } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { loadBlocks } from "@/lib/load-blocks";
+import { merchantAvatar } from "@/lib/merchant-logo";
 import { monthSearch } from "@/lib/month";
+import { otherCurrencyNote } from "@/lib/other-currency";
+import { debtChangeNote, valueChangeNote } from "@/lib/value-change";
 import { monthQueries } from "@/queries/month";
 import { reviewQueries } from "@/queries/review";
+import { subjectQueries } from "@/queries/subjects";
 
 /** Rows shown before "+ N more": the skeletons have exactly as many. */
 const SPENDING_ROWS = 5;
@@ -236,6 +243,15 @@ function Review() {
             {/* Another month starts on its own month again. */}
             <Calendar key={shown} month={shown} currentMonth={currentMonth} />
           </DataBlock>
+          <DataBlock
+            title={m.reviewRecurringTitle()}
+            foldOnPhone
+            skeleton={<RecurringListSkeleton />}
+            resetKey={shown}
+          >
+            {/* Another month's rows are its own: none folds away from the month before. */}
+            <Recurring key={shown} month={shown} />
+          </DataBlock>
         </ReviewCell>
       </ReviewGrid>
     </Page>
@@ -277,7 +293,7 @@ function useCalendar(month: string): SubscriptionCalendar {
 /** The state line: how far the statements go, and the link down to the lines to review. */
 function ImportStatus({ month }: { month: string }) {
   const locale = getLocale();
-  const { importState, linesToReview } = useMonthReview(month);
+  const { importState, linesToReview, today } = useMonthReview(month);
   const number = numbers[locale];
 
   const counts = {
@@ -301,7 +317,7 @@ function ImportStatus({ month }: { month: string }) {
           <StatusPiece key={partial.accountId}>
             {m.reviewImportedUpTo({
               account: partial.account,
-              day: shortDay(partial.reached, locale),
+              day: shortDay(partial.reached, locale, today),
             })}
           </StatusPiece>
         ),
@@ -322,7 +338,6 @@ function ImportStatus({ month }: { month: string }) {
 function Summary({ month }: { month: string }) {
   const locale = getLocale();
   const { summary } = useMonthReview(month);
-  const whole = (money: Money) => formatMoney(money, { locale, whole: true });
   const comparisons: Array<DeltaListItem> = [];
 
   if (summary.averageSpent !== null) {
@@ -359,31 +374,28 @@ function Summary({ month }: { month: string }) {
           ? undefined
           : lists[locale].format(summary.receivedFrom.map((from) => from.name))
       }
+      maybeRefunds={summary.maybeRefunds}
       comparison={
         comparisons.length === 0 ? undefined : (
           <DeltaList lead={m.reviewSpendingWord()} items={comparisons} />
         )
       }
-      notes={summary.elsewhere.map((other) =>
-        m.reviewOtherCurrency({
-          currency: other.currency,
-          received: whole(other.received),
-          spent: whole(other.spent),
-          setAside: whole(other.setAside),
-          left: whole(other.left),
-        }),
-      )}
+      notes={[
+        ...summary.valueChanges.map((change) => valueChangeNote(change, locale)),
+        ...summary.debtChanges.map((change) => debtChangeNote(change, locale)),
+        ...summary.elsewhere.map((other) => otherCurrencyNote(other, locale)),
+      ]}
       locale={locale}
     />
   );
 }
 
-function isSpendingBy(value: string): value is SpendingBy {
-  return value === "category" || value === "merchant";
+function isSpendingBy(value: string): value is DaysBy {
+  return value === "category" || value === "merchant" || value === "subject";
 }
 
 function Spending({ month }: { month: string }) {
-  const [by, setBy] = useState<SpendingBy>("category");
+  const [by, setBy] = useState<DaysBy>("category");
 
   return (
     <Tabs
@@ -397,6 +409,7 @@ function Spending({ month }: { month: string }) {
       <TabsList label={m.reviewSpendingTitle()}>
         <Tab value="category">{m.reviewTabCategories()}</Tab>
         <Tab value="merchant">{m.reviewTabMerchants()}</Tab>
+        <Tab value="subject">{m.reviewTabSubjects()}</Tab>
       </TabsList>
       {/* The tabs are there at once; each panel's rows wait in their own skeleton. */}
       <TabsPanel value="category">
@@ -407,6 +420,11 @@ function Spending({ month }: { month: string }) {
       <TabsPanel value="merchant">
         <Suspense fallback={<BreakdownSkeleton rows={SPENDING_ROWS} more />}>
           <MerchantRows month={month} />
+        </Suspense>
+      </TabsPanel>
+      <TabsPanel value="subject">
+        <Suspense fallback={<BreakdownSkeleton rows={SPENDING_ROWS} more footnote />}>
+          <SubjectRows month={month} />
         </Suspense>
       </TabsPanel>
     </Tabs>
@@ -420,7 +438,9 @@ function categoryRow(category: CategorySpending): BreakdownRow {
   return {
     id: category.id,
     name: category.name,
-    icon: category.icon !== null && isIconName(category.icon) ? category.icon : undefined,
+    icon: category.icon ?? "other",
+    // Its colour, else its parent's (#205): its icon and its bar are drawn in it.
+    color: category.color,
     amount: category.spent,
     benchmark:
       benchmark.mode === "none" || benchmark.amount === null ? undefined : benchmark.amount,
@@ -437,7 +457,30 @@ function merchantRow(merchant: MerchantSpending): BreakdownRow {
         ? m.reviewViaIntermediary({ name: merchant.name })
         : merchant.name;
 
-  return { id: merchant.id ?? NO_MERCHANT, name, icon: "merchant", amount: merchant.spent };
+  // The row of none keeps the merchants' icon; a merchant shows its logo or initials (#204).
+  const avatar =
+    merchant.id === null || merchant.name === null || merchant.look === null
+      ? undefined
+      : merchantAvatar({ id: merchant.id, name: merchant.name, look: merchant.look });
+
+  return {
+    id: merchant.id ?? NO_MERCHANT,
+    name,
+    icon: "merchant",
+    avatar,
+    amount: merchant.spent,
+  };
+}
+
+/** A subject as a row (#37): indented under its parent, with no benchmark. */
+function subjectRow(subject: SubjectSpending): BreakdownRow {
+  return {
+    id: subject.id,
+    name: subject.name,
+    icon: "subjects",
+    amount: subject.spent,
+    depth: subject.depth,
+  };
 }
 
 function CategoryRows({ month }: { month: string }) {
@@ -464,6 +507,43 @@ function MerchantRows({ month }: { month: string }) {
   );
 }
 
+/**
+ * The month by subject (#37), in tree order: an expense counts whole in each of its subjects and
+ * once in a parent, so the rows never add up, which a line under them says. With none, a way to
+ * the subjects.
+ */
+function SubjectRows({ month }: { month: string }) {
+  const { subjects } = useMonthReview(month);
+  const { data: list } = useSuspenseQuery(subjectQueries.list());
+
+  if (subjects.rows.length === 0) {
+    const none = list.subjects.length === 0;
+
+    return (
+      <EmptyState
+        size="compact"
+        icon="subjects"
+        title={none ? m.reviewSubjectsNoneTitle() : m.reviewSubjectsEmpty()}
+        description={none ? m.reviewSubjectsNoneDescription() : undefined}
+        links={
+          <AppButtonLink to="/subjects" variant="secondary" size="sm">
+            {m.navSubjects()}
+          </AppButtonLink>
+        }
+      />
+    );
+  }
+
+  return (
+    <SpendingRows
+      month={month}
+      by="subject"
+      rows={subjects.rows.map((subject) => ({ row: subjectRow(subject), figures: subject }))}
+      footnote={m.reviewSubjectsNote()}
+    />
+  );
+}
+
 /** A row of "where the money goes", with what its detail holds it against. */
 type SpendingEntry = {
   row: BreakdownRow;
@@ -474,10 +554,13 @@ function SpendingRows({
   month,
   by,
   rows,
+  footnote,
 }: {
   month: string;
-  by: SpendingBy;
+  by: DaysBy;
   rows: ReadonlyArray<SpendingEntry>;
+  /** A last grey line under the rows. */
+  footnote?: string;
 }) {
   const locale = getLocale();
   const [all, setAll] = useState(false);
@@ -533,10 +616,16 @@ function SpendingRows({
                 name={entry.row.name}
               />
             </Suspense>
+            {by === "subject" ? (
+              <AppLink to="/operations" search={{ subject: entry.row.id, month }}>
+                {m.reviewSubjectOperations()}
+              </AppLink>
+            ) : null}
           </BreakdownFigures>
         )
       }
       emptyText={m.reviewSpendingEmpty()}
+      footnote={footnote}
       locale={locale}
     />
   );
@@ -549,7 +638,7 @@ function RowChart({
   name,
 }: {
   month: string;
-  by: SpendingBy;
+  by: DaysBy;
   id: string | null;
   name: string;
 }) {
@@ -571,7 +660,7 @@ function RowChart({
 
 function Movements({ month }: { month: string }) {
   const locale = getLocale();
-  const { movements } = useMonthReview(month);
+  const { movements, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -581,10 +670,11 @@ function Movements({ month }: { month: string }) {
       <MovementList
         movements={movements.movements.map((movement, index) => ({
           id: `${movement.day}-${String(index)}`,
-          from: movement.from,
+          from: movementFrom(movement, locale, today),
           to: movement.to,
-          note: movement.note ?? undefined,
+          note: movementNote(movement),
           amount: movement.amount,
+          maybeRefund: movement.kind === "maybe-refund",
         }))}
         label={m.reviewMovementsTitle()}
         emptyText={m.reviewMovementsEmpty()}
@@ -594,11 +684,47 @@ function Movements({ month }: { month: string }) {
   );
 }
 
+/**
+ * Where a movement came from: who paid, or the account it left. A balance noted on an investment
+ * account (#270) or a loan (#285) says what it is instead: no one paid it.
+ */
+function movementFrom(movement: Movement, locale: Locale, today: string): string {
+  switch (movement.kind) {
+    case "value":
+      return m.reviewMovementValueNoted({ day: shortDay(movement.day, locale, today) });
+    case "debt":
+      return m.reviewMovementBalanceNoted({ day: shortDay(movement.day, locale, today) });
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "payback":
+      return movement.from;
+  }
+}
+
+/**
+ * What a movement is, after its accounts: an income's category, the subject a payback pays back
+ * (#217: "pays back Lyon trip", never income), nothing for a transfer, a maybe refund (#208) nor a
+ * change in value or in debt (#270, #285).
+ */
+function movementNote(movement: Movement): string | undefined {
+  switch (movement.kind) {
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "value":
+    case "debt":
+      return movement.note ?? undefined;
+    case "payback":
+      return m.reviewMovementPaysBack({ subject: movement.subject?.name ?? movement.note ?? "" });
+  }
+}
+
 /** A flag as the page says it: its key, its icon and its sentence. */
-function flagRow(flag: MonthFlag, locale: Locale) {
+function flagRow(flag: MonthFlag, locale: Locale, today: string) {
   const exact = (value: Money) => formatMoney(value, { locale });
   const whole = (value: Money) => formatMoney(value, { locale, whole: true });
-  const day = (value: string) => shortDay(value, locale);
+  const day = (value: string) => shortDay(value, locale, today);
 
   switch (flag.kind) {
     case "drift": {
@@ -617,6 +743,7 @@ function flagRow(flag: MonthFlag, locale: Locale) {
       return {
         id: `${flag.kind}-${flag.subscriptionId}`,
         icon: FLAG_ICONS[flag.kind],
+        avatar: merchantAvatar({ id: flag.merchantId, name: flag.merchant, look: flag.look }),
         text: m.reviewFlagPriceRise({
           merchant: flag.merchant,
           from: exact(flag.from),
@@ -629,6 +756,7 @@ function flagRow(flag: MonthFlag, locale: Locale) {
       return {
         id: `${flag.kind}-${flag.subscriptionId}`,
         icon: FLAG_ICONS[flag.kind],
+        avatar: merchantAvatar({ id: flag.merchantId, name: flag.merchant, look: flag.look }),
         text: m.reviewFlagStopped({
           merchant: flag.merchant,
           day: day(flag.expectedOn),
@@ -665,7 +793,7 @@ function flagRow(flag: MonthFlag, locale: Locale) {
 
 function Flags({ month }: { month: string }) {
   const locale = getLocale();
-  const { flags } = useMonthReview(month);
+  const { flags, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -673,7 +801,7 @@ function Flags({ month }: { month: string }) {
       summary={<Count value={flags.flags.length} locale={locale} />}
     >
       <FlagList
-        flags={flags.flags.map((flag) => flagRow(flag, locale))}
+        flags={flags.flags.map((flag) => flagRow(flag, locale, today))}
         label={m.reviewFlagsTitle()}
         emptyText={m.reviewFlagsEmpty()}
       />
@@ -681,7 +809,7 @@ function Flags({ month }: { month: string }) {
   );
 }
 
-/** A day of the calendar as the component draws it. */
+/** A day of the calendar as the component draws it: a subscription with its merchant's face. */
 function calendarItem(item: SubscriptionCalendar["items"][number]): RecurringItem {
   return {
     id: item.id,
@@ -690,6 +818,10 @@ function calendarItem(item: SubscriptionCalendar["items"][number]): RecurringIte
     name: item.name,
     amount: item.amount,
     priceRise: item.kind === "expiring" ? null : item.priceRise,
+    avatar:
+      item.kind === "expiring"
+        ? undefined
+        : merchantAvatar({ id: item.merchantId, name: item.name, look: item.look }),
   };
 }
 
@@ -723,9 +855,28 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
   );
 }
 
+/**
+ * The month's subscriptions and instalment plans (#324), each answered from its menu: no
+ * subscription, paid in instalments, no plan, the answer taken back.
+ */
+function Recurring({ month }: { month: string }) {
+  const locale = getLocale();
+  const read = useSuspenseQuery(monthQueries.review(month)).data;
+  const { subscriptions, mostInstalments: most } = read;
+  const { today } = useMonthReview(month);
+  const { recurring, stopped, instalments } = subscriptions;
+  const count = recurring.length + stopped.length + instalments.length;
+
+  return (
+    <Folded title={m.reviewRecurringTitle()} summary={<Count value={count} locale={locale} />}>
+      <RecurringAnswers read={subscriptions} today={today} locale={locale} most={most} />
+    </Folded>
+  );
+}
+
 function ToReview({ month }: { month: string }) {
   const locale = getLocale();
-  const { linesToReview } = useMonthReview(month);
+  const { linesToReview, today } = useMonthReview(month);
 
   return (
     <Folded
@@ -736,9 +887,13 @@ function ToReview({ month }: { month: string }) {
         lines={linesToReview.lines.map((line) => ({
           id: line.id,
           label: line.label,
-          title: line.category === null ? line.label : categoryPath(line.category),
-          tags: [line.account.name, shortDay(line.day, locale)],
+          // Maybe a refund (#208) is no income of its category until answered.
+          title:
+            line.category === null || line.maybeRefund ? line.label : categoryPath(line.category),
+          tags: [line.account.name, shortDay(line.day, locale, today)],
           amount: line.amount,
+          maybeRefund: line.maybeRefund,
+          refundsWith: line.refundsWith,
         }))}
         footer={
           <AppLink to="/operations" search={{ review: true, month }}>

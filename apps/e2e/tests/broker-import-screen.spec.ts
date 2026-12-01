@@ -189,11 +189,19 @@ async function referencedBroker(testInfo: TestInfo, fileName: string, rows: Read
   return path;
 }
 
-/** The preview of a dropped file, once it waits for its columns. */
-const preview = (page: Page, file: string) =>
-  expect(page.getByRole("table", { name: `The first lines of ${file}` })).toBeVisible({
+/**
+ * The preview of a dropped file, once it waits for its columns: opened from its card, in the side
+ * sheet (#231).
+ */
+async function preview(page: Page, file: string) {
+  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
     timeout: 30_000,
   });
+  await page.getByRole("button", { name: "Confirm the columns" }).click();
+  await expect(page.getByRole("table", { name: `The first lines of ${file}` })).toBeVisible({
+    timeout: 30_000,
+  });
+}
 
 test("a Fortuneo file is read with the library's profile file, imported on the screen", async ({
   app,

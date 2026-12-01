@@ -11,6 +11,7 @@ import {
   createCategory,
   editCategory,
   listCategories,
+  markCategory,
   MAX_CATEGORIES,
   mergeCategory,
   restoreCategory,
@@ -19,6 +20,7 @@ import {
 import { CategoryStore } from "./category-store";
 import type { CategoryRecord, EntryKind } from "./category-store";
 import { memoryCategory, memoryCategoryStore } from "./category-store-memory";
+import type { CategoryOperation } from "./default-categories";
 import type { MemoryCategoryRows, MemoryEntry, MemoryMerchant } from "./category-store-memory";
 
 const TODAY = "2026-11-23";
@@ -481,6 +483,46 @@ describe("listing", () => {
       },
     });
   });
+
+  test("money coming back that may be a refund counts in no average until the user answers", async () => {
+    const { rows, other, otherIncome, salary } = startingRows();
+
+    entryIn(rows, other, "2026-10-03", 9000);
+    entryIn(rows, salary, "2026-10-05", 250_000);
+
+    const back = entryIn(rows, otherIncome, "2026-10-04", 3000);
+    const [part] = back.parts;
+
+    const waiting = rows.lines.map((each) =>
+      each.id === part?.lineId ? { ...each, maybeRefund: true } : each,
+    );
+
+    const { result: before } = await run({ ...rows, lines: waiting }, listCategories(ADA));
+
+    // Its entry is still one of Other's: only its money waits for the answer.
+    expect(before).toMatchObject({
+      success: {
+        expense: [
+          {},
+          {},
+          { name: "Other", entries: 1, average: [{ currency: "EUR", minor: 9000 }] },
+        ],
+        income: [
+          { name: "Salary", average: [{ currency: "EUR", minor: 250_000 }] },
+          { name: "Other", entries: 1, average: [] },
+        ],
+      },
+    });
+
+    // Answered "not a refund", it is an income like another.
+    const { result: after } = await run(rows, listCategories(ADA));
+
+    expect(after).toMatchObject({
+      success: {
+        income: [{}, { name: "Other", entries: 1, average: [{ currency: "EUR", minor: 3000 }] }],
+      },
+    });
+  });
 });
 
 describe("naming", () => {
@@ -572,7 +614,14 @@ describe("classifying a line", () => {
     );
 
     expect(result).toMatchObject({
-      success: { id: bakery.id, name: "Bakery", parentName: "Groceries", kind: "expense" },
+      success: {
+        id: bakery.id,
+        name: "Bakery",
+        parentName: "Groceries",
+        kind: "expense",
+        icon: null,
+        color: null,
+      },
     });
     expect(after.entries.find((each) => each.id === paid.id)).toMatchObject({
       categoryId: bakery.id,
@@ -621,6 +670,17 @@ describe("classifying a line", () => {
     );
   });
 
+  test("a line that pays back a subject is classified by it: refused, saying why", async () => {
+    const { rows, bakery } = startingRows();
+    const payback = memoryId();
+
+    rows.lines.push({ id: payback, amountMinor: 91_450, paidBack: true });
+
+    expect(await outcome(rows, classifyLine(ADA, payback, { categoryId: bakery.id }))).toBe(
+      "LineNotClassifiable:payback",
+    );
+  });
+
   test("a side of a transfer is no expense nor income: it is not classified", async () => {
     const { rows, bakery } = startingRows();
     const side = memoryId();
@@ -660,7 +720,14 @@ describe("a merchant's default category", () => {
     );
 
     expect(result).toMatchObject({
-      success: { id: bakery.id, name: "Bakery", parentName: "Groceries", kind: "expense" },
+      success: {
+        id: bakery.id,
+        name: "Bakery",
+        parentName: "Groceries",
+        kind: "expense",
+        icon: null,
+        color: null,
+      },
     });
     expect(defaultOf(set, shop)).toBe(bakery.id);
 
@@ -783,5 +850,267 @@ describe("a merchant's default category", () => {
 
     expect(defaultOf(after, cleared)).toBeNull();
     expect(defaultOf(after, kept)).toBe(rent.id);
+  });
+});
+
+describe("a category's look (#205)", () => {
+  test("an icon and a colour are chosen when it is made or edited, and cleared with null", async () => {
+    const { rows, housing } = startingRows();
+
+    const { rows: made } = await run(
+      rows,
+      createCategory(ADA, { kind: "expense", name: "Pets", icon: "pets", color: "teal" }),
+    );
+
+    const pets = made.categories.find((each) => each.name === "Pets");
+
+    expect({ icon: pets?.icon, color: pets?.color }).toEqual({ icon: "pets", color: "teal" });
+
+    const { rows: edited } = await run(
+      made,
+      editCategory(ADA, housing.id, { icon: "rent", color: "indigo" }),
+    );
+
+    const shown = edited.categories.find((each) => each.id === housing.id);
+
+    expect({ icon: shown?.icon, color: shown?.color }).toEqual({ icon: "rent", color: "indigo" });
+
+    // Left out, they stay; null clears them.
+    const { rows: renamed } = await run(edited, editCategory(ADA, housing.id, { name: "Home" }));
+
+    expect(renamed.categories.find((each) => each.id === housing.id)?.color).toBe("indigo");
+
+    const { rows: cleared } = await run(
+      renamed,
+      editCategory(ADA, housing.id, { icon: null, color: null }),
+    );
+
+    const plain = cleared.categories.find((each) => each.id === housing.id);
+
+    expect({ icon: plain?.icon, color: plain?.color }).toEqual({ icon: null, color: null });
+  });
+
+  test("an icon or a colour that is none of the lists' is refused", async () => {
+    const { rows, housing } = startingRows();
+
+    expect(
+      await outcome(rows, createCategory(ADA, { kind: "expense", name: "Pets", icon: "dog" })),
+    ).toBe("CategoryRefused:icon");
+
+    expect(
+      await outcome(rows, createCategory(ADA, { kind: "expense", name: "Pets", color: "#ff0000" })),
+    ).toBe("CategoryRefused:color");
+
+    expect(await outcome(rows, editCategory(ADA, housing.id, { color: "Blue" }))).toBe(
+      "CategoryRefused:color",
+    );
+  });
+
+  test("a child takes its parent's colour unless it has its own", async () => {
+    const { rows, housing, rent, energy } = startingRows();
+
+    const { rows: blue } = await run(rows, editCategory(ADA, housing.id, { color: "blue" }));
+    const { rows: amber } = await run(blue, editCategory(ADA, energy.id, { color: "amber" }));
+    const { result } = await run(amber, listCategories(ADA));
+    const tree = Result.isSuccess(result) ? result.success : undefined;
+    const home = tree?.expense.find((each) => each.id === housing.id);
+    const childOf = (id: string) => home?.children.find((each) => each.id === id);
+
+    expect({ own: home?.color, shown: home?.shownColor }).toEqual({ own: "blue", shown: "blue" });
+    expect({ own: childOf(rent.id)?.color, shown: childOf(rent.id)?.shownColor }).toEqual({
+      own: null,
+      shown: "blue",
+    });
+    expect({ own: childOf(energy.id)?.color, shown: childOf(energy.id)?.shownColor }).toEqual({
+      own: "amber",
+      shown: "amber",
+    });
+  });
+
+  test("a line's category shows its icon and its colour, its parent's for a child", async () => {
+    const { rows, housing, rent } = startingRows();
+    const paid = entryIn(rows, rent, "2026-11-02", 80_000);
+    const lineId = paid.parts[0]?.lineId ?? "";
+
+    const { rows: blue } = await run(rows, editCategory(ADA, housing.id, { color: "blue" }));
+    const { rows: drawn } = await run(blue, editCategory(ADA, rent.id, { icon: "rent" }));
+    const { result } = await run(drawn, classifyLine(ADA, lineId, { categoryId: rent.id }));
+
+    expect(result).toMatchObject({
+      success: { name: "Rent", parentName: "Housing", icon: "rent", color: "blue" },
+    });
+  });
+});
+
+/** An entry of one payment line of `operation` (its label's prefix), as `entryIn` makes one. */
+function operationEntry(
+  rows: MemoryCategoryRows,
+  category: CategoryRecord,
+  operation: CategoryOperation | null,
+  change: Partial<MemoryEntry> = {},
+): MemoryEntry {
+  const made = entryIn(rows, category, "2026-10-05", 61_250);
+  const marked: MemoryEntry = { ...made, operation, ...change };
+
+  rows.entries.splice(rows.entries.indexOf(made), 1, marked);
+
+  return marked;
+}
+
+/** Where each entry is now, by id: its category's name. */
+function placesOf(rows: MemoryCategoryRows, entries: ReadonlyArray<MemoryEntry>) {
+  const nameOf = new Map(rows.categories.map((each) => [each.id, each.name]));
+  const placeOf = new Map(rows.entries.map((each) => [each.id, each.categoryId]));
+
+  return entries.map((each) => nameOf.get(placeOf.get(each.id) ?? ""));
+}
+
+const markOf = (rows: MemoryCategoryRows, category: CategoryRecord) =>
+  rows.categories.find((each) => each.id === category.id)?.operation;
+
+describe("the marks of operations (#197)", () => {
+  test("marking a category takes the mark from its holder, and the operation's guesses follow", async () => {
+    const { rows, housing, rent, other, otherIncome } = startingRows();
+    const loans = memoryCategory("expense", "Loans", { parentId: housing.id, operation: "loan" });
+
+    rows.categories.push(loans);
+
+    const guessed = operationEntry(rows, other, "loan");
+    const inLoans = operationEntry(rows, loans, "loan");
+    const byRule = operationEntry(rows, other, "loan", { classifiedBy: "rule" });
+    const byUser = operationEntry(rows, other, "loan", { classifiedBy: "user" });
+    const fee = operationEntry(rows, other, "fee");
+    const shop = operationEntry(rows, other, null);
+    const income = operationEntry(rows, otherIncome, "loan");
+
+    const { result, rows: after } = await run(rows, markCategory(ADA, rent.id, "loan"));
+
+    expect(result).toMatchObject({
+      success: { category: { id: rent.id, operation: "loan" }, from: { id: loans.id } },
+    });
+    expect(Result.isSuccess(result) ? result.success.followed : -1).toBe(2);
+    expect(markOf(after, loans)).toBeNull();
+
+    const places = placesOf(after, [guessed, inLoans, byRule, byUser, fee, shop, income]);
+
+    expect(places).toEqual(["Rent", "Rent", "Other", "Other", "Other", "Other", "Other"]);
+  });
+
+  test("unmarking sends the operation's guesses it holds back to the fallback", async () => {
+    const { rows, rent, energy, other } = startingRows();
+    const marked = memoryCategory("expense", "Mortgage", { operation: "loan" });
+
+    rows.categories.push(marked);
+
+    const held = operationEntry(rows, marked, "loan");
+    const elsewhere = operationEntry(rows, energy, "loan");
+    const chosen = operationEntry(rows, marked, "loan", { classifiedBy: "user" });
+    const shop = operationEntry(rows, marked, null);
+
+    const { rows: after } = await run(rows, markCategory(ADA, marked.id, null));
+
+    expect(markOf(after, marked)).toBeNull();
+    expect(placesOf(after, [held, elsewhere, chosen, shop])).toEqual([
+      other.name,
+      energy.name,
+      "Mortgage",
+      "Mortgage",
+    ]);
+
+    // Unmarking a category with no mark changes nothing.
+    const { result } = await run(after, markCategory(ADA, rent.id, null));
+
+    expect(result).toMatchObject({ success: { from: null, replaced: null, followed: 0 } });
+  });
+
+  test("a category holds one mark: a new one replaces it, and the old one's guesses go back", async () => {
+    const { rows, other } = startingRows();
+    const bank = memoryCategory("expense", "Bank", { operation: "fee" });
+
+    rows.categories.push(bank);
+
+    const fee = operationEntry(rows, bank, "fee");
+    const loan = operationEntry(rows, other, "loan");
+
+    const { result, rows: after } = await run(rows, markCategory(ADA, bank.id, "loan"));
+
+    expect(result).toMatchObject({ success: { replaced: "fee", from: null, followed: 2 } });
+    expect(markOf(after, bank)).toBe("loan");
+    expect(placesOf(after, [fee, loan])).toEqual(["Other", "Bank"]);
+  });
+
+  test("the loan's mark takes the lines that pay an instalment, whatever their label", async () => {
+    const { rows, rent, other } = startingRows();
+    const paying = operationEntry(rows, other, null, { instalment: true });
+    const feeToo = operationEntry(rows, other, "fee", { instalment: true });
+
+    const { rows: after } = await run(rows, markCategory(ADA, rent.id, "loan"));
+
+    expect(placesOf(after, [paying, feeToo])).toEqual(["Rent", "Rent"]);
+
+    const { rows: fees } = await run(after, markCategory(ADA, other.id, "fee"));
+
+    // A fee's mark takes no instalment.
+    expect(placesOf(fees, [paying, feeToo])).toEqual(["Rent", "Rent"]);
+  });
+
+  test("an archived category takes no mark, loses its own when archived, and gives it up", async () => {
+    const { rows, rent, energy } = startingRows();
+
+    const { rows: marked } = await run(rows, markCategory(ADA, rent.id, "loan"));
+    const loan = operationEntry(marked, rent, "loan");
+    const { rows: archived } = await run(marked, archiveCategory(ADA, rent.id));
+
+    expect(markOf(archived, rent)).toBeNull();
+    expect(placesOf(archived, [loan])).toEqual(["Rent"]);
+    expect(await outcome(archived, markCategory(ADA, rent.id, "loan"))).toBe(
+      "CategoryRefused:archived",
+    );
+
+    // A mark an archived category still holds, as an earlier release left it, moves all the same.
+    const stale = {
+      ...archived,
+      categories: archived.categories.map((each) =>
+        each.id === rent.id ? { ...each, operation: "fee" as const } : each,
+      ),
+    };
+
+    const { result, rows: after } = await run(stale, markCategory(ADA, energy.id, "fee"));
+
+    expect(result).toMatchObject({ success: { from: { id: rent.id } } });
+    expect(markOf(after, rent)).toBeNull();
+    expect(markOf(after, energy)).toBe("fee");
+  });
+
+  test("a merge gives the merged category's mark to the target, unless it holds one", async () => {
+    const { rows, rent, energy, bakery } = startingRows();
+
+    const { rows: marked } = await run(rows, markCategory(ADA, rent.id, "loan"));
+    const { rows: merged } = await run(marked, mergeCategory(ADA, rent.id, energy.id));
+
+    expect(markOf(merged, energy)).toBe("loan");
+
+    const { rows: fee } = await run(merged, markCategory(ADA, bakery.id, "fee"));
+    const { rows: kept } = await run(fee, mergeCategory(ADA, energy.id, bakery.id));
+
+    expect(markOf(kept, bakery)).toBe("fee");
+    expect(kept.categories.some((each) => each.operation === "loan")).toBe(false);
+  });
+
+  test("a merged child's mark never goes to an archived child of the target", async () => {
+    const { rows, housing, groceries } = startingRows();
+    const bank = memoryCategory("expense", "Bank", { parentId: housing.id, operation: "fee" });
+
+    const shelved = memoryCategory("expense", "Bank", {
+      parentId: groceries.id,
+      archivedAt: "2026-11-01T10:00:00.000Z",
+    });
+
+    rows.categories.push(bank, shelved);
+
+    const { rows: merged } = await run(rows, mergeCategory(ADA, housing.id, groceries.id));
+
+    expect(markOf(merged, shelved)).toBeNull();
+    expect(merged.categories.some((each) => each.operation === "fee")).toBe(false);
   });
 });

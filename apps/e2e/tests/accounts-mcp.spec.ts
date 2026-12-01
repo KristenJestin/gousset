@@ -122,6 +122,8 @@ test("an MCP client shows a benefit account's restricted money, the credits left
   baseURL,
   mcpClientId,
 }) => {
+  const mealCard = await data.institutionId(owner, "MealCard");
+
   await data.asUser(owner, async (each) => {
     const [created] = await each
       .insert(account)
@@ -129,7 +131,7 @@ test("an MCP client shows a benefit account's restricted money, the credits left
         userId: owner,
         name: "E2E MealCard MCP",
         kind: "benefit",
-        institution: "MealCard",
+        institutionId: mealCard,
         currency: "EUR",
       })
       .returning({ id: account.id });
@@ -265,9 +267,10 @@ test("an MCP client creates an account, imports a file into it and reads its bal
 
   expect(shown.isError, shown.text).toBe(false);
   // 1,234.56 EUR opening, then the six lines: +2,450.00 −4.20 −850.00 −62.37 −12.99 +35.00. An
-  // import's period ends on its last line's day (2026-10-21), its closing balance on the statement's.
+  // import's period ends on the day its file declares (#264): FrToDt and CLBD say 2026-10-31,
+  // though its last line is of 2026-10-21.
   expect(shown.text).toMatch(
-    /Balance at the end of \d{4}-\d\d-\d\d: 2,790\.00 EUR; statements until 2026-10-21\./,
+    /Balance at the end of \d{4}-\d\d-\d\d: 2,790\.00 EUR; statements until 2026-10-31\./,
   );
   expect(shown.text).toContain(
     "Check: on 2026-10-31 the statement and Gousset agree, both 2,790.00 EUR.",
@@ -277,6 +280,6 @@ test("an MCP client creates an account, imports a file into it and reads its bal
   const listed = await callAccounts(session.client, { action: "list" });
 
   expect(listed.text).toContain(
-    "- Everyday account (Example Bank), current account: 2,790.00 EUR; statements until 2026-10-21.",
+    "- Everyday account (Example Bank), current account: 2,790.00 EUR; statements until 2026-10-31.",
   );
 });

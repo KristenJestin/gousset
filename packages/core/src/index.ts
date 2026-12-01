@@ -7,9 +7,10 @@ export {
   AccountNameAmbiguous,
   AccountNameUnknown,
   AccountNotClosed,
+  AccountNotEmpty,
   AccountNotFound,
-  BalanceAlreadyNoted,
   BalanceCategoryRefused,
+  BalanceNotNoted,
   CategoryKindMismatch,
   CategoryRequired,
   CategoryNameAmbiguous,
@@ -23,6 +24,7 @@ export {
   ExpiryBeforeCredit,
   FundRefused,
   FutureMonthRefused,
+  InstalmentSeriesNotFound,
   LineNotClassifiable,
   LineNotFound,
   LineSearchRefused,
@@ -33,10 +35,39 @@ export {
   NotHeld,
   NotLinked,
   ProposalChanged,
+  RefundNotProposed,
+  ScheduleRefused,
   SettlementRefused,
   SplitRefused,
   TransferRefused,
 } from "./errors";
+
+export { READ_ROWS_SHOWN, loanSchedule, readLoanSchedule, setLoanSchedule } from "./loans/loans";
+
+export type {
+  FreedLine,
+  InstalmentLine,
+  LineInstalment,
+  LoanSchedule,
+  PaidSoFar,
+  ReadInstalment,
+  ScheduleRead,
+  ScheduleSet,
+  ScheduledInstalment,
+} from "./loans/loans";
+
+export {
+  COLUMN_NAMES,
+  MAX_SCHEDULE_ROWS,
+  MAX_SCHEDULE_TEXT,
+  checkSchedule,
+  readSchedule,
+  scheduleOf,
+} from "./loans/schedule";
+
+export type { ScheduleColumn, ScheduleRow, WrittenRow } from "./loans/schedule";
+
+export { MATCH_DAYS } from "./loans/matching";
 
 export {
   Expenses,
@@ -44,6 +75,8 @@ export {
   fundExpense,
   lineExpensesOf,
   linkLine,
+  linkLines,
+  refuseRefund,
   splitLine,
   unfundExpense,
   unlinkLine,
@@ -79,6 +112,7 @@ export {
   monthMovements,
   monthReview,
   monthSpending,
+  monthSubjectSpending,
   monthSummary,
   spendingDays,
 } from "./month";
@@ -87,6 +121,7 @@ export type {
   BenefitLine,
   CategorySpending,
   CategorySpendingRead,
+  DaysBy,
   ImportState,
   LineToReview,
   MerchantSpending,
@@ -99,27 +134,124 @@ export type {
   MonthMerchant,
   MonthMovements,
   MonthPart,
+  MonthPayback,
   MonthReview,
   MonthRows,
   MonthScope,
   MonthSpending,
+  MonthSubject,
   MonthSummary,
   MonthTransfer,
+  MonthValueLine,
   Movement,
   PartialImport,
   SpendingBy,
   SpendingDay,
   SpendingDays,
   StatementReach,
+  SubjectSpending,
+  SubjectSpendingRead,
+  ValueChange,
 } from "./month";
 
 export {
+  MAX_ATTACHED,
+  MAX_SUBJECTS,
+  MAX_SUBJECT_NAME,
+  SUBJECT_EXPENSES_SHOWN,
+  SUBJECT_PROPOSALS_SHOWN,
+  attachSubject,
+  createSubject,
+  debtOf,
+  deleteSubject,
+  editSubject,
+  listSubjects,
+  refuseProposals,
+  showSubject,
+  subjectDeletion,
+  subjectMerchantsPreview,
+  subjectNamed,
+} from "./subjects/subjects";
+
+export type {
+  SubjectAccountBalance,
+  SubjectAttachment,
+  SubjectDebt,
+  SubjectDeleted,
+  SubjectDeletion,
+  SubjectDeletionRule,
+  SubjectDetail,
+  SubjectEdit,
+  SubjectExpense,
+  SubjectHeadline,
+  SubjectInput,
+  SubjectList,
+  SubjectListed,
+  NamedSubject,
+  SubjectMerchantsPreview,
+  SubjectPeriod,
+  SubjectRecord,
+  SubjectRuleFate,
+  SubjectSaved,
+} from "./subjects/subjects";
+
+export {
+  costsOf,
+  countedIn,
+  makesCycle,
+  monthsOf,
+  pathOf,
+  subtreeOf,
+  sumsOf,
+  treeOrder,
+} from "./subjects/counting";
+
+export type { CostPart, SubjectCost, SubjectName, SubjectNode } from "./subjects/counting";
+
+export {
+  EntryNotFound,
+  PaybackRefused,
+  SubjectNameAmbiguous,
+  SubjectNameTaken,
+  SubjectNameUnknown,
+  SubjectNotDeletable,
+  SubjectNotFound,
+  SubjectRefused,
+} from "./subjects/errors";
+
+export {
+  MAX_PAYBACK_FROM,
+  MAX_PAYBACK_LINES,
+  PAYBACK_CANDIDATES_SHOWN,
+  attachPayback,
+  paybacksWaiting,
+} from "./subjects/payback";
+
+export type {
+  PaybackAttachment,
+  PaybackLine,
+  PaybackSettings,
+  PaybackThrough,
+  PaybackWaiting,
+  SubjectPayback,
+} from "./subjects/payback";
+
+export { leftToUserOf, paybackStateOf, shareLeft } from "./subjects/payback-share";
+
+export type { PaidBackSubject, PaybackState } from "./subjects/payback-share";
+
+export {
+  accountDeletion,
   accountNamed,
   closeAccount,
   createAccount,
+  deleteAccount,
   editAccount,
+  holdingsOf,
   listAccounts,
   noteBalance,
+  notedBefore,
+  removeBalance,
   reopenAccount,
   setCreditExpiry,
   showAccount,
@@ -128,8 +260,10 @@ export {
 export type {
   AccountCredit,
   AccountCredits,
+  AccountDeletion,
   AccountDetail,
   AccountGroupList,
+  AccountInstitutionGroup,
   AccountLine,
   AccountList,
   AccountSummary,
@@ -141,7 +275,14 @@ export type {
 
 export { AccountStore } from "./account-store";
 
-export type { AccountRecord, BalanceCategory, LineExpiry } from "./account-store";
+export type {
+  AccountInstitution,
+  AccountRecord,
+  BalanceCategory,
+  LineExpiry,
+  NamingRule,
+  NotedBalance,
+} from "./account-store";
 
 export { remakeEveryBalanceLine } from "./balance-lines";
 
@@ -155,9 +296,50 @@ export { DatabaseAccountStore } from "./account-store-database";
 
 export { memoryAccountStore, memoryId } from "./account-store-memory";
 
-export type { MemoryBalance, MemoryImport, MemoryLine, MemoryRows } from "./account-store-memory";
+export type {
+  MemoryBalance,
+  MemoryImport,
+  MemoryInstitution,
+  MemoryLine,
+  MemoryRows,
+} from "./account-store-memory";
 
-export type { DayBalance } from "./balances";
+export type { DayBalance, GroupInstitution } from "./balances";
+
+export {
+  Institutions,
+  createInstitution,
+  deleteInstitution,
+  editInstitution,
+  institutionLogoOf,
+  institutionsLayer,
+  listInstitutions,
+  mergeInstitutions,
+  removeInstitutionLogo,
+  setInstitutionLogo,
+} from "./institutions/institutions";
+
+export type {
+  InstitutionAccounts,
+  InstitutionDeleted,
+  InstitutionEdit,
+  InstitutionInput,
+  InstitutionLogo,
+  InstitutionSummary,
+  InstitutionsMerged,
+} from "./institutions/institutions";
+
+export {
+  InstitutionHasAccounts,
+  InstitutionLogoNotFound,
+  InstitutionLogoRefused,
+  InstitutionMergeRefused,
+  InstitutionNameRefused,
+  InstitutionNameTaken,
+  InstitutionNotFound,
+} from "./institutions/errors";
+
+export { MAX_INSTITUTION_NAME, institutionName } from "./institutions/names";
 
 export {
   AVERAGE_MONTHS,
@@ -169,6 +351,7 @@ export {
   createCategory,
   editCategory,
   listCategories,
+  markCategory,
   mergeCategory,
   setMerchantDefaultCategory,
   restoreCategory,
@@ -178,6 +361,7 @@ export type {
   CategoryEdit,
   CategoryInput,
   CategoryListing,
+  CategoryMarked,
   CategoryMerge,
   CategoryNode,
   CategoryTree,
@@ -199,7 +383,18 @@ export type {
   MonthBenchmarks,
 } from "./benchmarks";
 
-export { CategoryStore } from "./category-store";
+export {
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
+  isCategoryColor,
+  isCategoryIcon,
+  shownColor,
+  shownIcon,
+} from "./category-looks";
+
+export type { CategoryColorKey, CategoryIconKey } from "./category-looks";
+
+export { CategoryStore, lineCategoryOf } from "./category-store";
 
 export type { Benchmark, CategoryRecord, EntryKind, LineCategory } from "./category-store";
 
@@ -226,6 +421,7 @@ export {
 } from "./default-categories";
 
 export type {
+  CategoryOperation,
   DefaultCategory,
   DefaultName,
   DefaultRename,
@@ -374,14 +570,36 @@ export { ImportJobInput, importConnectionName, markFailed, runImport } from "./i
 export type { ImportProgress, ImportRun } from "./imports/run";
 
 export {
+  LOGO_MAX_BYTES,
+  LOGO_VERSION_LENGTH,
+  LOOK_COLORS,
+  LogoMediaType,
+  LookColor,
+  checkLogo,
+  logoExtension,
+  logoMediaTypeOf,
+  logoVersion,
+  lookOf,
+} from "./look";
+
+export type { Look, LogoRefusal } from "./look";
+
+export {
   LineMerchantRefused,
   MerchantAliasNotFound,
+  MerchantLabelRefused,
+  MerchantLabelTaken,
+  MerchantLogoNotFound,
+  MerchantLogoRefused,
   MerchantMergeRefused,
   MerchantNameRefused,
   MerchantNameTaken,
   MerchantNameUnknown,
+  MerchantNamedByRules,
   MerchantNotFound,
 } from "./merchants/errors";
+
+export type { RuleNamed } from "./merchants/errors";
 
 export { merchantKey, merchantName, operationOf } from "./merchants/labels";
 
@@ -413,11 +631,16 @@ export {
 export type {
   AliasMoved,
   MerchantDefaultCategory,
+  MerchantDeleted,
   MerchantDetail,
+  MerchantEdit,
+  MerchantInput,
   MerchantLine,
+  MerchantLogo,
   MerchantPage,
   MerchantSearch,
   MerchantSummary,
+  MerchantWriteRefusal,
   Merged,
   Recognised,
 } from "./merchants/merchants";
@@ -638,9 +861,15 @@ export type { ExportContents } from "./export/export";
 
 export { EXPORT_FORMAT, EXPORT_VERSION, MANIFEST } from "./export/archive";
 
-export type { ExportArchive } from "./export/archive";
+export type { ExportArchive, ExportStream } from "./export/archive";
 
-export { EXPORT_TABLES, IMPORT_FILES_FOLDER } from "./export/tables";
+export {
+  EXPORT_TABLES,
+  IMPORT_FILES_FOLDER,
+  INSTITUTION_LOGOS_FOLDER,
+  MERCHANT_LOGOS_FOLDER,
+  RECEIPT_FILES_FOLDER,
+} from "./export/tables";
 
 export {
   RuleConditionsRefused,
@@ -675,9 +904,13 @@ export type {
   RuleInput,
   RuleJobOutcome,
   RuleList,
+  RuleMerchant,
+  RuleNames,
   RuleOrigin,
   RuleReach,
+  RuleSubject,
   RuleSummary,
+  RuleTransferAccount,
 } from "./rules/rules";
 
 export type { ExportTable } from "./export/tables";
@@ -698,11 +931,17 @@ export type {
   Subscription,
 } from "./subscriptions/detection";
 
+export { KNOWN_CREDIT_INTERMEDIARIES, MAX_INSTALMENTS } from "./subscriptions/instalments";
+
+export type { InstalmentCharge, InstalmentPlan } from "./subscriptions/instalments";
+
 export {
   CHARGE_YEARS,
   Subscriptions,
+  clearInstalmentPlan,
   expiringCreditsOf,
   followsCredits,
+  markInstalmentPlan,
   monthSubscriptions,
   subscriptionCalendar,
   subscriptionsLayer,
@@ -710,6 +949,43 @@ export {
 
 export type {
   ExpiringCredit,
+  InstalmentsMarked,
+  MonthSubscription,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
 } from "./subscriptions/subscriptions";
+
+export {
+  SWEEP_AFTER_MINUTES as RECEIPT_SWEEP_AFTER_MINUTES,
+  attachReceipt,
+  deleteReceipt,
+  lineReceipts,
+  openReceipt,
+  readReceipt,
+  subjectReceipts,
+  subjectReceiptsZip,
+  sweepReceipts,
+} from "./attachments/attachments";
+
+export type {
+  Receipt,
+  ReceiptDownload,
+  ReceiptUpload,
+  ReceiptsZip,
+  SubjectReceipt,
+} from "./attachments/attachments";
+
+export {
+  MovementHoldsReceipts,
+  ReceiptEmpty,
+  ReceiptNotFound,
+  ReceiptOnMovement,
+  ReceiptStorageFailed,
+  ReceiptTooLarge,
+  ReceiptTypeRefused,
+  ZipTooLarge,
+} from "./attachments/errors";
+
+export type { MovementReceipt } from "./attachments/errors";
+
+export { ReceiptStorage, receiptStorageLayer } from "./attachments/storage";

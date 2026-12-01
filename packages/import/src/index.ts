@@ -67,6 +67,7 @@ export type {
   Statement,
   StatementAccount,
   StatementLine,
+  StatementPeriod,
 } from "./statement";
 
 export { detectFormat } from "./format";

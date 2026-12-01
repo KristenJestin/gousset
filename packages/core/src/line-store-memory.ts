@@ -3,8 +3,12 @@ import { Effect, Layer } from "effect";
 import type { MemoryImport, MemoryLine, MemoryRows } from "./account-store-memory";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
+import { byKey, byLineOrder, keyOf } from "./line-order";
 import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
+import type { NamedMerchant } from "./merchants/line-merchant";
+import { subtreeOf } from "./subjects/counting";
+import type { SubjectName, SubjectNode } from "./subjects/counting";
 import { candidateFinder } from "./transfers/pairing";
 
 // An in-memory `LineStore`, for tests: the same reads as the database's, on the rows an in-memory
@@ -21,10 +25,20 @@ export type MemoryLineDetail = MemoryLine & {
   readonly expiresOn?: string;
   /** The category of its one entry. */
   readonly category?: LineCategory;
+  /** Who it paid, as the database reads it (#204). */
+  readonly merchant?: NamedMerchant;
   /** Who put its entry in its category; `default`, the import, waits for the user. */
   readonly classifiedBy?: "default" | "rule" | "user";
   /** Its part in its entry: `refund` when linked to an expense, whose entry it then follows. */
   readonly role?: "payment" | "refund";
+  /** Its entries' subjects (#37). */
+  readonly subjects?: ReadonlyArray<SubjectName>;
+  /** Maybe a refund the user has not answered (#208): the database computes it on read. */
+  readonly maybeRefund?: boolean;
+  /** It pays a loan's instalment (#286): its entry is split by the schedule, not to review. */
+  readonly paysInstalment?: boolean;
+  /** The lines proposed with it as refunds of one expense (#207), as the database reads them. */
+  readonly refundsWith?: ReadonlyArray<string>;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -41,17 +55,23 @@ export type MemoryLineImport = MemoryImport & {
 export type MemoryLineRows = Omit<MemoryRows, "lines" | "imports"> & {
   readonly lines?: ReadonlyArray<MemoryLineDetail>;
   readonly imports?: ReadonlyArray<MemoryLineImport>;
+  /** The user's subjects, whose tree a search by subject reads (#37). */
+  readonly subjects?: ReadonlyArray<SubjectNode>;
 };
 
 /** The text a search reads, as the database's (`label || ' ' || coalesce(memo, '') || …`). */
 const searchedOf = (line: MemoryLineDetail) =>
   `${line.label} ${line.memo ?? ""} ${line.counterpartyName ?? ""}`.toLowerCase();
 
-/** Newest first: booked on, then id. */
-const newestFirst = (a: MemoryLineDetail, b: MemoryLineDetail) =>
-  b.bookedOn.localeCompare(a.bookedOn) || b.id.localeCompare(a.id);
+/** Newest first, the order's (`./line-order`) the other way. */
+const newestFirst = (a: MemoryLineDetail, b: MemoryLineDetail) => byLineOrder(b, a);
 
-function matches(line: MemoryLineDetail, currency: string, query: LineQuery): boolean {
+function matches(
+  line: MemoryLineDetail,
+  currency: string,
+  query: LineQuery,
+  subtree: ReadonlySet<string> | null,
+): boolean {
   const { after } = query;
   const absolute = Math.abs(line.amountMinor);
   const bounds = query.amount === null ? undefined : query.amount(currency);
@@ -63,19 +83,20 @@ function matches(line: MemoryLineDetail, currency: string, query: LineQuery): bo
       (query.state === "held" &&
         state === "counted" &&
         (query.alsoLineIds.includes(line.id) ||
-          (line.classifiedBy === "default" && (line.role ?? "payment") === "payment")))) &&
+          (line.classifiedBy === "default" &&
+            (line.role ?? "payment") === "payment" &&
+            line.paysInstalment !== true)))) &&
     line.bookedOn <= query.to &&
     (query.onlyLineIds === undefined || query.onlyLineIds.includes(line.id)) &&
     (query.from === null || line.bookedOn >= query.from) &&
     (query.accountId === null || line.accountId === query.accountId) &&
+    (subtree === null || (line.subjects ?? []).some((each) => subtree.has(each.id))) &&
     (query.text === null || searchedOf(line).includes(query.text.toLowerCase())) &&
     (bounds === undefined ||
       (bounds !== null &&
         (bounds.minMinor === null || absolute >= bounds.minMinor) &&
         (bounds.maxMinor === null || absolute <= bounds.maxMinor))) &&
-    (after === null ||
-      line.bookedOn < after.bookedOn ||
-      (line.bookedOn === after.bookedOn && line.id < after.id))
+    (after === null || byKey(keyOf(line), after) < 0)
   );
 }
 
@@ -104,7 +125,13 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
       currency: owned.currency,
     },
     category: line.category ?? null,
+    merchant: line.merchant ?? null,
     fromBalance: sourceOf(line) === "balance",
+    subjects: line.subjects ?? [],
+    // The memory store keeps no subject's payback lines (#217).
+    payback: null,
+    maybeRefund: line.maybeRefund ?? false,
+    refundsWith: line.refundsWith,
   };
 }
 
@@ -146,19 +173,22 @@ export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new 
       Effect.sync(() => {
         const own = of(owner);
 
+        const subtree =
+          query.subjectId === null ? null : subtreeOf(own.subjects ?? [], query.subjectId);
+
         const everyMatch = (own.lines ?? [])
           .flatMap((line) => {
             const shown = withAccount(own, line);
 
             return shown !== undefined &&
-              matches(line, shown.account.currency, { ...query, after: null })
+              matches(line, shown.account.currency, { ...query, after: null }, subtree)
               ? [{ line, shown }]
               : [];
           })
           .sort((a, b) => newestFirst(a.line, b.line));
 
         const page = everyMatch
-          .filter(({ line, shown }) => matches(line, shown.account.currency, query))
+          .filter(({ line, shown }) => matches(line, shown.account.currency, query, subtree))
           .slice(0, query.limit)
           .map(({ shown }) => shown);
 
@@ -188,6 +218,8 @@ export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new 
           originalCurrency: line.originalCurrency ?? null,
           counterpartyIban: line.counterpartyIban ?? null,
           expiresOn: line.expiresOn ?? null,
+          // The memory store keeps no receipt (#217): their files are on disk.
+          receipts: [],
           duplicateOf:
             original === undefined
               ? null

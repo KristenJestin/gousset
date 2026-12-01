@@ -2,6 +2,7 @@
 // the app's messages (`packages/i18n/messages`, keys `ui*`), written in English and translated
 // into French; this file only gathers them by component family, in one language. A text that
 // names the user's data is given by the page as a prop, never written here.
+import type { CategoryColorKey, CategoryIconKey } from "@gousset/core/category-looks";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
 import type { Locale } from "@gousset/i18n/runtime";
@@ -22,12 +23,99 @@ function uiMessages(locale: Locale) {
       errorMessage: m.uiErrorMessage({}, options),
       retry: m.uiRetry({}, options),
     },
+    /** Each palette colour's name, said for its swatch (#205). */
+    palette: {
+      red: m.uiColorRed({}, options),
+      orange: m.uiColorOrange({}, options),
+      amber: m.uiColorAmber({}, options),
+      olive: m.uiColorOlive({}, options),
+      green: m.uiColorGreen({}, options),
+      teal: m.uiColorTeal({}, options),
+      cyan: m.uiColorCyan({}, options),
+      blue: m.uiColorBlue({}, options),
+      indigo: m.uiColorIndigo({}, options),
+      violet: m.uiColorViolet({}, options),
+      pink: m.uiColorPink({}, options),
+      grey: m.uiColorGrey({}, options),
+    } satisfies { [Color in CategoryColorKey]: string },
+    /** Each category icon's name, by what it means, said for its choice (#205). */
+    categoryIcons: {
+      housing: m.uiIconHousing({}, options),
+      rent: m.uiIconRent({}, options),
+      "home-purchase": m.uiIconHomePurchase({}, options),
+      moving: m.uiIconMoving({}, options),
+      energy: m.uiIconEnergy({}, options),
+      insurance: m.uiIconInsurance({}, options),
+      repairs: m.uiIconRepairs({}, options),
+      groceries: m.uiIconGroceries({}, options),
+      supermarket: m.uiIconSupermarket({}, options),
+      market: m.uiIconMarket({}, options),
+      bakery: m.uiIconBakery({}, options),
+      transport: m.uiIconTransport({}, options),
+      fuel: m.uiIconFuel({}, options),
+      train: m.uiIconTrain({}, options),
+      car: m.uiIconCar({}, options),
+      parking: m.uiIconParking({}, options),
+      restaurants: m.uiIconRestaurants({}, options),
+      cafe: m.uiIconCafe({}, options),
+      takeaway: m.uiIconTakeaway({}, options),
+      health: m.uiIconHealth({}, options),
+      doctor: m.uiIconDoctor({}, options),
+      pharmacy: m.uiIconPharmacy({}, options),
+      "personal-care": m.uiIconPersonalCare({}, options),
+      leisure: m.uiIconLeisure({}, options),
+      sport: m.uiIconSport({}, options),
+      culture: m.uiIconCulture({}, options),
+      travel: m.uiIconTravel({}, options),
+      hobbies: m.uiIconHobbies({}, options),
+      games: m.uiIconGames({}, options),
+      shopping: m.uiIconShopping({}, options),
+      clothes: m.uiIconClothes({}, options),
+      electronics: m.uiIconElectronics({}, options),
+      garden: m.uiIconGarden({}, options),
+      subscriptions: m.uiIconSubscriptions({}, options),
+      phone: m.uiIconPhone({}, options),
+      streaming: m.uiIconStreaming({}, options),
+      software: m.uiIconSoftware({}, options),
+      family: m.uiIconFamily({}, options),
+      children: m.uiIconChildren({}, options),
+      education: m.uiIconEducation({}, options),
+      books: m.uiIconBooks({}, options),
+      gifts: m.uiIconGifts({}, options),
+      pets: m.uiIconPets({}, options),
+      fees: m.uiIconFees({}, options),
+      bank: m.uiIconBank({}, options),
+      loan: m.uiIconLoan({}, options),
+      cash: m.uiIconCash({}, options),
+      taxes: m.uiIconTaxes({}, options),
+      salary: m.uiIconSalary({}, options),
+      pay: m.uiIconPay({}, options),
+      bonus: m.uiIconBonus({}, options),
+      benefits: m.uiIconBenefits({}, options),
+      investments: m.uiIconInvestments({}, options),
+      interest: m.uiIconInterest({}, options),
+      dividends: m.uiIconDividends({}, options),
+      reimbursements: m.uiIconReimbursements({}, options),
+      "expense-claims": m.uiIconExpenseClaims({}, options),
+      other: m.uiIconOther({}, options),
+    } satisfies { [Icon in CategoryIconKey]: string },
     pieces: {
       uncategorised: m.uiUncategorised({}, options),
       month: m.uiMonth({}, options),
       previousMonth: m.uiPreviousMonth({}, options),
       nextMonth: m.uiNextMonth({}, options),
       remove: (name: string) => m.uiRemove({ name }, options),
+    },
+    /** `LogoField`'s buttons. */
+    logo: {
+      choose: m.uiLogoChoose({}, options),
+      replace: m.uiLogoReplace({}, options),
+      remove: m.uiLogoRemove({}, options),
+    },
+    /** `TextListField`'s button. */
+    list: {
+      add: m.uiListAdd({}, options),
+      remove: (value: string) => m.uiRemove({ name: value }, options),
     },
     forms: {
       noMatch: m.uiNoMatch({}, options),
@@ -112,6 +200,47 @@ function uiMessages(locale: Locale) {
       bought: (name: string) => m.uiMoneyBought({ name }, options),
       /** What an investment's gain is measured against: its net contributions. */
       putIn: m.uiMoneyPutIn({}, options),
+      /**
+       * Under what was received, the lines that may be refunds (#208), left out of it until the user
+       * answers: "Not in received: €30 that may be a refund (1 line)", the amount and count written.
+       */
+      maybeRefunds: (count: number, written: string, amount: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiMoneyMaybeRefundsOne({ amount }, options)
+          : m.uiMoneyMaybeRefundsOther({ count: written, amount }, options),
+    },
+    /** A loan's schedule on its page and the sheet that takes it (#286). */
+    loans: {
+      day: m.uiLoansDay({}, options),
+      instalment: m.uiLoansInstalment({}, options),
+      interest: m.uiLoansInterest({}, options),
+      insurance: m.uiLoansInsurance({}, options),
+      capital: m.uiLoansCapital({}, options),
+      capitalLeft: m.uiLoansCapitalLeft({}, options),
+      paidBy: m.uiLoansPaidBy({}, options),
+      toCome: m.uiLoansToCome({}, options),
+      unmatched: m.uiLoansUnmatched({}, options),
+      instalments: m.uiLoansInstalments({}, options),
+      showEarlier: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiLoansShowEarlierOne({ count }, options)
+          : m.uiLoansShowEarlierOther({ count }, options),
+      showLater: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiLoansShowLaterOne({ count }, options)
+          : m.uiLoansShowLaterOther({ count }, options),
+      /** On a phone, what an instalment is made of, each amount already written. */
+      parts: (interest: string, insurance: string, capital: string) =>
+        m.uiLoansParts({ interest, insurance, capital }, options),
+      left: (amount: string) => m.uiLoansLeft({ amount }, options),
+      textLabel: m.uiLoansTextLabel({}, options),
+      textHint: m.uiLoansTextHint({}, options),
+      textPlaceholder: m.uiLoansTextPlaceholder({}, options),
+      fileLabel: m.uiLoansFileLabel({}, options),
+      fileDescription: m.uiLoansFileDescription({}, options),
+      read: m.uiLoansRead({}, options),
+      save: m.uiLoansSave({}, options),
+      whatWasRead: m.uiLoansWhatWasRead({}, options),
     },
     accounts: {
       /** The "Tracking" column and the settings' value: how the account is followed. */
@@ -163,6 +292,54 @@ function uiMessages(locale: Locale) {
       creditsEditExpiryOf: (label: string) => m.uiAccountsCreditsEditExpiryOf({ label }, options),
       creditsUncovered: (amount: string) => m.uiAccountsCreditsUncovered({ amount }, options),
       creditsEmpty: m.uiAccountsCreditsEmpty({}, options),
+      /** The accounts page's choice of grouping (#209): by use, or by bank. */
+      grouping: m.uiAccountsGrouping({}, options),
+      byUse: m.uiAccountsByUse({}, options),
+      byBank: m.uiAccountsByBank({}, options),
+      /** The group of the accounts at no bank, last. */
+      noBank: m.uiAccountsNoBank({}, options),
+      /** How many accounts a bank holds: "3 accounts", "no account". */
+      count: (count: number) => {
+        if (count === 0) {
+          return m.uiAccountsCountNone({}, options);
+        }
+
+        return pluralRules[locale].select(count) === "one"
+          ? m.uiAccountsCountOne({ count }, options)
+          : m.uiAccountsCountOther({ count }, options);
+      },
+      /** Beside a bank's net total, when it holds money and owes some: the two amounts written. */
+      bankSplit: (held: string, owed: string) => m.uiAccountsBankSplit({ held, owed }, options),
+    },
+    /** The user's banks (#209): the account's bank field, and Settings, Banks. */
+    banks: {
+      field: m.uiBanksField({}, options),
+      fieldDescription: m.uiBanksFieldDescription({}, options),
+      /** The bank field's first line for a name none of the user's banks has. */
+      create: (name: string) => m.uiBanksCreate({ name }, options),
+      list: m.uiBanksList({}, options),
+      newBank: m.uiBanksNew({}, options),
+      newDescription: m.uiBanksNewDescription({}, options),
+      name: m.uiBanksName({}, options),
+      color: m.uiBanksColor({}, options),
+      colorAutomatic: m.uiBanksColorAutomatic({}, options),
+      logo: m.uiBanksLogo({}, options),
+      logoDescription: m.uiBanksLogoDescription({}, options),
+      accounts: m.uiBanksAccounts({}, options),
+      accountsNone: m.uiBanksAccountsNone({}, options),
+      accountClosed: (name: string) => m.uiBanksAccountClosed({ name }, options),
+      mergeInto: m.uiBanksMergeInto({}, options),
+      mergeSearch: m.uiBanksMergeSearch({}, options),
+      mergeAbout: m.uiBanksMergeAbout({}, options),
+      mergeWhat: (bank: string, into: string) => m.uiBanksMergeWhat({ bank, into }, options),
+      merge: m.uiBanksMerge({}, options),
+      mergeTitle: (bank: string, into: string) => m.uiBanksMergeTitle({ bank, into }, options),
+      delete: m.uiBanksDelete({}, options),
+      deleteHeld: m.uiBanksDeleteHeld({}, options),
+      deleteTitle: (bank: string) => m.uiBanksDeleteTitle({ bank }, options),
+      deleteWhat: m.uiBanksDeleteWhat({}, options),
+      save: m.uiBanksSave({}, options),
+      add: m.uiBanksAdd({}, options),
     },
     /** `EnvelopeRules` and `EnvelopeFields`: an account's tax envelope, on its page and form. */
     envelopes: {
@@ -227,6 +404,10 @@ function uiMessages(locale: Locale) {
       legend: m.uiRecurringLegend({}, options),
       empty: m.uiRecurringEmpty({}, options),
     },
+    /** `RecurringList`: a row's menu button, named after it (#324). */
+    recurringList: {
+      actionsFor: (name: string) => m.uiRecurringActionsFor({ name }, options),
+    },
     jobs: {
       /** A background job's state, beside its title. */
       waiting: m.uiJobWaiting({}, options),
@@ -256,6 +437,7 @@ function uiMessages(locale: Locale) {
         label: m.uiOperationsColumnLabel({}, options),
         account: m.uiOperationsColumnAccount({}, options),
         category: m.uiOperationsColumnCategory({}, options),
+        subjects: m.uiOperationsColumnSubjects({}, options),
         amount: m.uiOperationsColumnAmount({}, options),
       },
       /** How many lines match, the count already written: "1,234 lines". */
@@ -268,6 +450,9 @@ function uiMessages(locale: Locale) {
       searchPlaceholder: m.uiOperationsSearchPlaceholder({}, options),
       account: m.uiOperationsColumnAccount({}, options),
       allAccounts: m.uiOperationsAllAccounts({}, options),
+      /** The subject filter (#37): one subject's expenses, its descendants' with them. */
+      subject: m.uiOperationsSubject({}, options),
+      allSubjects: m.uiOperationsAllSubjects({}, options),
       from: m.uiOperationsFrom({}, options),
       to: m.uiOperationsTo({}, options),
       min: m.uiOperationsMin({}, options),
@@ -331,6 +516,28 @@ function uiMessages(locale: Locale) {
       splitAcross: (count: number) => m.uiOperationsSplitAcross({ count }, options),
       maybeRefund: m.uiOperationsMaybeRefund({}, options),
       maybeRefundDescription: m.uiOperationsMaybeRefundDescription({}, options),
+      /** A line that counts as no income until the user answers (#208). */
+      maybeRefundWaiting: m.uiOperationsMaybeRefundWaiting({}, options),
+      notARefund: m.uiOperationsNotARefund({}, options),
+      /** The other lines coming back proposed with this one as refunds of a purchase (#207). */
+      refundsOfPurchase: m.uiOperationsRefundsOfPurchase({}, options),
+      /** A line to review listed for its group: "with 1 other refund of this purchase"; none: "". */
+      refundsWith: (count: number) =>
+        count === 0
+          ? ""
+          : pluralRules[locale].select(count) === "one"
+            ? m.uiOperationsRefundsWithOne({ count }, options)
+            : m.uiOperationsRefundsWithOther({ count }, options),
+      thisRefund: m.uiOperationsThisRefund({}, options),
+      /** A refund among them, as its box is named: "Oct 4, CARD PIXELPLAY STORE, €30.00". */
+      refundLine: (day: string, label: string, amount: string) =>
+        m.uiOperationsRefundLine({ day, label, amount }, options),
+      wouldCost: (amount: string) => m.uiOperationsWouldCost({ amount }, options),
+      /** Two lines or more, the open one among them. */
+      linkRefunds: (count: number) => m.uiOperationsLinkRefunds({ count }, options),
+      linkRefundsTitle: (count: number) => m.uiOperationsLinkRefundsTitle({ count }, options),
+      linkRefundsDescription: (count: number, amount: string, label: string, cost: string) =>
+        m.uiOperationsLinkRefundsDescription({ count, amount, label, cost }, options),
       /** Under a proposed expense: "Eating out · costs €56.00". */
       proposalCosts: (category: string, amount: string) =>
         m.uiOperationsProposalCosts({ category, amount }, options),
@@ -348,6 +555,7 @@ function uiMessages(locale: Locale) {
       /** `LineFunds` and `LineFundedBy`: a works council refund and the expense it funds (#29). */
       fundsExpense: m.uiOperationsFundsExpense({}, options),
       fundsNone: m.uiOperationsFundsNone({}, options),
+      fundsOwnMoney: m.uiOperationsFundsOwnMoney({}, options),
       fundsKept: m.uiOperationsFundsKept({}, options),
       fundExpense: m.uiOperationsFundExpense({}, options),
       fundDescription: m.uiOperationsFundDescription({}, options),
@@ -394,6 +602,19 @@ function uiMessages(locale: Locale) {
       merchantPlaceholder: m.uiOperationsMerchantPlaceholder({}, options),
       merchantNew: m.uiOperationsMerchantNew({}, options),
       merchantAssign: m.uiOperationsMerchantAssign({}, options),
+      /** An expense's subjects (#37): its chips, and the field that adds and removes them. */
+      subjects: m.uiOperationsColumnSubjects({}, options),
+      /** The chips a row has no room for: "+2". */
+      moreSubjects: (count: number) => m.uiOperationsMoreSubjects({ count }, options),
+      subjectsNone: m.uiOperationsSubjectsNone({}, options),
+      subjectAdd: m.uiOperationsSubjectAdd({}, options),
+      subjectAddLabel: m.uiOperationsSubjectAddLabel({}, options),
+      subjectToAdd: m.uiOperationsSubjectToAdd({}, options),
+      subjectPlaceholder: m.uiOperationsSubjectPlaceholder({}, options),
+      shareSubjects: (index: number) => m.uiOperationsShareSubjects({ index }, options),
+      shareSubjectAdd: (index: number) => m.uiOperationsShareSubjectAdd({ index }, options),
+      shareSubjectPicker: (index: number) => m.uiOperationsShareSubjectPicker({ index }, options),
+      splitSubjectsHint: m.uiOperationsSplitSubjectsHint({}, options),
     },
     /** `ReviewProposal`: what Gousset proposes for a line to review, accepted or corrected (#35). */
     review: {
@@ -423,6 +644,44 @@ function uiMessages(locale: Locale) {
       actionsOf: (name: string) => m.uiCategoriesActionsOf({ name }, options),
       /** In place of the average of a category with no line in six months. */
       noAverage: m.uiCategoriesNoAverage({}, options),
+      /** The tag of a category that takes an operation's lines (#197). */
+      marks: {
+        loan: m.uiCategoriesMarkLoan({}, options),
+        fee: m.uiCategoriesMarkFee({}, options),
+        interest: m.uiCategoriesMarkInterest({}, options),
+      },
+    },
+    /** `CategoryOperations`: where the bank's operations go (#197). */
+    categoryOperations: {
+      title: m.uiCategoryOperationsTitle({}, options),
+      description: m.uiCategoryOperationsDescription({}, options),
+      operations: {
+        loan: m.uiCategoryOperationsLoan({}, options),
+        fee: m.uiCategoryOperationsFee({}, options),
+        interest: m.uiCategoryOperationsInterest({}, options),
+      },
+      none: m.uiCategoryOperationsNone({}, options),
+    },
+    /** `CategorySheet`: a category added or edited, its name, colour and icon together (#294). */
+    categorySheet: {
+      newTitle: m.uiCategorySheetNewTitle({}, options),
+      editTitle: (name: string) => m.uiCategorySheetEditTitle({ name }, options),
+      create: m.uiCategorySheetCreate({}, options),
+      save: m.uiCategorySheetSave({}, options),
+      name: m.uiCategorySheetName({}, options),
+      /** The preview's name while none is typed. */
+      newName: m.uiCategorySheetNewName({}, options),
+      kind: m.uiCategorySheetKind({}, options),
+      expense: m.uiCategorySheetExpense({}, options),
+      income: m.uiCategorySheetIncome({}, options),
+      parent: m.uiCategorySheetParent({}, options),
+      topLevel: m.uiCategorySheetTopLevel({}, options),
+      color: m.uiCategorySheetColor({}, options),
+      colorNone: m.uiCategorySheetColorNone({}, options),
+      colorParent: (parent: string) => m.uiCategorySheetColorParent({ parent }, options),
+      /** Under the palette of a child: the rule of its colour, said once. */
+      colorInherited: (parent: string) => m.uiCategorySheetColorInherited({ parent }, options),
+      icon: m.uiCategorySheetIcon({}, options),
     },
     rules: {
       columns: {
@@ -444,6 +703,7 @@ function uiMessages(locale: Locale) {
       /** A condition's field, as the editor offers it. */
       fields: {
         label: m.uiRulesFieldLabel({}, options),
+        merchant: m.uiRulesFieldMerchant({}, options),
         account: m.uiRulesFieldAccount({}, options),
         amount: m.uiRulesFieldAmount({}, options),
         direction: m.uiRulesFieldDirection({}, options),
@@ -453,6 +713,7 @@ function uiMessages(locale: Locale) {
       /** A condition's field, as a sentence says it ("label contains…"). */
       says: {
         label: m.uiRulesSaysLabel({}, options),
+        merchant: m.uiRulesSaysMerchant({}, options),
         account: m.uiRulesSaysAccount({}, options),
         amount: m.uiRulesSaysAmount({}, options),
         day: m.uiRulesSaysDay({}, options),
@@ -495,6 +756,7 @@ function uiMessages(locale: Locale) {
       fromOf: (index: number) => m.uiRulesFromOf({ index }, options),
       toOf: (index: number) => m.uiRulesToOf({ index }, options),
       chooseAccount: m.uiRulesChooseAccount({}, options),
+      chooseMerchant: m.uiRulesChooseMerchant({}, options),
       maxConditions: (max: number) => m.uiRulesMaxConditions({ max }, options),
       noCondition: m.uiRulesNoCondition({}, options),
       if: m.uiRulesIf({}, options),
@@ -509,6 +771,27 @@ function uiMessages(locale: Locale) {
       category: m.uiRulesCategory({}, options),
       categoryPlaceholder: m.uiRulesCategoryPlaceholder({}, options),
       categoryArchived: (category: string) => m.uiRulesCategoryArchived({ category }, options),
+      /** The subject a rule attaches (#37), beside the category. */
+      subject: m.uiRulesSubject({}, options),
+      subjectPlaceholder: m.uiRulesSubjectPlaceholder({}, options),
+      subjectNone: m.uiRulesSubjectNone({}, options),
+      subjectArchived: (subject: string) => m.uiRulesSubjectArchived({ subject }, options),
+      /** In the list's "then": "for Van". */
+      forSubject: (subject: string) => m.uiRulesForSubject({ subject }, options),
+      /** In place of a category, a transfer with an account kept by its balance (#214). */
+      kindTransfer: m.uiRulesKindTransfer({}, options),
+      transferAccount: m.uiRulesTransferAccount({}, options),
+      transferAccountPlaceholder: m.uiRulesTransferAccountPlaceholder({}, options),
+      transferDescription: m.uiRulesTransferDescription({}, options),
+      transferKeptByLines: (account: string) => m.uiRulesTransferKeptByLines({ account }, options),
+      transferClosed: (account: string) => m.uiRulesTransferClosed({ account }, options),
+      transferDeleted: m.uiRulesTransferDeleted({}, options),
+      /** In the list's "then": "Transfer to PEA", or a transfer whose account was deleted. */
+      transferTo: (account: string) => m.uiRulesTransferTo({ account }, options),
+      transferNoAccount: m.uiRulesTransferNoAccount({}, options),
+      transferStoppedKeptByLines: m.uiRulesTransferStoppedKeptByLines({}, options),
+      transferStoppedClosed: m.uiRulesTransferStoppedClosed({}, options),
+      transferStoppedDeleted: m.uiRulesTransferStoppedDeleted({}, options),
       enabled: m.uiRulesEnabled({}, options),
       enabledDescription: m.uiRulesEnabledDescription({}, options),
       effect: m.uiRulesEffect({}, options),
@@ -652,6 +935,138 @@ function uiMessages(locale: Locale) {
       failedNote: m.uiPricesFailedNote({}, options),
       offNote: (days: number) => m.uiPricesOffNote({ days }, options),
       readOnly: m.uiPricesReadOnly({}, options),
+    },
+    /** The subjects (#37): their tree, a subject's figures and proposals, and their sheet. */
+    subjects: {
+      /** Beside an archived subject: its own word, which agrees with "subject" in French. */
+      archived: m.uiSubjectsArchived({}, options),
+      perMonth: m.uiSubjectsPerMonth({}, options),
+      value: m.uiSubjectsValue({}, options),
+      loanNone: m.uiSubjectsLoanNone({}, options),
+      /** What is owed on a subject's loans, and what its owner owns in it (#295). */
+      owed: m.uiSubjectsOwed({}, options),
+      owned: m.uiSubjectsOwned({}, options),
+      /** Under what is owed: its one loan, by name. */
+      owedOn: (name: string) => m.uiSubjectsOwedOn({ name }, options),
+      /** Under what is owed: how many loans, two or more, the count already written. */
+      owedOnLoans: (count: string) => m.uiSubjectsOwedOnLoans({ count }, options),
+      ownedNote: m.uiSubjectsOwnedNote({}, options),
+      /** Under a figure: its amounts in other currencies, already written and joined. */
+      andAmounts: (amounts: string) => m.uiSubjectsAndAmounts({ amounts }, options),
+      noExpense: m.uiSubjectsNoExpense({}, options),
+      /** Amounts in other currencies, already written and joined. */
+      elsewhere: (amounts: string) => m.uiSubjectsElsewhere({ amounts }, options),
+      toConfirm: m.uiSubjectsToConfirm({}, options),
+      proposalsHelp: m.uiSubjectsProposalsHelp({}, options),
+      selectAll: m.uiSubjectsSelectAll({}, options),
+      /** A proposal's names, which say the expense: "Select Fuelstop, 12 Jul.". */
+      selectOne: (expense: string) => m.uiSubjectsSelectOne({ expense }, options),
+      attachSelected: m.uiSubjectsAttachSelected({}, options),
+      attachAll: m.uiSubjectsAttachAll({}, options),
+      declineSelected: m.uiSubjectsDeclineSelected({}, options),
+      attachOne: (expense: string) => m.uiSubjectsAttachOne({ expense }, options),
+      declineOne: (expense: string) => m.uiSubjectsDeclineOne({ expense }, options),
+      proposalsNone: m.uiSubjectsProposalsNone({}, options),
+      merchantsNone: m.uiSubjectsMerchantsNone({}, options),
+      /** After the merchants: how many other rules attach the subject, the count already written. */
+      otherRules: (count: number, written: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiSubjectsOtherRulesOne({ count: written }, options)
+          : m.uiSubjectsOtherRulesOther({ count: written }, options),
+      newTitle: m.uiSubjectsNewTitle({}, options),
+      editTitle: (name: string) => m.uiSubjectsEditTitle({ name }, options),
+      name: m.uiSubjectsName({}, options),
+      inside: m.uiSubjectsInside({}, options),
+      none: m.uiSubjectsNone({}, options),
+      hasValue: m.uiSubjectsHasValue({}, options),
+      hasValueDescription: m.uiSubjectsHasValueDescription({}, options),
+      valueField: m.uiSubjectsValueField({}, options),
+      currency: m.uiSubjectsCurrency({}, options),
+      loansField: m.uiSubjectsLoansField({}, options),
+      loansNone: m.uiSubjectsLoansNone({}, options),
+      hasDates: m.uiSubjectsHasDates({}, options),
+      hasDatesDescription: m.uiSubjectsHasDatesDescription({}, options),
+      startsOn: m.uiSubjectsStartsOn({}, options),
+      endsOn: m.uiSubjectsEndsOn({}, options),
+      endsOnDescription: m.uiSubjectsEndsOnDescription({}, options),
+      accounts: m.uiSubjectsAccounts({}, options),
+      accountsNone: m.uiSubjectsAccountsNone({}, options),
+      attachAutomatically: m.uiSubjectsAttachAutomatically({}, options),
+      atMerchants: m.uiSubjectsAtMerchants({}, options),
+      noMerchant: m.uiSubjectsNoMerchant({}, options),
+      addMerchant: m.uiSubjectsAddMerchant({}, options),
+      merchantToAdd: m.uiSubjectsMerchantToAdd({}, options),
+      merchantPlaceholder: m.uiSubjectsMerchantPlaceholder({}, options),
+      past: m.uiSubjectsPast({}, options),
+      pastEmpty: m.uiSubjectsPastEmpty({}, options),
+      pastArchived: m.uiSubjectsPastArchived({}, options),
+      pastNone: m.uiSubjectsPastNone({}, options),
+      /** What the merchants' past expenses come to: the count and the amount already written. */
+      pastMatch: (count: number, written: string, amount: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiSubjectsPastMatchOne({ count: written, amount }, options)
+          : m.uiSubjectsPastMatchOther({ count: written, amount }, options),
+      attachThem: m.uiSubjectsAttachThem({}, options),
+      archivedSwitch: m.uiSubjectsArchivedSwitch({}, options),
+      archivedDescription: m.uiSubjectsArchivedDescription({}, options),
+      create: m.uiSubjectsCreate({}, options),
+      save: m.uiSubjectsSave({}, options),
+      /** A subject paid back by someone else (#217): its option, its figures and its lines. */
+      paidBack: m.uiSubjectsPaidBack({}, options),
+      paidBackDescription: m.uiSubjectsPaidBackDescription({}, options),
+      paybackFrom: m.uiSubjectsPaybackFrom({}, options),
+      paybackAskedOn: m.uiSubjectsPaybackAskedOn({}, options),
+      paybackAskedOnDescription: m.uiSubjectsPaybackAskedOnDescription({}, options),
+      paybackSettled: m.uiSubjectsPaybackSettled({}, options),
+      paybackSettledDescription: m.uiSubjectsPaybackSettledDescription({}, options),
+      paybackSettledOn: m.uiSubjectsPaybackSettledOn({}, options),
+      paybackBy: (from: string) => m.uiSubjectsPaybackBy({ from }, options),
+      paybackSpent: m.uiSubjectsPaybackSpent({}, options),
+      paybackPaidBack: m.uiSubjectsPaybackPaidBack({}, options),
+      paybackDifference: m.uiSubjectsPaybackDifference({}, options),
+      paybackStates: {
+        paid_back: m.uiSubjectsPaybackStatePaidBack({}, options),
+        partly: m.uiSubjectsPaybackStatePartly({}, options),
+        asked: m.uiSubjectsPaybackStateAsked({}, options),
+        to_ask: m.uiSubjectsPaybackStateToAsk({}, options),
+      },
+      /** "Asked on 4 May", the day already worded. */
+      paybackAskedDay: (day: string) => m.uiSubjectsPaybackStateAskedOn({ day }, options),
+      paybackLines: m.uiSubjectsPaybackLines({}, options),
+      paybackLinesNone: m.uiSubjectsPaybackLinesNone({}, options),
+      /** A payback line's names, which say the line: "Detach VIR NORTHWIND, 20 Oct.". */
+      paybackDetach: (line: string) => m.uiSubjectsPaybackDetach({ line }, options),
+      paybackFind: m.uiSubjectsPaybackFind({}, options),
+      paybackCandidatesTitle: m.uiSubjectsPaybackCandidatesTitle({}, options),
+      paybackCandidatesHelp: (from: string) => m.uiSubjectsPaybackCandidatesHelp({ from }, options),
+      paybackCandidatesNone: m.uiSubjectsPaybackCandidatesNone({}, options),
+      paybackAttach: m.uiSubjectsPaybackAttach({}, options),
+      paybackAttachOne: (line: string) => m.uiSubjectsPaybackAttachOne({ line }, options),
+      paybackWaiting: m.uiSubjectsPaybackWaiting({}, options),
+      /** What came back through the subjects within it (#357), its title and its sum, written. */
+      paybackThrough: m.uiSubjectsPaybackThrough({}, options),
+      paybackThroughSum: (amount: string) => m.uiSubjectsPaybackThroughSum({ amount }, options),
+      /** How many lines of its own pay a subject within it back, the count already written. */
+      paybackThroughLines: (count: number, written: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiSubjectsPaybackThroughLinesOne({ count: written }, options)
+          : m.uiSubjectsPaybackThroughLinesOther({ count: written }, options),
+      paybackOwnLinesNone: m.uiSubjectsPaybackOwnLinesNone({}, options),
+      /** In a line's detail: the subject it pays back. */
+      paysBack: m.uiOperationsPaysBack({}, options),
+      paybackNote: m.uiOperationsPaybackNote({}, options),
+    },
+    /** A line's receipts (#217), and a subject's. */
+    receipts: {
+      title: m.uiReceiptsTitle({}, options),
+      none: m.uiReceiptsNone({}, options),
+      attach: m.uiReceiptsAttach({}, options),
+      choose: m.uiReceiptsChoose({}, options),
+      delete: (name: string) => m.uiReceiptsDelete({ name }, options),
+      deleteTitle: m.uiReceiptsDeleteTitle({}, options),
+      deleteDescription: (name: string) => m.uiReceiptsDeleteDescription({ name }, options),
+      deleteConfirm: m.uiReceiptsDeleteConfirm({}, options),
+      downloadAll: m.uiReceiptsDownloadAll({}, options),
     },
   };
 }

@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
-import { madeUpOperations } from "../stories/made-up";
+import { MADE_UP_LOGO, MERCHANTS, madeUpOperations } from "../stories/made-up";
 import { Button } from "./button";
 import { OperationsList, OperationsListSkeleton } from "./operations-list";
 import type { OperationRow } from "./operations-list";
@@ -124,10 +124,17 @@ function NewSearch() {
 /**
  * Every statement line, newest first (screen 2, block 2): its day, its raw label with a "To
  * review" chip on a held line, its category with `withCategory` (from a laptop's width), its
- * account (from a tablet's width) and its amount, in tabular
+ * subjects' chips with `withSubjects` (wider still, two and "+N", #37), its account (from a
+ * tablet's width) and its amount, in tabular
  * figures. A row opens the line, by press, Enter or Space. Virtualised with ui-sdk: only the rows
- * in view are in the page, 48 px each, in a scroller of its own that fills the block the page
- * gives it; `onEnd` asks for the next page and `loadingMore` says it is coming.
+ * in view are in the page, 48 px each (80 px for one that starts a year), in a scroller of its own
+ * that fills the block the page gives it; `onEnd` asks for the next page and `loadingMore` says it
+ * is coming.
+ *
+ * Years (#288): a day of another year carries its year, in a 96 px day column, and a
+ * `YearSeparator` over the first row of each other year says which. Reviewed, a row that opened a
+ * year whose next row is of that year too goes at once, with no fold, and the next row takes the
+ * separator: a year is never said twice, no row covers another. Every other reviewed row folds.
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -135,8 +142,11 @@ function NewSearch() {
  * Loading: `OperationsListSkeleton`, its column titles and rows at the same heights.
  *
  * Motion: when the rows change, the rows that stay slide to their new place, new ones fade in and
- * gone ones fade out (200 ms, ease-out); scrolling moves nothing but the scroll. Opening a line,
- * its `LineDetail` grows out of the row (`operationLayoutId`). Cut under reduced motion.
+ * gone ones fade out (200 ms, ease-out); scrolling moves nothing but the scroll. A subject's chip
+ * that comes to a row fades in, one that goes fades out (150 ms). Opening a line, its `LineDetail`
+ * grows out of the row (`operationLayoutId`). Cut under reduced motion. A row's chips ("To review",
+ * "Maybe a refund") have no motion of their own: they come and go with the row, and an answered
+ * line's chip goes at once when the list is read again.
  *
  * Don't: give it every line at once from the server (page it with `onEnd`), set its height on the
  * list itself (its parent's), or animate the rows a scroll brings.
@@ -172,6 +182,204 @@ export const WithCategory: Story = {
     })),
   },
 };
+
+/** What each line's expense is for (#37): two chips at most, "+N" for the others; most have none. */
+const SUBJECTS = [
+  [{ id: "van", name: "Van" }],
+  [],
+  [
+    { id: "van", name: "Van" },
+    { id: "alps", name: "Alps 2026" },
+  ],
+  [],
+  [
+    { id: "house", name: "House" },
+    { id: "shed", name: "Garden shed" },
+    { id: "van", name: "Van" },
+  ],
+];
+
+/** The subjects, in a column of their own beside the category, from a wide list. */
+export const WithSubjects: Story = {
+  args: {
+    withCategory: true,
+    withSubjects: true,
+    rows: ROWS.map((row, index) => ({
+      ...row,
+      category: ["Groceries › Supermarket", "Housing › Rent", "Other"][index % 3],
+      subjects: SUBJECTS[index % SUBJECTS.length],
+    })),
+  },
+};
+
+/**
+ * Who each line paid (#204), before its label: a logo, or initials on a colour; a line with no
+ * merchant keeps the room empty, so that the labels line up.
+ */
+export const WithAvatars: Story = {
+  args: {
+    withAvatars: true,
+    withCategory: true,
+    rows: ROWS.map((row, index) => {
+      const merchant = MERCHANTS[index % (MERCHANTS.length + 1)];
+
+      return {
+        ...row,
+        category: ["Groceries › Supermarket", "Housing › Rent", "Other"][index % 3],
+        avatar:
+          merchant === undefined
+            ? undefined
+            : {
+                name: merchant.name,
+                src: merchant.id === "greenmarket" ? MADE_UP_LOGO : undefined,
+              },
+      };
+    }),
+  },
+};
+
+/** The same, on a phone: the label gives way, never the avatar nor the amount. */
+export const WithAvatarsOnPhone: Story = {
+  ...WithAvatars,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** Rows with their category, and a purchase's refund that may be one (#208). */
+const MAYBE_REFUND_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-refund",
+    day: "Oct 4",
+    label: "CARD PIXELPLAY STORE",
+    account: "Current account",
+    amount: { minor: 3000, currency: "EUR" },
+    category: "Other",
+    maybeRefund: true,
+  },
+  {
+    id: "line-purchase",
+    day: "Oct 3",
+    label: "CARD PIXELPLAY STORE",
+    account: "Current account",
+    amount: { minor: -9000, currency: "EUR" },
+    category: "Leisure › Games",
+  },
+  ...ROWS.slice(0, 6).map((row) => ({ ...row, category: "Groceries › Supermarket" })),
+];
+
+/**
+ * Maybe a refund (#208): a line coming back that may cancel a purchase, not answered yet. It is no
+ * income: a "Maybe a refund" chip beside its label, and no category, which would read as one.
+ */
+export const MaybeRefund: Story = {
+  args: { withCategory: true, rows: MAYBE_REFUND_ROWS, total: MAYBE_REFUND_ROWS.length },
+};
+
+export const MaybeRefundFrench: Story = {
+  args: MaybeRefund.args,
+  render: (args) => (
+    <InFrench>
+      <Frame>
+        <OperationsList {...args} />
+      </Frame>
+    </InFrench>
+  ),
+};
+
+/** The lines to review, two refunds of one purchase listed once (#207). */
+const REFUNDS_TOGETHER_ROWS = MAYBE_REFUND_ROWS.map((row) => ({
+  ...row,
+  toReview: true,
+  refundsWith: row.maybeRefund === true ? 1 : undefined,
+}));
+
+/**
+ * Refunds of one purchase proposed together (#207), among the lines to review: the row listed for
+ * them says the other goes with it, in place of the category, since accepting it links both.
+ */
+export const RefundsTogether: Story = {
+  args: { withCategory: true, rows: REFUNDS_TOGETHER_ROWS, total: REFUNDS_TOGETHER_ROWS.length },
+};
+
+/** The same on a phone, with no category column: the mention goes under the label. */
+export const RefundsTogetherPhone: Story = {
+  ...RefundsTogether,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** A savings account's long label, as a bank writes it. */
+const MONTHLY_SAVINGS = "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK CURRENT ACCOUNT";
+
+/**
+ * An old savings account's lines, newest first, seen in November 2026 (#288): the days of other
+ * years carry their year, and a separator says where each year starts.
+ */
+const OVER_SEVERAL_YEARS: ReadonlyArray<OperationRow> = [
+  { day: "Nov 8", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "Jan 23", label: "SAVINGS DEPOSIT WINTER", minor: 5000 },
+  { day: "Dec 31, 2025", year: "2025", label: "SAVINGS INTEREST YEAR END", minor: 1234 },
+  { day: "Dec 3, 2025", year: "2025", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "May 31, 2025", year: "2025", label: "WITHDRAWAL TO CURRENT ACCOUNT", minor: -20_000 },
+  { day: "Jan 25, 2024", year: "2024", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "Jan 24, 2016", year: "2016", label: "SAVINGS BOOK OPENING DEPOSIT", minor: 15_000 },
+].map((row, index) => ({
+  id: `years-${String(index)}`,
+  day: row.day,
+  year: row.year,
+  label: row.label,
+  account: "Old savings book",
+  amount: { minor: row.minor, currency: "EUR" },
+}));
+
+/** Lines over several years (#288): a separator where each other year starts. */
+export const OverSeveralYears: Story = {
+  args: { rows: OVER_SEVERAL_YEARS, total: OVER_SEVERAL_YEARS.length },
+};
+
+/** The same on the narrowest phone: the day column keeps its 96 px, the label gives way. */
+export const OverSeveralYearsOnPhone: Story = {
+  ...OverSeveralYears,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** The first line of 2025 in `OVER_SEVERAL_YEARS`, whose next line is of 2025 too. */
+const FIRST_OF_2025 = "years-2";
+
+/** The second line of 2025, which opens no year. */
+const SECOND_OF_2025 = "years-3";
+
+/** Reviewing over several years: the line accepted leaves, as the page does. */
+function AcceptingOverYears() {
+  const [accepted, setAccepted] = useState<string>();
+  const rows = OVER_SEVERAL_YEARS.filter((row) => row.id !== accepted);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex gap-3">
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(FIRST_OF_2025)}>
+          Accept the first line of 2025
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(SECOND_OF_2025)}>
+          Accept the second line of 2025
+        </Button>
+      </div>
+      <Frame>
+        <OperationsList
+          rows={rows}
+          total={rows.length}
+          onOpen={() => undefined}
+          label="Operations"
+          foldingId={accepted}
+        />
+      </Frame>
+    </div>
+  );
+}
+
+/**
+ * Accepting the first line of a year when the next is of that year too (#288): it goes at once,
+ * and the next takes its separator. The second line of a year folds away, as any other.
+ */
+export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
 
 /** A line open: its row is marked and kept in the page wherever the list is scrolled. */
 export const LineOpen: Story = { args: { openId: "line-3" } };

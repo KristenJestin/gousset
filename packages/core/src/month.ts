@@ -9,15 +9,17 @@ import type { CategoryInMonth } from "./benchmarks";
 import type { CategoryRecord, EntryKind, LineCategory, MonthlySpending } from "./category-store";
 import type { CountedLine } from "./credits";
 import type { LineAccount } from "./lines";
+import type { Look } from "./look";
 import { merchantKey } from "./merchants/labels";
 import { monthRowsIn } from "./month-rows";
 import { reviewQueue } from "./review-queue";
-import {
-  detectSubscriptions,
-  subscriptionId,
-  subscriptionsOfMonth,
-} from "./subscriptions/detection";
-import type { Charge } from "./subscriptions/detection";
+import { subtreeOf, treeOrder } from "./subjects/counting";
+import type { SubjectName } from "./subjects/counting";
+import { leftToUserOf } from "./subjects/payback-share";
+import type { PaidBackSubject } from "./subjects/payback-share";
+import { subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import { recurringOf } from "./subscriptions/instalments";
+import type { InstalmentCharge } from "./subscriptions/instalments";
 import {
   chargeRange,
   checkedToday,
@@ -81,10 +83,36 @@ export type MonthMerchant = {
   readonly id: string;
   readonly name: string;
   readonly intermediary: boolean;
+  /** How it is shown (#204). */
+  readonly look: Look;
+};
+
+/** A subject (#37), as the month's "by subject" reads it. */
+export type MonthSubject = {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly name: string;
+  readonly archived: boolean;
 };
 
 /** A counted line of a benefit account. */
 export type BenefitLine = CountedLine & { readonly accountId: string };
+
+/**
+ * The movement a noted balance made on an investment account kept by its balance (#270), a change
+ * in value, or on a loan (#285), the debt changing: beyond the transfers in and out, never income
+ * nor expense.
+ */
+export type MonthValueLine = {
+  readonly lineId: string;
+  readonly accountId: string;
+  /** The noted balance's day, which its line is booked on. */
+  readonly day: string;
+  /** Signed: positive when the value rose, or the debt went down. */
+  readonly amountMinor: number;
+  /** The day of the balance noted before it; null for the first, made from the opening balance. */
+  readonly since: string | null;
+};
 
 /** How far an account's statements go: its done imports' last day, its latest statement balance. */
 export type StatementReach = {
@@ -104,6 +132,8 @@ export type MonthScope = {
   readonly entries: Range;
   /** The transfers with a side booked in it: the month. */
   readonly transfers: Range;
+  /** The incomes that happened in it that may be refunds (#208): the month. */
+  readonly maybeRefunds: Range;
   /** The counted lines of benefit accounts booked up to this day, oldest first. */
   readonly benefitTo: string;
   /** The statement balances given for this day or before: today. */
@@ -125,8 +155,60 @@ export type MonthRows = {
   readonly firstDay: string | null;
   readonly benefitLines: ReadonlyArray<BenefitLine>;
   readonly reach: ReadonlyArray<StatementReach>;
+  /** Every subject of the user's (#37). */
+  readonly subjects: ReadonlyArray<MonthSubject>;
+  /** The subjects of the entries read (`entries`), one row per entry and subject. */
+  readonly entrySubjects: ReadonlyArray<{ readonly entryId: string; readonly subjectId: string }>;
   /** Empty when the scope asked for none. */
-  readonly charges: ReadonlyArray<Charge>;
+  readonly charges: ReadonlyArray<InstalmentCharge>;
+  /**
+   * The lines of the scope's incomes that may be refunds the user has not answered (#208,
+   * `maybeRefundsAmong`): no income until answered.
+   */
+  readonly maybeRefunds: ReadonlyArray<string>;
+  /**
+   * The subjects with the option "paid back" (#217), what each cost and got back, all time: the
+   * expenses count at the share left (`./subjects/payback-share`). None when left out.
+   */
+  readonly paidBack?: ReadonlyArray<PaidBackSubject>;
+  /** The payback lines booked in the month (`transfers`'s range). None when left out. */
+  readonly paybacks?: ReadonlyArray<MonthPayback>;
+  /**
+   * The movements noted balances made on investment accounts and loans, booked in `entries`'s range
+   * (#270, #285): changes in value or in debt, which no figure counts as income or expense. None
+   * when left out.
+   */
+  readonly valueLines?: ReadonlyArray<MonthValueLine>;
+  /**
+   * The capital the lines paying a loan's instalments repaid (#286), booked in `transfers`'s range:
+   * set aside, never spent. None when left out.
+   */
+  readonly loanCapital?: ReadonlyArray<MonthLoanCapital>;
+};
+
+/** What a line paying a loan's instalment repaid of its capital (#286): no expense, set aside. */
+export type MonthLoanCapital = {
+  readonly lineId: string;
+  /** The account that paid it. */
+  readonly accountId: string;
+  /** The loan. */
+  readonly loanAccountId: string;
+  readonly bookedOn: string;
+  /** Positive, in the currency of the account that paid it. */
+  readonly capitalMinor: number;
+};
+
+/** A line that pays back a subject (#217), as the month's movements list it. */
+export type MonthPayback = {
+  readonly lineId: string;
+  readonly bookedOn: string;
+  readonly amountMinor: number;
+  readonly accountId: string;
+  readonly subjectId: string;
+  /** The subject's name. */
+  readonly subject: string;
+  /** Who pays it back. */
+  readonly from: string;
 };
 
 /** Where a month's rows are read. The live layer (`monthFactsLayer`) goes through `UserData`. */
@@ -162,13 +244,38 @@ type Against = {
   readonly monthsAveraged: number;
 };
 
+/**
+ * What an investment account kept by its balance changed in value in the month (#270), or a loan
+ * in debt (#285): its noted balances' movements, beyond the transfers in and out. Not income, not
+ * spending.
+ */
+export type ValueChange = {
+  readonly accountId: string;
+  /** The name, the institution too when two share a name. */
+  readonly account: string;
+  /**
+   * The day it counts from: the balance noted before the month's first, else the account's opening
+   * day; null when the account has no opening day.
+   */
+  readonly since: string | null;
+  /** The day of the month's last noted balance. */
+  readonly notedOn: string;
+  /** In the account's currency, signed: positive when the value rose, or the debt went down. */
+  readonly amount: Money;
+};
+
 /** The summary of a month: what came in, what went, what was put aside, what is left. */
 export type MonthSummary = Against & {
   readonly month: string;
   /** The user's currency: the one every figure is in; the others are given apart. */
   readonly currency: string;
-  /** The income entries that happened in the month, each at its net. */
+  /**
+   * The income entries that happened in the month, each at its net; a line that may be a refund,
+   * not answered yet, is not among them (#208).
+   */
   readonly received: Money;
+  /** The lines coming back that may be refunds, waiting for the user's answer: apart (#208). */
+  readonly maybeRefunds: { readonly count: number; readonly amount: Money };
   /** Where it came from: the incomes' categories, the largest first. */
   readonly receivedFrom: ReadonlyArray<{
     readonly categoryId: string;
@@ -182,16 +289,32 @@ export type MonthSummary = Against & {
   readonly averageSpent: Money | null;
   /** The month before's; null before the user's first entry. */
   readonly previousSpent: Money | null;
-  /** What moved, net, onto savings and investment accounts from accounts of any other kind. */
+  /**
+   * What moved, net, onto savings and investment accounts from accounts of any other kind, and the
+   * capital repaid on loans (#286).
+   */
   readonly setAside: Money;
+  /** Of set aside, the capital the instalments of loans with a schedule repaid (#286). */
+  readonly capitalRepaid: Money;
   /** Received less spent less set aside; negative when the month cost more than it brought. */
   readonly left: Money;
   /** The part of left on benefit accounts: never more than left, never less than nothing. */
   readonly restricted: Money;
+  /**
+   * The investment accounts kept by their balance whose value changed in the month, by name (#270):
+   * apart, in no figure above.
+   */
+  readonly valueChanges: ReadonlyArray<ValueChange>;
+  /**
+   * The loans kept by their balance whose debt changed in the month, by name (#285): positive when
+   * it went down; apart, in no figure above.
+   */
+  readonly debtChanges: ReadonlyArray<ValueChange>;
   /** The same figures in every other currency the month holds, never converted. */
   readonly elsewhere: ReadonlyArray<{
     readonly currency: string;
     readonly received: Money;
+    readonly maybeRefunds: Money;
     readonly spent: Money;
     readonly setAside: Money;
     readonly left: Money;
@@ -224,6 +347,22 @@ export type MerchantSpending = SpendingFigures & {
   readonly name: string | null;
   /** A payment intermediary (#30), kept as what is known of who was paid. */
   readonly intermediary: boolean;
+  /** How the merchant is shown (#204); null for the row of none. */
+  readonly look: Look | null;
+};
+
+/**
+ * A subject in the month (#37): its expenses and its descendants', each once, against the average
+ * and the month before. A subject has no benchmark.
+ */
+export type SubjectSpending = SpendingFigures & {
+  readonly id: string;
+  readonly name: string;
+  /** Null for a top-level subject. */
+  readonly parentId: string | null;
+  /** 0 at the top. */
+  readonly depth: number;
+  readonly archived: boolean;
 };
 
 type SpendingHeader = Against & { readonly month: string; readonly currency: string };
@@ -240,10 +379,23 @@ export type MerchantSpendingRead = SpendingHeader & {
   readonly rows: ReadonlyArray<MerchantSpending>;
 };
 
+/**
+ * Where the money went in a month, by subject (#37): each subject that has an expense in the month,
+ * in tree order (each parent before its children, siblings by name). An expense counts whole in
+ * each of its subjects and once in a parent, so the rows never add up.
+ */
+export type SubjectSpendingRead = SpendingHeader & {
+  readonly by: "subject";
+  readonly rows: ReadonlyArray<SubjectSpending>;
+};
+
 export type MonthSpending = CategorySpendingRead | MerchantSpendingRead;
 
-/** What a row of "where the money goes" groups by. */
+/** What a row of "where the money goes" groups by, as `monthSpending` reads it. */
 export type SpendingBy = MonthSpending["by"];
+
+/** What a row read day by day groups by: a subject's too (#37). */
+export type DaysBy = SpendingBy | SubjectSpendingRead["by"];
 
 /** One day of a row's spending, a running total in minor units of the user's currency. */
 export type SpendingDay = {
@@ -258,25 +410,48 @@ export type SpendingDay = {
 export type SpendingDays = {
   readonly month: string;
   readonly currency: string;
-  readonly by: SpendingBy;
+  readonly by: DaysBy;
   readonly id: string | null;
   /** The row's name; null for the merchants' row of none, or an id that names nothing. */
   readonly name: string | null;
   readonly days: ReadonlyArray<SpendingDay>;
 };
 
-/** Money that came in from outside, or moved from one account of the user's to another. */
+/**
+ * Money that came in from outside, or moved from one account of the user's to another; or a line
+ * coming back that may be a refund, not answered yet (`maybe-refund`, #208): shown apart, it is no
+ * income until answered; or a balance noted on an investment account (`value`, #270): a change in
+ * value, no income; or on a loan (`debt`, #285): the debt changing, no income.
+ */
 export type Movement = {
-  readonly kind: "income" | "transfer";
-  /** An income's day, or the day the side in was booked. */
+  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value" | "debt";
+  /**
+   * An income's day, the day the side in was booked, a payback line's (#217), or the day a balance
+   * was noted (#270, #285).
+   */
   readonly day: string;
-  /** Who paid (an income), or the account the money left. */
+  /**
+   * Who paid (an income, a payback: who pays the subject back), the account the money left, or the
+   * account whose value or debt changed.
+   */
   readonly from: string;
   /** The account it arrived on: the name, the institution too when two share a name. */
   readonly to: string;
-  /** An income's category ("Parent > Child"); null for a transfer. */
+  /**
+   * An income's category ("Parent > Child"), a payback's subject; null for a transfer and a maybe
+   * refund.
+   */
   readonly note: string | null;
+  /**
+   * The line it came on: an income's first payment, a maybe refund's or a payback's own; null for a
+   * transfer.
+   */
+  readonly lineId: string | null;
   readonly amount: Money;
+  /** A payback's: the subject it pays back, never income. */
+  readonly subject?: SubjectName;
+  /** A value's or a debt's: the day it counts from, as `ValueChange`'s `since`. */
+  readonly since?: string | null;
 };
 
 export type MonthMovements = {
@@ -293,6 +468,10 @@ export type LineToReview = {
   readonly category: LineCategory | null;
   readonly account: LineAccount;
   readonly amount: Money;
+  /** Maybe a refund (#208): no income until the user answers. */
+  readonly maybeRefund: boolean;
+  /** How many other refunds of one purchase are listed once with it (#207); none: left out. */
+  readonly refundsWith?: number;
 };
 
 /** The lines to review (#35's queue), booked in the month. */
@@ -340,6 +519,9 @@ export type MonthFlag =
       /** Its subscription's (`subscriptionId`): one merchant may have several. */
       readonly subscriptionId: string;
       readonly merchant: string;
+      readonly merchantId: string;
+      /** How the merchant is shown (#204). */
+      readonly look: Look;
       readonly from: Money;
       readonly to: Money;
     }
@@ -348,6 +530,9 @@ export type MonthFlag =
       /** Its subscription's (`subscriptionId`): one merchant may have several. */
       readonly subscriptionId: string;
       readonly merchant: string;
+      readonly merchantId: string;
+      /** How the merchant is shown (#204). */
+      readonly look: Look;
       /** The day it was due and did not come. */
       readonly expectedOn: string;
       readonly lastOn: string;
@@ -379,6 +564,7 @@ export type MonthReview = {
   readonly summary: MonthSummary;
   readonly categories: CategorySpendingRead;
   readonly merchants: MerchantSpendingRead;
+  readonly subjects: SubjectSpendingRead;
   readonly movements: MonthMovements;
   readonly linesToReview: MonthLinesToReview;
   readonly importState: ImportState;
@@ -401,9 +587,12 @@ type EntryNet = {
   /** Payments less refunds, positive the entry's way. */
   readonly minor: number;
   /** Its first payment's line, for an income's movement. */
+  readonly lineId: string;
   readonly accountId: string;
   readonly label: string;
   readonly counterpartyName: string | null;
+  /** An income whose one line may be a refund, not answered yet (#208): no income until then. */
+  readonly maybeRefund: boolean;
 };
 
 /** The rows of a month, with what every block is computed from. */
@@ -480,7 +669,20 @@ function entriesOf(
   merchants: ReadonlyMap<string, MonthMerchant>,
 ): ReadonlyArray<EntryNet> {
   const lineMerchant = lineMerchants(rows);
+  const maybeRefunds = new Set(rows.maybeRefunds);
+  // A noted balance's movement on an investment account is a change in value (#270), on a loan the
+  // debt changing (#285): no entry of the month's, neither income nor expense, in any month.
+  const values = new Set((rows.valueLines ?? []).map((line) => line.lineId));
   const byEntry = new Map<string, Array<MonthPart>>();
+  const subjectsOf = new Map<string, Array<string>>();
+
+  for (const link of rows.entrySubjects) {
+    subjectsOf.set(link.entryId, [...(subjectsOf.get(link.entryId) ?? []), link.subjectId]);
+  }
+
+  // A paid-back subject's expense counts at the share left to the user (#217), wherever the
+  // month counts an expense's net cost: every figure below reads these nets.
+  const leftOf = leftToUserOf(rows.subjects, rows.paidBack ?? [], subjectsOf);
 
   for (const part of rows.parts) {
     const known = byEntry.get(part.entryId);
@@ -499,7 +701,7 @@ function entriesOf(
 
     const [first = parts[0]] = payments;
 
-    if (first === undefined) {
+    if (first === undefined || parts.some((part) => values.has(part.lineId))) {
       return [];
     }
 
@@ -524,10 +726,12 @@ function entriesOf(
       categoryId: first.categoryId,
       merchantId,
       currency,
-      minor,
+      minor: first.kind === "expense" ? leftOf(first.entryId, currency, minor) : minor,
+      lineId: first.lineId,
       accountId: first.accountId,
       label: first.label,
       counterpartyName: first.counterpartyName,
+      maybeRefund: first.kind === "income" && parts.length === 1 && maybeRefunds.has(first.lineId),
     }));
   });
 }
@@ -598,13 +802,40 @@ function accountName(reading: Reading, id: string): string {
   return shared && found.institution !== null ? `${found.name} (${found.institution})` : found.name;
 }
 
-/** What the month's figures need from what was read: spent and received by currency. */
-function sumsOf(reading: Reading, kind: EntryKind, month: string): Map<string, number> {
+/**
+ * What the month's figures need from what was read: spent and received by currency, a line that
+ * may be a refund left out of received (#208); or those lines alone (`maybe-refund`).
+ */
+function sumsOf(
+  reading: Reading,
+  kind: EntryKind | "maybe-refund",
+  month: string,
+): Map<string, number> {
   const sums = new Map<string, number>();
 
   for (const entry of reading.entries) {
-    if (entry.kind === kind && entry.month === month) {
+    const counted =
+      kind === "maybe-refund"
+        ? entry.maybeRefund
+        : entry.kind === kind && !(kind === "income" && entry.maybeRefund);
+
+    if (counted && entry.month === month) {
       add(sums, entry.currency, entry.minor);
+    }
+  }
+
+  return sums;
+}
+
+/** The capital the instalments of loans repaid in the month (#286), by the paying line's day. */
+function capitalRepaidOf(reading: Reading): Map<string, number> {
+  const sums = new Map<string, number>();
+
+  for (const line of reading.rows.loanCapital ?? []) {
+    const payer = reading.accounts.get(line.accountId);
+
+    if (payer !== undefined && line.bookedOn.slice(0, 7) === reading.month) {
+      add(sums, payer.currency, line.capitalMinor);
     }
   }
 
@@ -613,10 +844,12 @@ function sumsOf(reading: Reading, kind: EntryKind, month: string): Map<string, n
 
 /**
  * What moved, net, between a savings or investment account and an account of any other kind, by
- * the booking day of the side on the savings or investment account: in counts, out counts against.
+ * the booking day of the side on the savings or investment account: in counts, out counts against;
+ * and the capital the instalments of loans repaid (#286, `capitalRepaidOf`), which the owner gets
+ * back as what they own, never spent.
  */
 function setAsideOf(reading: Reading): Map<string, number> {
-  const sums = new Map<string, number>();
+  const sums = new Map(capitalRepaidOf(reading));
 
   for (const transfer of reading.rows.transfers) {
     const out = reading.accounts.get(transfer.outAccountId);
@@ -636,17 +869,81 @@ function setAsideOf(reading: Reading): Map<string, number> {
   return sums;
 }
 
+/** A value line of the month, with its account and the day it counts from. */
+type MonthValue = MonthValueLine & { readonly account: MonthAccount };
+
+/** The month's value lines (#270, #285), but those of no amount. */
+function valueLinesOf(reading: Reading): ReadonlyArray<MonthValue> {
+  return (reading.rows.valueLines ?? []).flatMap((line): ReadonlyArray<MonthValue> => {
+    const owner = reading.accounts.get(line.accountId);
+
+    return owner === undefined || line.amountMinor === 0 || line.day.slice(0, 7) !== reading.month
+      ? []
+      : [{ ...line, account: owner, since: line.since ?? owner.openedOn }];
+  });
+}
+
+/**
+ * What each account of `kind` kept by its balance changed in the month: an investment account in
+ * value (#270), a loan in debt (#285).
+ */
+function valueChangesOf(reading: Reading, kind: AccountKind): ReadonlyArray<ValueChange> {
+  const byAccount = new Map<string, Array<MonthValue>>();
+
+  for (const line of valueLinesOf(reading).filter((each) => each.account.kind === kind)) {
+    const known = byAccount.get(line.accountId);
+
+    if (known === undefined) {
+      byAccount.set(line.accountId, [line]);
+    } else {
+      known.push(line);
+    }
+  }
+
+  return [...byAccount.values()]
+    .flatMap((lines): ReadonlyArray<ValueChange> => {
+      const ordered = lines.toSorted((a, b) => a.day.localeCompare(b.day));
+      const [first] = ordered;
+      const last = ordered.at(-1);
+
+      if (first === undefined || last === undefined) {
+        return [];
+      }
+
+      const minor = ordered.reduce((sum, line) => sum + line.amountMinor, 0);
+
+      if (minor === 0) {
+        return [];
+      }
+
+      return [
+        {
+          accountId: first.accountId,
+          account: accountName(reading, first.accountId),
+          since: first.since,
+          notedOn: last.day,
+          amount: money(minor, first.account.currency),
+        },
+      ];
+    })
+    .toSorted((a, b) => a.account.localeCompare(b.account));
+}
+
 function summaryOf(reading: Reading): MonthSummary {
   const { month, currency } = reading;
   const received = sumsOf(reading, "income", month);
+  const maybeRefunds = sumsOf(reading, "maybe-refund", month);
   const spent = sumsOf(reading, "expense", month);
   const setAside = setAsideOf(reading);
   const own = (sums: ReadonlyMap<string, number>) => sums.get(currency) ?? 0;
   const left = own(received) - own(spent) - own(setAside);
   let onBenefit = 0;
+  // A line that may be a refund is not in left (#208): nor is it in its restricted part.
+  const waitingLines = new Set(reading.rows.maybeRefunds);
 
   for (const line of reading.rows.benefitLines) {
     if (
+      !waitingLines.has(line.id) &&
       line.bookedOn.slice(0, 7) === month &&
       reading.accounts.get(line.accountId)?.currency === currency
     ) {
@@ -657,7 +954,12 @@ function summaryOf(reading: Reading): MonthSummary {
   const sources = new Map<string, number>();
 
   for (const entry of reading.entries) {
-    if (entry.kind === "income" && entry.month === month && entry.currency === currency) {
+    if (
+      entry.kind === "income" &&
+      !entry.maybeRefund &&
+      entry.month === month &&
+      entry.currency === currency
+    ) {
       add(sources, entry.categoryId, entry.minor);
     }
   }
@@ -684,15 +986,22 @@ function summaryOf(reading: Reading): MonthSummary {
       0,
     );
 
-  const others = [...new Set([...received.keys(), ...spent.keys(), ...setAside.keys()])]
+  const others = [
+    ...new Set([...received.keys(), ...maybeRefunds.keys(), ...spent.keys(), ...setAside.keys()]),
+  ]
     .filter((other) => other !== currency)
     .toSorted();
+
+  const waiting = reading.entries.filter(
+    (entry) => entry.maybeRefund && entry.month === month && entry.currency === currency,
+  );
 
   return {
     month,
     currency,
     ...againstOf(reading),
     received: money(own(received), currency),
+    maybeRefunds: { count: waiting.length, amount: money(own(maybeRefunds), currency) },
     receivedFrom,
     spent: money(own(spent), currency),
     averageSpent:
@@ -706,11 +1015,14 @@ function summaryOf(reading: Reading): MonthSummary {
       ? money(spentIn(reading.previousMonth, reading.previousMonth), currency)
       : null,
     setAside: money(own(setAside), currency),
+    capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
     restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
+    valueChanges: valueChangesOf(reading, "investment"),
+    debtChanges: valueChangesOf(reading, "loan"),
     elsewhere: others.flatMap((other) => {
-      const figures = [received, spent, setAside].map((sums) => sums.get(other) ?? 0);
-      const [inMinor = 0, outMinor = 0, asideMinor = 0] = figures;
+      const figures = [received, spent, setAside, maybeRefunds].map((sums) => sums.get(other) ?? 0);
+      const [inMinor = 0, outMinor = 0, asideMinor = 0, waitingMinor = 0] = figures;
 
       return figures.every((minor) => minor === 0)
         ? []
@@ -718,6 +1030,7 @@ function summaryOf(reading: Reading): MonthSummary {
             {
               currency: other,
               received: money(inMinor, other),
+              maybeRefunds: money(waitingMinor, other),
               spent: money(outMinor, other),
               setAside: money(asideMinor, other),
               left: money(inMinor - outMinor - asideMinor, other),
@@ -832,6 +1145,7 @@ function merchantSpendingOf(reading: Reading): MerchantSpendingRead {
       id,
       name: merchant?.name ?? null,
       intermediary: merchant?.intermediary ?? false,
+      look: merchant?.look ?? null,
       spent: money(sums.get(reading.currency) ?? 0, reading.currency),
       elsewhere: [...sums]
         .filter(([other, minor]) => other !== reading.currency && minor !== 0)
@@ -852,6 +1166,74 @@ function merchantSpendingOf(reading: Reading): MerchantSpendingRead {
         b.spent.minor - a.spent.minor ||
         (a.name ?? "").localeCompare(b.name ?? ""),
     ),
+  };
+}
+
+/** Each entry's subjects. */
+function subjectsOfEntries(rows: MonthRows): ReadonlyMap<string, ReadonlyArray<string>> {
+  const subjects = new Map<string, Array<string>>();
+
+  for (const row of rows.entrySubjects) {
+    const known = subjects.get(row.entryId);
+
+    if (known === undefined) {
+      subjects.set(row.entryId, [row.subjectId]);
+    } else {
+      known.push(row.subjectId);
+    }
+  }
+
+  return subjects;
+}
+
+/** Whether an entry counts in the subject `id`: attached to it or to a descendant, once. */
+function countsInSubject(reading: Reading, id: string): (entry: Pick<EntryNet, "id">) => boolean {
+  const subtree = subtreeOf(reading.rows.subjects, id);
+  const subjects = subjectsOfEntries(reading.rows);
+
+  return (entry) => (subjects.get(entry.id) ?? []).some((each) => subtree.has(each));
+}
+
+function subjectSpendingOf(reading: Reading): SubjectSpendingRead {
+  const rows = treeOrder(reading.rows.subjects).flatMap(
+    (subject): ReadonlyArray<SubjectSpending> => {
+      const counts = countsInSubject(reading, subject.id);
+      const sums = new Map<string, number>();
+      let spent = false;
+
+      for (const entry of reading.entries) {
+        if (entry.kind === "expense" && entry.month === reading.month && counts(entry)) {
+          spent = true;
+          add(sums, entry.currency, entry.minor);
+        }
+      }
+
+      return spent
+        ? [
+            {
+              id: subject.id,
+              name: subject.name,
+              parentId: subject.parentId,
+              depth: subject.depth,
+              archived: subject.archived,
+              spent: money(sums.get(reading.currency) ?? 0, reading.currency),
+              elsewhere: [...sums]
+                .filter(([other, minor]) => other !== reading.currency && minor !== 0)
+                .toSorted(([a], [b]) => a.localeCompare(b))
+                .map(([other, minor]) => money(minor, other)),
+              ...againstFigures(reading, counts),
+            },
+          ]
+        : [];
+    },
+  );
+
+  return {
+    month: reading.month,
+    currency: reading.currency,
+    ...againstOf(reading),
+    by: "subject",
+    rows,
   };
 }
 
@@ -884,21 +1266,40 @@ function runningTotal(
   return byDay.map((minor) => (total += minor));
 }
 
-function daysOf(reading: Reading, by: SpendingBy, id: string | null): SpendingDays {
+/** What a row read day by day counts, and its name; null for an id that names nothing. */
+type DaysRow = { readonly counts: (entry: EntryNet) => boolean; readonly name: string | null };
+
+function rowOfDays(reading: Reading, by: DaysBy, id: string | null): DaysRow {
   const categories = reading.rows.categories;
-  const ids = id === null ? new Set<string>() : idsOf(categories, id);
 
-  const counts =
-    by === "category"
-      ? (entry: EntryNet) => ids.has(entry.categoryId)
-      : (entry: EntryNet) => entry.merchantId === id;
+  switch (by) {
+    case "category": {
+      const ids = id === null ? new Set<string>() : idsOf(categories, id);
 
-  const name =
-    id === null
-      ? null
-      : by === "category"
-        ? categoryPath(categories, id)
-        : (reading.merchants.get(id)?.name ?? null);
+      return {
+        counts: (entry) => ids.has(entry.categoryId),
+        name: id === null ? null : categoryPath(categories, id),
+      };
+    }
+
+    case "merchant": {
+      return {
+        counts: (entry) => entry.merchantId === id,
+        name: id === null ? null : (reading.merchants.get(id)?.name ?? null),
+      };
+    }
+
+    case "subject": {
+      return {
+        counts: id === null ? () => false : countsInSubject(reading, id),
+        name: reading.rows.subjects.find((each) => each.id === id)?.name ?? null,
+      };
+    }
+  }
+}
+
+function daysOf(reading: Reading, by: DaysBy, id: string | null): SpendingDays {
+  const { counts, name } = rowOfDays(reading, by, id);
 
   const current = runningTotal(reading, reading.month, counts);
 
@@ -935,11 +1336,12 @@ function movementsOf(reading: Reading): MonthMovements {
 
     return [
       {
-        kind: "income",
+        kind: entry.maybeRefund ? "maybe-refund" : "income",
         day: entry.happenedOn,
         from: merchant?.name ?? entry.counterpartyName ?? entry.label,
         to: accountName(reading, entry.accountId),
-        note: categoryPath(reading.rows.categories, entry.categoryId),
+        note: entry.maybeRefund ? null : categoryPath(reading.rows.categories, entry.categoryId),
+        lineId: entry.lineId,
         amount: money(entry.minor, entry.currency),
       },
     ];
@@ -957,14 +1359,48 @@ function movementsOf(reading: Reading): MonthMovements {
             from: accountName(reading, transfer.outAccountId),
             to: accountName(reading, into.id),
             note: null,
+            lineId: null,
             amount: money(transfer.inMinor, into.currency),
           },
         ];
   });
 
+  // What pays back a subject comes in apart (#217): no income, with its subject.
+  const paybacks = (reading.rows.paybacks ?? []).flatMap((line): ReadonlyArray<Movement> => {
+    const into = reading.accounts.get(line.accountId);
+
+    return into === undefined || line.bookedOn.slice(0, 7) !== reading.month
+      ? []
+      : [
+          {
+            kind: "payback",
+            day: line.bookedOn,
+            from: line.from,
+            to: accountName(reading, into.id),
+            note: line.subject,
+            lineId: line.lineId,
+            amount: money(Math.abs(line.amountMinor), into.currency),
+            subject: { id: line.subjectId, name: line.subject },
+          },
+        ];
+  });
+
+  // A balance noted on an investment account is a change in value (#270), on a loan the debt
+  // changing (#285): never income.
+  const values = valueLinesOf(reading).map((line): Movement => ({
+    kind: line.account.kind === "loan" ? "debt" : "value",
+    day: line.day,
+    from: accountName(reading, line.accountId),
+    to: accountName(reading, line.accountId),
+    note: null,
+    lineId: line.lineId,
+    amount: money(line.amountMinor, line.account.currency),
+    since: line.since,
+  }));
+
   return {
     month: reading.month,
-    movements: [...incomes, ...transfers].toSorted(
+    movements: [...incomes, ...transfers, ...paybacks, ...values].toSorted(
       (a, b) =>
         a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || a.from.localeCompare(b.from),
     ),
@@ -1041,7 +1477,7 @@ function flagsOf(
   const asOf = earlier(lastDayOf(reading.month), reading.today);
 
   const detected = subscriptionsOfMonth(
-    detectSubscriptions(reading.rows.charges, asOf),
+    recurringOf(reading.rows.charges, asOf).subscriptions,
     reading.month,
     asOf,
   );
@@ -1054,6 +1490,8 @@ function flagsOf(
             kind: "price-rise",
             subscriptionId: subscriptionId(each),
             merchant: each.merchant,
+            merchantId: each.merchantId,
+            look: each.look,
             from: money(each.priceRise.fromMinor, each.currency),
             to: money(each.priceRise.toMinor, each.currency),
           },
@@ -1064,6 +1502,8 @@ function flagsOf(
     kind: "stopped",
     subscriptionId: subscriptionId(each),
     merchant: each.merchant,
+    merchantId: each.merchantId,
+    look: each.look,
     expectedOn: each.stoppedOn ?? each.nextOn,
     lastOn: each.lastOn,
     last: money(each.lastMinor, each.currency),
@@ -1115,6 +1555,7 @@ const readMonth = (owner: string, month: string, currency: string, withCharges: 
     const rows = yield* facts.read(owner, {
       entries: { from: `${averageFrom}-01`, to: last },
       transfers: { from: `${month}-01`, to: last },
+      maybeRefunds: { from: `${month}-01`, to: last },
       benefitTo: earlier(lastDayOf(addMonths(month, 1)), day),
       statementsTo: day,
       charges: withCharges ? chargeRange(earlier(last, day)) : null,
@@ -1141,14 +1582,23 @@ export const monthSpending = (owner: string, month: string, currency: string, by
   );
 
 /**
+ * Where the money went in the month by subject (#37): each subject that has an expense in it, in
+ * tree order, counting its descendants' expenses with its own, each once, against the average and
+ * the month before. A month to come is refused.
+ */
+export const monthSubjectSpending = (owner: string, month: string, currency: string) =>
+  Effect.map(readMonth(owner, month, currency, false), subjectSpendingOf);
+
+/**
  * A row's spending, day by day, against the month before's: a category's id (a top-level one with
- * its children), a merchant's, or null for the merchants' row of none. A month to come is refused.
+ * its children), a merchant's, or null for the merchants' row of none, or a subject's (with its
+ * descendants, #37). A month to come is refused.
  */
 export const spendingDays = (
   owner: string,
   month: string,
   currency: string,
-  by: SpendingBy,
+  by: DaysBy,
   id: string | null,
 ) => Effect.map(readMonth(owner, month, currency, false), (reading) => daysOf(reading, by, id));
 
@@ -1184,6 +1634,8 @@ export const monthLinesToReview = (owner: string, month: string) =>
         category: line.category,
         account: line.account,
         amount: line.amount,
+        maybeRefund: line.maybeRefund,
+        refundsWith: line.refundsWith,
       })),
     };
 
@@ -1222,6 +1674,7 @@ export const monthReview = (owner: string, month: string, currency: string) =>
       summary: summaryOf(reading),
       categories: categories.read,
       merchants: merchantSpendingOf(reading),
+      subjects: subjectSpendingOf(reading),
       movements: movementsOf(reading),
       linesToReview,
       importState,

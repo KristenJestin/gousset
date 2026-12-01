@@ -33,7 +33,11 @@ The rest of the stack is in [`architecture.md`](architecture.md).
 
 ### Neutral interface, coloured data
 
-The interface stays neutral and the data carries the colour. Text and surfaces are warm greys. Colour is used only for chart series and for states (drifting, to review).
+The interface stays neutral and the data carries the colour. Text and surfaces are warm greys. Colour is used only for chart series, for states (drifting, to review), and for the colours the user gives their own data.
+
+### The user's colours
+
+A category's colour (#205) is the user's data: it tints the category's own tile and icon, and its bar in the review's breakdown, wherever the category is named. It is chosen in a fixed palette of twelve, `--palette-<key>` (red, orange, amber, olive, green, teal, cyan, blue, indigo, violet, pink, grey), whose keys are `packages/core`'s (`category-looks.ts`). Each colour holds 4.5:1 or more on the page, a block, a muted band, a floating surface and its own tile (15 % of it), in both schemes, which `src/lib/contrast.test.ts` measures and the "Theme/Tokens" story lists. A child without a colour of its own takes its parent's. The rest of the page keeps the theme's colours: the month bar keeps its money roles, never split by category. `ColorSwatches` is the one way to choose a colour, for whatever else the user tints.
 
 ### One colour per role
 
@@ -53,6 +57,17 @@ A list of amounts by direction (the operations) colours money in with `--amount-
 ### Hatching for money apart
 
 Restricted money in benefit accounts, credits that expire and the refunded part of an expense are **hatched**, like Bklit's patterns (`--money-restricted`). They read as "yours, but not the same" without adding a colour.
+
+### A colour for a name: the palette
+
+One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions), and will beside a category's (#205) and a bank's (#209).
+
+- **One palette, the categories' (#205)**: twelve keys, which core stores and never renames (`packages/core/src/category-looks.ts`), each a `--palette-<key>` token in `globals.css` and the classes of `packages/ui/src/lib/palette.ts`. A name's avatar and a category take the same colours; nothing else, no colour typed by hand.
+- **The initials are the palette's tile** (`paletteTile`): the colour itself on its 15 % tint, which holds 4.5:1 or more in both schemes, over a block, a floating surface and the muted band of a hovered or open row (`src/lib/contrast.test.ts`; the "Theme/Tokens" story lists the figures).
+- **An automatic colour until one is picked**: a stable hash of the name over the palette (`automaticColorOf`, `src/lib/automatic-color.ts`), so a name keeps its colour on every screen and every visit, never at random.
+- **A logo** is a PNG, JPEG or WebP the user uploads, stored by Gousset (`docs/data-model.md`); Gousset ships and fetches no logo. It is decorative (`alt=""`), the name sits beside it; if it fails to load, the initials take its place.
+
+A palette colour is a name's, never a money role nor a state, and never on an amount.
 
 ## Charts
 
@@ -96,16 +111,28 @@ A page shows things; it does not hold an action's form.
 - **A detail opened from a list** (a line of the operations) opens in the same side `Sheet`, over the list, on every width: from the right edge from 768 px on, from the bottom on a phone. It is never a column beside the list nor a panel of the page's own; the list keeps its width and its scroll under it. One sheet holds the details opened one after the other (the review's next line): it stays open, still, while the next one's content takes the last one's place. Focus goes into it (onto a line's proposal in the review mode) and back to the row once it closes; Escape closes the topmost layer first. A row that grows into its own detail in place (the monthly review's, #32) is an expansion, not a detail opened from a list, and stays in place.
 - The dialog's actions are Cancel (a ghost button), then the submit button. While the form is sent the dialog stays open, its button busy: neither the backdrop, Escape, the close button nor Cancel closes it. A refusal keeps the dialog open and says why under the field at fault; once the form is accepted the dialog closes, focus goes back to the button that opened it, and the page shows the result (the new line in its list, a sentence saying what was done).
 - **Settings that apply at once** (a switch, a choice, a button that turns something on) stay inline in the page: they ask for nothing to fill in.
-- A screen that is itself the task (signing in, the first setup, changing a temporary password, an MCP client's consent, importing a statement) is not a page that shows things: its form is the screen. On the import screen, what an import asks before it goes on (the account a file is for, a CSV file's columns) stays under its row, a step of that import.
+- A screen that is itself the task (signing in, the first setup, changing a temporary password, an MCP client's consent, importing a statement) is not a page that shows things: its form is the screen. On the import screen, what an import asks before it goes on (the account a file is for) stays under its row, a step of that import; a CSV file's columns, a long form, open in the side `Sheet` from an action in the file's card, which says where it stands ("Columns to confirm"): confirming saves the profile when it is named, closes the sheet and the import goes on, focus going to the file's row since the action is gone; cancelling leaves the file waiting, focus back on the action (#210).
+
+A name's look and its words are edited in its form with three fields of `packages/ui`, generic so that a category and a bank take them too: **`ColorSwatches`**, a radio group of the palette (one tab stop, the arrows move and choose, each swatch named for screen readers, the chosen one ringed and checked, not marked by its colour alone), with an optional choice of none first, named by the page ("Automatic"); **`LogoField`**, the avatar it gives at 40 px beside "Choose a file", or "Replace" and "Remove", its refusal under it, which shows a picked file at once from a `data:` preview and leaves the upload to the page; **`TextListField`**, texts as removable chips then an input and "Add", where Enter adds and never sends the form. None has motion of its own: what moves is the sheet they sit in.
 
 Motion: the dialog fades and grows from 96 % in 200 ms, ease-out, and leaves in 150 ms, ease-in. The side sheet slides in from beyond its edge in 300 ms, ease-out, and back out in 200 ms, ease-in. On a phone both rise from the bottom edge in 300 ms and go back down in 200 ms. The backdrop fades in and out in 200 ms. Cut under reduced motion: they are there, or not. A form sheet opens on its first field; a dialog on its title.
+
+### A detail's way back
+
+A page about one thing of a list (an account, a subject, a merchant; a category or a bank once they have one) has **no way back of its own**: no "← Back" link, no "All merchants" among its actions. The frame is the way back (#297):
+
+- **The navigation that leads to the list stays marked current** on the detail, and is the way back to it: the sidebar's or the tab bar's screen for a screen's detail (Accounts), the settings' section for a detail in the settings (Merchants), the tree beside it for a subject. The browser's back goes there too.
+- **The detail's header holds its own actions alone** (Edit, Merge into…), buttons all of one kind; on a phone they wrap under its name.
+- **On a phone** the settings' sections are a row across the top of the screen, which scrolls sideways when they do not fit (an administrator's seven at 320 px). The row shows the current section whole (`SectionLayout`): scrolled to it before the paint when the screen is reached by navigating, at hydration on the first load of a visit (the server's page shows the row unscrolled for a moment, a trade-off kept rather than a script before hydration), and again whenever another becomes current or the row changes size (a phone turned), along the row only, so the page never jumps; it stays where it is while the current one already shows.
+
+Motion: none of its own. The row's scroll is instant, never animated. Going back is a move between screens: the screen reached fades in (200 ms, ease-out), cut under reduced motion.
 
 ## Motion
 
 Motion where it explains what changes, never as decoration:
 
 - **Changing month**: bars and amounts move from one value to the next (the digits roll) instead of reloading the page.
-- **Approving a line to review**: the line folds away, the "to review" counter goes down, and the bar of the category concerned grows.
+- **Approving a line to review**: the line folds away, the "to review" counter goes down, and the bar of the category concerned grows. One exception (#288): a line that opened a year in the operations, whose next line is of that year too, goes at once with no fold, and the lines under it move at once; the next line takes the year's separator over. Folding one while the other grows by the separator would have them cover each other, or animate a height. It is rare: the first line of a year, in the review.
 - **Opening a detail**: the clicked line is marked and the detail opens in the side sheet over the list (#182), behind which nothing is browsed: it slides in from the right edge in 300 ms and back out in 200 ms, rising from the bottom edge on a phone; from one line to the next it stays still, its content changed at once. A detail opened from the address is there at once.
 - **Hovering a chart**: a crosshair follows the pointer and the displayed value slides.
 - **Import**: the steps advance with the real progress; nothing spins in a void.
@@ -123,7 +150,7 @@ The logo files are in [`brand/`](../brand/README.md): a G in one stroke whose ba
 **Tabler Icons** (`@tabler/icons-react`), outline style, stroke 1.5. It covers every category a budget needs (groceries, fuel, health, travel, pets…), takes `currentColor`, a size and a stroke width, and is tree-shaken.
 
 - **Pages never import Tabler directly.** `packages/ui` exports the icons Gousset uses under its own names (`icons.ts`: `ImportIcon`, `TransferIcon`, `CategoryIcons.groceries`…), through one `Icon` wrapper that sets the size and the stroke. Changing the stroke, a drawing or the whole library touches that file only.
-- Category icons are chosen once, in that file, and the user picks among them; no emoji.
+- Category icons are chosen once, in that file, and the user picks among them (`CategoryIconChoice`); no emoji. Their keys are `packages/core`'s (`category-looks.ts`), never renamed once released.
 
 ## Loading
 
@@ -168,6 +195,7 @@ The role logic shared by shadcn, ui-sdk and Bklit:
 | Charts | Bklit's `--chart-*`, as they are |
 | Money, Gousset's own | `--money-spent`, `--money-saved`, `--money-left`, `--money-income`, `--money-restricted` |
 | Amounts by direction | `--amount-in` |
+| A name's or a category's colour, the palette | `--palette-<key>` |
 
 ## The first screen built
 

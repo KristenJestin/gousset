@@ -1,6 +1,8 @@
 import { isKnownCurrency } from "@gousset/currency";
 import { Schema } from "effect";
 
+import { issuerKey } from "./expenses/top-up-match";
+
 // The accounts' values the interface sends and checks, without the logic: the browser may import
 // this file (`@gousset/core/account-values`) without bringing the database along.
 
@@ -198,6 +200,31 @@ export const OwnEnvelopeName = Schema.Trim.check(
   Schema.isMaxLength(100, { message: "An envelope's name is 100 characters at most." }),
 );
 
+/** The most other names a benefit account's issuer takes (#215), and the longest of them. */
+export const MAX_ISSUER_ALIASES = 10;
+export const MAX_ISSUER_ALIAS = 100;
+
+/**
+ * Another name a benefit account's issuer goes by on bank lines (#215): long enough to name it
+ * surely, as the institution must be to be looked for. No comma: the account's form separates the
+ * names with commas.
+ */
+export const IssuerAlias = Schema.Trim.check(
+  Schema.makeFilter(
+    (alias: string) =>
+      alias.length <= MAX_ISSUER_ALIAS && !alias.includes(",") && issuerKey(alias) !== null,
+    {
+      message: `An issuer's other name has at least 3 letters or digits, no comma, and ${MAX_ISSUER_ALIAS} characters at most, as "MealPass"; give each name apart.`,
+    },
+  ),
+);
+
+export const IssuerAliases = Schema.Array(IssuerAlias).check(
+  Schema.makeFilter((aliases: ReadonlyArray<string>) => aliases.length <= MAX_ISSUER_ALIASES, {
+    message: `An issuer takes ${MAX_ISSUER_ALIASES} other names at most.`,
+  }),
+);
+
 /**
  * An account's settings, as the create and edit forms send them. `settlesIntoAccountId` is a card's
  * only, and a card needs it: the current account the card is debited from each month.
@@ -205,6 +232,12 @@ export const OwnEnvelopeName = Schema.Trim.check(
 export const AccountInput = Schema.Struct({
   name: Schema.Trim.check(Schema.isNonEmpty({ message: "An account needs a name." })),
   choice: AccountChoice,
+  /**
+   * The bank, by name (#209): the user's institution of that very name, made when they have none.
+   * Blank or left out: none. Only a bank made is held to `MAX_INSTITUTION_NAME` characters, which
+   * the logic checks (`./accounts`): one the user has keeps the name the migration copied, however
+   * long it was typed before banks had a limit.
+   */
   institution: Schema.optional(Schema.Trim),
   currency: Currency,
   mode: AccountMode,
@@ -245,6 +278,11 @@ export const AccountInput = Schema.Struct({
    * day), unchanged otherwise.
    */
   envelopeKeyDate: Schema.optional(Schema.NullOr(Day)),
+  /**
+   * Read for a benefit account only (#215): the other names its issuer goes by on bank lines, each
+   * looked for as the institution is; `[]` for none. Left out: none on create, unchanged on edit.
+   */
+  issuerAliases: Schema.optional(IssuerAliases),
 });
 
 export type AccountInput = typeof AccountInput.Type;
@@ -276,6 +314,44 @@ export const MAX_CHART_DAYS = 366;
 
 /** The days a chart covers when none are asked for: the last 90, today included. */
 export const DEFAULT_CHART_DAYS = 90;
+
+const counted = <const Kind extends string>(kind: Kind) =>
+  Schema.Struct({ kind: Schema.Literal(kind), count: Schema.Int });
+
+const named = <const Kind extends string>(kind: Kind) =>
+  Schema.Struct({ kind: Schema.Literal(kind), names: Schema.Array(Schema.String) });
+
+/**
+ * One thing an account holds that keeps it from being deleted (#287): its lines of any source and
+ * state, its balances (noted or a statement's), its imports done or under way, an opening balance
+ * other than zero, the cards debited from it, the subjects that name it. A later kind of holding
+ * (v0.6's positions) is one more case here, which every reader's `switch` must then say.
+ */
+export const AccountHolding = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("lines"),
+    count: Schema.Int,
+    /** Read from a statement: they go with their import, undone. */
+    imported: Schema.Int,
+    /** A transfer's side Gousset made: it goes when the transfer is unpaired. */
+    transferSides: Schema.Int,
+    /** A noted balance's movement: it goes with its balance. */
+    balanceMovements: Schema.Int,
+    /** Entered by hand: nothing removes it. */
+    entered: Schema.Int,
+  }),
+  counted("balances"),
+  counted("imports"),
+  Schema.Struct({
+    kind: Schema.Literal("opening_balance"),
+    minor: MinorAmount,
+    currency: Currency,
+  }),
+  named("cards"),
+  named("subjects"),
+]);
+
+export type AccountHolding = typeof AccountHolding.Type;
 
 /** The lines an account's page reads at once, newest first, unless asked for fewer or more. */
 export const DEFAULT_LINES = 50;
