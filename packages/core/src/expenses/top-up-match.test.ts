@@ -12,7 +12,7 @@ const card = (id: string, bookedOn: string, days = 3): TopUpCardLine => ({
   id,
   bookedOn,
   currency: "EUR",
-  issuer: ISSUER,
+  issuers: [ISSUER],
   days,
 });
 
@@ -110,6 +110,20 @@ describe("a top-up matched into one expense", () => {
 
   test("a delay of 0 days keeps to the same day", () => {
     expect(topUpPairs([card("meal", "2026-10-05", 0)], [bank("next", "2026-10-06")])).toEqual([]);
+  });
+
+  test("matched when the bank line names one of the issuer's other names (#215)", () => {
+    const voucherly = { ...card("meal", "2026-03-04"), issuers: ["VOUCHERLY", ISSUER] };
+
+    expect(
+      topUpPairs([voucherly], [bank("rest", "2026-03-05", "CARD 05/03 MEALPASS CARD PARIS")]),
+    ).toEqual([{ cardLineId: "meal", bankLineId: "rest" }]);
+    expect(
+      topUpPairs(
+        [{ ...voucherly, issuers: ["VOUCHERLY"] }],
+        [bank("rest", "2026-03-05", "CARD 05/03 MEALPASS CARD PARIS")],
+      ),
+    ).toEqual([]);
   });
 
   test("not matched when the bank line names another issuer or another currency", () => {
