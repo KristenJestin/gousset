@@ -79,9 +79,7 @@ function Mockup({ caption, children }: { caption: string; children: ReactNode })
 }
 
 function Chip({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded-full border px-2 text-xs text-muted-foreground">{children}</span>
-  );
+  return <span className="rounded-full border px-2 text-xs text-muted-foreground">{children}</span>;
 }
 
 /** A grey button, drawn. */
@@ -283,7 +281,7 @@ function CountDialog() {
       <div className="flex w-full max-w-sm flex-col gap-4 rounded-lg border bg-card p-5 shadow-md">
         <h2 className="font-semibold">Paid in instalments</h2>
         <p className="text-sm text-muted-foreground">
-          Example Shop, €49.72 a month, first paid on 5 Jul. 2026. It is no subscription any more
+          Example Shop, €49.72 a month, first paid on 5 Aug. 2026. It is no subscription any more
           and ends after its last instalment.
         </p>
         <div className="flex flex-col gap-1 text-sm">
