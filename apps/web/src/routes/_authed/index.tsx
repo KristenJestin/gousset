@@ -863,6 +863,7 @@ function ToReview({ month }: { month: string }) {
           tags: [line.account.name, shortDay(line.day, locale, today)],
           amount: line.amount,
           maybeRefund: line.maybeRefund,
+          refundsWith: line.refundsWith,
         }))}
         footer={
           <AppLink to="/operations" search={{ review: true, month }}>
