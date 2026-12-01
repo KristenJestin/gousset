@@ -163,18 +163,7 @@ export default defineConfig({
   },
   fmt: {
     // The product documents and the brand files are written by hand and kept as they are.
-    ignorePatterns: [
-      ...GENERATED,
-      ...VENDORED,
-      ...AGENT_TOOLING,
-      "docs/**",
-      "brand/**",
-      // Temporary (#209): the listing's measure before and after, and tools/fmt-probe.test.ts's
-      // files, removed before the merge.
-      "packages/mcp/src/guards.test.ts",
-      "packages/mcp/src/tools/accounts.ts",
-      "packages/mcp/src/tools/accounts-writes.test.ts",
-    ],
+    ignorePatterns: [...GENERATED, ...VENDORED, ...AGENT_TOOLING, "docs/**", "brand/**"],
     singleQuote: false,
     semi: true,
     sortPackageJson: true,
