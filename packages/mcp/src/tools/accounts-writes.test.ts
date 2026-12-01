@@ -1040,7 +1040,9 @@ describe("the accounts tool, writing", () => {
     const schema = JSON.stringify(accountsTool.inputSchema);
 
     expect(schema).toContain('"schedule"');
-    expect(schema).toContain("schedule (a loan's amortization schedule, the bank's table");
+    expect(schema).toContain(
+      "schedule (a write): a loan's amortization schedule, the bank's table",
+    );
     expect(schema).toContain("capital left (capital restant dû)");
     expect(schema).toContain("At most 600 rows.");
   });
