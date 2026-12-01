@@ -58,6 +58,8 @@ export type RuleSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   accounts: ReadonlyArray<RuleAccountName>;
+  /** The accounts a rule's lines may be transfers with (#214): open, kept by their balance. */
+  transferAccounts: ReadonlyArray<RuleAccountName>;
   /** Every subject of the user's, in tree order: the open ones are offered. */
   subjects: ReadonlyArray<RuleSubject>;
   /** The user's currency: how many decimals an amount is typed with. */
@@ -95,6 +97,7 @@ function RuleSheetEditor({
   open,
   onOpenChange,
   accounts,
+  transferAccounts,
   subjects,
   currency,
   onApplied,
@@ -152,6 +155,7 @@ function RuleSheetEditor({
       merchantId: draft.merchantId,
       categoryId: draft.categoryId,
       subjectId: draft.subjectId,
+      transferAccountId: draft.transferAccountId,
     };
 
     const answer = await answerOf(
@@ -242,6 +246,18 @@ function RuleSheetEditor({
               archived: rule.category.archived,
             }
       }
+      transfer={
+        rule === null || rule.transfer === null
+          ? null
+          : {
+              account:
+                rule.transfer.account === null
+                  ? null
+                  : { id: rule.transfer.account.id, name: rule.transfer.account.name },
+              stopped: rule.transfer.stopped,
+            }
+      }
+      transferAccounts={transferAccounts}
       enabled={rule?.enabled ?? true}
       maxConditions={MAX_CONDITIONS}
       maxLabelText={MAX_LABEL_TEXT}
@@ -270,6 +286,7 @@ function RuleSheetEditor({
                 merchantId: draft.merchantId,
                 categoryId: draft.categoryId,
                 subjectId: draft.subjectId,
+                transferAccountId: draft.transferAccountId,
               },
         );
       }}

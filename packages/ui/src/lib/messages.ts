@@ -612,6 +612,20 @@ function uiMessages(locale: Locale) {
       subjectArchived: (subject: string) => m.uiRulesSubjectArchived({ subject }, options),
       /** In the list's "then": "for Van". */
       forSubject: (subject: string) => m.uiRulesForSubject({ subject }, options),
+      /** In place of a category, a transfer with an account kept by its balance (#214). */
+      kindTransfer: m.uiRulesKindTransfer({}, options),
+      transferAccount: m.uiRulesTransferAccount({}, options),
+      transferAccountPlaceholder: m.uiRulesTransferAccountPlaceholder({}, options),
+      transferDescription: m.uiRulesTransferDescription({}, options),
+      transferKeptByLines: (account: string) => m.uiRulesTransferKeptByLines({ account }, options),
+      transferClosed: (account: string) => m.uiRulesTransferClosed({ account }, options),
+      transferDeleted: m.uiRulesTransferDeleted({}, options),
+      /** In the list's "then": "Transfer to PEA", or a transfer whose account was deleted. */
+      transferTo: (account: string) => m.uiRulesTransferTo({ account }, options),
+      transferNoAccount: m.uiRulesTransferNoAccount({}, options),
+      transferStoppedKeptByLines: m.uiRulesTransferStoppedKeptByLines({}, options),
+      transferStoppedClosed: m.uiRulesTransferStoppedClosed({}, options),
+      transferStoppedDeleted: m.uiRulesTransferStoppedDeleted({}, options),
       enabled: m.uiRulesEnabled({}, options),
       enabledDescription: m.uiRulesEnabledDescription({}, options),
       effect: m.uiRulesEffect({}, options),
