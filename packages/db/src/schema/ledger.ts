@@ -727,6 +727,11 @@ export const rule = pgTable.withRLS(
     // expenses to. Its key (`on delete set null (attach_subject_id)`, which Drizzle cannot write) is
     // in the custom migration `*_subjects_isolation`.
     attachSubjectId: uuid("attach_subject_id"),
+    // Added with #214, after the others: in place of a merchant, a category and a subject, the
+    // account kept by its balance its lines are transfers with. Its key (`on delete set null
+    // (transfer_account_id)`, which Drizzle cannot write) is in the custom migration
+    // `*_rule_transfer_isolation`.
+    transferAccountId: uuid("transfer_account_id"),
   },
   (table) => [
     unique("rule_user_id_id_key").on(table.userId, table.id),
@@ -734,6 +739,7 @@ export const rule = pgTable.withRLS(
     index("rule_set_merchant_id_idx").on(table.setMerchantId),
     index("rule_set_category_id_idx").on(table.setCategoryId),
     index("rule_attach_subject_id_idx").on(table.attachSubjectId),
+    index("rule_transfer_account_id_idx").on(table.transferAccountId),
     ownRowsOnly("rule"),
   ],
 );

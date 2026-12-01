@@ -1,0 +1,71 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7b1e4c93-2f6d-4a58-9c07-e3d5a1b8f246",
+  "prevIds": ["c2e8a4f1-6b3d-4e97-a051-8f2d9b7c3e64"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "rule", "transfer_account_id"],
+      "writes": [
+        "s|col|public.rule.transfer_account_id",
+        "n|col|public.rule.transfer_account_id",
+        "e|col|public.rule.transfer_account_id"
+      ],
+      "reads": ["n|tbl|public.rule", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "rule", "rule_transfer_account_id_idx"],
+      "writes": [
+        "s|idx|public.rule_transfer_account_id_idx",
+        "n|idx|public.rule_transfer_account_id_idx",
+        "e|idx|public.rule_transfer_account_id_idx",
+        "n|rel|public.rule_transfer_account_id_idx"
+      ],
+      "reads": ["n|tbl|public.rule", "n|sch|public", "n|col|public.rule.transfer_account_id"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rule",
+        "name": "transfer_account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rule",
+        "name": "rule_transfer_account_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "transfer_account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
