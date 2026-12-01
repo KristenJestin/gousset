@@ -48,6 +48,10 @@ export async function entriesForLines(
   await classifyByMerchants(transaction, { lineIds });
 }
 
+/** `= any(…)` of these ids as one array parameter, however many (uuids hold no comma). */
+const anyOf = (ids: ReadonlyArray<string>) =>
+  sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
+
 /** A payment that left an entry: the entry, and the day its line was booked. */
 export type PaymentGone = { readonly entryId: string; readonly bookedOn: string };
 
@@ -79,8 +83,8 @@ async function followFirstPayments(
   const entryIds = [...new Set(gone.map((each) => each.entryId))];
 
   // Two reads for every entry a change touched (an undone import touches many), the ids as one
-  // array parameter (uuids hold no comma): their days, and their first payment's day.
-  const among = sql`any(string_to_array(${entryIds.join(",")}, ',')::uuid[])`;
+  // array parameter: their days, and their first payment's day.
+  const among = anyOf(entryIds);
 
   const left = await transaction
     .select({ id: entry.id, happenedOn: entry.happenedOn })
@@ -151,20 +155,59 @@ export async function settleEntries(
           )
           .returning({ lineId: entryPart.lineId });
 
-  const unpaid = notExists(
-    transaction
-      .select({ id: entryPart.id })
-      .from(entryPart)
-      .where(and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment"))),
-  );
+  // The entries with no payment, found by a set difference rather than an anti-join: row-level
+  // security makes Postgres expect one row of the user's, and it walked every part of theirs for
+  // each of their entries (#366). A difference is hashed or sorted, whatever the estimate; what
+  // follows it is bounded by the entries it found.
+  const unpaid = await transaction
+    .select({ id: entry.id })
+    .from(entry)
+    .except(
+      transaction
+        .select({ id: entryPart.entryId })
+        .from(entryPart)
+        .where(eq(entryPart.role, "payment")),
+    );
 
-  const freed = await transaction
-    .select({ lineId: entryPart.lineId })
-    .from(entryPart)
-    .innerJoin(entry, eq(entry.id, entryPart.entryId))
-    .where(unpaid);
+  const unpaidIds = unpaid.map((each) => each.id);
+  const among = anyOf(unpaidIds);
 
-  const dropped = await transaction.delete(entry).where(unpaid).returning({ id: entry.id });
+  // Should one of these entries be paid meanwhile and stay, its lines keep their parts: giving them
+  // their entry back checks that they have none, in its own statement.
+  const freed =
+    unpaidIds.length === 0
+      ? []
+      : await transaction
+          .select({ lineId: entryPart.lineId })
+          .from(entryPart)
+          .where(sql`${entryPart.entryId} = ${among}`);
+
+  // The delete checks again that no payment holds the entry, in the same statement: one added since
+  // the read above keeps it, and its parts. The check is bounded by the same ids, so that no plan
+  // walks the user's parts for each entry.
+  const dropped =
+    unpaidIds.length === 0
+      ? []
+      : await transaction
+          .delete(entry)
+          .where(
+            and(
+              sql`${entry.id} = ${among}`,
+              notExists(
+                transaction
+                  .select({ id: entryPart.id })
+                  .from(entryPart)
+                  .where(
+                    and(
+                      eq(entryPart.entryId, entry.id),
+                      sql`${entryPart.entryId} = ${among}`,
+                      eq(entryPart.role, "payment"),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .returning({ id: entry.id });
 
   await entriesForLines(transaction, owner, [
     ...refundsOff.map((part) => part.lineId),
