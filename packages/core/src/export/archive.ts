@@ -7,7 +7,12 @@ import type { LogoMediaType } from "../look";
 import { ZipTooLarge } from "../attachments/errors";
 import { zipFits, zipFitsSizes, zipStream } from "../zip-stream";
 import type { WeighedFile, ZipEntry } from "../zip-stream";
-import { IMPORT_FILES_FOLDER, MERCHANT_LOGOS_FOLDER, RECEIPT_FILES_FOLDER } from "./tables";
+import {
+  IMPORT_FILES_FOLDER,
+  INSTITUTION_LOGOS_FOLDER,
+  MERCHANT_LOGOS_FOLDER,
+  RECEIPT_FILES_FOLDER,
+} from "./tables";
 import type { ExportTable } from "./tables";
 
 // The archive an export gives (#22): one zip of JSON and CSV files and the files imported, with a
@@ -48,11 +53,19 @@ export type ExportedLogo = {
   readonly content: Uint8Array;
 };
 
+/** An institution's logo, as the user uploaded it (#209). */
+export type ExportedInstitutionLogo = {
+  readonly institutionId: string;
+  readonly mediaType: LogoMediaType;
+  readonly content: Uint8Array;
+};
+
 /** Everything of one user's an export writes. */
 export type ExportData = {
   readonly tables: ReadonlyArray<ExportedTable>;
   readonly files: ReadonlyArray<ImportedFile>;
   readonly logos: ReadonlyArray<ExportedLogo>;
+  readonly institutionLogos: ReadonlyArray<ExportedInstitutionLogo>;
 };
 
 /**
@@ -90,6 +103,7 @@ const ABOUT = [
   "Days are YYYY-MM-DD; instants are ISO 8601 with their offset. Ids are uuids: a column ending in _id names a row of another file by its id.",
   `Each file you imported is in ${IMPORT_FILES_FOLDER}/<the import's id>/, as you dropped it.`,
   `Each merchant's logo you uploaded is ${MERCHANT_LOGOS_FOLDER}/<the merchant's id>.png, .jpg or .webp, as you uploaded it.`,
+  `Each bank's logo you uploaded is ${INSTITUTION_LOGOS_FOLDER}/<the institution's id>.png, .jpg or .webp, as you uploaded it.`,
   `Each receipt you attached to a line is in ${RECEIPT_FILES_FOLDER}/<the receipt's id>/, as you attached it.`,
   "In the CSV files only, a text that starts with =, +, -, @, a tab or a carriage return is written after a single quote, so that a spreadsheet does not run it as a formula; the JSON files hold it as it is.",
 ].join(" ");
@@ -163,6 +177,10 @@ export function safeFileName(name: string): string {
 
 const json = (value: Schema.Json) => strToU8(`${JSON.stringify(value, null, 2)}\n`);
 
+/** Where an institution's logo goes in the archive (#209). */
+const institutionLogoPath = (logo: Pick<ExportedInstitutionLogo, "institutionId" | "mediaType">) =>
+  `${INSTITUTION_LOGOS_FOLDER}/${logo.institutionId}.${logoExtension(logo.mediaType)}`;
+
 /** Where a receipt's file goes in the archive. */
 export const receiptPath = (receipt: Pick<ExportedReceipt, "receiptId" | "fileName">) =>
   `${RECEIPT_FILES_FOLDER}/${receipt.receiptId}/${safeFileName(receipt.fileName)}`;
@@ -223,6 +241,17 @@ export function archiveFiles(
     });
   }
 
+  for (const logo of data.institutionLogos) {
+    const path = institutionLogoPath(logo);
+
+    files.push({ path, content: logo.content });
+    described.push({
+      path,
+      holds: `the logo of institution ${logo.institutionId} (institutions.id), as it was uploaded`,
+      bytes: logo.content.byteLength,
+    });
+  }
+
   for (const receipt of receipts) {
     described.push({
       path: receiptPath(receipt),
@@ -259,6 +288,11 @@ export function exportFilesWeighed(held: {
     readonly mediaType: LogoMediaType;
     readonly bytes: number;
   }>;
+  readonly institutionLogos: ReadonlyArray<{
+    readonly institutionId: string;
+    readonly mediaType: LogoMediaType;
+    readonly bytes: number;
+  }>;
   readonly receipts: ReadonlyArray<Pick<ExportedReceipt, "receiptId" | "fileName" | "bytes">>;
 }): ReadonlyArray<WeighedFile> {
   return [
@@ -268,6 +302,10 @@ export function exportFilesWeighed(held: {
     })),
     ...held.logos.map((logo) => ({
       path: `${MERCHANT_LOGOS_FOLDER}/${logo.merchantId}.${logoExtension(logo.mediaType)}`,
+      bytes: logo.bytes,
+    })),
+    ...held.institutionLogos.map((logo) => ({
+      path: institutionLogoPath(logo),
       bytes: logo.bytes,
     })),
     ...held.receipts.map((receipt) => ({ path: receiptPath(receipt), bytes: receipt.bytes })),
@@ -313,6 +351,10 @@ export function exportArchiveStream(
   const weighed = exportFilesWeighed({
     files: data.files.map((file) => ({ ...file, bytes: file.content.byteLength })),
     logos: data.logos.map((logo) => ({ ...logo, bytes: logo.content.byteLength })),
+    institutionLogos: data.institutionLogos.map((logo) => ({
+      ...logo,
+      bytes: logo.content.byteLength,
+    })),
     receipts,
   });
 

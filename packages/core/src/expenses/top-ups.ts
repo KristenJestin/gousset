@@ -6,6 +6,7 @@ import { Effect, Result } from "effect";
 
 import { MAX_TOP_UP_DAYS } from "../account-values";
 import { takeCategoryTurn } from "../category-turn";
+import { institutionNameOf } from "../institutions/columns";
 import { OLDEST_FIRST } from "../line-order";
 import { shiftDay } from "../transfers/pairing";
 import { linkIn } from "./expenses";
@@ -131,7 +132,7 @@ export async function matchTopUpsIn(transaction: UserTransaction, owner: string)
       .select({
         id: account.id,
         currency: account.currency,
-        institution: account.institution,
+        institution: institutionNameOf(account.institutionId),
         openingBalanceMinor: account.openingBalanceMinor,
         topUpDays: account.topUpDays,
         topUpCapMinor: account.topUpCapMinor,

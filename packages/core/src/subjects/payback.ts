@@ -18,6 +18,7 @@ import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines } from "../entries";
 import { LineNotFound } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
 import type { Money } from "../month";
 import { today } from "../today";
@@ -127,7 +128,7 @@ async function paybackRowsIn(
       amountMinor: statementLine.amountMinor,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(subjectPayback)
@@ -332,7 +333,7 @@ export async function paybackCandidatesIn(
       amountMinor: statementLine.amountMinor,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(statementLine)

@@ -18,6 +18,7 @@ import type {
   AccountChange,
   AccountContents,
   AccountFacts,
+  AccountInstitution,
   AccountRecord,
   BalanceCategory,
   ChoosableCategory,
@@ -37,6 +38,7 @@ import { takeCategoryTurn } from "./category-turn";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
+import { institutionIdIn, institutionsIn } from "./institutions/institutions";
 import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
 import { freeScheduleLines, schedulesOf } from "./loans/loans";
@@ -55,12 +57,23 @@ type AccountRow = typeof account.$inferSelect;
 /** Why a noted balance stays, besides what its caller decides. */
 type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
 
-const record = (row: AccountRow): AccountRecord => ({
+/** The user's institutions by id (`institutionsIn`), which an account's bank is read from. */
+type InstitutionsById = ReadonlyMap<string, AccountInstitution>;
+
+/** The institution an account's row is at (#209); undefined for none. */
+const institutionOf = (row: AccountRow, institutions: InstitutionsById) =>
+  row.institutionId === null ? undefined : institutions.get(row.institutionId);
+
+/**
+ * An account as the logic reads it. Its bank is its institution's name: `account.institution`, the
+ * text the institutions replaced (#209), is read by nothing.
+ */
+const record = (row: AccountRow, institutions: InstitutionsById): AccountRecord => ({
   id: row.id,
   name: row.name,
   kind: row.kind,
   envelope: row.envelope,
-  institution: row.institution,
+  institution: institutionOf(row, institutions)?.name ?? null,
   currency: row.currency,
   mode: row.mode,
   openingBalanceMinor: row.openingBalanceMinor,
@@ -137,6 +150,7 @@ const counted = (accountId: string) =>
 
 async function readFacts(transaction: UserTransaction, day: string) {
   const accounts = await transaction.select().from(account).orderBy(asc(account.id));
+  const institutions = await institutionsIn(transaction);
 
   const countedSums = await transaction
     .select({ accountId: statementLine.accountId, minor: summed() })
@@ -244,7 +258,8 @@ async function readFacts(transaction: UserTransaction, day: string) {
   };
 
   return accounts.map((row): AccountFacts => ({
-    account: record(row),
+    account: record(row, institutions),
+    institution: institutionOf(row, institutions) ?? null,
     balanceCategory:
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
@@ -262,7 +277,7 @@ async function findAccount(transaction: UserTransaction, accountId: string) {
 
   const [row] = await transaction.select().from(account).where(eq(account.id, accountId));
 
-  return row === undefined ? undefined : record(row);
+  return row === undefined ? undefined : record(row, await institutionsIn(transaction));
 }
 
 async function hasEntries(transaction: UserTransaction, accountId: string): Promise<boolean> {
@@ -534,16 +549,25 @@ export const DatabaseAccountStore = Layer.effect(
             await takeCategoryTurn(transaction, owner);
 
             const accounts = await transaction.select().from(account);
+            const institutions = await institutionsIn(transaction);
             const categories = await choosableCategories(transaction);
-            const decided = decide(accounts.map(record), categories);
+
+            const decided = decide(accounts.map((row) => record(row, institutions)), categories);
 
             if (Result.isFailure(decided)) {
               return Result.fail(decided.failure);
             }
 
+            // Its bank, by name: the institution of that very name, made when the user has none.
+            const { institution: bank, ...settings } = decided.success;
+
             const [created] = await transaction
               .insert(account)
-              .values({ userId: owner, ...decided.success })
+              .values({
+                userId: owner,
+                ...settings,
+                institutionId: await institutionIdIn(transaction, owner, bank),
+              })
               .returning();
 
             if (created === undefined) {
@@ -552,7 +576,7 @@ export const DatabaseAccountStore = Layer.effect(
 
             await classifyByMerchants(transaction, { every: true });
 
-            return Result.succeed(record(created));
+            return Result.succeed(record(created, await institutionsIn(transaction)));
           })
           .pipe(Effect.flatMap(Effect.fromResult)),
 
@@ -575,10 +599,11 @@ export const DatabaseAccountStore = Layer.effect(
               }
 
               const accounts = await transaction.select().from(account);
+              const institutions = await institutionsIn(transaction);
 
               const decided = decide({
                 account: found,
-                accounts: accounts.map(record),
+                accounts: accounts.map((row) => record(row, institutions)),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
                 movementReceipts: await movementReceiptsIn(transaction, accountId),
@@ -588,9 +613,16 @@ export const DatabaseAccountStore = Layer.effect(
                 return Result.fail(decided.failure);
               }
 
+              // Its bank, when the change names one, by name as `create` links it; left out, it
+              // stays where it is.
+              const { institution: bank, ...change } = decided.success;
+
+              const institutionId =
+                bank === undefined ? undefined : await institutionIdIn(transaction, owner, bank);
+
               const [changed] = await transaction
                 .update(account)
-                .set(decided.success)
+                .set({ ...change, institutionId })
                 .where(eq(account.id, accountId))
                 .returning();
 
@@ -612,7 +644,7 @@ export const DatabaseAccountStore = Layer.effect(
 
               await matchTopUpsIn(transaction, owner);
 
-              return Result.succeed(record(changed));
+              return Result.succeed(record(changed, await institutionsIn(transaction)));
             },
           )
           .pipe(Effect.flatMap(Effect.fromResult)),
@@ -750,7 +782,10 @@ export const DatabaseAccountStore = Layer.effect(
                 return Result.fail(new LineNotFound({ lineId }));
               }
 
-              const decided = decide({ ...found, account: record(found.account) });
+              const decided = decide({
+                ...found,
+                account: record(found.account, await institutionsIn(transaction)),
+              });
 
               if (Result.isFailure(decided)) {
                 return Result.fail(decided.failure);
@@ -811,7 +846,11 @@ export const DatabaseAccountStore = Layer.effect(
                 return Result.fail(new AccountNotFound({ accountId }));
               }
 
-              const facts = await deletionFacts(transaction, record(row));
+              const facts = await deletionFacts(
+                transaction,
+                record(row, await institutionsIn(transaction)),
+              );
+
               const decided = decide(facts);
 
               if (Result.isFailure(decided)) {

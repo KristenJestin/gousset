@@ -2,6 +2,7 @@ import { isKnownCurrency } from "@gousset/currency";
 import { Schema } from "effect";
 
 import { issuerKey } from "./expenses/top-up-match";
+import { MAX_INSTITUTION_NAME } from "./institutions/names";
 
 // The accounts' values the interface sends and checks, without the logic: the browser may import
 // this file (`@gousset/core/account-values`) without bringing the database along.
@@ -221,7 +222,17 @@ export const IssuerAliases = Schema.Array(IssuerAlias).check(
 export const AccountInput = Schema.Struct({
   name: Schema.Trim.check(Schema.isNonEmpty({ message: "An account needs a name." })),
   choice: AccountChoice,
-  institution: Schema.optional(Schema.Trim),
+  /**
+   * The bank, by name (#209): the user's institution of that very name, made when they have none.
+   * Blank or left out: none.
+   */
+  institution: Schema.optional(
+    Schema.Trim.check(
+      Schema.isMaxLength(MAX_INSTITUTION_NAME, {
+        message: `A bank's name has ${MAX_INSTITUTION_NAME} characters at most.`,
+      }),
+    ),
+  ),
   currency: Currency,
   mode: AccountMode,
   openingBalanceMinor: MinorAmount,

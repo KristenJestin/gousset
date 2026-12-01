@@ -16,6 +16,7 @@ import { Effect, Result } from "effect";
 import { addDays } from "../balances";
 import { AccountNotFound, ScheduleRefused } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
 import type { Money } from "../month";
 import { today } from "../today";
@@ -449,7 +450,7 @@ export async function instalmentsOfLines(
       capitalMinor: loanInstalment.capitalMinor,
       loanId: account.id,
       loanName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(loanInstalment)
@@ -483,7 +484,7 @@ async function accountIn(transaction: UserTransaction, accountId: string) {
     .select({
       id: account.id,
       name: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       kind: account.kind,
       currency: account.currency,
     })
@@ -511,7 +512,7 @@ async function loanScheduleIn(
       label: statementLine.label,
       payerId: payer.id,
       payerName: payer.name,
-      payerInstitution: payer.institution,
+      payerInstitution: institutionNameOf(payer.institutionId),
     })
     .from(loanInstalment)
     .leftJoin(statementLine, eq(statementLine.id, loanInstalment.lineId))

@@ -46,6 +46,7 @@ import {
   SplitRefused,
 } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { OLDEST_FIRST } from "../line-order";
 import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
@@ -312,7 +313,7 @@ const lineColumns = {
   source: statementLine.source,
   refundRefused: statementLine.refundRefused,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   currency: account.currency,
 };
 
@@ -444,7 +445,7 @@ async function fundingsOf(
       amountMinor: statementLine.amountMinor,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(transfer)
@@ -528,7 +529,7 @@ async function readExpenses(
       label: statementLine.label,
       accountId: account.id,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(entry)

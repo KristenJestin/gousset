@@ -1,5 +1,6 @@
 import {
   importFile,
+  institutionLogo,
   lineAttachment,
   merchantLogo,
   statementImport,
@@ -16,6 +17,7 @@ import { exportArchiveStream, exportFilesWeighed, receiptFilesFit } from "./arch
 import type {
   ExportData,
   ExportStream,
+  ExportedInstitutionLogo,
   ExportedLogo,
   ExportedReceipt,
   ExportedTable,
@@ -31,7 +33,8 @@ import type { ExportTable } from "./tables";
 /**
  * How many rows each file of an export holds, how many files imported it carries, how many
  * merchants' logos (#204) and how many receipts (#217), and whether it leaves their files out:
- * with them, it would pass what a zip holds (`receiptFilesFit`).
+ * with them, it would pass what a zip holds (`receiptFilesFit`), the banks' logos (#209) weighed
+ * too.
  */
 export type ExportContents = {
   readonly tables: ReadonlyArray<{ readonly table: ExportTable; readonly rows: number }>;
@@ -124,6 +127,22 @@ async function readAll(transaction: UserTransaction) {
       : [],
   );
 
+  const institutionLogoRows = await transaction
+    .select({
+      institutionId: institutionLogo.institutionId,
+      mediaType: institutionLogo.mediaType,
+      content: institutionLogo.content,
+    })
+    .from(institutionLogo)
+    .orderBy(asc(institutionLogo.institutionId));
+
+  const institutionLogos = institutionLogoRows.flatMap(
+    (row): ReadonlyArray<ExportedInstitutionLogo> =>
+      isLogoMediaType(row.mediaType)
+        ? [{ institutionId: row.institutionId, mediaType: row.mediaType, content: row.content }]
+        : [],
+  );
+
   const receipts = await transaction
     .select({
       receiptId: lineAttachment.id,
@@ -134,7 +153,7 @@ async function readAll(transaction: UserTransaction) {
     .from(lineAttachment)
     .orderBy(asc(lineAttachment.id));
 
-  return { data: { tables, files, logos } satisfies ExportData, receipts };
+  return { data: { tables, files, logos, institutionLogos } satisfies ExportData, receipts };
 }
 
 const isLogoMediaType = Schema.is(LogoMediaType);
@@ -164,6 +183,14 @@ async function countAll(transaction: UserTransaction): Promise<ExportContents> {
     })
     .from(merchantLogo);
 
+  const institutionLogoRows = await transaction
+    .select({
+      institutionId: institutionLogo.institutionId,
+      mediaType: institutionLogo.mediaType,
+      bytes: sql<number>`octet_length(${institutionLogo.content})::int`,
+    })
+    .from(institutionLogo);
+
   const receipts = await transaction
     .select({
       receiptId: lineAttachment.id,
@@ -176,13 +203,18 @@ async function countAll(transaction: UserTransaction): Promise<ExportContents> {
     isLogoMediaType(row.mediaType) ? [{ ...row, mediaType: row.mediaType }] : [],
   );
 
+  const institutionLogos = institutionLogoRows.flatMap((row) =>
+    isLogoMediaType(row.mediaType) ? [{ ...row, mediaType: row.mediaType }] : [],
+  );
+
   return {
     tables,
     files: files.length,
     logos: logoRows.length,
     receipts: receipts.length,
     receiptFilesLeftOut:
-      receipts.length > 0 && !receiptFilesFit(exportFilesWeighed({ files, logos, receipts })),
+      receipts.length > 0 &&
+      !receiptFilesFit(exportFilesWeighed({ files, logos, institutionLogos, receipts })),
   };
 }
 

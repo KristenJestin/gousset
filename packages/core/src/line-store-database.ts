@@ -21,6 +21,7 @@ import { merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
+import { institutionNameOf } from "./institutions/columns";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
@@ -143,7 +144,7 @@ const lineColumns = {
   state: statementLine.state,
   accountId: account.id,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   currency: account.currency,
   source: statementLine.source,
 };
@@ -249,7 +250,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     .select({
       id: account.id,
       name: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       currency: account.currency,
     })
     .from(account);

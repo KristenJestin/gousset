@@ -41,9 +41,10 @@ import {
   dailyBalances,
   daysFrom,
   groupAccounts,
+  groupByInstitution,
   looksEmpty,
 } from "./balances";
-import type { DayBalance } from "./balances";
+import type { DayBalance, InstitutionGroup } from "./balances";
 import { creditsLeft, expiringOf } from "./credits";
 import {
   AccountAlreadyClosed,
@@ -60,6 +61,8 @@ import {
   NotACredit,
   SettlementRefused,
 } from "./errors";
+import { bankNamed } from "./institutions/names";
+import type { Look } from "./look";
 import type { Money } from "./month";
 import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
@@ -77,7 +80,12 @@ export type StatementsUntil = {
 export type AccountSummary = {
   readonly id: string;
   readonly name: string;
+  /** The name of the institution it is at (#209); null for none. */
   readonly institution: string | null;
+  /** That institution's id; null for none. */
+  readonly institutionId: string | null;
+  /** How that institution is shown: its logo, or its initials on a colour; null for none. */
+  readonly institutionLook: Look | null;
   readonly choice: AccountChoice;
   readonly kind: AccountKind;
   readonly group: AccountGroup;
@@ -96,11 +104,23 @@ export type AccountGroupList = {
   readonly totals: ReadonlyArray<Money>;
 };
 
+/**
+ * The open accounts at one institution (#209), as the accounts page groups them by bank: the
+ * institution (null for the accounts at none, which come last), its accounts by name, and one total
+ * per currency, never converted, of every one of them, loans included.
+ */
+export type AccountInstitutionGroup = InstitutionGroup<AccountSummary>;
+
 /** The accounts page: the four groups in order, then the closed accounts, out of the totals. */
 export type AccountList = {
   /** Today, the day the balances are given for. */
   readonly day: string;
   readonly groups: ReadonlyArray<AccountGroupList>;
+  /**
+   * The same open accounts grouped by bank instead (#209): each institution that has some, by
+   * name, then those at none.
+   */
+  readonly byInstitution: ReadonlyArray<AccountInstitutionGroup>;
   readonly closed: ReadonlyArray<AccountSummary>;
 };
 
@@ -244,6 +264,8 @@ function summaryOf(facts: AccountFacts, day: string): AccountSummary {
     id: account.id,
     name: account.name,
     institution: account.institution,
+    institutionId: facts.institution?.id ?? null,
+    institutionLook: facts.institution?.look ?? null,
     choice: choiceOf(account.kind, account.envelope),
     kind: account.kind,
     group: groupOf(account.kind),
@@ -302,12 +324,16 @@ const readFacts = (owner: string) =>
     return { day, facts: yield* store.facts(owner, day) };
   });
 
-/** The user's accounts in their groups, with their balances today and each group's totals. */
+/**
+ * The user's accounts in their groups, with their balances today and each group's totals; the open
+ * ones grouped by bank too (#209).
+ */
 export const listAccounts = (owner: string) =>
   Effect.map(readFacts(owner), ({ day, facts }): AccountList => {
-    const { groups, closed } = groupAccounts(facts.map((each) => summaryOf(each, day)));
+    const summaries = facts.map((each) => summaryOf(each, day));
+    const { groups, closed } = groupAccounts(summaries);
 
-    return { day, groups, closed };
+    return { day, groups, byInstitution: groupByInstitution(summaries), closed };
   });
 
 function entryOf(
@@ -585,8 +611,9 @@ function settingsOf(
     name: input.name,
     kind,
     envelope,
-    institution:
-      input.institution === undefined || input.institution === "" ? null : input.institution,
+    // By name (#209): the store links it to the institution of that very name, made when the user
+    // has none. A blank one, or none, takes the account's bank away.
+    institution: bankNamed(input.institution),
     currency: input.currency,
     mode: input.mode,
     openingBalanceMinor: input.openingBalanceMinor,

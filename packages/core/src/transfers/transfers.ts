@@ -11,6 +11,7 @@ import { dropEntriesOfTransferSides, entriesForLines } from "../entries";
 import { AccountNotFound, LineNotFound, NotATransfer, TransferRefused } from "../errors";
 import type { AccountKind } from "../account-values";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
 import type { Money } from "../month";
@@ -132,7 +133,7 @@ const lineColumns = {
   state: statementLine.state,
   source: statementLine.source,
   accountName: account.name,
-  institution: account.institution,
+  institution: institutionNameOf(account.institutionId),
   kind: account.kind,
   currency: account.currency,
 };

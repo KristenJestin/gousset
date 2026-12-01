@@ -12,6 +12,7 @@ import { and, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { dropEntriesOfTransferSides } from "../entries";
+import { institutionNameOf } from "../institutions/columns";
 import { pairsMadeByItself } from "./by-itself";
 import type { WeighedLine } from "./by-itself";
 import {
@@ -102,7 +103,7 @@ export function pairableLines(
       label: statementLine.label,
       counterpartyName: statementLine.counterpartyName,
       accountName: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       reviewState: statementLine.reviewState,
     })
     .from(statementLine)

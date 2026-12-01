@@ -22,6 +22,7 @@ import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
 import { CategoryNotFound, CategoryRefused, LineNotFound } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { NEWEST_FIRST } from "../line-order";
 import { LogoMediaType, checkLogo, logoVersion, lookOf } from "../look";
 import type { Look, LookColor } from "../look";
@@ -768,7 +769,7 @@ async function show(
           .select({
             id: account.id,
             name: account.name,
-            institution: account.institution,
+            institution: institutionNameOf(account.institutionId),
             currency: account.currency,
           })
           .from(account);

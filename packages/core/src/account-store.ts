@@ -7,6 +7,7 @@ import type { MovementHoldsReceipts, MovementReceipt } from "./attachments/error
 import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
 import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
+import type { Look } from "./look";
 import type { ScheduleRow } from "./loans/schedule";
 import type { RuleAfterAccount } from "./rules/conditions";
 import type { RuleSummary } from "./rules/rules";
@@ -18,6 +19,11 @@ export type AccountRecord = {
   readonly name: string;
   readonly kind: AccountKind;
   readonly envelope: AccountEnvelope | null;
+  /**
+   * The name of the institution it is at (#209), read from it; null for none. A write gives a name:
+   * the store links the account to the user's institution of that very name, made when they have
+   * none (`./institutions/names`).
+   */
   readonly institution: string | null;
   readonly currency: string;
   readonly mode: AccountMode;
@@ -70,9 +76,19 @@ export type StatementBalanceAt = DayBalance & {
   readonly countedMinor: number;
 };
 
+/** The institution an account is at (#209), as its avatar shows it. */
+export type AccountInstitution = {
+  readonly id: string;
+  readonly name: string;
+  /** Its logo, or its initials on a colour, as a merchant's (#204). */
+  readonly look: Look;
+};
+
 /** What the balances of one account are computed from, as of a day (`facts`). */
 export type AccountFacts = {
   readonly account: AccountRecord;
+  /** The institution it is at, whose name is `account.institution`; null for none. */
+  readonly institution: AccountInstitution | null;
   /** The account's `balanceCategoryId`, read; null when it has none. */
   readonly balanceCategory: BalanceCategory | null;
   /** The sum of the counted lines booked on or before the day. */

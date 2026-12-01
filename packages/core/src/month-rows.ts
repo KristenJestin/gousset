@@ -19,6 +19,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { readAll } from "./category-store-database";
 import { maybeRefundsAmong } from "./expenses/expenses";
+import { institutionNameOf } from "./institutions/columns";
 import { OLDEST_FIRST } from "./line-order";
 import { lookOf } from "./look";
 import { logoShaOf } from "./merchants/look-columns";
@@ -47,7 +48,7 @@ export async function monthRowsIn(
     .select({
       id: account.id,
       name: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       kind: account.kind,
       currency: account.currency,
       mode: account.mode,

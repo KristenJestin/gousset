@@ -985,6 +985,153 @@ describe("benefit accounts", () => {
   });
 });
 
+describe("banks (#209)", () => {
+  test("an account names its bank: the institution of that very name is reused, else one is made", async () => {
+    const current = accountOf("Current account", "current");
+    const livret = input("savings", { name: "Livret", institution: "  Riverside Bank " });
+    const brokerage = input("securities", { name: "Brokerage", institution: "Harbor Broker" });
+    // Only alike: a bank of its own, which the user merges by hand, never Gousset.
+    const spare = input("current", { name: "Spare", institution: "riverside bank" });
+    const cash = input("current", { name: "Cash" });
+
+    const list = await inOrder(
+      { accounts: [current] },
+      Effect.gen(function* () {
+        for (const each of [livret, brokerage, spare, cash]) {
+          yield* createAccount(ADA, each);
+        }
+
+        return yield* listAccounts(ADA);
+      }),
+    );
+
+    const all = list.groups.flatMap((group) => group.accounts);
+    const named = (name: string) => all.find((each) => each.name === name);
+    const riverside = named("Current account")?.institutionId ?? null;
+
+    expect(riverside).not.toBeNull();
+    expect(named("Livret")?.institution).toBe("Riverside Bank");
+    expect(named("Livret")?.institutionId).toBe(riverside);
+    expect(named("Brokerage")?.institution).toBe("Harbor Broker");
+    expect(named("Brokerage")?.institutionId).not.toBe(riverside);
+    expect(named("Brokerage")?.institutionLook).toEqual({ color: null, logo: null });
+    expect(named("Spare")?.institution).toBe("riverside bank");
+    expect(named("Spare")?.institutionId).not.toBe(riverside);
+    expect(named("Cash")).toMatchObject({
+      institution: null,
+      institutionId: null,
+      institutionLook: null,
+    });
+    expect(new Set(all.map((each) => each.institutionId)).size).toBe(4);
+  });
+
+  test("an edit moves an account to another bank by name, and a blank one takes its bank away", async () => {
+    const current = accountOf("Current account", "current");
+    const savings = accountOf("Savings", "savings", { institution: "Northbank" });
+    const toNorthbank = input("current", { institution: "Northbank" });
+    const toNone = input("current", { institution: "  " });
+
+    const outcome = await inOrder(
+      { accounts: [current, savings] },
+      Effect.gen(function* () {
+        const moved = yield* editAccount(ADA, current.id, toNorthbank);
+        const together = yield* listAccounts(ADA);
+        const removed = yield* editAccount(ADA, current.id, toNone);
+        const apart = yield* listAccounts(ADA);
+
+        return { moved, together, removed, apart };
+      }),
+    );
+
+    const idsOf = (list: typeof outcome.together) =>
+      list.groups.flatMap((group) => group.accounts.map((each) => each.institutionId));
+
+    const banks = outcome.apart.byInstitution.map((group) => group.institution?.name ?? null);
+
+    expect(outcome.moved.institution).toBe("Northbank");
+    expect(new Set(idsOf(outcome.together)).size).toBe(1);
+    expect(outcome.removed.institution).toBeNull();
+    expect(idsOf(outcome.apart)).toContain(null);
+    expect(banks).toEqual(["Northbank", null]);
+  });
+
+  test("the list groups the open accounts by bank, each with its look and its totals per currency", async () => {
+    const harbor = memoryId();
+    const current = accountOf("Current account", "current", { openingBalanceMinor: 100_000 });
+
+    const mortgage = accountOf("Mortgage", "loan", {
+      mode: "balance",
+      openingBalanceMinor: -9_000_000,
+    });
+
+    const pea = accountOf("PEA", "pea", {
+      institution: "Harbor Broker",
+      openingBalanceMinor: 250_000,
+    });
+
+    const brokerage = accountOf("US brokerage", "securities", {
+      institution: "Harbor Broker",
+      currency: "USD",
+      openingBalanceMinor: 1_000_000,
+    });
+
+    const cash = accountOf("Cash", "current", { institution: null, openingBalanceMinor: 4000 });
+
+    const old = accountOf("Old savings", "savings", {
+      institution: "Northbank",
+      closedOn: "2025-06-30",
+      openingBalanceMinor: 99,
+    });
+
+    const list = await inOrder(
+      {
+        accounts: [current, mortgage, pea, brokerage, cash, old],
+        institutions: [
+          { id: harbor, name: "Harbor Broker", color: "teal", logoSha: "ab".repeat(32) },
+        ],
+      },
+      listAccounts(ADA),
+    );
+
+    expect(
+      list.byInstitution.map((group) => [
+        group.institution?.name ?? null,
+        group.accounts.map((each) => each.name),
+        group.totals,
+      ]),
+    ).toEqual([
+      [
+        "Harbor Broker",
+        ["PEA", "US brokerage"],
+        [
+          { minor: 250_000, currency: "EUR" },
+          { minor: 1_000_000, currency: "USD" },
+        ],
+      ],
+      // A loan's debt counts in its bank's total.
+      [
+        "Riverside Bank",
+        ["Current account", "Mortgage"],
+        [{ minor: -8_900_000, currency: "EUR" }],
+      ],
+      [null, ["Cash"], [{ minor: 4000, currency: "EUR" }]],
+    ]);
+    expect(list.byInstitution[0]?.institution).toEqual({
+      id: harbor,
+      name: "Harbor Broker",
+      look: { color: "teal", logo: "abababababababab" },
+    });
+
+    const shownPea = list.groups[2]?.accounts.find((each) => each.name === "PEA");
+
+    expect(shownPea?.institutionLook).toEqual({ color: "teal", logo: "abababababababab" });
+    // Its accounts closed, Northbank has no group; its account stays with the closed ones.
+    expect(list.closed.map((each) => [each.name, each.institution])).toEqual([
+      ["Old savings", "Northbank"],
+    ]);
+  });
+});
+
 describe("AccountInput", () => {
   const decode = Schema.decodeUnknownExit(AccountInput);
 
@@ -1007,5 +1154,11 @@ describe("AccountInput", () => {
     expect(decode({ ...base, openedOn: "2026-02-30" })._tag).toBe("Failure");
     expect(decode({ ...base, openedOn: "31/10/2026" })._tag).toBe("Failure");
     expect(decode({ ...base, openedOn: "2026-10-31" })._tag).toBe("Success");
+  });
+
+  test("trims a bank's name and refuses one over 100 characters (#209)", () => {
+    expect(input("current", { institution: "  Northbank " }).institution).toBe("Northbank");
+    expect(decode({ ...base, institution: "N".repeat(100) })._tag).toBe("Success");
+    expect(decode({ ...base, institution: "N".repeat(101) })._tag).toBe("Failure");
   });
 });
