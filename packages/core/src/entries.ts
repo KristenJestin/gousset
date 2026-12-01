@@ -147,8 +147,19 @@ export async function settleEntries(
   const refunded = anyOf(overRefundedIds);
 
   // The delete checks again that the refunds still pass the payments, in the same statement: a
-  // payment added or a refund taken off since the read above keeps the entry's refunds (#368). The
-  // check is bounded by the same ids, so that no plan walks the user's other parts.
+  // payment added or a refund taken off by a transaction that committed since the read above keeps
+  // the entry's refunds (#368). The check is bounded by the same ids, and read into an array, which
+  // Postgres computes once: as a semi-join, row-level security made it expect one row and group the
+  // parts again for each refund, 1,000 times for 1,000 entries.
+  const stillOverRefunded = transaction
+    .select({ entryId: counted.entryId })
+    .from(counted)
+    .where(sql`${counted.entryId} = ${refunded}`)
+    .groupBy(counted.entryId)
+    .having(
+      sql`sum(case when ${counted.role} = 'payment' then ${counted.amountMinor} else -${counted.amountMinor} end) < 0`,
+    );
+
   const refundsOff =
     overRefundedIds.length === 0
       ? []
@@ -158,17 +169,7 @@ export async function settleEntries(
             and(
               sql`${entryPart.entryId} = ${refunded}`,
               eq(entryPart.role, "refund"),
-              inArray(
-                entryPart.entryId,
-                transaction
-                  .select({ entryId: counted.entryId })
-                  .from(counted)
-                  .where(sql`${counted.entryId} = ${refunded}`)
-                  .groupBy(counted.entryId)
-                  .having(
-                    sql`sum(case when ${counted.role} = 'payment' then ${counted.amountMinor} else -${counted.amountMinor} end) < 0`,
-                  ),
-              ),
+              sql`${entryPart.entryId} = any(array(${stillOverRefunded}))`,
             ),
           )
           .returning({ lineId: entryPart.lineId });
