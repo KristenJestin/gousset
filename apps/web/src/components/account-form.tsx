@@ -254,7 +254,7 @@ export function AccountForm({
 
   const [topUpDays, setTopUpDays] = useState(initial.topUpDays);
   const [topUpCapMinor, setTopUpCapMinor] = useState<number | null>(initial.topUpCapMinor);
-  const [aliasesText, setAliasesText] = useState(initial.issuerAliases.join(", "));
+  const [aliasesText, setAliasesText] = useState(() => initial.issuerAliases.join(", "));
   const aliases = aliasesIn(aliasesText);
   const aliasesInvalid = !areIssuerAliases(aliases);
   const [error, setError] = useState<string>();
