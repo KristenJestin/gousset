@@ -12,7 +12,7 @@ import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 
 /**
  * A bank's name, at the start of its line in an `institutions` answer, as `merchants` writes its
- * merchants: `- Northbank: 2 accounts, colour teal, a logo`.
+ * merchants: `- Northbank: 2 accounts, colour teal, a logo; total 1,500.00 EUR.`.
  */
 const BANK_LINE = /^- ([^:\n]+):/gm;
 
@@ -163,6 +163,10 @@ test("an MCP client gives accounts a new bank then an existing one, lists the ba
   expect(bankNames(after)).toEqual(["Harbor Brokerage", "Northbank"]);
   expect(bankLine(after, "Northbank")).toContain("3 accounts");
   expect(bankLine(after, "Northbank")).toContain("a logo");
+
+  // Each bank's total, its open accounts' balances, as the accounts page groups them by bank.
+  expect(bankLine(after, "Northbank")).toContain("total 1,550.00 EUR");
+  expect(bankLine(after, "Harbor Brokerage")).toContain("total 0.00 EUR");
 
   // Each account's list line and page name its bank.
   const list = (await accounts({ action: "list" })).text;

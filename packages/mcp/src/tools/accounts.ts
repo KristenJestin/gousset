@@ -1,21 +1,31 @@
 import {
+  LOGO_MAX_BYTES,
+  LOOK_COLORS,
   MATCH_DAYS,
+  MAX_INSTITUTION_NAME,
   MAX_SCHEDULE_ROWS,
   MAX_SCHEDULE_TEXT,
   accountDeletion,
   accountNamed,
+  checkLogo,
   closeAccount,
   createAccount,
   deleteAccount,
+  deleteInstitution,
   editAccount,
+  editInstitution,
   listAccounts,
+  listInstitutions,
   loanSchedule,
+  mergeInstitutions,
   noteBalance,
   notedBefore,
   removeBalance,
+  removeInstitutionLogo,
   reopenAccount,
   searchLines,
   setCreditExpiry,
+  setInstitutionLogo,
   setLoanSchedule,
   showAccount,
   today,
@@ -35,9 +45,14 @@ import type {
   BalanceCategory,
   CategoryStore,
   FreedLine,
+  InstitutionSummary,
+  Institutions,
   LineRow,
   LineStore,
   LoanSchedule,
+  LogoRefusal,
+  Look,
+  LookColor,
   Money,
   MovementHoldsReceipts,
   MovementReceipt,
@@ -64,7 +79,7 @@ import {
 import type { AccountGroup, AccountHolding } from "@gousset/core/account-values";
 import type { UserData } from "@gousset/db/user-data";
 import { minorDigits, readAmount } from "@gousset/import";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Result, Schema } from "effect";
 
 import { ToolRefusal, defineTool } from "../tool";
 import { namedCategory, pathText } from "./categories";
@@ -91,9 +106,13 @@ const AccountsInput = Schema.Struct({
     "set_expiry",
     "schedule",
     "delete",
+    "institutions",
+    "institution_edit",
+    "institution_merge",
+    "institution_delete",
   ]).annotate({
     description:
-      "See the description. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history.",
+      "See the description. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history. institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included. institution_edit (a write): a bank's new_name (its accounts follow), color, logo. institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution. institution_delete (a write): a bank no account is at, open or closed.",
   }),
   name: Schema.optional(
     Schema.String.annotate({
@@ -104,7 +123,7 @@ const AccountsInput = Schema.Struct({
   institution: Schema.optional(
     Schema.String.annotate({
       description:
-        "The account's bank or issuer, when two accounts share the name. create: the new account's.",
+        "The account's bank or issuer, when two accounts share the name. create: the new account's, the user's bank of that exact name, made when none has it. institution_edit, institution_merge, institution_delete: the bank, as institutions lists it.",
     }),
   ),
   lines: Schema.optional(
@@ -198,10 +217,25 @@ const AccountsInput = Schema.Struct({
     }),
   ),
   new_name: Schema.optional(
-    Schema.String.annotate({ description: "edit: the account's new name." }),
+    Schema.String.annotate({
+      description: "edit: the account's new name. institution_edit: the bank's.",
+    }),
   ),
   new_institution: Schema.optional(
     Schema.String.annotate({ description: 'edit: its new bank or issuer; "" removes it.' }),
+  ),
+  color: Schema.optional(
+    Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
+      description: "institution_edit: the bank's avatar colour; automatic: chosen from its name.",
+    }),
+  ),
+  logo: Schema.optional(
+    Schema.String.annotate({
+      description: `institution_edit: its logo in base64, PNG, JPEG or WebP, ${LOGO_MAX_BYTES / 1024} KiB at most; "" removes it.`,
+    }),
+  ),
+  into: Schema.optional(
+    Schema.String.annotate({ description: "institution_merge: the bank kept, by name." }),
   ),
   closed_on: Schema.optional(
     Day.annotate({ description: "close: the day it was closed, YYYY-MM-DD; today when left out." }),
@@ -1182,6 +1216,9 @@ const SETTLEMENT_REFUSALS = {
     "settles_into must be one of the user's open current accounts, and not the card itself.",
 } as const;
 
+/** A bank made with an account, its name too long (#209): core refuses it, blank being none. */
+const BANK_NAME_REFUSED = `A bank's name has ${MAX_INSTITUTION_NAME} characters at most. Give a shorter one, or a bank the user has, as institutions lists it.`;
+
 const CARD_EXAMPLE: Encoded = {
   action: "create",
   name: "Deferred card",
@@ -1355,6 +1392,13 @@ const create = (owner: string, input: AccountsInput) =>
           ),
         BalanceCategoryRefused: (refusal) =>
           categoryRefused(refusal.reason, { ...retry, category: input.category }),
+        InstitutionNameRefused: () =>
+          refuse(BANK_NAME_REFUSED, {
+            action: "create",
+            name,
+            kind,
+            institution: "Riverside Bank",
+          }),
         QueryFailed: Effect.die,
       }),
     );
@@ -1478,6 +1522,12 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        InstitutionNameRefused: () =>
+          refuse(BANK_NAME_REFUSED, {
+            action: "edit",
+            ...namedBy(found),
+            new_institution: "Riverside Bank",
+          }),
         MovementHoldsReceipts: (refusal) =>
           receiptsKept(
             refusal,
@@ -1970,11 +2020,381 @@ const remove = (owner: string, input: AccountsInput) =>
     ].join("\n");
   });
 
+/** A name as the caller gave it, cut so that one long argument never fills an error. */
+const clipped = (text: string) =>
+  text.length > MAX_INSTITUTION_NAME ? `${text.slice(0, MAX_INSTITUTION_NAME - 1)}…` : text;
+
+/** What the banks' list says of a bank's look (#204, #209): only what the user chose. */
+function lookNote(look: Look): string {
+  const color = look.color === null ? "" : `, colour ${look.color}`;
+
+  return look.logo === null ? color : `${color}, a logo`;
+}
+
+/** How many accounts are at a bank, the closed ones said apart. */
+function bankAccountsText(bank: InstitutionSummary): string {
+  const { open, closed } = bank.accounts;
+  const all = open + closed;
+
+  if (all === 0) {
+    return "no account";
+  }
+
+  return closed === 0 ? counted(all, "account") : `${counted(all, "account")} (${closed} closed)`;
+}
+
+/** A bank's total: its open accounts' balances, per currency, never converted. */
+function bankTotalsText(totals: ReadonlyArray<Money> | undefined): string {
+  if (totals === undefined || totals.length === 0) {
+    return "no open account";
+  }
+
+  return totals.length === 1
+    ? `total ${totals.map(amount).join("")}`
+    : `totals per currency, not converted: ${totals.map(amount).join(", ")}`;
+}
+
+const BANKS = call({ action: "institutions" });
+
+const NO_BANK_EXAMPLE: Encoded = {
+  action: "edit",
+  name: "Current account",
+  new_institution: "Northbank",
+};
+
+/**
+ * The user's banks (#209), as the accounts page groups the accounts by bank: each with how many
+ * accounts are at it, its look, and the total of its open ones, loans included.
+ */
+function banksText(banks: ReadonlyArray<InstitutionSummary>, list: AccountList): string {
+  if (banks.length === 0) {
+    return `The user has no bank yet: an account's institution names one, made with it, as in ${call(NO_BANK_EXAMPLE)}`;
+  }
+
+  const totalsOf = (id: string) =>
+    list.byInstitution.find((group) => group.institution?.id === id)?.totals;
+
+  const atNone = list.byInstitution.find((group) => group.institution === null);
+
+  const none =
+    atNone === undefined
+      ? []
+      : [`Open accounts at no bank: ${atNone.accounts.length}; ${bankTotalsText(atNone.totals)}.`];
+
+  return [
+    `The user's ${counted(banks.length, "bank")}, by name (bank: its accounts; its open accounts' total at the end of ${list.day}, loans included):`,
+    ...banks.map(
+      (bank) =>
+        `- ${bank.name}: ${bankAccountsText(bank)}${lookNote(bank.look)}; ${bankTotalsText(totalsOf(bank.id))}.`,
+    ),
+    ...none,
+    "Change a bank with institution_edit, merge two spellings of one bank with institution_merge, and give an account another bank with edit and new_institution.",
+  ].join("\n");
+}
+
+const banksListed = (owner: string) =>
+  Effect.gen(function* () {
+    const banks = yield* listInstitutions(owner);
+    const list = yield* listAccounts(owner);
+
+    return banksText(banks, list);
+  }).pipe(Effect.catchTag("QueryFailed", Effect.die));
+
+/**
+ * The user's bank a call names: by its exact name, or in another case when only one bank is so
+ * named; refused with the user's banks and `retry`, the call again for one of them (another than
+ * `except`, when there is one).
+ */
+const bankOf = (
+  owner: string,
+  name: string,
+  action: string,
+  retry: (bank: string) => Encoded,
+  except?: string,
+) =>
+  Effect.gen(function* () {
+    const banks = yield* listInstitutions(owner).pipe(Effect.catchTag("QueryFailed", Effect.die));
+    const [first] = banks;
+
+    if (first === undefined) {
+      return yield* refuse(
+        "The user has no bank yet: an account's institution names one, made with it.",
+        NO_BANK_EXAMPLE,
+      );
+    }
+
+    const written = name.trim();
+    const alike = banks.filter((bank) => bank.name.toLowerCase() === written.toLowerCase());
+    const [like] = alike;
+
+    const found =
+      banks.find((bank) => bank.name === written) ?? (alike.length === 1 ? like : undefined);
+
+    if (found === undefined) {
+      const other = like ?? banks.find((bank) => bank.id !== except) ?? first;
+      const exactly = alike.length > 1 ? " exactly" : "";
+
+      return yield* refuse(
+        `No bank of the user's is named "${clipped(written)}"${exactly}. Their banks: ${banks.map((bank) => bank.name).join(", ")}. Call ${action} again with one of these names, as institutions lists it.`,
+        retry(other.name),
+      );
+    }
+
+    return { found, banks };
+  });
+
+const bankGone = (name: string) =>
+  refuse(`The bank "${clipped(name)}" is gone: it was just merged or deleted.`, {
+    action: "institutions",
+  });
+
+/** The colour asked for: a key of the palette, or null for the automatic one. */
+const colorOf = (color: LookColor | "automatic"): LookColor | null =>
+  color === "automatic" ? null : color;
+
+const decodeBase64 = Schema.decodeUnknownExit(Schema.Uint8ArrayFromBase64);
+
+const LOGO_KIB = LOGO_MAX_BYTES / 1024;
+
+/** What a refused logo is retried with: another picture, never "", which removes the bank's own. */
+const LOGO_RETRY = `<base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most>`;
+
+const LOGO_REFUSALS = {
+  empty: 'logo holds no byte: give the picture\'s bytes in base64 ("" removes the logo).',
+  too_large: `logo is over ${LOGO_KIB} KiB: give a smaller picture (the user can shrink it).`,
+  type: "logo is neither PNG, JPEG nor WebP, by its bytes (SVG and others are refused): give one of the three, in base64.",
+} as const satisfies { readonly [Reason in LogoRefusal]: string };
+
+/**
+ * The logo an `institution_edit` gives: undefined when it gives none, null for "" (the logo
+ * removed), else its bytes, checked as the logo route checks them before anything is written.
+ */
+function logoOf(
+  logo: string | undefined,
+  retry: Encoded,
+): Effect.Effect<Uint8Array | null | undefined, ToolRefusal> {
+  if (logo === undefined) {
+    return Effect.succeed(undefined);
+  }
+
+  const written = logo.replaceAll(/\s/g, "");
+
+  if (written === "") {
+    return Effect.succeed(null);
+  }
+
+  const decoded = decodeBase64(written);
+
+  if (Exit.isFailure(decoded)) {
+    return refuse("logo is not valid base64: give the picture's bytes in base64.", retry);
+  }
+
+  const checked = checkLogo(decoded.value);
+
+  return Result.isFailure(checked)
+    ? refuse(LOGO_REFUSALS[checked.failure], retry)
+    : Effect.succeed(decoded.value);
+}
+
+const setBankLogo = (owner: string, bank: InstitutionSummary, logo: Uint8Array, retry: Encoded) =>
+  setInstitutionLogo(owner, bank.id, logo).pipe(
+    Effect.map(() => `${bank.name}'s logo is set: Gousset shows it beside each of its accounts.`),
+    Effect.catchTags({
+      InstitutionNotFound: () => bankGone(bank.name),
+      InstitutionLogoRefused: (refused) => refuse(LOGO_REFUSALS[refused.reason], retry),
+      QueryFailed: Effect.die,
+    }),
+  );
+
+const removeBankLogo = (owner: string, bank: InstitutionSummary) =>
+  removeInstitutionLogo(owner, bank.id).pipe(
+    Effect.map(() => `${bank.name} has no logo any more: its initials are shown.`),
+    Effect.catchTags({
+      InstitutionNotFound: () => bankGone(bank.name),
+      QueryFailed: Effect.die,
+    }),
+  );
+
+/** A bank's name, its colour or its logo (#209), as the settings change them. */
+const editBank = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution } = input;
+
+    if (
+      institution === undefined ||
+      [input.new_name, input.color, input.logo].every((value) => value === undefined)
+    ) {
+      return yield* refuse(
+        "institution_edit needs institution, the bank's name as institutions lists it, and what to change: new_name, color or logo.",
+        { action: "institution_edit", institution: institution ?? "Northbank", color: "teal" },
+      );
+    }
+
+    // The call again, its logo's base64 left out: up to 350,000 characters would pass an error's.
+    const again = (bank: string): Encoded => ({
+      action: "institution_edit",
+      institution: bank,
+      new_name: input.new_name === undefined ? undefined : clipped(input.new_name),
+      color: input.color,
+      logo: input.logo === undefined ? undefined : LOGO_RETRY,
+    });
+
+    const { found } = yield* bankOf(owner, institution, "institution_edit", again);
+    const retry = again(found.name);
+    // Checked before any write, so that a refused logo changes nothing.
+    const logo = yield* logoOf(input.logo, retry);
+
+    const change = {
+      name: input.new_name,
+      color: input.color === undefined ? undefined : colorOf(input.color),
+    };
+
+    const edited =
+      change.name === undefined && change.color === undefined
+        ? found
+        : yield* editInstitution(owner, found.id, change).pipe(
+            Effect.catchTags({
+              InstitutionNotFound: () => bankGone(found.name),
+              InstitutionNameRefused: (refused) =>
+                refuse(
+                  refused.reason === "blank"
+                    ? "new_name cannot be blank: give the bank's new name."
+                    : `new_name is at most ${MAX_INSTITUTION_NAME} characters: give a shorter name.`,
+                  { action: "institution_edit", institution: found.name, new_name: "Northbank" },
+                ),
+              InstitutionNameTaken: (taken) =>
+                refuse(
+                  `Another bank of the user's is named "${taken.name}" already: merge ${found.name} into it instead, its accounts moving there.`,
+                  { action: "institution_merge", institution: found.name, into: taken.name },
+                ),
+              QueryFailed: Effect.die,
+            }),
+          );
+
+    const renamed =
+      edited.name === found.name
+        ? []
+        : [`Renamed the bank ${found.name} to ${edited.name}: its accounts follow.`];
+
+    const colored =
+      input.color === undefined
+        ? []
+        : [
+            `${edited.name}'s avatar is now drawn on ${edited.look.color ?? "an automatic colour, chosen from its name"}.`,
+          ];
+
+    const logoDone =
+      logo === undefined
+        ? []
+        : [
+            logo === null
+              ? yield* removeBankLogo(owner, edited)
+              : yield* setBankLogo(owner, edited, logo, again(edited.name)),
+          ];
+
+    return [...renamed, ...colored, ...logoDone, `Read the banks with: ${BANKS}`].join("\n");
+  });
+
+/** Two spellings of one bank merged by the user (#209): the accounts move to the one kept. */
+const mergeBanks = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution, into } = input;
+
+    if (institution === undefined || into === undefined) {
+      return yield* refuse(
+        "institution_merge needs institution, the bank merged away, and into, the bank kept, each named as institutions lists it.",
+        {
+          action: "institution_merge",
+          institution: institution ?? "NorthBank",
+          into: into ?? "Northbank",
+        },
+      );
+    }
+
+    const from = yield* bankOf(owner, institution, "institution_merge", (bank) => ({
+      action: "institution_merge",
+      institution: bank,
+      into: clipped(into),
+    }));
+
+    const kept = yield* bankOf(
+      owner,
+      into,
+      "institution_merge",
+      (bank) => ({ action: "institution_merge", institution: from.found.name, into: bank }),
+      from.found.id,
+    );
+
+    const other = kept.banks.find((bank) => bank.id !== from.found.id);
+
+    const merged = yield* mergeInstitutions(owner, from.found.id, kept.found.id).pipe(
+      Effect.catchTags({
+        InstitutionNotFound: (missing) =>
+          bankGone(missing.institutionId === from.found.id ? from.found.name : kept.found.name),
+        InstitutionMergeRefused: () =>
+          other === undefined
+            ? refuse(
+                `${from.found.name} is the user's only bank: a bank is merged into another one, never into itself.`,
+                { action: "institutions" },
+              )
+            : refuse(
+                `${from.found.name} cannot be merged into itself: into names the bank kept, another one.`,
+                { action: "institution_merge", institution: from.found.name, into: other.name },
+              ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Merged ${merged.merged} into ${merged.into.name}: ${counted(merged.accountsMoved, "account")} moved, and ${merged.merged} deleted. ${merged.into.name} now has ${bankAccountsText(merged.into)}${lookNote(merged.into.look)}.`,
+      `Read the banks with: ${BANKS}`,
+    ].join("\n");
+  });
+
+/** A bank no account is at, deleted (#209); one with accounts is refused, saying how to empty it. */
+const deleteBank = (owner: string, input: AccountsInput) =>
+  Effect.gen(function* () {
+    const { institution } = input;
+
+    if (institution === undefined) {
+      return yield* refuse(
+        "institution_delete needs institution: the bank's name, as institutions lists it.",
+        { action: "institutions" },
+      );
+    }
+
+    const { found, banks } = yield* bankOf(owner, institution, "institution_delete", (bank) => ({
+      action: "institution_delete",
+      institution: bank,
+    }));
+
+    const other = banks.find((bank) => bank.id !== found.id);
+
+    const deleted = yield* deleteInstitution(owner, found.id).pipe(
+      Effect.catchTags({
+        InstitutionNotFound: () => bankGone(found.name),
+        InstitutionHasAccounts: (held) =>
+          refuse(
+            `${held.name} cannot be deleted: ${counted(held.accounts, "account")}, open or closed, ${held.accounts === 1 ? "is" : "are"} at it. Merge it into another bank with institution_merge, its accounts moving there, or give each account another bank with edit and new_institution ("" for none) first.`,
+            other === undefined
+              ? { action: "list" }
+              : { action: "institution_merge", institution: held.name, into: other.name },
+          ),
+        QueryFailed: Effect.die,
+      }),
+    );
+
+    return [
+      `Deleted the bank ${deleted.name}: no account was at it.`,
+      `Read the banks with: ${BANKS}`,
+    ].join("\n");
+  });
+
 /** The accounts family (docs/mcp.md, "Tools"): read, created and changed as the accounts page does. */
 export const accountsTool = defineTool<
   AccountsInput,
   Encoded,
-  AccountStore | LineStore | CategoryStore | UserData
+  AccountStore | LineStore | CategoryStore | UserData | Institutions
 >({
   name: "accounts",
   title: "Accounts",
@@ -1994,6 +2414,10 @@ export const accountsTool = defineTool<
     set_expiry: "write",
     schedule: "write",
     delete: "write",
+    institutions: "read",
+    institution_edit: "write",
+    institution_merge: "write",
+    institution_delete: "write",
   },
   run: (input, caller) => {
     switch (input.action) {
@@ -2039,6 +2463,22 @@ export const accountsTool = defineTool<
 
       case "delete": {
         return remove(caller.userId, input);
+      }
+
+      case "institutions": {
+        return banksListed(caller.userId);
+      }
+
+      case "institution_edit": {
+        return editBank(caller.userId, input);
+      }
+
+      case "institution_merge": {
+        return mergeBanks(caller.userId, input);
+      }
+
+      case "institution_delete": {
+        return deleteBank(caller.userId, input);
       }
     }
   },

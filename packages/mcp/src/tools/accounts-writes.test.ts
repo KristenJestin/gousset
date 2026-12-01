@@ -3,6 +3,12 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  InstitutionHasAccounts,
+  InstitutionMergeRefused,
+  InstitutionNameRefused,
+  InstitutionNameTaken,
+  InstitutionNotFound,
+  Institutions,
   MAX_SCHEDULE_TEXT,
   Merchants,
   MonthFacts,
@@ -16,7 +22,7 @@ import {
   memoryId,
   memoryLineStore,
 } from "@gousset/core";
-import type { AccountRecord, MemoryLine, MemoryRows } from "@gousset/core";
+import type { AccountRecord, InstitutionSummary, MemoryLine, MemoryRows } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -93,10 +99,15 @@ afterEach(async () => {
  * A client on one store for the whole test: each call sees what the calls before it wrote. Returns
  * the call, its text and whether it is an error.
  */
-async function connect(rows: MemoryRows = ROWS, caller: Caller = writer) {
+async function connect(
+  rows: MemoryRows = ROWS,
+  caller: Caller = writer,
+  banks: Layer.Layer<Institutions> = Layer.mock(Institutions, {}),
+) {
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       memoryAccountStore(new Map([[caller.userId, rows]])),
+      banks,
       // accounts never reaches the imports, the export, the merchants, the transfers nor the rules;
       // it searches the lines for a noted balance's movement (#31), and reads the categories.
       memoryLineStore(),
@@ -1059,6 +1070,487 @@ describe("the accounts tool, writing", () => {
     );
     expect(schema).toContain(
       "Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile",
+    );
+  });
+});
+
+// Issue #209: the user's banks through the accounts tool. `Institutions` keeps them here in memory,
+// enough for the tool's words and refusals; what they do to the accounts is tried end to end
+// (apps/e2e/tests/banks-mcp.spec.ts).
+
+const NORTHBANK: InstitutionSummary = {
+  id: memoryId(),
+  name: "Northbank",
+  look: { color: "teal", logo: "0123456789abcdef" },
+  accounts: { open: 4, closed: 0 },
+};
+
+const NORTH_BANK: InstitutionSummary = {
+  id: memoryId(),
+  name: "NorthBank",
+  look: { color: null, logo: null },
+  accounts: { open: 1, closed: 0 },
+};
+
+const HARBOR: InstitutionSummary = {
+  id: memoryId(),
+  name: "Harbor Broker",
+  look: { color: null, logo: null },
+  accounts: { open: 0, closed: 1 },
+};
+
+const LAKESIDE: InstitutionSummary = {
+  id: memoryId(),
+  name: "Lakeside Bank",
+  look: { color: null, logo: null },
+  accounts: { open: 0, closed: 0 },
+};
+
+/** The accounts at those banks: the same ids, so that each bank's total is its own. */
+const BANK_ROWS: MemoryRows = {
+  accounts: [
+    account("Everyday account", { institution: "Northbank", openingBalanceMinor: 120_000 }),
+    account("Rainy day pot", {
+      kind: "savings",
+      institution: "Northbank",
+      openingBalanceMinor: 30_000,
+    }),
+    account("Home loan", {
+      kind: "loan",
+      mode: "balance",
+      institution: "Northbank",
+      openingBalanceMinor: -50_000,
+    }),
+    account("Dollar account", {
+      institution: "Northbank",
+      currency: "USD",
+      openingBalanceMinor: 10_000,
+    }),
+    account("Old savings", {
+      kind: "savings",
+      institution: "NorthBank",
+      openingBalanceMinor: 5000,
+    }),
+    account("Closed pot", {
+      kind: "savings",
+      institution: "Harbor Broker",
+      closedOn: "2025-06-30",
+    }),
+    account("Cash", { institution: null, openingBalanceMinor: 2000 }),
+  ],
+  institutions: [NORTHBANK, NORTH_BANK, HARBOR, LAKESIDE].map((bank) => ({
+    id: bank.id,
+    name: bank.name,
+    color: bank.look.color,
+    logoSha: null,
+  })),
+};
+
+/** The user's banks in memory, changed by each call as `Institutions` changes them. */
+function banksOf(start: ReadonlyArray<InstitutionSummary>) {
+  const banks = [...start];
+  const indexOf = (institutionId: string) => banks.findIndex((bank) => bank.id === institutionId);
+
+  return Layer.mock(Institutions, {
+    list: () => Effect.sync(() => banks.toSorted((a, b) => a.name.localeCompare(b.name))),
+    edit: (_owner, institutionId, edit) =>
+      Effect.gen(function* () {
+        const index = indexOf(institutionId);
+        const found = banks[index];
+        const name = edit.name?.trim();
+
+        if (found === undefined) {
+          return yield* new InstitutionNotFound({ institutionId });
+        }
+
+        if (name === "") {
+          return yield* new InstitutionNameRefused({ reason: "blank" });
+        }
+
+        const taken = banks.find((bank) => bank.name === name && bank.id !== institutionId);
+
+        if (taken !== undefined) {
+          return yield* new InstitutionNameTaken({ name: taken.name });
+        }
+
+        const edited: InstitutionSummary = {
+          ...found,
+          name: name ?? found.name,
+          look: { ...found.look, color: edit.color === undefined ? found.look.color : edit.color },
+        };
+
+        banks[index] = edited;
+
+        return edited;
+      }),
+    setLogo: (_owner, institutionId) =>
+      Effect.gen(function* () {
+        const index = indexOf(institutionId);
+        const found = banks[index];
+
+        if (found === undefined) {
+          return yield* new InstitutionNotFound({ institutionId });
+        }
+
+        const look = { ...found.look, logo: "fedcba9876543210" };
+
+        banks[index] = { ...found, look };
+
+        return look;
+      }),
+    removeLogo: (_owner, institutionId) =>
+      Effect.gen(function* () {
+        const index = indexOf(institutionId);
+        const found = banks[index];
+
+        if (found === undefined) {
+          return yield* new InstitutionNotFound({ institutionId });
+        }
+
+        const look = { ...found.look, logo: null };
+
+        banks[index] = { ...found, look };
+
+        return look;
+      }),
+    merge: (_owner, institutionId, intoId) =>
+      Effect.gen(function* () {
+        const from = banks[indexOf(institutionId)];
+        const into = banks[indexOf(intoId)];
+
+        if (from === undefined || into === undefined) {
+          return yield* new InstitutionNotFound({ institutionId });
+        }
+
+        if (from.id === into.id) {
+          return yield* new InstitutionMergeRefused({ institutionId });
+        }
+
+        const kept: InstitutionSummary = {
+          ...into,
+          look: {
+            color: into.look.color ?? from.look.color,
+            logo: into.look.logo ?? from.look.logo,
+          },
+          accounts: {
+            open: into.accounts.open + from.accounts.open,
+            closed: into.accounts.closed + from.accounts.closed,
+          },
+        };
+
+        banks[indexOf(intoId)] = kept;
+        banks.splice(indexOf(institutionId), 1);
+
+        return {
+          into: kept,
+          merged: from.name,
+          accountsMoved: from.accounts.open + from.accounts.closed,
+        };
+      }),
+    delete: (_owner, institutionId) =>
+      Effect.gen(function* () {
+        const found = banks[indexOf(institutionId)];
+
+        if (found === undefined) {
+          return yield* new InstitutionNotFound({ institutionId });
+        }
+
+        const accounts = found.accounts.open + found.accounts.closed;
+
+        if (accounts > 0) {
+          return yield* new InstitutionHasAccounts({ institutionId, name: found.name, accounts });
+        }
+
+        banks.splice(indexOf(institutionId), 1);
+
+        return { name: found.name };
+      }),
+  });
+}
+
+const connectBanks = (caller: Caller = writer) =>
+  connect(BANK_ROWS, caller, banksOf([NORTHBANK, NORTH_BANK, HARBOR, LAKESIDE]));
+
+/** A PNG's first bytes, made here: no real picture. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
+
+/** That logo in base64, as the tool takes it. */
+const PNG_BASE64 = Buffer.from(PNG).toString("base64");
+
+/** An SVG, in base64: a picture a logo may not be. */
+const SVG_BASE64 = Buffer.from("<svg></svg>").toString("base64");
+
+/** The line of one bank in an `institutions` answer, empty when it is not listed. */
+const bankLine = (text: string, name: string) =>
+  text.split("\n").find((line) => line.startsWith(`- ${name}:`)) ?? "";
+
+describe("accounts institutions (#209)", () => {
+  test("lists each bank with its accounts, its look, and its open accounts' total per currency, loans included", async () => {
+    const call = await connectBanks(reader);
+    const { text, isError } = await call({ action: "institutions" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("The user's 4 banks, by name");
+    expect(text).toContain(`at the end of ${TODAY}, loans included`);
+
+    // 1,200.00 + 300.00 - 500.00 (the loan) in EUR, and the dollars apart, never converted.
+    expect(bankLine(text, "Northbank")).toBe(
+      "- Northbank: 4 accounts, colour teal, a logo; totals per currency, not converted: 1,000.00 EUR, 100.00 USD.",
+    );
+    expect(bankLine(text, "NorthBank")).toBe("- NorthBank: 1 account; total 50.00 EUR.");
+    expect(bankLine(text, "Harbor Broker")).toBe(
+      "- Harbor Broker: 1 account (1 closed); no open account.",
+    );
+    expect(bankLine(text, "Lakeside Bank")).toBe("- Lakeside Bank: no account; no open account.");
+    expect(text).toContain("Open accounts at no bank: 1; total 20.00 EUR.");
+    expect(text).not.toMatch(/[\da-f]{8}-[\da-f]{4}-/);
+  });
+
+  test("says when the user has no bank, and how one is made", async () => {
+    const call = await connect(ROWS, reader, banksOf([]));
+    const { text, isError } = await call({ action: "institutions" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("The user has no bank yet");
+    expect(text).toContain('accounts {"action":"edit",');
+  });
+});
+
+describe("accounts institution_edit (#209)", () => {
+  test("renames a bank, gives it a colour and a logo in one call", async () => {
+    const call = await connectBanks();
+
+    const edited = await call({
+      action: "institution_edit",
+      institution: "Harbor Broker",
+      new_name: "Harbor Brokerage",
+      color: "indigo",
+      logo: PNG_BASE64,
+    });
+
+    expect(edited.isError, edited.text).toBe(false);
+    expect(edited.text).toContain(
+      "Renamed the bank Harbor Broker to Harbor Brokerage: its accounts follow.",
+    );
+    expect(edited.text).toContain("Harbor Brokerage's avatar is now drawn on indigo.");
+    expect(edited.text).toContain("Harbor Brokerage's logo is set");
+    expect(edited.text).toContain('Read the banks with: accounts {"action":"institutions"}');
+
+    const listed = await call({ action: "institutions" });
+
+    expect(bankLine(listed.text, "Harbor Brokerage")).toContain("colour indigo, a logo");
+  });
+
+  test('removes a logo with "", and gives back the automatic colour', async () => {
+    const call = await connectBanks();
+
+    const edited = await call({
+      action: "institution_edit",
+      institution: "Northbank",
+      color: "automatic",
+      logo: "",
+    });
+
+    expect(edited.isError, edited.text).toBe(false);
+    expect(edited.text).toContain("Northbank has no logo any more: its initials are shown.");
+    expect(edited.text).toContain("an automatic colour, chosen from its name");
+
+    const listed = await call({ action: "institutions" });
+
+    expect(bankLine(listed.text, "Northbank")).toMatch(/^- Northbank: 4 accounts; /);
+  });
+
+  test("finds a bank in another case when only one is so named", async () => {
+    const call = await connectBanks();
+    const edited = await call({
+      action: "institution_edit",
+      institution: "lakeside bank",
+      color: "red",
+    });
+
+    expect(edited.isError, edited.text).toBe(false);
+    expect(edited.text).toContain("Lakeside Bank's avatar is now drawn on red.");
+  });
+
+  test("refuses a logo that is no PNG, JPEG nor WebP before anything changes, its base64 never written back", async () => {
+    const call = await connectBanks();
+
+    const refused = await call({
+      action: "institution_edit",
+      institution: "Northbank",
+      new_name: "North Bank",
+      logo: SVG_BASE64,
+    });
+
+    expectRefusal(refused, "logo is neither PNG, JPEG nor WebP");
+    expect(refused.text).toContain("<base64 of a PNG, JPEG or WebP, 256 KiB at most>");
+    expect(refused.text).not.toContain(SVG_BASE64);
+    expect(bankLine((await call({ action: "institutions" })).text, "Northbank")).not.toBe("");
+  });
+
+  test("refuses a logo that is not base64", async () => {
+    const call = await connectBanks();
+
+    expectRefusal(
+      await call({ action: "institution_edit", institution: "Northbank", logo: "not base64!" }),
+      "logo is not valid base64",
+    );
+  });
+
+  test("refuses a name another bank has, proposing to merge them", async () => {
+    const call = await connectBanks();
+
+    const refused = await call({
+      action: "institution_edit",
+      institution: "NorthBank",
+      new_name: "Northbank",
+    });
+
+    expectRefusal(refused, 'Another bank of the user\'s is named "Northbank" already');
+    expect(refused.text).toContain(
+      'A valid call: accounts {"action":"institution_merge","institution":"NorthBank","into":"Northbank"}',
+    );
+  });
+
+  test("refuses a call with nothing to change", async () => {
+    const call = await connectBanks();
+
+    expectRefusal(
+      await call({ action: "institution_edit", institution: "Northbank" }),
+      "institution_edit needs institution",
+    );
+  });
+
+  test("refuses an unknown bank, naming the user's banks, and a name two banks share but for its case", async () => {
+    const call = await connectBanks();
+    const unknown = await call({
+      action: "institution_edit",
+      institution: "Southbank",
+      color: "red",
+    });
+
+    expectRefusal(unknown, 'No bank of the user\'s is named "Southbank". Their banks: ');
+
+    for (const name of ["Northbank", "NorthBank", "Harbor Broker", "Lakeside Bank"]) {
+      expect(unknown.text).toContain(name);
+    }
+
+    const alike = await call({
+      action: "institution_edit",
+      institution: "northbank",
+      color: "red",
+    });
+
+    expectRefusal(alike, 'No bank of the user\'s is named "northbank" exactly.');
+  });
+
+  test("is refused to a connection allowed to read only", async () => {
+    const call = await connectBanks(reader);
+    const refused = await call({
+      action: "institution_edit",
+      institution: "Northbank",
+      color: "red",
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("this connection was allowed to read only");
+  });
+});
+
+describe("accounts institution_merge (#209)", () => {
+  test("moves the accounts of one spelling to the other, which keeps its look", async () => {
+    const call = await connectBanks();
+    const merged = await call({
+      action: "institution_merge",
+      institution: "NorthBank",
+      into: "Northbank",
+    });
+
+    expect(merged.isError, merged.text).toBe(false);
+    expect(merged.text).toContain(
+      "Merged NorthBank into Northbank: 1 account moved, and NorthBank deleted. Northbank now has 5 accounts, colour teal, a logo.",
+    );
+
+    const listed = await call({ action: "institutions" });
+
+    expect(bankLine(listed.text, "NorthBank")).toBe("");
+  });
+
+  test("refuses a bank merged into itself, with another bank to merge it into", async () => {
+    const call = await connectBanks();
+
+    const refused = await call({
+      action: "institution_merge",
+      institution: "Harbor Broker",
+      into: "Harbor Broker",
+    });
+
+    expectRefusal(refused, "Harbor Broker cannot be merged into itself");
+    expect(refused.text).not.toContain('"into":"Harbor Broker"');
+  });
+
+  test("refuses an unknown bank kept, with a valid call", async () => {
+    const call = await connectBanks();
+    const refused = await call({
+      action: "institution_merge",
+      institution: "NorthBank",
+      into: "Southbank",
+    });
+
+    expectRefusal(refused, 'No bank of the user\'s is named "Southbank"');
+    expect(refused.text).not.toContain('"into":"NorthBank"');
+  });
+
+  test("refuses a call without into", async () => {
+    const call = await connectBanks();
+
+    expectRefusal(
+      await call({ action: "institution_merge", institution: "NorthBank" }),
+      "institution_merge needs institution, the bank merged away, and into, the bank kept",
+    );
+  });
+});
+
+describe("accounts institution_delete (#209)", () => {
+  test("deletes a bank no account is at", async () => {
+    const call = await connectBanks();
+    const deleted = await call({ action: "institution_delete", institution: "Lakeside Bank" });
+
+    expect(deleted.isError, deleted.text).toBe(false);
+    expect(deleted.text).toContain("Deleted the bank Lakeside Bank: no account was at it.");
+    expect(bankLine((await call({ action: "institutions" })).text, "Lakeside Bank")).toBe("");
+  });
+
+  test("refuses a bank an account is at, closed or not, proposing to merge it", async () => {
+    const call = await connectBanks();
+    const refused = await call({ action: "institution_delete", institution: "Harbor Broker" });
+
+    expectRefusal(
+      refused,
+      "Harbor Broker cannot be deleted: 1 account, open or closed, is at it.",
+    );
+    expect(refused.text).toContain('A valid call: accounts {"action":"institution_merge",');
+  });
+});
+
+describe("the accounts tool, its banks", () => {
+  test("says the bank actions where its arguments are: the description is at its cap", () => {
+    const schema = JSON.stringify(accountsTool.inputSchema);
+
+    for (const action of [
+      "institutions",
+      "institution_edit",
+      "institution_merge",
+      "institution_delete",
+    ]) {
+      expect(schema).toContain(`"${action}"`);
+    }
+
+    expect(schema).toContain(
+      "institution_merge (a write): moves the accounts of institution to into",
+    );
+    expect(schema).toContain(
+      "institution_delete (a write): a bank no account is at, open or closed.",
     );
   });
 });

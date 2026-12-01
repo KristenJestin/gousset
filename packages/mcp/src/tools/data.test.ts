@@ -4,6 +4,7 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -33,6 +34,7 @@ const CONTENTS: ExportContents = {
   })),
   files: 12,
   logos: 3,
+  institutionLogos: 1,
   receipts: 3,
   receiptFilesLeftOut: false,
 };
@@ -72,6 +74,7 @@ async function connect(contents: Effect.Effect<ExportContents> = Effect.succeed(
               Layer.mock(UserData, {}),
               Layer.mock(RuleJobs, {}),
               Layer.mock(ReceiptStorage, {}),
+              Layer.mock(Institutions, {}),
               Layer.mock(Subscriptions, {}),
               Layer.mock(MonthFacts, {}),
             ),
@@ -97,6 +100,7 @@ describe("data export", () => {
     expect(text).toContain("- import-profiles.json and import-profiles.csv: 1 row,");
     expect(text).toContain("- import-files/: 12 files you imported");
     expect(text).toContain("- merchant-logos/: 3 logos you uploaded for your merchants");
+    expect(text).toContain("- institution-logos/: 1 logo you uploaded for your banks");
     expect(text).toContain("- receipt-files/: the files of 3 receipts you attached to lines");
     expect(text).toContain("manifest.json: what each file and column holds");
     expect(text).toContain("Settings, Data (/settings/data)");

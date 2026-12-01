@@ -3,6 +3,7 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -154,6 +155,8 @@ function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<Gousse
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(ReceiptStorage, {}),
+    // The banks' own actions are tried in accounts-writes.test.ts.
+    Layer.mock(Institutions, {}),
     TestClock.layer(),
   );
 

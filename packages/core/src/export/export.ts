@@ -32,14 +32,15 @@ import type { ExportTable } from "./tables";
 
 /**
  * How many rows each file of an export holds, how many files imported it carries, how many
- * merchants' logos (#204) and how many receipts (#217), and whether it leaves their files out:
- * with them, it would pass what a zip holds (`receiptFilesFit`), the banks' logos (#209) weighed
- * too.
+ * merchants' logos (#204), banks' logos (#209) and receipts (#217), and whether it leaves the
+ * receipts' files out: with them, it would pass what a zip holds (`receiptFilesFit`), the banks'
+ * logos weighed too.
  */
 export type ExportContents = {
   readonly tables: ReadonlyArray<{ readonly table: ExportTable; readonly rows: number }>;
   readonly files: number;
   readonly logos: number;
+  readonly institutionLogos: number;
   readonly receipts: number;
   readonly receiptFilesLeftOut: boolean;
 };
@@ -211,6 +212,7 @@ async function countAll(transaction: UserTransaction): Promise<ExportContents> {
     tables,
     files: files.length,
     logos: logoRows.length,
+    institutionLogos: institutionLogoRows.length,
     receipts: receipts.length,
     receiptFilesLeftOut:
       receipts.length > 0 &&
