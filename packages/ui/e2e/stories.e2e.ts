@@ -217,6 +217,11 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "subjects-subjecttree--phone", width: 390 },
   // Long names beside dated figures: the column widens on a desktop, the tree whole on a phone (#298).
   { id: "subjects-subjecttree--long-names" },
+  // A group (#300): its folder, bold name and line; its subjects at the head of its page.
+  { id: "subjects-subjecttree--groups" },
+  { id: "subjects-subjecttree--groups-on-phone", width: 390 },
+  { id: "subjects-subjectgroup--with-itself" },
+  { id: "subjects-subjectgroup--phone", width: 390 },
   { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
   { id: "subjects-subjectproposals--default" },

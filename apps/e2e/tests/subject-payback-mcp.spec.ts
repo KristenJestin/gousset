@@ -816,7 +816,14 @@ test("both nested cases give the figures the rule says through MCP (subjects, mo
   await spentAndBack("Client work > Riverton visit", "CB RIVERTON INN", "VIR EXAMPLE CLIENT INN");
 
   const list = await subjects({ action: "list" });
-  const rowOf = (path: string) => list.split("\n").find((row) => row.startsWith(`- ${path}: `));
+  const rows = list.split("\n");
+
+  /** The row of `path`; a group's says so between its path and its figure (#300). */
+  function rowOf(path: string) {
+    const starts = [`- ${path}: `, `- ${path} (a group `];
+
+    return rows.find((row) => starts.some((start) => row.startsWith(start)));
+  }
 
   expect(rowOf("Work"), list).toContain(paidBack("Example Corp", "300.00"));
   expect(rowOf("Work > Lyon"), list).toContain(paidBack("Example Corp", "300.00"));

@@ -209,8 +209,18 @@ test("an expense on a subject and on its parent counts once in the parent", asyn
     },
   ]);
   expect(detail.children).toEqual([
-    { id: shed, name: "Garden shed", archived: false, total: eur(6000), elsewhere: [] },
+    {
+      id: shed,
+      name: "Garden shed",
+      archived: false,
+      total: eur(6000),
+      elsewhere: [],
+      lastExpense: "2026-10",
+    },
   ]);
+  // The timber, on both, is the shed's: the house has no part of its own (#300).
+  expect(detail.itself).toEqual({ total: eur(0), elsewhere: [] });
+  expect(detail.lastExpense).toBe("2026-10");
   expect(detail.proposals).toBeNull();
 
   const shedDetail = await run(showSubject(owner, shed, "EUR"));
@@ -225,9 +235,9 @@ test("an expense on a subject and on its parent counts once in the parent", asyn
     [house, shed].includes(each.id),
   );
 
-  expect(listed.map((each) => [each.name, each.depth])).toEqual([
-    ["House", 0],
-    ["Garden shed", 1],
+  expect(listed.map((each) => [each.name, each.depth, each.within, each.lastExpense])).toEqual([
+    ["House", 0, 1, "2026-10"],
+    ["Garden shed", 1, 0, "2026-10"],
   ]);
   expect(listed[0]?.headline).toEqual({
     kind: "monthly",
