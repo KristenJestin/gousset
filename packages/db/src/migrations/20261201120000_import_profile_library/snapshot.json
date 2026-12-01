@@ -1,0 +1,195 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5b2e9c71-4d0a-4f6e-9a83-1c7d2e60b9f4",
+  "prevIds": ["8d41e7b2-0c5a-4f93-b6e8-2a7f19d3c405"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import_profile", "library_key"],
+      "writes": [
+        "s|col|public.import_profile.library_key",
+        "n|col|public.import_profile.library_key",
+        "e|col|public.import_profile.library_key"
+      ],
+      "reads": ["n|tbl|public.import_profile", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import_profile", "library_version"],
+      "writes": [
+        "s|col|public.import_profile.library_version",
+        "n|col|public.import_profile.library_version",
+        "e|col|public.import_profile.library_version"
+      ],
+      "reads": ["n|tbl|public.import_profile", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import_profile", "library_definition"],
+      "writes": [
+        "s|col|public.import_profile.library_definition",
+        "n|col|public.import_profile.library_definition",
+        "e|col|public.import_profile.library_definition"
+      ],
+      "reads": ["n|tbl|public.import_profile", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import_profile", "library_updated_from"],
+      "writes": [
+        "s|col|public.import_profile.library_updated_from",
+        "n|col|public.import_profile.library_updated_from",
+        "e|col|public.import_profile.library_updated_from"
+      ],
+      "reads": ["n|tbl|public.import_profile", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import_profile", "library_kept_version"],
+      "writes": [
+        "s|col|public.import_profile.library_kept_version",
+        "n|col|public.import_profile.library_kept_version",
+        "e|col|public.import_profile.library_kept_version"
+      ],
+      "reads": ["n|tbl|public.import_profile", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "import_profile"],
+      "writes": [
+        "s|ck|public.import_profile.import_profile_library_whole",
+        "n|ck|public.import_profile.import_profile_library_whole",
+        "e|ck|public.import_profile.import_profile_library_whole",
+        "n|con|public.import_profile.import_profile_library_whole"
+      ],
+      "reads": [
+        "n|tbl|public.import_profile",
+        "n|sch|public",
+        "n|col|public.import_profile.library_key",
+        "n|col|public.import_profile.library_version",
+        "n|col|public.import_profile.library_definition"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "import_profile"],
+      "writes": [
+        "s|ck|public.import_profile.import_profile_library_notes",
+        "n|ck|public.import_profile.import_profile_library_notes",
+        "e|ck|public.import_profile.import_profile_library_notes",
+        "n|con|public.import_profile.import_profile_library_notes"
+      ],
+      "reads": [
+        "n|tbl|public.import_profile",
+        "n|sch|public",
+        "n|col|public.import_profile.library_key",
+        "n|col|public.import_profile.library_updated_from",
+        "n|col|public.import_profile.library_kept_version"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "library_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "library_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "library_definition",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "library_updated_from",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "library_kept_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "import_profile_library_whole",
+        "value": "(\"library_key\" is null) = (\"library_version\" is null) and (\"library_key\" is null) = (\"library_definition\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_profile",
+        "name": "import_profile_library_notes",
+        "value": "\"library_key\" is not null or (\"library_updated_from\" is null and \"library_kept_version\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
