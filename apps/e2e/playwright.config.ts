@@ -105,7 +105,7 @@ export default defineConfig({
       ].map(({ width, viewport }) => ({
         name: `${browser}-${width}-repeat`,
         testMatch: /subjects-operations\.spec\.ts$/,
-        grep: /motion: a subject's chip fades in and out/,
+        grep: /motion: a subject's chip fades in and out|probe \(#384\)/,
         repeatEach: 15,
         use: { ...device, viewport, reducedMotion: "reduce" as const },
       })),

@@ -866,3 +866,61 @@ for (const reduced of [false, true]) {
     }
   });
 }
+
+// Temporary probe (#384): a subject removed, then the month changed inside the app at once, by
+// its links and its arrow, without waiting for the server: is the removal written, and does the
+// month show it? Its write is held 1 s on the way, so that the page moves on before the answer.
+test("probe (#384): a subject removed, then the month changed in the app at once", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person, owner } = await personFor(app, user, "subject-ops-leave");
+  const { lines, house } = await houseMonths(owner);
+  const van = await subject(owner, { name: "Van" });
+  const paint = lines.of("CB PAINTSHOP 1210");
+  const written = async () => (await subjectsOfLine(owner, paint.lineId)).flat();
+
+  await attach(owner, van, [paint.entryId]);
+  await as(page, person, "/operations?q=paintshop%201210");
+  await hydrated(page);
+
+  const detail = await openLine(page, "CB PAINTSHOP 1210");
+  const subjects = detail.getByRole("region", { name: "Subjects" });
+  const held: Array<string> = [];
+
+  await page.route("**/_serverFn/**", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+
+      return;
+    }
+
+    held.push("held");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    await route.continue().then(
+      () => held.push("sent"),
+      () => held.push("cut"),
+    );
+  });
+  await subjects.getByRole("button", { name: "Remove Van" }).click();
+  await expect(
+    subjects.locator('[data-slot="subject-chip"]').filter({ hasText: "Van" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Review", exact: true }).first().click();
+  await monthSwitcher(page).getByRole("button", { name: "Previous month" }).click();
+  await expect(monthSwitcher(page)).toContainText("October 2026");
+  await spending(page).getByRole("tab", { name: "Subjects" }).click();
+
+  // Once the held request went on or was cut: what it became, what the month shows, and what the
+  // database has; each said, whichever fails.
+  const soft = expect.configure({ soft: true });
+
+  await soft.poll(() => held.length).toBe(2);
+  soft(held).toEqual(["held", "sent"]);
+  await soft(spending(page).getByRole("tabpanel").getByRole("button")).toHaveCount(2);
+  await soft.poll(written).toEqual([house]);
+});
