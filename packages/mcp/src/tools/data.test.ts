@@ -96,7 +96,7 @@ describe("data export", () => {
     expect(isError).toBe(false);
     expect(asked).toEqual(["ada"]);
     expect(text).toContain("- accounts.json and accounts.csv: 10 rows, every account you follow");
-    expect(text).toContain("- statement-lines.json and statement-lines.csv: 30 rows");
+    expect(text).toContain("- statement-lines.json and statement-lines.csv: 40 rows");
     expect(text).toContain("- import-profiles.json and import-profiles.csv: 1 row,");
     expect(text).toContain("- import-files/: 12 files you imported");
     expect(text).toContain("- merchant-logos/: 3 logos you uploaded for your merchants");
