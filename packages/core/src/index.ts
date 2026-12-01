@@ -302,6 +302,7 @@ export {
   createCategory,
   editCategory,
   listCategories,
+  markCategory,
   mergeCategory,
   setMerchantDefaultCategory,
   restoreCategory,
@@ -311,6 +312,7 @@ export type {
   CategoryEdit,
   CategoryInput,
   CategoryListing,
+  CategoryMarked,
   CategoryMerge,
   CategoryNode,
   CategoryTree,
@@ -370,6 +372,7 @@ export {
 } from "./default-categories";
 
 export type {
+  CategoryOperation,
   DefaultCategory,
   DefaultName,
   DefaultRename,

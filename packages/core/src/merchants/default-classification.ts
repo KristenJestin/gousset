@@ -9,7 +9,7 @@ import {
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
-import type { EntryKind } from "../category-store";
+import type { EntryKind, MarkFollowed } from "../category-store";
 import type { CategoryOperation } from "../default-categories";
 import { topUpsToBalanceCategories } from "../expenses/top-up-categories";
 import { merchantKey, operationOf } from "./labels";
@@ -91,6 +91,36 @@ export function defaultCategoryMoves(
   });
 }
 
+/** An entry as a mark's move reads it: whether a line paying it pays a loan's instalment (#286). */
+export type MarkedEntry = DefaultEntry & { readonly instalment: boolean };
+
+/**
+ * The entries a mark set, moved or cleared takes with it (#197, `MarkFollowed`): each one still
+ * classified by default, of the mark's kind, of a line of its operation that names no merchant;
+ * a line that pays a loan's instalment, which the schedule put in the loan's category (#286), follows
+ * the loan's mark alone, whatever its label. From wherever it is when the mark is set or moved, from
+ * its former category only when it is cleared. An entry where it should be is left out.
+ */
+export function markMoves(
+  entries: ReadonlyArray<MarkedEntry>,
+  mark: MarkFollowed,
+): ReadonlyArray<EntryMove> {
+  return entries.flatMap((each): ReadonlyArray<EntryMove> => {
+    const ofIt = each.instalment
+      ? mark.operation === "loan"
+      : each.merchantId === null && each.operation === mark.operation;
+
+    const taken =
+      ofIt &&
+      each.classifiedBy === "default" &&
+      each.kind === mark.kind &&
+      (mark.from === null || each.categoryId === mark.from) &&
+      each.categoryId !== mark.into;
+
+    return taken ? [{ entryId: each.id, categoryId: mark.into }] : [];
+  });
+}
+
 /** Which entries to classify: every merchant's, one merchant's, or those of some lines. */
 export type DefaultScope =
   | { readonly every: true }
@@ -105,6 +135,63 @@ const CHUNK = 500;
  * marked for loans or as a rule left it, and no default moves it again.
  */
 const paysNoInstalment = sql`not exists (select 1 from entry_part p inner join loan_instalment i on i.line_id = p.line_id where p.entry_id = ${entry.id})`;
+
+/** An entry a line paying a loan's instalment pays (#286). */
+const paysAnInstalment = sql<boolean>`exists (select 1 from entry_part p inner join loan_instalment i on i.line_id = p.line_id where p.entry_id = ${entry.id})`;
+
+/**
+ * Moves the user's entries a mark takes with it (`markMoves`), in the transaction that sets, moves
+ * or clears it. Gives how many moved.
+ */
+export async function followMark(
+  transaction: UserTransaction,
+  mark: MarkFollowed,
+): Promise<number> {
+  const parts = await transaction
+    .select({
+      id: entry.id,
+      kind: entry.kind,
+      categoryId: entry.categoryId,
+      label: statementLine.label,
+      instalment: paysAnInstalment,
+    })
+    .from(entry)
+    .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))
+    .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+    .where(and(eq(entry.classifiedBy, "default"), eq(entry.kind, mark.kind)));
+
+  // An entry paid by lines of several operations is none's, as the defaults read it.
+  const byEntry = new Map<string, MarkedEntry>();
+
+  for (const part of parts) {
+    const read = operationOf(part.label);
+    const operation = read === "loan" || read === "fee" || read === "interest" ? read : null;
+    const known = byEntry.get(part.id);
+
+    byEntry.set(part.id, {
+      id: part.id,
+      kind: part.kind,
+      categoryId: part.categoryId,
+      classifiedBy: "default",
+      merchantId: null,
+      operation: known === undefined || known.operation === operation ? operation : null,
+      instalment: part.instalment,
+    });
+  }
+
+  const ids = markMoves([...byEntry.values()], mark).map((move) => move.entryId);
+
+  for (let start = 0; start < ids.length; start += CHUNK) {
+    await transaction
+      .update(entry)
+      .set({ categoryId: mark.into })
+      .where(
+        and(inArray(entry.id, ids.slice(start, start + CHUNK)), eq(entry.classifiedBy, "default")),
+      );
+  }
+
+  return ids.length;
+}
 
 /**
  * Puts the user's entries still classified by default in their merchant's default category, or

@@ -13,6 +13,7 @@ import type {
   EntryKind,
   LineCategory,
 } from "./category-store";
+import type { CategoryOperation } from "./default-categories";
 import {
   CategoryKindMismatch,
   CategoryNameAmbiguous,
@@ -62,6 +63,8 @@ export type CategoryNode = {
   readonly archivedAt: string | null;
   /** Its kind's fallback, "Other": never archived nor merged away. */
   readonly fallback: boolean;
+  /** The operation whose lines of its kind it takes (#197); null for none. */
+  readonly operation: CategoryOperation | null;
   readonly benchmark: Benchmark;
   /** Its own entries, whenever they happened. */
   readonly entries: number;
@@ -121,6 +124,18 @@ export type CategoryEdit = {
   readonly benchmark?: Benchmark;
   /** Among its siblings, ordered by (position, id); last among new siblings on a move. */
   readonly position?: number;
+};
+
+/** What marking a category did (#197). */
+export type CategoryMarked = {
+  /** The category, as the change left it. */
+  readonly category: CategoryRecord;
+  /** The category of its kind the mark was taken from; null when none held it. */
+  readonly from: CategoryRecord | null;
+  /** The mark the category held before, which it lost; null for none, or the same. */
+  readonly replaced: CategoryOperation | null;
+  /** The entries still classified by default that moved with the marks. */
+  readonly followed: number;
 };
 
 /** What a merge did. */
@@ -272,6 +287,19 @@ function found(
     : Result.succeed(category);
 }
 
+/**
+ * A merged category's mark, given to the category that takes its entries when that one has none
+ * (#197); otherwise the mark goes with it.
+ */
+function markPassed(merged: CategoryRecord, into: CategoryRecord): ReadonlyArray<CategoryStep> {
+  return merged.operation === null || into.operation !== null
+    ? []
+    : [
+        { step: "update", id: merged.id, patch: { operation: null } },
+        { step: "update", id: into.id, patch: { operation: merged.operation } },
+      ];
+}
+
 /** The first day of the averages, and the last: the six full months before `day`'s. */
 function averageRange(day: string) {
   const month = day.slice(0, 7);
@@ -342,6 +370,7 @@ export const listCategories = (owner: string, listing: CategoryListing = {}) =>
         parentId: category.parentId,
         archivedAt: category.archivedAt,
         fallback: category.fallback,
+        operation: category.operation,
         benchmark: category.benchmark,
         entries: own?.entries ?? 0,
         average: averageOf([own?.net ?? []], months),
@@ -435,6 +464,7 @@ export const createCategory = (owner: string, input: CategoryInput) =>
                 position,
                 benchmark,
                 fallback: false,
+                operation: null,
               },
             };
 
@@ -603,6 +633,7 @@ export const mergeCategory = (owner: string, categoryId: string, intoId: string)
             childrenMerged += 1;
 
             return [
+              ...markPassed(child, same),
               { step: "move_entries", from: child.id, into: same.id },
               { step: "move_defaults", from: child.id, into: same.id },
               { step: "delete", id: child.id },
@@ -611,6 +642,7 @@ export const mergeCategory = (owner: string, categoryId: string, intoId: string)
 
           return [
             ...childSteps,
+            ...markPassed(merged, into),
             { step: "move_entries", from: merged.id, into: into.id },
             { step: "move_defaults", from: merged.id, into: into.id },
             { step: "delete", id: merged.id },
@@ -649,9 +681,10 @@ export const archiveCategory = (owner: string, categoryId: string) =>
             return yield* fallbackRefused(fallback);
           }
 
+          // An archived category takes nothing new (#197): it loses its mark, its entries stay.
           return [category, ...children].flatMap((each): ReadonlyArray<CategoryStep> =>
             each.archivedAt === null
-              ? [{ step: "update", id: each.id, patch: { archivedAt: now } }]
+              ? [{ step: "update", id: each.id, patch: { archivedAt: now, operation: null } }]
               : [],
           );
         }),
@@ -699,6 +732,100 @@ export const restoreCategory = (owner: string, categoryId: string) =>
     );
 
     return yield* Effect.fromResult(found(change.categories, categoryId));
+  });
+
+/**
+ * Marks a category as the one that takes the lines of `operation` of its kind (#197), or clears its
+ * mark (null), in one transaction. One category per kind and operation: the mark is taken from the
+ * one that held it, and a category holds one mark, so the one it held goes. The entries still
+ * classified by default follow (`MarkFollowed`): those of the operation go to the category marked,
+ * wherever they are; a mark cleared sends those it holds back to the kind's fallback. Marking the
+ * mark a category holds changes nothing. Fails with `CategoryNotFound` or `CategoryRefused`
+ * (`archived`: an archived category takes nothing new).
+ */
+export const markCategory = (
+  owner: string,
+  categoryId: string,
+  operation: CategoryOperation | null,
+) =>
+  Effect.gen(function* () {
+    const store = yield* CategoryStore;
+    const seen: { from: CategoryRecord | null; replaced: CategoryOperation | null } = {
+      from: null,
+      replaced: null,
+    };
+
+    const change = yield* store.change(
+      owner,
+      (
+        categories,
+      ): Result.Result<ReadonlyArray<CategoryStep>, CategoryRefused | CategoryNotFound> =>
+        Result.gen(function* () {
+          const category = yield* found(categories, categoryId);
+
+          if (category.operation === operation) {
+            return [];
+          }
+
+          if (operation !== null && category.archivedAt !== null) {
+            return yield* refused("archived");
+          }
+
+          const fallback = categories.find((each) => each.fallback && each.kind === category.kind);
+          const steps: Array<CategoryStep> = [];
+
+          // Its own mark goes first, and the entries it holds of it back to the fallback.
+          if (category.operation !== null) {
+            seen.replaced = category.operation;
+            steps.push({ step: "update", id: category.id, patch: { operation: null } });
+
+            if (fallback !== undefined) {
+              steps.push({
+                step: "follow_mark",
+                mark: {
+                  kind: category.kind,
+                  operation: category.operation,
+                  from: category.id,
+                  into: fallback.id,
+                },
+              });
+            }
+          }
+
+          if (operation === null) {
+            return steps;
+          }
+
+          // An archived category may still hold the mark: it is taken from it all the same.
+          const holder = categories.find(
+            (each) => each.kind === category.kind && each.operation === operation,
+          );
+
+          if (holder !== undefined) {
+            seen.from = holder;
+            steps.push({ step: "update", id: holder.id, patch: { operation: null } });
+          }
+
+          steps.push(
+            { step: "update", id: category.id, patch: { operation } },
+            {
+              step: "follow_mark",
+              mark: { kind: category.kind, operation, from: null, into: category.id },
+            },
+          );
+
+          return steps;
+        }),
+    );
+
+    const marked: CategoryMarked = {
+      category: yield* Effect.fromResult(found(change.categories, categoryId)),
+      from: seen.from,
+      replaced: seen.replaced,
+      followed: change.followed,
+    };
+
+    return marked;
   });
 
 /**

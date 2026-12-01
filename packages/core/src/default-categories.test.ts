@@ -26,6 +26,27 @@ function migration(ending: string): string {
 
 const unquote = (text: string | undefined) => (text ?? "").replaceAll("''", "'");
 
+/**
+ * The children added to the set after the migrations that gave it to every user who existed before
+ * (`addedIn`), by kind, parent and name in either language: those migrations never wrote them.
+ */
+const ADDED_LATER = new Set(
+  (["expense", "income"] as const).flatMap((kind) =>
+    DEFAULT_CATEGORIES[kind].flatMap((top) =>
+      top.children.flatMap((child) =>
+        child.addedIn === undefined
+          ? []
+          : [`${kind}/${top.en}/${child.en}`, `${kind}/${top.fr}/${child.fr}`],
+      ),
+    ),
+  ),
+);
+
+/** The set as the migrations wrote it: without the children added later. */
+const asMigrated = <Row extends { kind: string; parent: string | null; name: string }>(
+  rows: ReadonlyArray<Row>,
+) => rows.filter((row) => !ADDED_LATER.has(`${row.kind}/${row.parent ?? ""}/${row.name}`));
+
 /** The icons and colours the migration gives to the set a user left as it was (#205). */
 function looksRows() {
   const listed =
@@ -70,7 +91,7 @@ function migrationRows() {
 describe("the default set", () => {
   test("the migration gives every existing user the English set of the code", () => {
     expect(migrationRows()).toEqual(
-      defaultRows("en").map(({ kind, parent, name, position, fallback }) => ({
+      asMigrated(defaultRows("en")).map(({ kind, parent, name, position, fallback }) => ({
         kind,
         parent,
         name,
@@ -83,7 +104,7 @@ describe("the default set", () => {
   test("the update gives the icons and colours of the code to the set in both languages", () => {
     expect(looksRows()).toEqual(
       (["en", "fr"] as const).flatMap((language) =>
-        defaultRows(language).map(({ kind, parent, name, icon, color }) => ({
+        asMigrated(defaultRows(language)).map(({ kind, parent, name, icon, color }) => ({
           kind,
           parent,
           name,

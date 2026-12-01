@@ -11,6 +11,7 @@ import {
   createCategory,
   editCategory,
   listCategories,
+  markCategory,
   MAX_CATEGORIES,
   mergeCategory,
   restoreCategory,
@@ -19,6 +20,7 @@ import {
 import { CategoryStore } from "./category-store";
 import type { CategoryRecord, EntryKind } from "./category-store";
 import { memoryCategory, memoryCategoryStore } from "./category-store-memory";
+import type { CategoryOperation } from "./default-categories";
 import type { MemoryCategoryRows, MemoryEntry, MemoryMerchant } from "./category-store-memory";
 
 const TODAY = "2026-11-23";
@@ -937,5 +939,161 @@ describe("a category's look (#205)", () => {
     expect(result).toMatchObject({
       success: { name: "Rent", parentName: "Housing", icon: "rent", color: "blue" },
     });
+  });
+});
+
+/** An entry of one payment line of `operation` (its label's prefix), as `entryIn` makes one. */
+function operationEntry(
+  rows: MemoryCategoryRows,
+  category: CategoryRecord,
+  operation: CategoryOperation | null,
+  change: Partial<MemoryEntry> = {},
+): MemoryEntry {
+  const made = entryIn(rows, category, "2026-10-05", 61_250);
+  const marked: MemoryEntry = { ...made, operation, ...change };
+
+  rows.entries.splice(rows.entries.indexOf(made), 1, marked);
+
+  return marked;
+}
+
+/** Where each entry is now, by id: its category's name. */
+function placesOf(rows: MemoryCategoryRows, entries: ReadonlyArray<MemoryEntry>) {
+  const nameOf = new Map(rows.categories.map((each) => [each.id, each.name]));
+  const placeOf = new Map(rows.entries.map((each) => [each.id, each.categoryId]));
+
+  return entries.map((each) => nameOf.get(placeOf.get(each.id) ?? ""));
+}
+
+const markOf = (rows: MemoryCategoryRows, category: CategoryRecord) =>
+  rows.categories.find((each) => each.id === category.id)?.operation;
+
+describe("the marks of operations (#197)", () => {
+  test("marking a category takes the mark from its holder, and the operation's guesses follow", async () => {
+    const { rows, housing, rent, other, otherIncome } = startingRows();
+    const loans = memoryCategory("expense", "Loans", { parentId: housing.id, operation: "loan" });
+
+    rows.categories.push(loans);
+
+    const guessed = operationEntry(rows, other, "loan");
+    const inLoans = operationEntry(rows, loans, "loan");
+    const byRule = operationEntry(rows, other, "loan", { classifiedBy: "rule" });
+    const byUser = operationEntry(rows, other, "loan", { classifiedBy: "user" });
+    const fee = operationEntry(rows, other, "fee");
+    const shop = operationEntry(rows, other, null);
+    const income = operationEntry(rows, otherIncome, "loan");
+
+    const { result, rows: after } = await run(rows, markCategory(ADA, rent.id, "loan"));
+
+    expect(result).toMatchObject({
+      success: { category: { id: rent.id, operation: "loan" }, from: { id: loans.id } },
+    });
+    expect(Result.isSuccess(result) ? result.success.followed : -1).toBe(2);
+    expect(markOf(after, loans)).toBeNull();
+
+    const places = placesOf(after, [guessed, inLoans, byRule, byUser, fee, shop, income]);
+
+    expect(places).toEqual(["Rent", "Rent", "Other", "Other", "Other", "Other", "Other"]);
+  });
+
+  test("unmarking sends the operation's guesses it holds back to the fallback", async () => {
+    const { rows, rent, energy, other } = startingRows();
+    const marked = memoryCategory("expense", "Mortgage", { operation: "loan" });
+
+    rows.categories.push(marked);
+
+    const held = operationEntry(rows, marked, "loan");
+    const elsewhere = operationEntry(rows, energy, "loan");
+    const chosen = operationEntry(rows, marked, "loan", { classifiedBy: "user" });
+    const shop = operationEntry(rows, marked, null);
+
+    const { rows: after } = await run(rows, markCategory(ADA, marked.id, null));
+
+    expect(markOf(after, marked)).toBeNull();
+    expect(placesOf(after, [held, elsewhere, chosen, shop])).toEqual([
+      other.name,
+      energy.name,
+      "Mortgage",
+      "Mortgage",
+    ]);
+
+    // Unmarking a category with no mark changes nothing.
+    const { result } = await run(after, markCategory(ADA, rent.id, null));
+
+    expect(result).toMatchObject({ success: { from: null, replaced: null, followed: 0 } });
+  });
+
+  test("a category holds one mark: a new one replaces it, and the old one's guesses go back", async () => {
+    const { rows, other } = startingRows();
+    const bank = memoryCategory("expense", "Bank", { operation: "fee" });
+
+    rows.categories.push(bank);
+
+    const fee = operationEntry(rows, bank, "fee");
+    const loan = operationEntry(rows, other, "loan");
+
+    const { result, rows: after } = await run(rows, markCategory(ADA, bank.id, "loan"));
+
+    expect(result).toMatchObject({ success: { replaced: "fee", from: null, followed: 2 } });
+    expect(markOf(after, bank)).toBe("loan");
+    expect(placesOf(after, [fee, loan])).toEqual(["Other", "Bank"]);
+  });
+
+  test("the loan's mark takes the lines that pay an instalment, whatever their label", async () => {
+    const { rows, rent, other } = startingRows();
+    const paying = operationEntry(rows, other, null, { instalment: true });
+    const feeToo = operationEntry(rows, other, "fee", { instalment: true });
+
+    const { rows: after } = await run(rows, markCategory(ADA, rent.id, "loan"));
+
+    expect(placesOf(after, [paying, feeToo])).toEqual(["Rent", "Rent"]);
+
+    const { rows: fees } = await run(after, markCategory(ADA, other.id, "fee"));
+
+    // A fee's mark takes no instalment.
+    expect(placesOf(fees, [paying, feeToo])).toEqual(["Rent", "Rent"]);
+  });
+
+  test("an archived category takes no mark, loses its own when archived, and gives it up", async () => {
+    const { rows, rent, energy } = startingRows();
+
+    const { rows: marked } = await run(rows, markCategory(ADA, rent.id, "loan"));
+    const loan = operationEntry(marked, rent, "loan");
+    const { rows: archived } = await run(marked, archiveCategory(ADA, rent.id));
+
+    expect(markOf(archived, rent)).toBeNull();
+    expect(placesOf(archived, [loan])).toEqual(["Rent"]);
+    expect(await outcome(archived, markCategory(ADA, rent.id, "loan"))).toBe(
+      "CategoryRefused:archived",
+    );
+
+    // A mark an archived category still holds, as an earlier release left it, moves all the same.
+    const stale = {
+      ...archived,
+      categories: archived.categories.map((each) =>
+        each.id === rent.id ? { ...each, operation: "fee" as const } : each,
+      ),
+    };
+
+    const { result, rows: after } = await run(stale, markCategory(ADA, energy.id, "fee"));
+
+    expect(result).toMatchObject({ success: { from: { id: rent.id } } });
+    expect(markOf(after, rent)).toBeNull();
+    expect(markOf(after, energy)).toBe("fee");
+  });
+
+  test("a merge gives the merged category's mark to the target, unless it holds one", async () => {
+    const { rows, rent, energy, bakery } = startingRows();
+
+    const { rows: marked } = await run(rows, markCategory(ADA, rent.id, "loan"));
+    const { rows: merged } = await run(marked, mergeCategory(ADA, rent.id, energy.id));
+
+    expect(markOf(merged, energy)).toBe("loan");
+
+    const { rows: fee } = await run(merged, markCategory(ADA, bakery.id, "fee"));
+    const { rows: kept } = await run(fee, mergeCategory(ADA, energy.id, bakery.id));
+
+    expect(markOf(kept, bakery)).toBe("fee");
+    expect(kept.categories.some((each) => each.operation === "loan")).toBe(false);
   });
 });
