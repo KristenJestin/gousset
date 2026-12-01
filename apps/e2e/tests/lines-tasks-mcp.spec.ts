@@ -43,6 +43,7 @@ const allowReadAndWrite = (page: Page) =>
   page.getByRole("button", { name: "Allow read and write" }).click();
 
 type Share = { readonly category: string; readonly amount: string };
+
 type Arguments = { readonly [key: string]: string | ReadonlyArray<Share> };
 
 /** The handles a search result gives, in order (newest first). */
@@ -131,6 +132,7 @@ const TASKS = [
         amount_min: "42.90",
         amount_max: "42.90",
       });
+
       const [line = ""] = handlesOf(found.text);
 
       expect(line, found.text).not.toBe("");
