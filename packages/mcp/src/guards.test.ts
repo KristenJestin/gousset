@@ -72,9 +72,15 @@ describe("the budget", () => {
     expect((await listing()).length).toBeLessThanOrEqual(MAX_TOOLS);
   });
 
-  test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async () => {
-    const size = JSON.stringify(await listing()).length;
+  test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async ({
+    annotate,
+  }) => {
+    const tools = await listing();
+    const size = JSON.stringify(tools).length;
+    const subjects = JSON.stringify(tools.find((tool) => tool.name === "subjects")).length;
 
+    // Each run says the figures, so that a pull request reads them before and after (#300).
+    await annotate(`The listing: ${size} characters, subjects ${subjects}.`);
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
