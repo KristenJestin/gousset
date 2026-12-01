@@ -96,7 +96,7 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
    A line coming back that may be a refund, not answered yet, is no income (#208, v0.4): `month` `summary` leaves it out of received, says how many such lines wait and how much, and lists each among the movements flagged "maybe a refund" with the call that shows it; `lines` `search` and `show` and `review` `list` flag it the same way. `show` writes both answers: `lines` `link` confirms it as a refund, and `lines` `refuse_refund` (a write) makes it an ordinary income, classified as it was, never proposed again; answering again changes nothing, and a line with no refund proposed is refused with the call that shows it.
 
-   Several refunds of one purchase (#207, #213): `lines` `show` writes, under the purchase proposed, the other lines coming back proposed with this one (never together past what it costs), what it would cost once all are linked, and the call that links them all at once, `lines` `link` with `lines` (several handles) in place of `line`: all linked, or none with the refusal of the first refused. Leaving a handle out keeps that line apart. `review` `list` lists such a group once per page, on one of its lines, and names the others; `accept` links them all. A group cut by a page's end shows on both pages: accepting the second line after the first answers it as accepted, nothing more done. The detail of `lines` `link` sits in the `lines` field's description: the tool's own description was at its limit.
+   Several refunds of one purchase (#207, #213): `lines` `show` writes, under the purchase proposed, the other lines coming back proposed with this one (never together past what it costs), what it would cost once all are linked, and the call that links them all at once, `lines` `link` with `lines` (several handles) in place of `line`: all linked, or none with the refusal of the first refused. Leaving a handle out keeps that line apart. `review` `list` lists such a group once per page, on one of its lines, and names the others; `accept` links them all. A group cut by a page's end shows on both pages: accepting the second line after the first answers it as accepted, nothing more done. The detail of `lines` `link` sat in the `lines` field's description, the tool's own description being at its limit; since #329 it is in `lines`' help, about `link` and about `lines`.
 
    A line coming in that pays back a subject (#217) is no income either, and never a maybe refund: attached with `subjects` `attach_payback`, it loses its entry, while #208 flags only a line counted as an income. `month` `summary` leaves it out of received and lists it among the movements as "payback of <subject>, not income", from its payer; the list's heading then reads "Incomes and transfers in, and paybacks of subjects", and ", and lines that may be refunds" joins it when such lines are listed too. `lines` `search` and `show` say "pays back <subject>". A line already confirmed as a refund (#27) is refused as a payback; one that may be a refund can be attached, and is then no longer proposed as one.
 
@@ -170,6 +170,19 @@ The lead reviews every change to the tools against this file before merging:
 ### Measuring
 
 Once per milestone, if the tools changed, the lead runs about ten real tasks through an agent on the made-up data and reads the result: calls, tokens, errors, and the transcripts.
+
+The tasks that use `lines` (#329), each in the user's words:
+
+1. "When did I last pay Corner Bistro?"
+2. "What was this 42.90 I paid, and which import brought it?"
+3. "Put the Lantern Stores purchase in Home and garden, under Shopping."
+4. "Split the 75 at Market Hall: 30 of groceries, 45 for the home and garden."
+5. "The two Harbor Home payments, 25 and 50 on two accounts, are one purchase of 75: count it once."
+6. "Sam Example sent me 20 back for the Harbor Home purchase: it lowers what it cost."
+7. "The 40 I sent to my Projects savings went into it: it is a transfer, not spending. That account is kept by its balance."
+8. "The 30 that came back from PixelPlay is no refund: it is income."
+
+`apps/e2e/tests/lines-tasks-mcp.spec.ts` replays them in CI, through the official client, on made-up lines of a user of its own: for each task, the calls an agent makes, reading the `lines` listing first and, when the listing does not say what a call needs, that action's `help`, which must say it. It writes in the log, per task, the calls, the errors and the characters read (the listing and every answer; tokens estimated at four characters each, no tokenizer run), so that a change of a tool's texts compares them before and after. **Its limit: a script is no model.** It makes the calls a careful agent makes; the wrong calls a real model would make, reading a shorter description, are not measured. That needs a session of an agent (Claude Code, for one) on a test installation with the made-up data, given the prompts above; no merge waits for it.
 
 ## 6. A surface that grows without raising its caps
 
@@ -291,4 +304,14 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | `subjects` | 8,592 | 8,625 |
    | **All** | **57,785** | **58,115** |
 4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
+
+   **`lines` done (#329).** Its description keeps what it does, when to use it rather than `accounts`, `month` or `categories`, one line per action, its refusals in a sentence and the call of `classify`. Everything else moved to its help word for word: the description's detail by action (`search` with the names, amounts, period and `limit`, and its examples; `show`; `classify` with its refusals; `pair` and `unpair`; `link`, `unlink` and `split` with what an expense counts), what the `action` field said of `link`, `unlink`, `refuse_refund` and `delete_receipt`, and each field's description as it was, by field. A field's description now says what a call needs; `kind` and the shares' own fields, whose names and values say it, have none. `lines-help-mcp.spec.ts` reads each moved text in its help. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge: `lines` before on `dev` at `baabdfe2`, unchanged on `dev` since; after on the branch merged with `fbacd153`, where #378 and #295 had changed `categories` and `subjects` (their figures are those of `dev`: this change touches no other tool). A figure is a length in the listing's JSON; a description's raw length is in brackets:
+
+   | `lines` | Before | After |
+   |---|---:|---:|
+   | Listed | 9,133 | 3,918 |
+   | Description | 4,107 (3,997) | 1,586 (1,532) |
+   | Input schema | 4,860 | 2,166 |
+
+   The listing: 58,819 characters before on `dev` at `fbacd153`, 53,604 after (−5,215). The tasks of §5 that use `lines`, replayed before and after: 16 calls then 21 (five reads of `help`: `search`, `link` twice, `pair`, `refuse_refund`; `classify` and `split` find what they need in their fields), no error either time, 79,849 characters read then 43,699 (about 19,960 tokens then 10,930, estimated). Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
