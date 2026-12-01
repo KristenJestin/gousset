@@ -5,6 +5,11 @@ export type CsvPreviewProps = {
   intro: ReactNode;
   /** The profile it is read with, and the profile files' actions. */
   profile: ReactNode;
+  /**
+   * Where the profile chosen comes from, under the profile's row (a `StatusMessage`): a profile of
+   * the library (#258), its version, and whether it was checked or guessed. Left out otherwise.
+   */
+  origin?: ReactNode;
   /** The file's first lines, each column mapped (`CsvMapping`). */
   mapping: ReactNode;
   /**
@@ -33,17 +38,19 @@ export type CsvPreviewProps = {
 
 /**
  * The import screen's preview of a CSV file the app could not read on its own (wireframe, screen
- * 6, block 3), under its row: the profile it is read with, the first lines where each column is
+ * 6, block 3), under its row: the profile it is read with (and, under it, where it comes from: the
+ * library's), the first lines where each column is
  * mapped (and, for a broker's operations, the words of its kind column and whether each row's
  * reference is unique), the settings, the test read, saving the profile, then importing. Layout only: every part
  * is the page's, built from the components named. It draws no block: the row's content is one.
  *
  * Motion: none of its own; the mapping lights a column as it is mapped, and the test read's result
- * fades in.
+ * fades in. Where the profile comes from appears and goes at once, with or without motion.
  */
 export function CsvPreview({
   intro,
   profile,
+  origin,
   mapping,
   kinds,
   options,
@@ -58,6 +65,7 @@ export function CsvPreview({
     <div data-slot="csv-preview" className="flex w-full min-w-0 flex-col gap-6">
       {intro}
       <div className="flex flex-wrap items-end gap-3">{profile}</div>
+      {origin === undefined ? null : <div data-slot="csv-preview-origin">{origin}</div>}
       {mapping}
       {kinds === undefined ? null : (
         <div className="flex flex-col gap-2">
