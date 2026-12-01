@@ -93,23 +93,6 @@ export default defineConfig({
       testIgnore: MOTION,
       use: { ...devices["Desktop Firefox"], viewport: PHONE, reducedMotion: "reduce" },
     },
-    // Temporary (#384): a subject's chip and the tab's bars 15 times in a row in each browser and
-    // width; removed before merging.
-    ...[
-      { browser: "chromium", device: devices["Desktop Chrome"] },
-      { browser: "firefox", device: devices["Desktop Firefox"] },
-    ].flatMap(({ browser, device }) =>
-      [
-        { width: "desktop", viewport: DESKTOP },
-        { width: "phone", viewport: PHONE },
-      ].map(({ width, viewport }) => ({
-        name: `${browser}-${width}-repeat`,
-        testMatch: /subjects-operations\.spec\.ts$/,
-        grep: /motion: a subject's chip fades in and out|probe \(#384\)/,
-        repeatEach: 15,
-        use: { ...device, viewport, reducedMotion: "reduce" as const },
-      })),
-    ),
     recording("motion-desktop-light", DESKTOP, "light"),
     recording("motion-desktop-dark", DESKTOP, "dark"),
     recording("motion-phone-light", PHONE, "light"),
