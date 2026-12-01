@@ -5,6 +5,7 @@ import { RuleEditor } from "@gousset/ui/components/rule-editor";
 import type {
   RuleConditionError,
   RuleDraft,
+  RuleEditorTransfer,
   RuleReachView,
 } from "@gousset/ui/components/rule-editor";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
@@ -58,6 +59,8 @@ export type RuleSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   accounts: ReadonlyArray<RuleAccountName>;
+  /** The accounts a rule's lines may be transfers with (#214): open, kept by their balance. */
+  transferAccounts: ReadonlyArray<RuleAccountName>;
   /** Every subject of the user's, in tree order: the open ones are offered. */
   subjects: ReadonlyArray<RuleSubject>;
   /** The user's currency: how many decimals an amount is typed with. */
@@ -95,6 +98,7 @@ function RuleSheetEditor({
   open,
   onOpenChange,
   accounts,
+  transferAccounts,
   subjects,
   currency,
   onApplied,
@@ -152,6 +156,9 @@ function RuleSheetEditor({
       merchantId: draft.merchantId,
       categoryId: draft.categoryId,
       subjectId: draft.subjectId,
+      // A transfer with no account chosen keeps the rule a transfer's, which the server refuses
+      // with its reason; null makes it no transfer.
+      transferAccountId: draft.transfer ? (draft.transferAccountId ?? undefined) : null,
     };
 
     const answer = await answerOf(
@@ -242,6 +249,8 @@ function RuleSheetEditor({
               archived: rule.category.archived,
             }
       }
+      transfer={transferOf(rule)}
+      transferAccounts={transferAccounts}
       enabled={rule?.enabled ?? true}
       maxConditions={MAX_CONDITIONS}
       maxLabelText={MAX_LABEL_TEXT}
@@ -270,6 +279,7 @@ function RuleSheetEditor({
                 merchantId: draft.merchantId,
                 categoryId: draft.categoryId,
                 subjectId: draft.subjectId,
+                transferAccountId: draft.transferAccountId,
               },
         );
       }}
@@ -284,6 +294,19 @@ function RuleSheetEditor({
       locale={locale}
     />
   );
+}
+
+/** The transfer a saved rule makes its lines (#214), as the editor takes it; none for the others. */
+function transferOf(rule: RuleDetail | null): RuleEditorTransfer | null {
+  const transfer = rule?.transfer ?? null;
+
+  if (transfer === null) {
+    return null;
+  }
+
+  const { account, stopped } = transfer;
+
+  return { account: account === null ? null : { id: account.id, name: account.name }, stopped };
 }
 
 /** A draft with no condition: what the reach's query is keyed on while it waits for one. */

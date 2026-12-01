@@ -176,6 +176,8 @@ export type DeletionRuleView = {
   readonly id: string;
   /** What it sets: its merchant, its category and its subject, those it has. */
   readonly sets: ReadonlyArray<string>;
+  /** In their place, the account its lines are transfers with (#214), by name. */
+  readonly transfer: string | null;
   /** `turned_off`, or `condition_dropped`: it loses its condition leaving the account out. */
   readonly fate: NamingRule["fate"];
 };
@@ -199,6 +201,7 @@ function deletionView(deletion: AccountDeletion): AccountDeletionView {
         ...(rule.category === null ? [] : [rule.category.name]),
         ...(rule.subject === null ? [] : [rule.subject.path]),
       ],
+      transfer: rule.transfer?.account?.name ?? null,
       fate,
     })),
   };
