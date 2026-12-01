@@ -173,7 +173,7 @@ test("a rule on the invented label, through MCP; the next import's line is a tra
   expect(listed.text).toContain("then transfer with PEA (NorthBroker). On. Classified 1 line.");
 });
 
-test("a rule's transfer account is one kept by its balance, and its deletion turns the rule off", async ({
+test("a rule's transfer account is one kept by its balance, and its deletion turns the rule off, still a transfer's", async ({
   app,
   user,
   page,
@@ -223,5 +223,18 @@ test("a rule's transfer account is one kept by its balance, and its deletion tur
   const shown = await call("rules", { action: "show", rule });
 
   expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain("then transfer with no account, as its account was deleted");
   expect(shown.text).toContain(". Off.");
+
+  // Turned on again without an account: refused, with a valid call that gives one.
+  const again = await call("rules", { action: "edit", rule, enabled: true });
+
+  expect(again.isError, again.text).toBe(true);
+  expect(again.text).toContain("its account was deleted");
+  expect(again.text).toContain(`rules {"action":"edit","rule":"${rule}","transfer":"PEA"}`);
+
+  const given = await call("rules", { action: "edit", rule, transfer: "PEA", enabled: true });
+
+  expect(given.isError, given.text).toBe(false);
+  expect(given.text).toContain("then transfer with PEA (NorthBroker). On.");
 });

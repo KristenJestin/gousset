@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
+import { createRule } from "@gousset/core";
 import { account, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import { exampleStatement } from "@gousset/fixture";
 import { eq } from "drizzle-orm";
+import { Effect } from "effect";
 
 import type { TestUser } from "../src/auth";
 import { importsOn, statementFile } from "../src/imports";
@@ -165,6 +167,46 @@ test("a rule on the invented label; the next import's line is a transfer to the 
   await expect(monthBarKey(page, "saved")).toContainText("€100");
   await expect(monthBarKey(page, "saved")).toContainText("set aside");
   await expect(monthBarKey(page, "spent")).toContainText("€0");
+});
+
+test("a rule whose account was deleted stays a transfer's, and asks for another before it is saved", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, pea } = await peaHolder(page, app, user, "rule-transfer-gone");
+
+  await Effect.runPromise(
+    createRule(owner, {
+      conditions: {
+        kind: "group",
+        combinator: "and",
+        children: [{ kind: "rule", field: "label", operator: "contains", value: LABEL }],
+      },
+      merchantId: null,
+      categoryId: null,
+      transferAccountId: pea,
+      createdFrom: "user",
+    }).pipe(Effect.provide(data.layer)),
+  );
+
+  // The account goes: its key clears the rule's account, and the rule stays a transfer's.
+  await data.asUser(owner, (transaction) => transaction.delete(account).where(eq(account.id, pea)));
+  await visit(page, "/settings/rules");
+
+  const row = page.locator('[data-slot="rule-row"]').filter({ hasText: LABEL });
+
+  await expect(row).toContainText("Transfer, account deleted");
+  await row.getByRole("button", { name: /INSTANT TRANSFER TO NORTHBROKER/ }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Rule 1" });
+
+  await expect(sheet.getByRole("radio", { name: "Transfer" })).toBeChecked();
+  await expect(sheet).toContainText("Its account was deleted");
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toContainText(
+    "This rule makes transfers, and its account was deleted: choose an account kept by its balance, or another kind.",
+  );
 });
 
 test("the rule's account comes in 150 ms when a transfer is chosen, and at once under reduced motion", async ({
