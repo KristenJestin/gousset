@@ -685,7 +685,9 @@ describe("categories icon and colour", () => {
 
     expect(isError).toBe(true);
     expect(text).toContain('"house" is no icon of Gousset\'s');
-    expect(text).toContain("housing, rent, energy,");
+    expect(text).toContain("housing, rent, home-purchase, moving, energy,");
+    expect(text).toContain("pharmacy, personal-care, leisure,");
+    expect(text).toContain("bank, loan, cash, taxes,");
     expect(text).toContain("expense-claims, other");
     expect(example(text)?.args).toMatchObject({ action: "edit", category: "Rent", icon: "other" });
     expect(named(rows, "Rent")?.icon).toBeNull();

@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type { MemoryImport, MemoryLine, MemoryRows } from "./account-store-memory";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
+import { byKey, byLineOrder, keyOf } from "./line-order";
 import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
 import type { NamedMerchant } from "./merchants/line-merchant";
@@ -60,9 +61,8 @@ export type MemoryLineRows = Omit<MemoryRows, "lines" | "imports"> & {
 const searchedOf = (line: MemoryLineDetail) =>
   `${line.label} ${line.memo ?? ""} ${line.counterpartyName ?? ""}`.toLowerCase();
 
-/** Newest first: booked on, then id. */
-const newestFirst = (a: MemoryLineDetail, b: MemoryLineDetail) =>
-  b.bookedOn.localeCompare(a.bookedOn) || b.id.localeCompare(a.id);
+/** Newest first, the order's (`./line-order`) the other way. */
+const newestFirst = (a: MemoryLineDetail, b: MemoryLineDetail) => byLineOrder(b, a);
 
 function matches(
   line: MemoryLineDetail,
@@ -94,9 +94,7 @@ function matches(
       (bounds !== null &&
         (bounds.minMinor === null || absolute >= bounds.minMinor) &&
         (bounds.maxMinor === null || absolute <= bounds.maxMinor))) &&
-    (after === null ||
-      line.bookedOn < after.bookedOn ||
-      (line.bookedOn === after.bookedOn && line.id < after.id))
+    (after === null || byKey(keyOf(line), after) < 0)
   );
 }
 

@@ -75,6 +75,23 @@ export class SubjectRefused extends Schema.TaggedError<SubjectRefused>()("Subjec
 }) {}
 
 /**
+ * A subject that cannot be deleted (#301), with what keeps it: the subjects within it, archived ones
+ * included, by path (`children`), to delete or move first; and how many lines pay it back
+ * (`paybackLines`), to detach first: deleting it would leave them with no entry, neither an income
+ * nor anything else.
+ */
+export class SubjectNotDeletable extends Schema.TaggedError<SubjectNotDeletable>()(
+  "SubjectNotDeletable",
+  {
+    subjectId: Schema.String,
+    name: Schema.String,
+    path: Schema.String,
+    children: Schema.Array(Schema.String),
+    paybackLines: Schema.Number,
+  },
+) {}
+
+/**
  * Lines that cannot pay back a subject (#217; docs/data-model.md, v0.5, "Paid back"). For a
  * line, `lineId` naming it:
  * - `going_out`: money leaving the account: only money coming in pays back;

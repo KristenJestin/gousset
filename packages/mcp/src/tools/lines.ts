@@ -390,7 +390,7 @@ function transferText(lineId: string, transfer: LineTransfer): Array<string> {
 
   const intro =
     candidates.length === 1
-      ? "Maybe a transfer: one line may be its other side, but it has other candidates:"
+      ? "Maybe a transfer: one line may be its other side, which Gousset does not pair by itself (that line has other candidates, or one of the two is a card payment or money out of a benefit account, and neither names the other's account); the user chooses:"
       : `To review: ${candidates.length} lines may be the other side of this transfer; the user chooses:`;
 
   return [

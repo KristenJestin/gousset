@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7f4b2c9e-1d6a-4e38-b5c0-3a9e8d1f6b27",
+  "prevIds": ["c2e8a4f1-6b3d-4e97-a051-8f2d9b7c3e64"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "issuer_aliases"],
+      "writes": [
+        "s|col|public.account.issuer_aliases",
+        "n|col|public.account.issuer_aliases",
+        "e|col|public.account.issuer_aliases"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "issuer_aliases",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

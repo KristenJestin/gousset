@@ -34,7 +34,7 @@ const TODAY = "2026-11-23";
 const writer: Caller = { userId: "ada", canWrite: true, currency: "EUR" };
 const reader: Caller = { userId: "ada", canWrite: false, currency: "EUR" };
 
-type Arguments = { readonly [key: string]: string | number };
+type Arguments = { readonly [key: string]: string | number | ReadonlyArray<string> };
 
 function account(name: string, change: Partial<AccountRecord> = {}): AccountRecord {
   return {
@@ -53,6 +53,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -390,6 +391,37 @@ describe("accounts edit", () => {
     expectRefusal(
       await call({ action: "edit", name: "MealCard", top_up_cap: "lots" }),
       "top_up_cap",
+    );
+  });
+
+  test("sets the other names of a benefit account's issuer, kept by another edit, [] for none (#215)", async () => {
+    const call = await connect();
+
+    const edited = await call({
+      action: "edit",
+      name: "MealCard",
+      issuer_aliases: ["MealPass", " Meal Pass "],
+    });
+
+    expect(edited.isError, edited.text).toBe(false);
+    expect(edited.text).toContain('Its issuer also goes by: "MealPass", "Meal Pass".');
+
+    const kept = await call({ action: "edit", name: "MealCard", top_up_days: 2 });
+
+    expect(kept.text).toContain('Its issuer also goes by: "MealPass", "Meal Pass".');
+
+    const cleared = await call({ action: "edit", name: "MealCard", issuer_aliases: [] });
+
+    expect(cleared.isError, cleared.text).toBe(false);
+    expect(cleared.text).not.toContain("Its issuer also goes by");
+  });
+
+  test("refuses an issuer's other name too short to name it", async () => {
+    const call = await connect();
+
+    expectRefusal(
+      await call({ action: "edit", name: "MealCard", issuer_aliases: ["M P"] }),
+      "An issuer's other name has at least 3 letters or digits",
     );
   });
 

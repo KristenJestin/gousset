@@ -1030,6 +1030,7 @@ describe("monthReview", () => {
       balanceCategoryId: null,
       topUpDays: 3,
       topUpCapMinor: null,
+      issuerAliases: [],
     };
 
     const other = {
@@ -1246,7 +1247,13 @@ function workTrip(paidBackMinor = 10_000) {
     hotels,
   );
 
-  rows.paidBack.push({ subjectId: trip.id, currency: "EUR", spentMinor: 25_185, paidBackMinor });
+  rows.paidBack.push({
+    subjectId: trip.id,
+    currency: "EUR",
+    spentMinor: 25_185,
+    paidBackMinor,
+    poolMinor: 25_185,
+  });
   rows.paybacks.push({
     lineId: "payback-line",
     bookedOn: "2026-10-15",

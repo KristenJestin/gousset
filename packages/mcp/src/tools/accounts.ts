@@ -39,6 +39,8 @@ import type {
   LineStore,
   LoanSchedule,
   Money,
+  MovementHoldsReceipts,
+  MovementReceipt,
   NamingRule,
   ScheduleColumn,
   ScheduleRefused,
@@ -137,7 +139,7 @@ const AccountsInput = Schema.Struct({
   mode: Schema.optional(
     AccountMode.annotate({
       description:
-        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say).",
+        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say). From balance to lines deletes its movements: refused while one holds a receipt.",
     }),
   ),
   opening_balance: Schema.optional(
@@ -177,6 +179,12 @@ const AccountsInput = Schema.Struct({
         'create, edit, a benefit account: the most it pays a day, a decimal; "" when unknown.',
     }),
   ),
+  issuer_aliases: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        'create, edit, a benefit account: other names its issuer goes by on bank lines, as a brand of it (["MealPass"]), each looked for as the institution is to match its top-ups; no comma; [] removes them, left out keeps them.',
+    }),
+  ),
   category: Schema.optional(
     Schema.String.annotate({
       description:
@@ -206,7 +214,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement.',
+        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt.',
     }),
   ),
   line: Schema.optional(
@@ -504,6 +512,8 @@ function ruleChangeText(naming: NamingRule, account: string): string {
 
   const sets = set.length === 0 ? "" : `, which sets ${set.join(", ")}`;
 
+  const transferTo = rule.transfer?.account ?? null;
+
   const keptTo = rule.conditions.children.some(
     (each) => each.field === "account" && each.operator === "eq",
   );
@@ -511,9 +521,11 @@ function ruleChangeText(naming: NamingRule, account: string): string {
   const done =
     naming.fate === "condition_dropped"
       ? `its condition "account is not ${account}" dropped, which every line meets once the account is gone: it stays on, matching the same lines`
-      : keptTo
-        ? `turned off, as it keeps to ${account}'s lines and would match none`
-        : `turned off, as leaving ${account} out was its only condition, and a rule with none would take every line`;
+      : transferTo !== null && named(transferTo) === account
+        ? `turned off, as its lines are transfers with ${account}, which it could make no more`
+        : keptTo
+          ? `turned off, as it keeps to ${account}'s lines and would match none`
+          : `turned off, as leaving ${account} out was its only condition, and a rule with none would take every line`;
 
   return `- Rule ${rule.place}${sets}: ${done}. Id: ${rule.id}`;
 }
@@ -757,12 +769,17 @@ const ORDER_TEXT = {
   expiring_first: "Credits are used soonest expiry first, as the issuer does.",
 } as const satisfies { readonly [Order in AccountCredits["order"]]: string };
 
-/** A benefit account's top-ups (#28): within how many days, and its daily cap. */
-function topUpText(days: number, cap: Money | null): string {
+/** A benefit account's top-ups (#28): within how many days, its daily cap, its issuer's names. */
+function topUpText(days: number, cap: Money | null, aliases: ReadonlyArray<string>): string {
   const within = days === 0 ? "the same day" : `within ${days} day${days === 1 ? "" : "s"}`;
   const most = cap === null ? "no daily cap known" : `a daily cap of ${amount(cap)}`;
 
-  return `Top-ups: the rest charged by its issuer to a bank card ${within} joins the purchase; ${most}.`;
+  const names =
+    aliases.length === 0
+      ? ""
+      : ` Its issuer also goes by: ${aliases.map((alias) => `"${alias}"`).join(", ")}.`;
+
+  return `Top-ups: the rest charged by its issuer to a bank card ${within} joins the purchase; ${most}.${names}`;
 }
 
 /** A credit's expiry as of `today`: an expired credit still counts until a line takes it out. */
@@ -1030,6 +1047,33 @@ const accountOf = (
 const gone = (name: string) =>
   refuse(`The account "${name}" is gone. List the accounts again.`, { action: "list" });
 
+/** The receipts a refusal names, three at most, so that it stays short. */
+const NAMED_RECEIPTS = 3;
+
+/** A receipt on a movement, as a refusal names it, with its handle. */
+const receiptNamed = (receipt: MovementReceipt) =>
+  `"${receipt.fileName}" on the movement of ${receipt.bookedOn} (receipt: ${receipt.id})`;
+
+/**
+ * Refused while balance movements a write would delete hold receipts (#347), attached before
+ * movements took none: which, with their handles, and the call that deletes the first. `deleting`
+ * says what the write would delete.
+ */
+function receiptsKept(refusal: MovementHoldsReceipts, deleting: string) {
+  const { receipts } = refusal;
+  const named = receipts.slice(0, NAMED_RECEIPTS).map(receiptNamed).join(", ");
+  const left = receipts.length - NAMED_RECEIPTS;
+  const more = left > 0 ? `, and ${left} more` : "";
+  const example = { action: "delete_receipt", receipt: receipts[0]?.id ?? "<a handle>" };
+
+  return Effect.fail(
+    new ToolRefusal({
+      message: `${deleting}, with the receipts attached there: ${named}${more}. A receipt goes with its line, so this is refused. Delete them first, only on the user's word (lines show lists a line's receipts), then call again.`,
+      example: `lines ${JSON.stringify(example)}`,
+    }),
+  );
+}
+
 /** An amount written by the caller, in minor units of `currency`. */
 const minorOf = (field: string, written: string, currency: string, example: Encoded) =>
   readAmount({ field, text: written, line: 0 }, currency, "decimal-point").pipe(
@@ -1162,7 +1206,10 @@ function settingsText(detail: AccountDetail): string {
       ? []
       : [`Debited each month from: ${account.settlesInto.name}.`]),
     ...(account.kind === "benefit"
-      ? [ORDER_TEXT[account.creditOrder], topUpText(account.topUpDays, account.topUpCap)]
+      ? [
+          ORDER_TEXT[account.creditOrder],
+          topUpText(account.topUpDays, account.topUpCap, account.issuerAliases),
+        ]
       : []),
     ...(account.mode === "balance" ? [movementsText(account.balanceCategory)] : []),
     `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
@@ -1294,6 +1341,7 @@ const create = (owner: string, input: AccountsInput) =>
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        issuerAliases: input.issuer_aliases,
       },
       retry,
     );
@@ -1326,6 +1374,7 @@ const changesSomething = (input: AccountsInput) =>
     input.credit_order,
     input.top_up_days,
     input.top_up_cap,
+    input.issuer_aliases,
     input.category,
     input.new_name,
     input.new_institution,
@@ -1338,7 +1387,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, category, new_name or new_institution.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -1403,10 +1452,12 @@ const edit = (owner: string, input: AccountsInput) =>
         openedOn: input.opened_on ?? found.openedOn ?? undefined,
         settlesIntoAccountId: settlesInto,
         creditOrder: input.credit_order,
-        // Left out, the account keeps its category (#31), its top-up days and cap (#28).
+        // Left out, the account keeps its category (#31), its top-up days and cap (#28), its
+        // issuer's other names (#215).
         balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
+        issuerAliases: input.issuer_aliases,
       },
       retry,
     );
@@ -1427,6 +1478,11 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Keeping ${named(found)} by its lines would delete its balance movements`,
+          ),
         QueryFailed: Effect.die,
       }),
     );
@@ -1527,6 +1583,11 @@ const removeNoted = (owner: string, found: AccountRecord, day: string | undefine
           refuse(
             `${named(found)} has no balance noted on ${day}: there is nothing to remove. Its noted balances' movements are among its lines.`,
             { action: "show", ...namedBy(found) },
+          ),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Removing the balance noted on ${day} on ${named(found)} would delete its movement line`,
           ),
         QueryFailed: Effect.die,
       }),

@@ -157,11 +157,13 @@ export {
   SUBJECT_PROPOSALS_SHOWN,
   attachSubject,
   createSubject,
+  deleteSubject,
   editSubject,
   equityOf,
   listSubjects,
   refuseProposals,
   showSubject,
+  subjectDeletion,
   subjectMerchantsPreview,
   subjectNamed,
 } from "./subjects/subjects";
@@ -169,6 +171,9 @@ export {
 export type {
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDeleted,
+  SubjectDeletion,
+  SubjectDeletionRule,
   SubjectDetail,
   SubjectEdit,
   SubjectExpense,
@@ -180,6 +185,7 @@ export type {
   SubjectMerchantsPreview,
   SubjectPeriod,
   SubjectRecord,
+  SubjectRuleFate,
   SubjectSaved,
 } from "./subjects/subjects";
 
@@ -202,6 +208,7 @@ export {
   SubjectNameAmbiguous,
   SubjectNameTaken,
   SubjectNameUnknown,
+  SubjectNotDeletable,
   SubjectNotFound,
   SubjectRefused,
 } from "./subjects/errors";
@@ -648,6 +655,7 @@ export type {
   RuleReach,
   RuleSubject,
   RuleSummary,
+  RuleTransferAccount,
 } from "./rules/rules";
 
 export type { ExportTable } from "./export/tables";
@@ -712,12 +720,16 @@ export type {
 } from "./attachments/attachments";
 
 export {
+  MovementHoldsReceipts,
   ReceiptEmpty,
   ReceiptNotFound,
+  ReceiptOnMovement,
   ReceiptStorageFailed,
   ReceiptTooLarge,
   ReceiptTypeRefused,
   ZipTooLarge,
 } from "./attachments/errors";
+
+export type { MovementReceipt } from "./attachments/errors";
 
 export { ReceiptStorage, receiptStorageLayer } from "./attachments/storage";

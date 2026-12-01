@@ -345,6 +345,7 @@ function AccountPage() {
           balanceCategoryId: account.balanceCategory?.id ?? null,
           topUpDays: account.topUpDays,
           topUpCapMinor: account.topUpCap?.minor ?? null,
+          issuerAliases: account.issuerAliases,
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
@@ -771,8 +772,9 @@ function NoteBalanceDialog({
       removeAccountBalance({ data: { accountId, day: noteDay } }),
     );
 
+    // A receipt on its movement keeps it, named so that it is deleted first (#347).
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code));
+      setError(accountRefusalMessage(result.code, "receipts" in result ? result.receipts : []));
 
       return;
     }

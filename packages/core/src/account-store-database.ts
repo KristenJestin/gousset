@@ -10,7 +10,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -29,17 +29,21 @@ import type {
   NotedBalance,
   StatementBalanceAt,
 } from "./account-store";
+import { movementReceiptsIn } from "./attachments/attachments";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
 import { matchTopUpsIn } from "./expenses/top-ups";
+import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
 import { freeScheduleLines, schedulesOf } from "./loans/loans";
 import type { ScheduleRow } from "./loans/schedule";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { afterAccountGone } from "./rules/conditions";
+import type { RuleAfterAccount } from "./rules/conditions";
 import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
@@ -47,6 +51,9 @@ import { listIn as rulesIn } from "./rules/rules";
 // own rows. Sums are made by Postgres, cast to `bigint` (exact) and read as numbers.
 
 type AccountRow = typeof account.$inferSelect;
+
+/** Why a noted balance stays, besides what its caller decides. */
+type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
 
 const record = (row: AccountRow): AccountRecord => ({
   id: row.id,
@@ -64,6 +71,7 @@ const record = (row: AccountRow): AccountRecord => ({
   balanceCategoryId: row.balanceCategoryId,
   topUpDays: row.topUpDays,
   topUpCapMinor: row.topUpCapMinor,
+  issuerAliases: row.issuerAliases,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
@@ -364,7 +372,12 @@ async function deletionFacts(
   const { rules } = await rulesIn(transaction);
 
   const naming = rules.flatMap((rule) => {
-    const after = rule.enabled ? afterAccountGone(rule.conditions, found.id) : null;
+    // A rule whose lines are transfers with it (#214) would make none: it is turned off.
+    const after: RuleAfterAccount | null = !rule.enabled
+      ? null
+      : rule.transfer?.account?.id === found.id
+        ? { fate: "turned_off", conditions: rule.conditions }
+        : afterAccountGone(rule.conditions, found.id);
 
     return after === null ? [] : [{ ...after, rule }];
   });
@@ -389,10 +402,7 @@ export const DatabaseAccountStore = Layer.effect(
           }
 
           // A cursor of another account's, or of no line, matches nothing: an empty page.
-          const older =
-            before === undefined
-              ? undefined
-              : sql`(${statementLine.bookedOn}, ${statementLine.id}) < (select cursor.booked_on, cursor.id from statement_line cursor where cursor.id = ${before}::uuid and cursor.account_id = ${accountId}::uuid)`;
+          const older = before === undefined ? undefined : olderThanLine(accountId, before);
 
           const rows = await transaction
             .select({
@@ -408,7 +418,7 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day), older))
-            .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+            .orderBy(...NEWEST_FIRST)
             .limit(limit + 1);
 
           const shown = rows.slice(0, limit);
@@ -429,12 +439,7 @@ export const DatabaseAccountStore = Layer.effect(
           const [beyond] = await transaction
             .select({ minor: summed() })
             .from(statementLine)
-            .where(
-              and(
-                counted(accountId),
-                sql`(${statementLine.bookedOn}, ${statementLine.id}) < (${oldest.bookedOn}::date, ${oldest.id}::uuid)`,
-              ),
-            );
+            .where(and(counted(accountId), olderThan(keyOf(oldest))));
 
           return { lines, olderMinor: beyond?.minor ?? 0, more: rows.length > limit };
         }),
@@ -500,7 +505,7 @@ export const DatabaseAccountStore = Layer.effect(
             })
             .from(statementLine)
             .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
-            .orderBy(asc(statementLine.bookedOn), asc(statementLine.id));
+            .orderBy(...OLDEST_FIRST);
         }),
 
       notedBalances: (owner, accountId) =>
@@ -576,6 +581,7 @@ export const DatabaseAccountStore = Layer.effect(
                 accounts: accounts.map(record),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
+                movementReceipts: await movementReceiptsIn(transaction, accountId),
               });
 
               if (Result.isFailure(decided)) {
@@ -671,9 +677,7 @@ export const DatabaseAccountStore = Layer.effect(
         userData
           .transaction(
             owner,
-            async (
-              transaction,
-            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceNotNoted>> => {
+            async (transaction): Promise<Result.Result<DayBalance, E | BalanceKept>> => {
               await takeCategoryTurn(transaction, owner);
 
               const found = await findAccount(transaction, accountId);
@@ -693,6 +697,14 @@ export const DatabaseAccountStore = Layer.effect(
 
               if (taken === undefined) {
                 return Result.fail(new BalanceNotNoted({ accountId, day }));
+              }
+
+              // A receipt goes with its line: one on the movement is deleted by the user first,
+              // never unsaid (#347). None is attached to a movement any more.
+              const receipts = await movementReceiptsIn(transaction, accountId, taken.id);
+
+              if (receipts.length > 0) {
+                return Result.fail(new MovementHoldsReceipts({ accountId, receipts }));
               }
 
               // Its movement line goes with it (`on delete cascade`), and the line's parts; the

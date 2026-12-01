@@ -413,6 +413,7 @@ function toReview(current: MonthAccount): MemoryLineRows {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    issuerAliases: [],
   };
 
   return {

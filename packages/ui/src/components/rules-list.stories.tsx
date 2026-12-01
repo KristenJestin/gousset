@@ -7,6 +7,7 @@ import {
   RULE_ACCOUNTS,
   RULE_MERCHANTS,
   SUBJECT_RULES,
+  labelContains,
   manyRules,
 } from "../stories/made-up-rules";
 import { InFrench } from "../stories/in-french";
@@ -109,6 +110,45 @@ export const ArchivedCategory: Story = {
  * archived since, which says so.
  */
 export const Subjects: Story = { args: { rules: [...SUBJECT_RULES, ...RULES.slice(0, 2)] } };
+
+/**
+ * Rules whose lines are transfers with an account kept by its balance (#214): one that makes them,
+ * one whose account is kept by its lines since, one whose account was deleted, each saying so.
+ */
+export const Transfers: Story = {
+  args: {
+    rules: [
+      {
+        id: "rule-pea",
+        conditions: labelContains("INSTANT TRANSFER TO NORTHBROKER"),
+        merchant: null,
+        category: null,
+        transfer: { account: "PEA", stopped: null },
+        enabled: true,
+        used: 3,
+      },
+      {
+        id: "rule-old-pea",
+        conditions: labelContains("OLDBROKER"),
+        merchant: null,
+        category: null,
+        transfer: { account: "Old PEA", stopped: "kept_by_lines" },
+        enabled: true,
+        used: 11,
+      },
+      {
+        id: "rule-gone",
+        conditions: labelContains("SAVINGS TRANSFER"),
+        merchant: null,
+        category: null,
+        transfer: { account: null, stopped: "deleted" },
+        enabled: false,
+        used: 5,
+      },
+      ...RULES.slice(0, 2),
+    ],
+  },
+};
 
 /** Labels as long as banks write them, and a rule of six conditions: they wrap, never overflow. */
 export const LongLabels: Story = { args: { rules: [...LONG_RULES, ...RULES] } };

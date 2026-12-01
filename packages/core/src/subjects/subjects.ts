@@ -7,10 +7,12 @@ import {
   entrySubject,
   merchant,
   merchantAlias,
+  rule,
   statementLine,
   subject,
   subjectAccount,
   subjectEntryRefused,
+  subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
@@ -31,8 +33,9 @@ import type { MerchantNotFound } from "../merchants/errors";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import type { TooManyRules } from "../rules/errors";
-import type { RuleMerchant } from "../rules/rules";
+import type { RuleMerchant, RuleNames, RuleSummary } from "../rules/rules";
 import {
+  listIn as rulesIn,
   merchantPastIn,
   setSubjectMerchantsIn,
   subjectMerchantsProblemIn,
@@ -59,14 +62,16 @@ import {
   SubjectNameAmbiguous,
   SubjectNameTaken,
   SubjectNameUnknown,
+  SubjectNotDeletable,
   SubjectNotFound,
   SubjectRefused,
 } from "./errors";
 
 // The subjects (v0.5, #37; docs/vision.md, "Subjects"; docs/data-model.md, "v0.5: Subjects"): what
 // the money is spent for, beside the category. Created by the user, nested at any depth, archived
-// rather than deleted. An expense has zero, one or several; its cost counts by the rule of
-// `./counting`, the same in every read here and in the month's "by subject" (`../month`).
+// to keep them, or deleted when nothing is within them (#301). An expense has zero, one or several;
+// its cost counts by the rule of `./counting`, the same in every read here and in the month's "by
+// subject" (`../month`).
 //
 // A subject "with dates" proposes the expenses of its period that are not attached to it yet; the
 // maintainer's decision (#37): none is attached without the user's yes (`attachSubject`), and one
@@ -300,6 +305,38 @@ export type SubjectAttachment = {
   /** Those it changed: the others were already as asked. */
   readonly changed: number;
 };
+
+/**
+ * What a subject's deletion does to a rule that attaches it (#301): `deleted`, a rule that sets
+ * nothing else (its merchant's "merchant is" rule among them), which would set nothing once it is
+ * gone; `subject_dropped`, a rule that sets a merchant or a category too, which keeps them.
+ */
+export type SubjectRuleFate = "deleted" | "subject_dropped";
+
+/** A rule that attaches a subject, as it was, and what the subject's deletion does to it. */
+export type SubjectDeletionRule = { readonly rule: RuleSummary; readonly fate: SubjectRuleFate };
+
+/**
+ * What deleting a subject would do (#301), read before it: what keeps it (`children`, by path,
+ * archived ones included, and `paybackLines`: none of either, and it may be deleted), and what goes
+ * with it: the expenses it detaches (attached to it, not to its descendants: they keep their
+ * category), its declined proposals, and the rules that attach it, in the order they are tried.
+ */
+export type SubjectDeletion = {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly children: ReadonlyArray<string>;
+  readonly paybackLines: number;
+  readonly expenses: number;
+  readonly declined: number;
+  readonly rules: ReadonlyArray<SubjectDeletionRule>;
+  /** The accounts and merchants the rules' conditions name, to word them. */
+  readonly names: Pick<RuleNames, "accounts" | "merchants">;
+};
+
+/** A subject just deleted: what went with it. */
+export type SubjectDeleted = Omit<SubjectDeletion, "children" | "paybackLines">;
 
 type SubjectRow = typeof subject.$inferSelect;
 
@@ -1507,6 +1544,132 @@ async function refuseIn(
   return Result.succeed({ subjectId, entries: ids.length, changed: written.length });
 }
 
+/** What a subject's deletion counts: its expenses, declined proposals and payback lines. */
+type Named = {
+  readonly expenses: number;
+  readonly declined: number;
+  readonly paybackLines: number;
+};
+
+/** How many expenses, declined proposals and payback lines name the subject `subjectId`. */
+async function namingIn(transaction: UserTransaction, subjectId: string): Promise<Named> {
+  const [expenses] = await transaction
+    .select({ rows: count() })
+    .from(entrySubject)
+    .where(eq(entrySubject.subjectId, subjectId));
+
+  const [declined] = await transaction
+    .select({ rows: count() })
+    .from(subjectEntryRefused)
+    .where(eq(subjectEntryRefused.subjectId, subjectId));
+
+  const [payback] = await transaction
+    .select({ rows: count() })
+    .from(subjectPayback)
+    .where(eq(subjectPayback.subjectId, subjectId));
+
+  return {
+    expenses: expenses?.rows ?? 0,
+    declined: declined?.rows ?? 0,
+    paybackLines: payback?.rows ?? 0,
+  };
+}
+
+/** What deleting the subject `subjectId` would do, read in the transaction that may delete it. */
+async function deletionIn(
+  transaction: UserTransaction,
+  subjectId: string,
+): Promise<Result.Result<SubjectDeletion, SubjectNotFound>> {
+  const rows = await subjectRows(transaction);
+  const row = isId(subjectId) ? rows.find((each) => each.id === subjectId) : undefined;
+
+  if (row === undefined) {
+    return Result.fail(new SubjectNotFound({ subjectId }));
+  }
+
+  const nodes = nodesOf(rows);
+  const listed = await rulesIn(transaction);
+
+  const rules = listed.rules.flatMap((each): ReadonlyArray<SubjectDeletionRule> => {
+    if (each.subject?.id !== row.id) {
+      return [];
+    }
+
+    // Alone, it would set nothing, which a rule's creation refuses (`nothing_set`).
+    const alone = each.merchant === null && each.category === null;
+
+    return [{ rule: each, fate: alone ? "deleted" : "subject_dropped" }];
+  });
+
+  const children = treeOrder(nodes).flatMap((node) =>
+    node.parentId === row.id ? [pathOf(nodes, node.id)] : [],
+  );
+
+  return Result.succeed({
+    id: row.id,
+    name: row.name,
+    path: pathOf(nodes, row.id),
+    children,
+    ...(await namingIn(transaction, row.id)),
+    rules,
+    names: { accounts: listed.accounts, merchants: listed.merchants },
+  });
+}
+
+/**
+ * Deletes a subject with nothing within it (#301), once both turns are taken, the categories' (an
+ * attachment takes it) and the subjects' (a child's creation, a move and a payback take it), and
+ * its row locked (a rule or an attachment naming it waits on its key), so that what was counted is
+ * what goes. Its expenses, declined proposals and links go by their keys (`on delete cascade`), the
+ * rules that set nothing else are deleted, the others lose it (`on delete set null`).
+ */
+async function deleteIn(
+  transaction: UserTransaction,
+  owner: string,
+  subjectId: string,
+): Promise<Result.Result<SubjectDeleted, SubjectNotFound | SubjectNotDeletable>> {
+  await takeCategoryTurn(transaction, owner);
+  await takeSubjectTurn(transaction, owner);
+
+  if (isId(subjectId)) {
+    await transaction
+      .select({ id: subject.id })
+      .from(subject)
+      .where(eq(subject.id, subjectId))
+      .for("update");
+  }
+
+  const read = await deletionIn(transaction, subjectId);
+
+  if (Result.isFailure(read)) {
+    return Result.fail(read.failure);
+  }
+
+  const { children, paybackLines, ...deleted } = read.success;
+
+  if (children.length > 0 || paybackLines > 0) {
+    return Result.fail(
+      new SubjectNotDeletable({
+        subjectId: deleted.id,
+        name: deleted.name,
+        path: deleted.path,
+        children,
+        paybackLines,
+      }),
+    );
+  }
+
+  const alone = deleted.rules.flatMap((each) => (each.fate === "deleted" ? [each.rule.id] : []));
+
+  if (alone.length > 0) {
+    await transaction.delete(rule).where(inArray(rule.id, alone));
+  }
+
+  await transaction.delete(subject).where(eq(subject.id, deleted.id));
+
+  return Result.succeed(deleted);
+}
+
 /**
  * The user's subjects in tree order (each parent before its children, siblings by name, archived
  * ones marked), each with its options and its figure, in the user's `currency`: without dates, what
@@ -1632,6 +1795,42 @@ export const refuseProposals = (
     );
 
     return yield* Effect.fromResult(done);
+  });
+
+/**
+ * What deleting a subject would do (#301), as its page and the MCP door's `show` say it before: what
+ * keeps it (the subjects within it, the lines that pay it back), the expenses it detaches, its
+ * declined proposals, and each rule that attaches it with what becomes of it. Fails with
+ * `SubjectNotFound`.
+ */
+export const subjectDeletion = (owner: string, subjectId: string) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+
+    const read = yield* userData.transaction(owner, (transaction) =>
+      deletionIn(transaction, subjectId),
+    );
+
+    return yield* Effect.fromResult(read);
+  });
+
+/**
+ * Deletes a subject for good (#301): its name is free again. Its expenses lose it and keep their
+ * category and classification; its declined proposals and its links to accounts go, the accounts
+ * and its loan stay; the rules that set nothing but it are deleted, the others lose it and keep
+ * their merchant and category. Refused, nothing changed then: `SubjectNotFound`, and
+ * `SubjectNotDeletable` while a subject is within it (archived or not: delete or move it first)
+ * or a line pays it back (detach it first). Archiving keeps it all instead.
+ */
+export const deleteSubject = (owner: string, subjectId: string) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+
+    const deleted = yield* userData.transaction(owner, (transaction) =>
+      deleteIn(transaction, owner, subjectId),
+    );
+
+    return yield* Effect.fromResult(deleted);
   });
 
 /**

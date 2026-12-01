@@ -30,6 +30,7 @@ describe("a receipt's refusals, as a page says them", () => {
       [
         "RECEIPT_EMPTY",
         "LINE_NOT_FOUND",
+        "LINE_FROM_BALANCE",
         "SUBJECT_NOT_FOUND",
         "RECEIPT_NOT_FOUND",
         "RECEIPT_UNAVAILABLE",

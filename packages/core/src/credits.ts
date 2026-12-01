@@ -65,8 +65,8 @@ type Credit = { -readonly [Key in keyof CreditLeft]: CreditLeft[Key] };
  *
  * - The credits are the positive lines. The opening balance, when positive, is the oldest credit,
  *   with no line, no day and no expiry.
- * - `lines` are the account's counted lines booked up to today, oldest first (booked on, then id),
- *   and are replayed in that order. Each negative line (a payment, a transfer out) uses up the
+ * - `lines` are the account's counted lines booked up to today, oldest first (`./line-order`: a
+ *   day's credits before its debits), and are replayed in that order. Each negative line (a payment, a transfer out) uses up the
  *   credits booked before it, in the account's order: `oldest_first` by the day credited (then the
  *   id, the opening balance first); `expiring_first` by expiry date, soonest first, the credits
  *   without one after every dated one, ties by the day credited then the id.

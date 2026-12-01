@@ -6,6 +6,7 @@ import {
   attachPayback,
   attachSubject,
   createSubject,
+  deleteSubject,
   editSubject,
   lineExpensesOf,
   listSubjects,
@@ -13,6 +14,7 @@ import {
   paybacksWaiting,
   refuseProposals,
   showSubject,
+  subjectDeletion,
   subjectMerchantsPreview,
   subjectNamed,
   subjectReceipts,
@@ -30,15 +32,19 @@ import type {
   PaybackWaiting,
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDeleted,
+  SubjectDeletion,
   SubjectDetail,
   SubjectExpense,
   SubjectHeadline,
   SubjectList,
   SubjectName,
+  SubjectNotDeletable,
   SubjectPayback,
   SubjectReceipt,
   SubjectRecord,
   SubjectRefused,
+  SubjectRuleFate,
   SubjectSaved,
 } from "@gousset/core";
 import type { UserData } from "@gousset/db/user-data";
@@ -51,6 +57,7 @@ import { amount, named } from "./accounts";
 import { benchmarkCurrency, pathText } from "./categories";
 import { merchantNamed } from "./merchants";
 import { RECEIPT_TYPES, sizeText } from "./receipt-words";
+import { ruleText } from "./rules";
 
 // The subjects family (v0.5, #37; docs/vision.md, "Subjects"): what the money is spent for, beside
 // its category. Every figure, proposal and refusal is the core's (`@gousset/core`'s subjects); the
@@ -59,11 +66,22 @@ import { RECEIPT_TYPES, sizeText } from "./receipt-words";
 const Names = Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_ATTACHED));
 
 const SubjectsInput = Schema.Struct({
-  action: Schema.Literals(["list", "show", "create", "edit", "attach", "attach_payback"]),
+  action: Schema.Literals([
+    "list",
+    "show",
+    "create",
+    "edit",
+    "attach",
+    "attach_payback",
+    "delete",
+  ]).annotate({
+    description:
+      "delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
+  }),
   subject: Schema.optional(
     Schema.String.annotate({
       description:
-        'show, edit, attach, attach_payback: the subject, by its path ("House > Garden shed") or its own name, any case.',
+        'show, edit, attach, attach_payback, delete: the subject, by its path ("House > Garden shed") or its own name, any case.',
     }),
   ),
   waiting: Schema.optional(
@@ -231,7 +249,7 @@ const PAYBACK_EXAMPLE = {
   lines: ["<a handle show gave>"],
 } as const satisfies Encoded;
 
-const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived rather than deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loan it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
+const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived or deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loan it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
 
 \`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its accounts and loan with their balances, its value, children, latest expenses, its receipts (no file; \`after\` reads on); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
 
@@ -438,9 +456,17 @@ function paybackText(detail: SubjectDetail, path: string): ReadonlyArray<string>
 
   const [line] = payback.lines;
   const [candidate] = payback.candidates;
+  const own = payback.lines.reduce((sum, each) => sum + each.amount.minor, 0);
+  const below = { minor: payback.paidBack.minor - own, currency: payback.paidBack.currency };
+
+  // Its paid back counts the payback lines of the subjects within it (#346), listed on theirs.
+  const within =
+    below.minor === 0
+      ? ""
+      : ` Of what came back, ${amount(below)} pays back subjects within it, by lines of their own: show them to read those.`;
 
   return [
-    `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.`,
+    `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.${within}`,
     line === undefined
       ? "No line pays it back yet."
       : [
@@ -1070,6 +1096,152 @@ function edit(owner: string, input: SubjectsInput, caller: Caller) {
   );
 }
 
+/** `1 rule`, `3 rules`. */
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** A subject's own name, from its path ("House > Garden shed" is Garden shed). */
+const ownName = (path: string) => path.split(" > ").at(-1) ?? path;
+
+/** What stands for things counted: "it" for one, "them" for more. */
+const them = (count: number) => (count === 1 ? "it" : "them");
+
+/** Its expenses, which a deletion detaches (`done`) or would. */
+function expensesGoneText(expenses: number, done: boolean): string {
+  if (expenses === 0) {
+    return done ? "No expense was attached to it." : "No expense is attached to it.";
+  }
+
+  if (done) {
+    return `Its ${counted(expenses, "expense")} lost it and keep${expenses === 1 ? "s its" : " their"} category.`;
+  }
+
+  return expenses === 1
+    ? "Its 1 expense loses it and keeps its category."
+    : `Its ${expenses} expenses lose it and keep their category.`;
+}
+
+/** The rules of one fate, each as `rules` list writes it. */
+function rulesOf(deletion: SubjectDeleted, fate: SubjectRuleFate): ReadonlyArray<string> {
+  const { accounts, merchants } = deletion.names;
+
+  return deletion.rules.flatMap((each) =>
+    each.fate === fate ? [`- ${ruleText(each.rule, accounts, merchants)}`] : [],
+  );
+}
+
+/** Each rule a subject's deletion deletes or takes it off, as it was; `done` once deleted. */
+function rulesGoneText(deletion: SubjectDeleted, done: boolean): ReadonlyArray<string> {
+  const deleted = rulesOf(deletion, "deleted");
+  const dropped = rulesOf(deletion, "subject_dropped");
+  const attaches = deleted.length === 1 ? "attaches" : "attach";
+  const keeps = dropped.length === 1 ? "keeps" : "keep";
+
+  const deletedHead = done
+    ? `Deleted ${counted(deleted.length, "rule")} that attached only it:`
+    : `Its deletion would delete ${counted(deleted.length, "rule")} that ${attaches} only it:`;
+
+  const takeOff = deleted.length === 0 ? "Its deletion would take" : "and take";
+
+  const droppedHead = done
+    ? `Took it off ${counted(dropped.length, "rule")}, which ${keeps} the rest:`
+    : `${takeOff} it off ${counted(dropped.length, "rule")}, which ${keeps} the rest:`;
+
+  return [
+    ...(deleted.length === 0 ? [] : [deletedHead, ...deleted]),
+    ...(dropped.length === 0 ? [] : [droppedHead, ...dropped]),
+  ];
+}
+
+/** What keeps a subject, in sentences: the subjects within it, the lines paying it back. */
+function keptText(kept: Pick<SubjectNotDeletable, "children" | "paybackLines">): string {
+  const { children, paybackLines } = kept;
+
+  const within = `${LISTED.format(children.map(ownName))} ${children.length === 1 ? "is" : "are"} within it. Delete or move ${them(children.length)} first.`;
+
+  const paying = `${counted(paybackLines, "line")} pay${paybackLines === 1 ? "s" : ""} it back: show lists ${them(paybackLines)}; detach ${them(paybackLines)} first with attach_payback and remove: true.`;
+
+  const sentences = [
+    ...(children.length === 0 ? [] : [within]),
+    ...(paybackLines === 0 ? [] : [paying]),
+  ];
+
+  return sentences.join(" ");
+}
+
+/**
+ * What deleting a subject would do, as `show` ends with it (#301): what keeps it first, which
+ * refuses it; otherwise the call that deletes it, what goes with it, each rule it changes, and
+ * that archiving keeps them.
+ */
+function deletionText(deletion: SubjectDeletion): string {
+  const { path } = deletion;
+
+  if (deletion.children.length > 0 || deletion.paybackLines > 0) {
+    return `Deleting it is refused: ${keptText(deletion)}`;
+  }
+
+  const rules = rulesGoneText(deletion, false);
+
+  return [
+    `Deleting it, for good and only on the user's word, frees its name: ${call({ action: "delete", subject: path })}`,
+    expensesGoneText(deletion.expenses, false),
+    ...(rules.length === 0 ? ["No rule attaches it."] : rules),
+    `Archive it instead to keep its expenses and rules: ${call({ action: "edit", subject: path, archived: true })}`,
+  ].join("\n");
+}
+
+/** What a deletion took with it: its expenses, its declined proposals, the rules it changed. */
+function deletedText(deleted: SubjectDeleted): string {
+  const declined =
+    deleted.declined === 0
+      ? []
+      : [`Its ${counted(deleted.declined, "declined proposal")} went with it.`];
+
+  return [
+    `Deleted the subject ${deleted.path} for good; its name is free again.`,
+    expensesGoneText(deleted.expenses, true),
+    ...declined,
+    ...rulesGoneText(deleted, true),
+    `Read the subjects with: ${call(LIST_CALL)}`,
+  ].join("\n");
+}
+
+/** Deletes a subject (#301), refused while a subject is within it or lines pay it back. */
+function remove(owner: string, input: SubjectsInput) {
+  const subject = input.subject?.trim() ?? "";
+  const encoded = encodeInput(input);
+
+  if (subject === "") {
+    return refuse(
+      "delete needs subject: the subject to delete, by its path or its own name, as list writes it.",
+      LIST_CALL,
+    );
+  }
+
+  return Effect.gen(function* () {
+    const found = yield* subjectOf(owner, subject, (path) => ({ ...encoded, subject: path }));
+
+    return deletedText(yield* deleteSubject(owner, found.id));
+  }).pipe(
+    Effect.catchTags({
+      SubjectNotDeletable: (kept) => {
+        const [child] = kept.children;
+
+        return refuse(
+          `${kept.path} cannot be deleted: ${keptText(kept)} Then delete it again; to keep it as it is, archive it instead.`,
+          child === undefined
+            ? { action: "show", subject: kept.path, period: "all" }
+            : { action: "edit", subject: child, parent: null },
+        );
+      },
+      SubjectNotFound: () => refuse("The subject is gone: list the subjects again.", LIST_CALL),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 function show(owner: string, input: SubjectsInput, caller: Caller) {
   const subject = input.subject?.trim() ?? "";
   const encoded = encodeInput(input);
@@ -1106,8 +1278,10 @@ function show(owner: string, input: SubjectsInput, caller: Caller) {
     );
 
     const receipts = yield* subjectReceipts(owner, found.id);
+    const deletion = yield* subjectDeletion(owner, found.id);
+    const page = showText(detail, found.path, receipts, caller.origin);
 
-    return showText(detail, found.path, receipts, caller.origin);
+    return `${page}\n\n${deletionText(deletion)}`;
   }).pipe(
     Effect.catchTags({
       SubjectRefused: (refused) => subjectRefusal(refused, input, encoded, caller),
@@ -1431,6 +1605,7 @@ export const subjectsTool = defineTool<
     edit: "write",
     attach: "write",
     attach_payback: "write",
+    delete: "write",
   },
   run: (input, caller) => {
     const owner = caller.userId;
@@ -1468,6 +1643,10 @@ export const subjectsTool = defineTool<
 
       case "attach_payback": {
         return attachPaybackRun(owner, input, caller);
+      }
+
+      case "delete": {
+        return remove(owner, input);
       }
     }
   },

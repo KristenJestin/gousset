@@ -32,6 +32,7 @@ import {
   SplitRefused,
 } from "../errors";
 import { isId } from "../imports/rows";
+import { OLDEST_FIRST } from "../line-order";
 import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
 import { merchantKey } from "../merchants/labels";
@@ -500,7 +501,7 @@ async function readExpenses(
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
     .innerJoin(account, eq(account.id, statementLine.accountId))
     .where(inArray(entry.id, [...entryIds]))
-    .orderBy(asc(statementLine.bookedOn), asc(statementLine.id), asc(entryPart.role));
+    .orderBy(...OLDEST_FIRST, asc(entryPart.role));
 
   const fundings = await fundingsOf(transaction, entryIds);
   const subjects = await subjectsOfEntries(transaction, entryIds);

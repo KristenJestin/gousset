@@ -29,6 +29,35 @@ export class ZipTooLarge extends Schema.TaggedError<ZipTooLarge>()("ZipTooLarge"
 /** The file is empty. */
 export class ReceiptEmpty extends Schema.TaggedError<ReceiptEmpty>()("ReceiptEmpty", {}) {}
 
+/**
+ * The line is a noted balance's movement (#347), which Gousset makes again with its balances and
+ * deletes with them: it takes no receipt, which would go with it unsaid.
+ */
+export class ReceiptOnMovement extends Schema.TaggedError<ReceiptOnMovement>()(
+  "ReceiptOnMovement",
+  { lineId: Schema.String },
+) {}
+
+/** A receipt on a noted balance's movement line, as a refusal names it: the line's day, `bookedOn`. */
+export const MovementReceipt = Schema.Struct({
+  id: Schema.String,
+  fileName: Schema.String,
+  bookedOn: Schema.String,
+});
+
+export type MovementReceipt = typeof MovementReceipt.Type;
+
+/**
+ * A write would delete noted balances' movement lines that hold receipts, and the receipts with them
+ * (#347): removing the balance, or keeping the account by its lines. Refused until the user deletes
+ * them; `receipts` names them, the first attached first. Only a receipt attached before #347 can be
+ * on a movement.
+ */
+export class MovementHoldsReceipts extends Schema.TaggedError<MovementHoldsReceipts>()(
+  "MovementHoldsReceipts",
+  { accountId: Schema.String, receipts: Schema.Array(MovementReceipt) },
+) {}
+
 /** No receipt of the user's has this id. */
 export class ReceiptNotFound extends Schema.TaggedError<ReceiptNotFound>()("ReceiptNotFound", {
   receiptId: Schema.String,

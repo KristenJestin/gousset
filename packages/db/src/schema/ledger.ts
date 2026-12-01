@@ -177,6 +177,9 @@ export const account = pgTable.withRLS(
     // the rest of a purchase to a linked bank card, and the most the card pays a day, when known.
     topUpDays: integer("top_up_days").default(3).notNull(),
     topUpCapMinor: minor("top_up_cap_minor"),
+    // Read for a benefit account only (#215): the other names its issuer goes by on bank lines (a
+    // brand of it), each looked for as the institution is.
+    issuerAliases: text("issuer_aliases").array().default([]).notNull(),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),
@@ -731,6 +734,13 @@ export const rule = pgTable.withRLS(
     // expenses to. Its key (`on delete set null (attach_subject_id)`, which Drizzle cannot write) is
     // in the custom migration `*_subjects_isolation`.
     attachSubjectId: uuid("attach_subject_id"),
+    // Added with #214, after the others: in place of a merchant, a category and a subject, the rule
+    // makes its lines transfers with an account kept by its balance. The account is cleared when
+    // it is deleted (`on delete set null (transfer_account_id)`, which Drizzle cannot write, in the
+    // custom migration `*_rule_transfer_isolation`), and `set_transfer` says the rule still makes
+    // transfers, with no account until the user gives one.
+    setTransfer: boolean("set_transfer").default(false).notNull(),
+    transferAccountId: uuid("transfer_account_id"),
   },
   (table) => [
     unique("rule_user_id_id_key").on(table.userId, table.id),
@@ -738,6 +748,7 @@ export const rule = pgTable.withRLS(
     index("rule_set_merchant_id_idx").on(table.setMerchantId),
     index("rule_set_category_id_idx").on(table.setCategoryId),
     index("rule_attach_subject_id_idx").on(table.attachSubjectId),
+    index("rule_transfer_account_id_idx").on(table.transferAccountId),
     ownRowsOnly("rule"),
   ],
 );

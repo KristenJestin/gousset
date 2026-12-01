@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, test } from "vite-plus/test";
@@ -56,6 +57,7 @@ function accountOf(
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -181,6 +183,39 @@ describe("listAccounts", () => {
   });
 });
 
+type ShownLine = {
+  readonly id: string;
+  readonly bookedOn: string;
+  readonly afterMinor: number;
+};
+
+/** Every line of an account's pages of `limit`, newest first, with the balance after each. */
+const everyLine = (accountId: string, limit: number) =>
+  Effect.gen(function* () {
+    const shown: Array<ShownLine> = [];
+    let before: string | undefined;
+
+    for (let pages = 0; pages < 100; pages += 1) {
+      const detail = yield* showAccount(ADA, accountId, { limit, before });
+
+      shown.push(
+        ...detail.lines.map((each) => ({
+          id: each.id,
+          bookedOn: each.bookedOn,
+          afterMinor: each.balanceAfter?.minor ?? 0,
+        })),
+      );
+
+      if (detail.olderBefore === null) {
+        return shown;
+      }
+
+      before = detail.olderBefore;
+    }
+
+    return shown;
+  });
+
 describe("showAccount", () => {
   const current = accountOf("Current account", "current", { openingBalanceMinor: 10_000 });
 
@@ -245,6 +280,80 @@ describe("showAccount", () => {
 
     expect(second.lines.map((each) => each.balanceAfter?.minor)).toEqual([14_000, 9000]);
     expect(second.olderBefore).toBeNull();
+  });
+
+  // #212: a statement with no time of day lists a debit before the credit that funded it.
+  test("puts a day's credits before its debits, so the day's balance never dips below zero", async () => {
+    const opened = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [opened],
+        lines: [
+          line(opened.id, "2026-03-12", -15_000, "PLAN TRANSFER"),
+          line(opened.id, "2026-03-12", 18_000, "INSTANT TRANSFER FROM MY BANK"),
+        ],
+      },
+      showAccount(ADA, opened.id),
+    );
+
+    expect(detail.lines.map((each) => [each.amount.minor, each.balanceAfter?.minor])).toEqual([
+      [-15_000, 3000],
+      [18_000, 18_000],
+    ]);
+  });
+
+  test("pages give each line once, a day's credits first, no balance lower than the day's ends", async () => {
+    // Few days, so that many lines share one.
+    const anyLine = fc.record({
+      day: fc.constantFrom("2026-11-01", "2026-11-02", "2026-11-03"),
+      amountMinor: fc.integer({ min: -5000, max: 5000 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(anyLine, { maxLength: 30 }),
+        fc.integer({ min: 1, max: 7 }),
+        fc.integer({ min: -10_000, max: 10_000 }),
+        async (drawn, limit, openingBalanceMinor) => {
+          const account = accountOf("Current account", "current", { openingBalanceMinor });
+          const lines = drawn.map((each) => line(account.id, each.day, each.amountMinor));
+          const shown = await inOrder({ accounts: [account], lines }, everyLine(account.id, limit));
+
+          const oldestFirst = lines.toSorted(
+            (a, b) =>
+              a.bookedOn.localeCompare(b.bookedOn) ||
+              Number(a.amountMinor < 0) - Number(b.amountMinor < 0) ||
+              a.id.localeCompare(b.id),
+          );
+
+          let running = openingBalanceMinor;
+
+          const expected = oldestFirst.map((each) => {
+            running += each.amountMinor;
+
+            return { id: each.id, afterMinor: running };
+          });
+
+          const replayed = shown.toReversed();
+
+          expect(replayed.map(({ id, afterMinor }) => ({ id, afterMinor }))).toEqual(expected);
+
+          // Inside a day, no balance is lower than both the one before the day and its end's.
+          let before = openingBalanceMinor;
+
+          for (const [index, each] of replayed.entries()) {
+            const end = replayed.findLast((other) => other.bookedOn === each.bookedOn);
+
+            expect(each.afterMinor).toBeGreaterThanOrEqual(Math.min(before, end?.afterMinor ?? 0));
+
+            if (replayed[index + 1]?.bookedOn !== each.bookedOn) {
+              before = each.afterMinor;
+            }
+          }
+        },
+      ),
+    );
   });
 
   test("agrees with the statement when the app counts the same at the end of its day", async () => {
@@ -743,6 +852,20 @@ describe("benefit accounts", () => {
     expect(() => input("benefit", { topUpDays: 8 })).toThrow();
     expect(() => input("benefit", { topUpDays: -1 })).toThrow();
     expect(() => input("benefit", { topUpCapMinor: 0 })).toThrow();
+  });
+
+  test("an issuer's other names are trimmed, and refused with a comma, too short or too many (#215)", () => {
+    const trimmed = input("benefit", { issuerAliases: [" MealPass ", "Meal Pass"] });
+
+    expect(trimmed.issuerAliases).toEqual(["MealPass", "Meal Pass"]);
+    expect(() => input("benefit", { issuerAliases: ["Meal, Pass"] })).toThrow(/no comma/);
+    expect(() => input("benefit", { issuerAliases: ["M P"] })).toThrow(/at least 3 letters/);
+
+    expect(() =>
+      input("benefit", {
+        issuerAliases: Array.from({ length: 11 }, (_, index) => `Brand ${index}`),
+      }),
+    ).toThrow(/10 other names at most/);
   });
 
   test("an edit that leaves out the category keeps it, and null clears it", async () => {
