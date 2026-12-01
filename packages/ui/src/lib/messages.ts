@@ -869,6 +869,15 @@ function uiMessages(locale: Locale) {
       paybackAttach: m.uiSubjectsPaybackAttach({}, options),
       paybackAttachOne: (line: string) => m.uiSubjectsPaybackAttachOne({ line }, options),
       paybackWaiting: m.uiSubjectsPaybackWaiting({}, options),
+      /** What came back through the subjects within it (#357), its title and its sum, written. */
+      paybackThrough: m.uiSubjectsPaybackThrough({}, options),
+      paybackThroughSum: (amount: string) => m.uiSubjectsPaybackThroughSum({ amount }, options),
+      /** How many lines of its own pay a subject within it back, the count already written. */
+      paybackThroughLines: (count: number, written: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiSubjectsPaybackThroughLinesOne({ count: written }, options)
+          : m.uiSubjectsPaybackThroughLinesOther({ count: written }, options),
+      paybackOwnLinesNone: m.uiSubjectsPaybackOwnLinesNone({}, options),
       /** In a line's detail: the subject it pays back. */
       paysBack: m.uiOperationsPaysBack({}, options),
       paybackNote: m.uiOperationsPaybackNote({}, options),

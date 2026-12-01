@@ -228,6 +228,7 @@ export type {
   PaybackAttachment,
   PaybackLine,
   PaybackSettings,
+  PaybackThrough,
   PaybackWaiting,
   SubjectPayback,
 } from "./subjects/payback";

@@ -2419,6 +2419,64 @@ export const accountsTool = defineTool<
     institution_merge: "write",
     institution_delete: "write",
   },
+  help: {
+    actions: {
+      list: {
+        line: "every account by group with its balance today, each group's totals per currency, closed accounts apart (reads).",
+        example: { action: "list" },
+      },
+      show: {
+        line: "one account's balance, its last lines, the check against its statement, a benefit account's credits, a loan's schedule (reads).",
+        example: { action: "show", name: "Livret A", institution: "Riverside Bank" },
+      },
+      create: {
+        line: "a new account, by name and kind; a repeat makes a second one (writes).",
+        example: {
+          action: "create",
+          name: "Deferred card",
+          kind: "card",
+          settles_into: "Current account",
+          opening_balance: "-120.40",
+        },
+      },
+      edit: {
+        line: "changes only what it is given (writes).",
+        example: { action: "edit", name: "Livret A", new_name: "Rainy day" },
+      },
+      close: {
+        line: "keeps the lines and leaves the totals (writes).",
+        example: { action: "close", name: "Deferred card" },
+      },
+      reopen: {
+        line: "undoes close (writes).",
+        example: { action: "reopen", name: "Deferred card" },
+      },
+      note_balance: {
+        line: "the balance of an account kept by a noted balance, one a day, with its movement line (writes).",
+        example: {
+          action: "note_balance",
+          name: "Mortgage",
+          day: "2026-10-31",
+          balance: "-149500",
+        },
+      },
+      set_expiry: {
+        line: "when a benefit credit expires, by its line's handle (writes).",
+        example: {
+          action: "set_expiry",
+          line: "<a handle lines search gave>",
+          expires_on: "2026-12-31",
+        },
+      },
+      schedule: {
+        line: "a loan's amortization schedule, from the bank's table, in place of the one before (writes).",
+      },
+      delete: {
+        line: "removes for good an account made by mistake that holds nothing, only on the user's word (writes).",
+        example: { action: "delete", name: "Livret A" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "list": {

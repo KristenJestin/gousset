@@ -996,6 +996,38 @@ export const rulesTool = defineTool<
     delete: "write",
     apply_to_past: "write",
   },
+  help: {
+    actions: {
+      list: {
+        line: "the rules in order, each a sentence ending with its id (reads).",
+        example: LIST_CALL,
+      },
+      show: {
+        line: "one rule, with its effect on the lines already there (reads).",
+        example: { action: "show", rule: "<an id list gave>" },
+      },
+      create: {
+        line: "a rule: conditions, and a merchant, a category, a subject or a transfer to set (writes).",
+        example: CREATE_EXAMPLE,
+      },
+      edit: {
+        line: "changes one rule by its id: conditions, what it sets, enabled, place (writes).",
+        example: { action: "edit", rule: "<an id list gave>", place: 1 },
+      },
+      disable: {
+        line: "turns one rule off (writes).",
+        example: { action: "disable", rule: "<an id list gave>" },
+      },
+      delete: {
+        line: "deletes one rule (writes).",
+        example: { action: "delete", rule: "<an id list gave>" },
+      },
+      apply_to_past: {
+        line: "applies a rule to the lines already there, and answers how many changed (writes).",
+        example: { action: "apply_to_past", rule: "<an id list gave>" },
+      },
+    },
+  },
   run: (input, caller) => {
     const owner = caller.userId;
 

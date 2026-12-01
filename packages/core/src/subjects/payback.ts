@@ -76,6 +76,20 @@ export type PaybackLine = {
   readonly amount: Money;
 };
 
+/**
+ * What came back to a subject through one of the subjects within it (#357): that one's own payback
+ * lines, which its page lists and detaches.
+ */
+export type PaybackThrough = {
+  readonly subjectId: string;
+  /** Its name and those above it up to the subject, the subject's left out: ["Repairs", "Roof"]. */
+  readonly names: ReadonlyArray<string>;
+  /** The sum of its own payback lines in the user's currency. */
+  readonly paidBack: Money;
+  /** How many of them. */
+  readonly lines: number;
+};
+
 /** What an attachment or a removal of payback lines did. */
 export type PaybackAttachment = {
   readonly subjectId: string;
@@ -271,6 +285,66 @@ export async function paybackLinesIn(
   subjectId: string,
 ): Promise<ReadonlyArray<PaybackLine>> {
   return (await paybackRowsIn(transaction, [subjectId])).map(paybackLineOf);
+}
+
+/** The names from just below `top` down to `id`, `id`'s last. */
+function namesBelow(
+  nodes: ReadonlyArray<SubjectNode>,
+  top: string,
+  id: string,
+): ReadonlyArray<string> {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const names: Array<string> = [];
+  const walked = new Set<string>();
+
+  for (let at = byId.get(id); at !== undefined && at.id !== top && !walked.has(at.id);) {
+    walked.add(at.id);
+    names.unshift(at.name);
+    at = at.parentId === null ? undefined : byId.get(at.parentId);
+  }
+
+  return names;
+}
+
+/**
+ * What came back to `subjectId` through the subjects within it (#357), each by its own payback
+ * lines in the user's `currency`, in tree order, those with none left out. With its own lines they
+ * make its paid back (#346), which its page and `subjects show` say apart.
+ */
+export async function paybackThroughIn(
+  transaction: UserTransaction,
+  nodes: ReadonlyArray<SubjectNode>,
+  subjectId: string,
+  currency: string,
+): Promise<ReadonlyArray<PaybackThrough>> {
+  const below = [...subtreeOf(nodes, subjectId)].filter((id) => id !== subjectId);
+  const sums = new Map<string, { readonly minor: number; readonly lines: number }>();
+
+  for (const row of await paybackRowsIn(transaction, below)) {
+    if (row.currency === currency) {
+      const known = sums.get(row.subjectId) ?? { minor: 0, lines: 0 };
+
+      sums.set(row.subjectId, {
+        minor: known.minor + Math.abs(row.amountMinor),
+        lines: known.lines + 1,
+      });
+    }
+  }
+
+  return treeOrder(nodes).flatMap((node) => {
+    const sum = sums.get(node.id);
+
+    return sum === undefined
+      ? []
+      : [
+          {
+            subjectId: node.id,
+            names: namesBelow(nodes, subjectId, node.id),
+            paidBack: money(sum.minor, currency),
+            lines: sum.lines,
+          },
+        ];
+  });
 }
 
 /** Each line's subject it pays back, by name (`../line-store-database`). */

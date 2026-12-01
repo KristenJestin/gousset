@@ -768,6 +768,35 @@ export const categoriesTool = defineTool<CategoriesInput, CategoriesCall, Catego
   input: CategoriesInput,
   example: { action: "create", name: "Water", parent: "Housing" },
   access: { list: "read", create: "write", edit: "write", merge: "write", archive: "write" },
+  help: {
+    actions: {
+      list: {
+        line: "both trees, each category with its entries, benchmark, icon, colour and monthly average (reads).",
+        example: { action: "list" },
+      },
+      create: {
+        line: "makes a category, at the top level or under parent (writes).",
+        example: { action: "create", name: "Water", parent: "Housing" },
+      },
+      edit: {
+        line: "renames, moves, or sets a benchmark, an icon or a colour (writes).",
+        example: {
+          action: "edit",
+          category: "Groceries > Bakery",
+          parent: "Eating out",
+          benchmark: "40",
+        },
+      },
+      merge: {
+        line: "moves every entry of category into into, and deletes it (writes).",
+        example: { action: "merge", category: "Market", into: "Groceries > Supermarket" },
+      },
+      archive: {
+        line: "hides a category from choices while its entries keep it; restore true brings it back (writes).",
+        example: { action: "archive", category: "Family", restore: true },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "list": {

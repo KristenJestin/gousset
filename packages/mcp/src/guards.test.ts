@@ -99,6 +99,16 @@ describe("the budget", () => {
     }
   });
 
+  // #328: the listing grows by help among the actions and the about it reads, nothing more.
+  test("every tool lists help among its actions, and the about it reads", async () => {
+    for (const tool of await listing()) {
+      const listed = tool.inputSchema.properties;
+
+      expect(JSON.stringify(listed?.["action"]), tool.name).toContain('"help"');
+      expect(listed?.["about"], tool.name).toStrictEqual({ type: "string" });
+    }
+  });
+
   test("every tool has a title, a description and its annotations", async () => {
     for (const tool of await listing()) {
       expect(tool.title, tool.name).toBeTruthy();
