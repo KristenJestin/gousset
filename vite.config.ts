@@ -163,7 +163,15 @@ export default defineConfig({
   },
   fmt: {
     // The product documents and the brand files are written by hand and kept as they are.
-    ignorePatterns: [...GENERATED, ...VENDORED, ...AGENT_TOOLING, "docs/**", "brand/**"],
+    ignorePatterns: [
+      ...GENERATED,
+      ...VENDORED,
+      ...AGENT_TOOLING,
+      "docs/**",
+      "brand/**",
+      // Temporary (#328): tools/fmt-probe.test.ts prints the diff oxfmt would make to it.
+      "apps/e2e/tests/mcp-help.spec.ts",
+    ],
     singleQuote: false,
     semi: true,
     sortPackageJson: true,
