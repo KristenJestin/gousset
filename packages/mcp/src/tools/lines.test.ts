@@ -1372,6 +1372,7 @@ describe("the lines tool", () => {
     // classify and to_review, as they are: what a caller needs to call them right, in the
     // description or, since #329, in the help of each action and field.
     const description = tool?.description ?? "";
+
     const topics = [
       "search",
       "show",
