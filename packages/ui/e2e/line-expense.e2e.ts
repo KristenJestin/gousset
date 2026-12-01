@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-const story = (name: string) => `/iframe.html?id=operations-lineexpense--${name}&viewMode=story`;
+import { openStory } from "./story";
+
+const story = (name: string) => `operations-lineexpense--${name}`;
 
 test.describe("LineExpense", () => {
   test("shows an expense's payments and refunds, each one click from its line, and its net cost once", async ({
     page,
   }) => {
-    await page.goto(story("linked"));
+    await openStory(page, story("linked"));
 
     const expense = page.getByRole("region", { name: "One expense, counted once" });
 
@@ -19,7 +21,7 @@ test.describe("LineExpense", () => {
   });
 
   test("asks before separating a line", async ({ page }) => {
-    await page.goto(story("linked"));
+    await openStory(page, story("linked"));
     await page.getByRole("button", { name: "Separate this line" }).click();
 
     const question = page.getByRole("alertdialog", { name: "Separate this line?" });
@@ -30,7 +32,7 @@ test.describe("LineExpense", () => {
   });
 
   test("shows a split line's shares", async ({ page }) => {
-    await page.goto(story("split"));
+    await openStory(page, story("split"));
 
     const shares = page.getByRole("region", { name: "Split across 2 categories" });
 
@@ -39,7 +41,7 @@ test.describe("LineExpense", () => {
   });
 
   test("proposes a refund and asks before linking it", async ({ page }) => {
-    await page.goto(story("proposed"));
+    await openStory(page, story("proposed"));
 
     const proposal = page.getByRole("region", { name: "Maybe a refund" });
 
@@ -49,7 +51,7 @@ test.describe("LineExpense", () => {
   });
 
   test("writes French", async ({ page }) => {
-    await page.goto(story("french"));
+    await openStory(page, story("french"));
     await expect(
       page.getByRole("region", { name: "Une seule dépense, comptée une fois" }),
     ).toBeVisible();
@@ -59,7 +61,7 @@ test.describe("LineExpense", () => {
   });
 
   test("a part's hover colour moves in 150 ms, and not under reduced motion", async ({ page }) => {
-    await page.goto(story("linked"));
+    await openStory(page, story("linked"));
 
     const part = page.locator('[data-slot="expense-part"] button').first();
 
@@ -71,7 +73,7 @@ test.describe("LineExpense", () => {
 
 test.describe("LinkLine", () => {
   test("finds a line of the expense and links only once one is chosen", async ({ page }) => {
-    await page.goto(story("linked"));
+    await openStory(page, story("linked"));
     await page.getByRole("button", { name: "Link to an expense" }).click();
 
     const dialog = page.getByRole("dialog", { name: "Link to an expense" });
@@ -87,7 +89,7 @@ test.describe("LinkLine", () => {
   });
 
   test("says when no line matches", async ({ page }) => {
-    await page.goto(story("linked"));
+    await openStory(page, story("linked"));
     await page.getByRole("button", { name: "Link to an expense" }).click();
     await page.getByRole("searchbox", { name: "Search a line" }).fill("nothing like this");
     await expect(page.getByText("No line matches.")).toBeVisible();
@@ -98,7 +100,7 @@ test.describe("SplitLine", () => {
   test("says what is left to place, and saves only once the shares make the whole line", async ({
     page,
   }) => {
-    await page.goto(story("split-sheet"));
+    await openStory(page, story("split-sheet"));
     await page.getByRole("button", { name: "Split", exact: true }).click();
 
     const sheet = page.getByRole("dialog", { name: "Split across categories" });
@@ -131,7 +133,7 @@ test.describe("SplitLine", () => {
   });
 
   test("saves the shares and closes once they make the whole line", async ({ page }) => {
-    await page.goto(story("split-sheet"));
+    await openStory(page, story("split-sheet"));
     await page.getByRole("button", { name: "Split", exact: true }).click();
 
     const sheet = page.getByRole("dialog", { name: "Split across categories" });
