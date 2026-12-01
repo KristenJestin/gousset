@@ -75,6 +75,7 @@ describe("the budget", () => {
   test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async () => {
     const tools = await listing();
     const size = JSON.stringify(tools).length;
+
     const each = tools
       .map((tool) => {
         const properties = tool.inputSchema.properties ?? {};
