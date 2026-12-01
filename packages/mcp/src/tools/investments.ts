@@ -153,7 +153,7 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, an account kept by a noted balance, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations.
 
 Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
@@ -243,7 +243,12 @@ function gainText(gain: Gain): string {
   const percent =
     gain.percent === null ? ", nothing net put in" : ` (${percentText(gain.percent)})`;
 
-  return `gain ${amount(gain.total)}${percent}: realised ${amount(gain.realised)}, latent ${amount(gain.latent)}`;
+  const parts =
+    gain.realised === null || gain.latent === null
+      ? ", not split into realised and latent"
+      : `: realised ${amount(gain.realised)}, latent ${amount(gain.latent)}`;
+
+  return `gain ${amount(gain.total)}${percent}${parts}`;
 }
 
 /** Why no annualised return is told (docs/data-model.md, "Gain and return"). */
@@ -330,8 +335,8 @@ function totalText(account: InvestmentAccount): string {
 /** Why an account's gain is not told. */
 function noAccountGainText(why: NoAccountGain<PositionRead>): string {
   switch (why.none) {
-    case "keptByBalance": {
-      return "it is kept by a noted balance, whose changes mix gains and money put in";
+    case "noBalance": {
+      return 'it is kept by a noted balance and none is noted yet: accounts {"action":"note_balance","name":"…","balance":"…"} notes one';
     }
 
     case "incomplete": {
@@ -356,7 +361,11 @@ function accountReturnsText(account: InvestmentAccount): string {
     return `${contributions}; no gain nor return: ${noAccountGainText(figures)}.`;
   }
 
-  return `${contributions}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}.`;
+  // Kept by its balance: worth its latest noted balance, every figure as of that day (#370).
+  const asOf =
+    account.mode === "balance" ? `; all as of the balance noted on ${figures.valuedOn}` : "";
+
+  return `${contributions}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}${asOf}.`;
 }
 
 /** The returns over every investment account of one currency, and the accounts left out. */
@@ -463,7 +472,7 @@ function listText(overview: InvestmentsOverview): string {
   );
 
   return [
-    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. Each account's net contributions (what came from the user's pocket, less what went back), its gain (realised and latent: value less net contributions) and its annualised return (money-weighted); each position's net invested, gain and annualised return.",
+    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. Each account's net contributions (what came from the user's pocket, less what went back), its gain (value less net contributions, realised and latent apart but on an account kept by a noted balance) and its annualised return (money-weighted); each position's net invested, gain and annualised return.",
     ...overall,
     ...accounts.map(accountText),
   ].join("\n\n");

@@ -297,8 +297,33 @@ export const FiguresReturns: Story = {
         { year: "2026", amount: eur(195_000) },
       ],
     },
-    gain: { total: eur(26_794), percent: 0.0662, realised: eur(-2000), latent: eur(28_794) },
+    gain: {
+      total: eur(26_794),
+      percent: 0.0662,
+      parts: { realised: eur(-2000), latent: eur(28_794) },
+    },
     annualised: { rate: 0.052, since: "14 Mar. 2025" },
+  },
+};
+
+/**
+ * An account kept by its balance (#370): worth its latest noted balance, 2,640.00, against its
+ * transfers in, 2,400.00; its gain does not split into realised and latent, so no line gives them.
+ */
+export const FiguresReturnsKeptByBalance: Story = {
+  args: {
+    cash: eur(264_000),
+    positionsCost: eur(0),
+    value: { withCash: eur(264_000) },
+    contributed: {
+      total: eur(240_000),
+      byYear: [
+        { year: "2024", amount: eur(120_000) },
+        { year: "2025", amount: eur(120_000) },
+      ],
+    },
+    gain: { total: eur(24_000), percent: 0.1, parts: null },
+    annualised: { rate: 0.0942, since: "1 Jan. 2024" },
   },
 };
 

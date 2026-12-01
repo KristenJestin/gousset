@@ -17,6 +17,7 @@ import { Effect, Layer } from "effect";
 
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { BALANCE_PEA, BALANCE_PEA_NOTED_ON, balancePea } from "../src/balance-pea";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -27,7 +28,8 @@ import { openUserData } from "../src/user-data";
 // and ISIN is invented; the ISINs are in the country code XX, which no country has. Issue #251: the
 // positions' values, after the price job's fetch on a fake source, and the prices entered by hand.
 // Issue #252: an account's net contributions, gain and annualised return, against figures computed
-// by hand.
+// by hand. Issue #370: the same for an account kept by its balance, from its transfers and its last
+// noted balance.
 
 const PEA = "Northbank PEA (Northbank)";
 
@@ -551,4 +553,54 @@ test("an account's gain and return match the hand-computed figures", async ({
   expect(shown).toMatch(
     /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year\.\nOperations of /,
   );
+});
+
+test("an account kept by its balance shows its gain and return from its transfers", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  // Issue #370's invented PEA (`../src/balance-pea`): 24 transfers of 100.00 EUR in, a month apart
+  // from 1 January 2024, and 2,640.00 EUR noted on 1 January 2026. Net contributions 2,400.00 EUR,
+  // a gain of 240.00 EUR, 10.00% of them, and 9.42% a year (an XIRR computed apart: 9.417%).
+  const person = await addUser(app.baseURL, user, personOfItsOwn("barnabe"));
+  const owner = await data.ownerOf(person.email);
+
+  await balancePea(data, owner);
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: app.baseURL,
+    page,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const call = async (args: Arguments) => {
+    const result = await session.client.callTool({ name: "investments", arguments: args });
+    const [answer] = result.content ?? [];
+    const text = answer?.type === "text" ? answer.text : "";
+
+    expect(result.isError === true, text).toBe(false);
+
+    return text;
+  };
+
+  const contributions =
+    "Net contributions 2,400.00 EUR (2024: 1,200.00 EUR; 2025: 1,200.00 EUR); gain 240.00 EUR (10.00%)";
+
+  const rate = "annualised return 9.42% a year";
+  const shown = await call({ action: "show", account: BALANCE_PEA });
+
+  expect(shown).toContain(contributions);
+  expect(shown).toContain(rate);
+  expect(shown).toContain(BALANCE_PEA_NOTED_ON);
+
+  const listed = await call({ action: "list" });
+
+  expect(listed).toContain(`${BALANCE_PEA} (NorthBroker), PEA in EUR, kept by a noted balance`);
+  expect(listed).toContain(contributions);
+  expect(listed).toContain(rate);
 });
