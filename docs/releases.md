@@ -504,7 +504,10 @@ The `upgrade` job of `ci.yml` runs on every push to `dev` and `next/**`, and on 
 (but the release's, whose commit was tested on its push) that touches what an update runs through
 (`packages/db`, `packages/auth`, the `Dockerfile`, the compose files, `tools/docker-entrypoint.sh`),
 what reads again the statement the release imported (the readers of `packages/import`, the import
-of `packages/core/src/imports`, the app's jobs and its import route, #132) or the jobs themselves
+of `packages/core/src/imports`, the app's jobs and its import route, #132), what the boot's jobs
+read again (the merchants of `packages/core/src/merchants`, the balance lines of
+`packages/core/src/balance-lines.ts` and `balance-movements.ts`, the transfers of
+`packages/core/src/transfers`, #219) or the jobs themselves
 (`tools/check-image.sh`, `tools/check-upgrade.*`, the workflow): it takes the commit's image from
 the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh project and volume:
 

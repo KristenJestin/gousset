@@ -132,7 +132,8 @@ jobs:
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then browsers=false; fi
           # The image: every push to dev and next/x.y; a pull request (not the release's, whose
           # commit is dev's, built on its push) when it touches what the image holds or checks,
-          # among it what reads again the statement the upgrade check imports (#132).
+          # among it what reads again the statement the upgrade check imports (#132) and what the
+          # boot's jobs read again: merchants, balance lines and transfers (#219).
           image=false
           if [ "$EVENT" = push ] && [ "$REF" != refs/heads/main ]; then image=true; fi
           if [ "$EVENT" = pull_request ] && [ "$BASE_REF" != main ]; then
@@ -142,7 +143,9 @@ jobs:
                 packages/db/* | packages/auth/* | Dockerfile | docker-compose*.yml | \
                   tools/docker-entrypoint.sh | tools/check-image.sh | tools/check-upgrade.* | \
                   packages/import/* | packages/core/src/imports/* | apps/web/src/jobs/* | \
-                  apps/web/src/routes/api/imports.ts | .github/workflows/ci.yml)
+                  apps/web/src/routes/api/imports.ts | packages/core/src/merchants/* | \
+                  packages/core/src/balance-lines.ts | packages/core/src/balance-movements.ts | \
+                  packages/core/src/transfers/* | .github/workflows/ci.yml)
                   image=true ;;
               esac
             done <<< "$files"
