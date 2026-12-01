@@ -38,7 +38,10 @@ export class ImportUnavailable extends Schema.TaggedError<ImportUnavailable>()(
   {},
 ) {}
 
-/** No profile of the user's has this id, or none is shipped under this key (`profile`). */
+/**
+ * No profile of the user's has this id, or the library has none under this key (`profile`); or, to
+ * take a library profile's newer version or keep his own, his profile is no copy of one.
+ */
 export class ProfileNotFound extends Schema.TaggedError<ProfileNotFound>()("ProfileNotFound", {
   profile: Schema.String,
 }) {}

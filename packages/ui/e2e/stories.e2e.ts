@@ -83,6 +83,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   // A broker's operations mapped by hand (#250): its kind words, and each row's reference unique.
   { id: "import-csv-kind-words--default" },
   { id: "import-csv-preview--operations-reference-unique" },
+  // Started from a profile of the library (#258): where it comes from, under the profile's row.
+  { id: "import-csv-preview--from-the-library" },
+  {
+    id: "import-csv-preview--from-the-library",
+    width: 390,
+    name: "import-csv-preview--from-the-library-phone",
+    fullPage: true,
+  },
   // An investment account (#250): its figures, positions at cost (one incomplete), operations,
   // and the form of an operation, its amount differing from what its figures give.
   { id: "investments-investmentfigures--figures" },

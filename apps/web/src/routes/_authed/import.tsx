@@ -16,6 +16,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ImportContent } from "@/components/import-content";
+import { LibraryNotices } from "@/components/library-notices";
 import { formatName, importFailureMessage, stateName } from "@/i18n/imports";
 import { loadBlocks } from "@/lib/load-blocks";
 import { uploadStatement } from "@/lib/upload";
@@ -178,6 +179,7 @@ function Import() {
       {refusals.map((refusal) => (
         <FormMessage key={refusal} message={refusal} />
       ))}
+      <LibraryNotices />
       {rows.length === 0 ? (
         <ScreenBlock>
           <EmptyState

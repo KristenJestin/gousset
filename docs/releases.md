@@ -379,7 +379,7 @@ The `upgrade` job of `ci.yml` runs on every push to `dev` and `next/**`, and on 
 (`packages/db`, `packages/auth`, the `Dockerfile`, the compose files, `tools/docker-entrypoint.sh`),
 what reads again the statement the release imported (the readers of `packages/import`, the import
 of `packages/core/src/imports`, the app's jobs and its import route, #132) or the jobs themselves
-(`tools/check-image.sh`, `tools/check-upgrade.*`, the workflow): it takes the commit's image from
+(`tools/check-image.sh`, `tools/check-upgrade.*`, `tools/upgrade-rows.sh`, the workflow): it takes the commit's image from
 the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh project and volume:
 
 1. installs **the last release** (the highest tag `vX.Y.Z`, `--from` to choose another) with that
@@ -395,7 +395,9 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    consent and tokens are written as the app would write them;
    and, where the release has its import route (from 0.2.0), a user uploads an invented statement
    (`tools/check-upgrade.ofx`, whose bank encodes entities twice, #132), read as that release
-   reads it;
+   reads it, then an invented French export and an invented export of PayPal's activity into her
+   current account, each read with the profile the release ships for its style (#258: the update
+   gives her a copy of each as her own);
 3. stops the app, as an update does, and reads every row of every table of the `public` schema;
    from a release that has entries, every counted line with an amount must already have its one
    entry: invented data the release could not hold fails here, not as the update's fault;
@@ -409,10 +411,13 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`ALTER TABLE "t" ADD COLUMN "c"`, `CREATE TABLE "t"`), and in the rows a new migration
    declares it changes. A migration that must change rows (#132 decodes labels and computes their
    keys again) declares each change in `tools/check-upgrade.changes.json`, under its own name: the
-   table, the values that find the rows (`where`), the values they take (`set`), and why. Each
-   declaration must find a row of the release once its statement was imported, the rows after the
-   update must be exactly the rows before with the declared changes, and no other row may change:
-   a declaration says what changes, it never lets a table or a column change freely;
+   table, the values that find the rows (`where`), the values they take (`set`), and why. One that
+   inserts rows into an existing table declares each row it inserts, by some of its values
+   (`inserted`, where `"$camille"` stands for the user's id), and why. Each `where` must find a row
+   of the release once its statement was imported, each `inserted` exactly one row that came, the
+   rows after the update must be exactly the rows before with the declared changes and the declared
+   rows (`tools/upgrade-rows.sh`), and no other row may change or come: a declaration says what
+   changes, it never lets a table or a column change freely;
 6. starts the app: `/health` answers 200; once the boot's merchants and balances jobs have
    completed, the user's merchants (#24) and her noted balance's movement line (#31) are there, the
    line once: the boot makes them from a release older than 0.3.0, and from 0.3.0 the release's
@@ -431,7 +436,12 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`source = balance`) that the release did not hold, which the boot made, left out of the
    export's side;
 8. uploads the statement of step 2 again, through the updated app: **it adds nothing**, every line
-   found as a duplicate under the key the update gave it (`done 0 8`: nothing added, 8 found);
+   found as a duplicate under the key the update gave it (`done 0 8`: nothing added, 8 found); and,
+   when the release read her French and PayPal files with its shipped profiles (#258), **she has a
+   copy of each as her own, at the library's version 1**, and **her next files of those styles are
+   read with them**; her French copy, marked as taken from a version 0 and never changed, is
+   brought up to date by that upload and says from which version, while her PayPal one, marked so
+   too but changed, is left as she made it (what a later update bringing a newer version does);
 9. migrates an empty database beside it with the same image: **the updated schema is a fresh
    installation's**, to the column order and the grant.
 

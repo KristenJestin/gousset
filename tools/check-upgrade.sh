@@ -3,9 +3,10 @@
 # "Every release is an upgrade"): the release's image with its own docker-compose.yml, filled with
 # invented data, then the image under test in its place. Checks that `migrate` runs and ends, twice
 # with the same result; that no row of any table changed, went or came, but in the columns and
-# tables the new migrations add, which must be named in them, and as the changes they declare in
-# tools/check-upgrade.changes.json, each found in the release's rows; that the upgraded schema is
-# the one a fresh installation gets; that the app answers, that every user signs in with the same
+# tables the new migrations add, which must be named in them, as the changes they declare in
+# tools/check-upgrade.changes.json, each found in the release's rows, and as the rows they declare
+# there they insert, each come once (tools/upgrade-rows.sh); that the upgraded schema is the one a
+# fresh installation gets; that the app answers, that every user signs in with the same
 # password (a banned one still cannot), that a session made before still works, that a user's
 # export holds their rows as they were, and that a statement the release imported adds nothing
 # when imported again. Removes everything it started, whatever happened.
@@ -75,9 +76,10 @@ for folder in "$migrations"/*/; do
   fi
 done
 
-# The changes to existing rows the new migrations declare (tools/check-upgrade.changes.json, by
+# The changes to existing tables the new migrations declare (tools/check-upgrade.changes.json, by
 # migration): each finds rows of a table by some of their values (`where`) and gives the values they
-# take (`set`). No other row may change.
+# take (`set`), or gives some of the values of a row it inserts (`inserted`, "$camille" for her id).
+# No other row may change or come.
 jq -c --rawfile names "$work/new-migration-names" \
   '. as $declared | [$names | split("\n")[] | select(. != "") | ($declared[.] // [])[]]' \
   "$root/tools/check-upgrade.changes.json" > "$work/changes" ||
@@ -137,18 +139,21 @@ applied() { sql "select count(*) from drizzle.__drizzle_migrations"; }
 expect() { # <dump> <changes file> <out>
   jq -R -r --slurpfile changes "$2" '
     index("\t") as $at | .[:$at] as $table | (.[$at + 1:] | fromjson) as $row
-    | reduce ($changes[0][] | select(.table == $table and (.where | to_entries | all(.value == $row[.key]))))
+    | reduce ($changes[0][] | select(has("where"))
+        | select(.table == $table and (.where | to_entries | all(.value == $row[.key]))))
         as $change ($row; . + $change.set)
     | "\($table)\t\(tojson)"' "$1" | LC_ALL=C sort > "$3"
 }
 
-# Uploads a file as the jar's user, through the import route, as the import screen does; prints
-# the import's id, or nothing when the release has no such route.
-upload() { # <jar> <file>
+# Uploads a file as the jar's user, through the import route, as the import screen does, into the
+# account given (a CSV names none); prints the import's id, or nothing when the release has no such
+# route.
+upload() { # <jar> <file> [<account id>]
   local jar=$work/$1 out code
   out=$(curl --silent --show-error --max-time 30 --cookie "$jar" --cookie-jar "$jar" \
     --header "Origin: $origin" --header 'Content-Type: application/octet-stream' \
-    --data-binary "@$2" --write-out '\n%{http_code}' "$base/api/imports?name=$(basename "$2")") ||
+    --data-binary "@$2" --write-out '\n%{http_code}' \
+    "$base/api/imports?name=$(basename "$2")&account=${3:-}") ||
     fail "the upload of $(basename "$2") did not answer."
   code=${out##*$'\n'}
   [ "$code" != 404 ] || return 0
@@ -236,6 +241,54 @@ else
   say "$from has no import route: $(basename "$statement") is not imported."
 fi
 
+# 3c. The profiles Gousset shipped until 0.6 (#258): Camille reads an invented French export (its
+# header the French style's, Windows-1252, its days the 12th or before) and an invented export of
+# PayPal's activity into her current account through the release's route, each read by the profile
+# the release ships, which the import records by its key. The update gives her a copy of each as
+# her own profile (tools/check-upgrade.changes.json); her next files of those styles are read with
+# them, below (11b).
+current=019a0000-0000-7000-8000-000000000101
+french() { # <file> <first day> <second day> <first label> <debit> <second label> <credit>
+  printf 'Relev\351 de compte\r\nCompte courant\r\nP\351riode du 01/11/2026 au 12/11/2026\r\n' > "$1"
+  printf 'Date;Date de valeur;Libell\351;D\351bit;Cr\351dit\r\n' >> "$1"
+  printf '%s/11/2026;%s/11/2026;"%s";%s;\r\n' "$2" "$2" "$4" "$5" >> "$1"
+  printf '%s/11/2026;%s/11/2026;"%s";;%s\r\n' "$3" "$3" "$6" "$7" >> "$1"
+}
+paypal() { # <file> <first row> <second row>
+  printf '%s\n' 'Date,Time,TimeZone,Name,Type,Status,Currency,Gross,Fee,Net,From Email Address,To Email Address,Transaction ID,Reference Txn ID,Receipt ID,Balance Impact' \
+    "$2" "$3" > "$1"
+}
+french "$work/releve-novembre.csv" 03 05 'CB PRIMEUR EXEMPLE' 18,40 'VIR SEPA REMBOURSEMENT EXEMPLE' 61,15
+french "$work/releve-novembre-2.csv" 08 10 'CB LIBRAIRIE EXEMPLE' 27,90 'VIR SEPA TROP PERCU EXEMPLE' 12,35
+paypal "$work/paypal-novembre.csv" \
+  '24/11/2026,10:12:00,CET,Example Records Shop,Express Checkout Payment,Completed,EUR,-23.17,0.00,-23.17,,,0PPEXAMPLE0000901,,,Debit' \
+  '25/11/2026,18:40:00,CET,Example Tea House,Express Checkout Payment,Completed,EUR,-9.83,0.00,-9.83,,,0PPEXAMPLE0000902,,,Debit'
+paypal "$work/paypal-novembre-2.csv" \
+  '26/11/2026,09:03:00,CET,Example Bike Parts,Express Checkout Payment,Completed,EUR,-14.62,0.00,-14.62,,,0PPEXAMPLE0000903,,,Debit' \
+  '27/11/2026,21:15:00,CET,Example Game Store,Express Checkout Payment,Completed,EUR,-7.05,0.00,-7.05,,,0PPEXAMPLE0000904,,,Debit'
+shipped_read=
+if [ -n "$first_import" ]; then
+  shipped_read=yes
+  for pair in releve-novembre.csv:fr-debit-credit paypal-novembre.csv:paypal-activity; do
+    file=${pair%%:*} key=${pair#*:}
+    id=$(upload camille "$work/$file" "$current")
+    ended=$(settled "$id")
+    read_with=$(sql "select coalesce(shipped_profile, '') from import where id = '$id'")
+    if [ "$ended" != "done 2 0" ] || [ "$read_with" != "$key" ]; then
+      shipped_read=
+      say "$from did not read $file with a shipped profile ($ended, \"$read_with\"): no copy expected."
+    fi
+  done
+  [ -z "$shipped_read" ] ||
+    say "Camille read a French export and PayPal's activity with the profiles $from ships."
+fi
+# A release that read no file with a shipped profile (none had an import route, or shipped none)
+# leaves Camille nothing to copy: the rows the update would insert for her are not expected.
+if [ -z "$shipped_read" ]; then
+  jq -c '[.[] | select(has("inserted") | not)]' "$work/changes" > "$work/changes-read"
+  mv "$work/changes-read" "$work/changes"
+fi
+
 # 4. The data as the release leaves it, the app stopped (an owner's update replaces it).
 "${compose[@]}" stop web > /dev/null 2>&1
 columns "$work/columns-before"
@@ -289,12 +342,13 @@ done < "$work/added"
 cut -f 1 "$work/added" | uniq | grep -vxF -f "$work/tables-before" | sed 's/^/check-upgrade.sh:   a new table: /' || true
 
 # Every row, but in the columns added, as it was, or as the new migrations declare it changes; each
-# declared change found in the release's rows, once a statement came through its import route.
+# declared change found in the release's rows, once a statement came through its import route; and
+# every other row one they declare they insert, each declared once.
 if [ -n "$first_import" ]; then
   unmatched=$(jq -R -s -r --slurpfile changes "$work/changes" '
     [split("\n")[] | select(. != "") | index("\t") as $at
       | {table: .[:$at], row: (.[$at + 1:] | fromjson)}] as $rows
-    | $changes[0][] | . as $change
+    | $changes[0][] | select(has("where")) | . as $change
     | select(any($rows[]; .table == $change.table
         and (.row as $row | $change.where | to_entries | all(.value == $row[.key]))) | not)
     | .why' "$work/before")
@@ -305,13 +359,11 @@ expect "$work/before" "$work/no-changes" "$work/before-rows"
 expect "$work/before" "$work/changes" "$work/expected"
 dump "$work/columns-before" "$work/added" "$work/after"
 expect "$work/after" "$work/no-changes" "$work/after-rows"
-if ! diff "$work/expected" "$work/after-rows" > "$work/rows.diff"; then
-  echo "check-upgrade.sh: rows changed (< expected after the update, > after), the first lines:" >&2
-  head -n 20 "$work/rows.diff" | cut -c 1-300 >&2
+"$root/tools/upgrade-rows.sh" "$work/expected" "$work/after-rows" "$work/changes" "$camille" ||
   fail "the update changed, removed or added rows of existing tables, beyond what its migrations declare."
-fi
 say "migrate of $tag applied the $brought new migrations and ended; every row is as it was,"
-say "  but the $(LC_ALL=C comm -13 "$work/before-rows" "$work/expected" | wc -l) rows its migrations declare they change, changed as declared."
+say "  but the $(LC_ALL=C comm -13 "$work/before-rows" "$work/expected" | wc -l) rows its migrations declare they change, changed as declared,"
+say "  and the $(jq '[.[] | select(has("inserted"))] | length' "$work/changes") rows they declare they insert came as declared."
 
 # 7. Run again on a database that has them: nothing more applied, nothing changed.
 migrate "$work/migrate-2"
@@ -540,7 +592,8 @@ say "  renamed kept; a second page changed nothing."
 
 # 10. Camille's export (#22): her rows of each table as they were, and her files; a movement line
 # the app made at boot from her noted balance (#31, above) is the update's, not the release's, but
-# one the release made already (from 0.3.0) is among her rows.
+# one the release made already (from 0.3.0) is among her rows; and the rows the update's migrations
+# declare they insert (her copies of the profiles shipped until 0.6, #258) are among them too.
 curl --silent --show-error --fail --max-time 30 --cookie "$work/camille-after" \
   --output "$work/export.zip" "$base/api/export" || fail "Camille's export failed."
 for pair in accounts:account account-balances:account_balance statement-lines:statement_line \
@@ -548,7 +601,7 @@ for pair in accounts:account account-balances:account_balance statement-lines:st
   file=${pair%%:*} table=${pair#*:}
   drop=$(awk -F '\t' -v t="$table" '$1 == t { print $2 }' "$work/added" | jq -R . | jq -sc .)
   unzip -p "$work/export.zip" "$file.json" > "$work/export.json" || fail "the export has no $file.json."
-  awk -F '\t' -v t="$table" '$1 == t { print $2 }' "$work/expected" |
+  awk -F '\t' -v t="$table" '$1 == t { print $2 }' "$work/after-rows" |
     jq -c -S --arg u "$camille" 'select(.user_id == $u)' | LC_ALL=C sort > "$work/held"
   [ -s "$work/held" ] || fail "Camille had no row of $table to export: tools/check-upgrade.sql fills one."
   jq -c -S --argjson drop "$drop" --slurpfile held "$work/held" '[$held[].id] as $ids
@@ -579,6 +632,48 @@ if [ -n "$first_import" ]; then
   [ "$ended" = "done 0 8" ] ||
     fail "$(basename "$statement") imported again after the update: $ended, not \"done 0 8\" (nothing added, 8 found)."
   say "$(basename "$statement"), imported again on $tag, adds nothing: its 8 lines are found."
+fi
+
+# 11b. The profiles shipped until 0.6 (#258): Camille has a copy of each she read a file with, as
+# her own, linked to the library's version 1, and her next files of those styles are read with them,
+# as the release read the first ones. A copy brought by a later update is simulated: her French
+# one marked as taken from a version 0, never changed, is brought up to date by her next upload,
+# and says from which version until the screen or the MCP door says so; her PayPal one, marked so
+# too but changed (its description hers), is left as she made it.
+if [ -n "$shipped_read" ]; then
+  copies=$(sql "select string_agg(name || '|' || library_key || '|' || library_version || '|' || header,
+    ',' order by name) from import_profile where user_id = '$camille' and library_key is not null
+    and definition = library_definition")
+  french_header='date;date de valeur;libellé;débit;crédit'
+  paypal_header='date;time;timezone;name;type;status;currency;gross;fee;net;from email address;to email address;transaction id;reference txn id;receipt id'
+  [ "$copies" = "French style: debit and credit columns|fr-debit-credit|1|$french_header,PayPal activity|paypal-activity|1|$paypal_header" ] ||
+    fail "Camille's copies of the profiles shipped until 0.6 are \"$copies\", not her French and PayPal ones, unchanged, at version 1."
+  sql "update import_profile set library_version = 0 where user_id = '$camille'
+    and library_key = 'fr-debit-credit'" > /dev/null
+  sql "update import_profile set library_version = 0,
+    definition = jsonb_set(definition, '{description}', '\"Guessed: my own PayPal export.\"')
+    where user_id = '$camille' and library_key = 'paypal-activity'" > /dev/null
+  for pair in releve-novembre-2.csv:fr-debit-credit paypal-novembre-2.csv:paypal-activity; do
+    file=${pair%%:*} key=${pair#*:}
+    id=$(upload camille-after "$work/$file" "$current")
+    ended=$(settled "$id")
+    read_with=$(sql "select coalesce(p.library_key, '') || '|' || coalesce(i.shipped_profile, '')
+      from import i left join import_profile p on p.id = i.profile_id where i.id = '$id'")
+    [ "$ended" = "done 2 0" ] && [ "$read_with" = "$key|" ] ||
+      fail "$file, after the update, was read $ended with \"$read_with\", not \"done 2 0\" with Camille's copy of $key."
+  done
+  say "Camille's next French export and PayPal activity are read with her copies of the profiles."
+  french_copy=$(sql "select library_version || '|' || coalesce(library_updated_from::text, '') || '|'
+    || (definition = library_definition) from import_profile
+    where user_id = '$camille' and library_key = 'fr-debit-credit'")
+  [ "$french_copy" = "1|0|true" ] ||
+    fail "Camille's unchanged French copy of version 0 is \"$french_copy\" after her upload, not brought up to date (\"1|0|true\")."
+  paypal_copy=$(sql "select library_version || '|' || coalesce(library_updated_from::text, '') || '|'
+    || (definition ->> 'description') from import_profile
+    where user_id = '$camille' and library_key = 'paypal-activity'")
+  [ "$paypal_copy" = "0||Guessed: my own PayPal export." ] ||
+    fail "Camille's changed PayPal copy is \"$paypal_copy\" after her upload, not left as she made it."
+  say "a copy never changed is brought up to date from a version 0 to 1; one changed is left as it is."
 fi
 
 # 12. The upgraded schema is a fresh installation's.

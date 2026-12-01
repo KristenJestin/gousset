@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "Guessed: a common style of German bank export, shipped with Gousset until 0.6, never checked on a real export. Windows-1252, day.month.year, a value date, one signed amount and its currency.",
+  "separator": ";",
+  "encoding": "windows-1252",
+  "skipRows": 0,
+  "headerRow": true,
+  "dateFormat": "DD.MM.YYYY",
+  "decimalMark": ",",
+  "columns": {
+    "bookedOn": 1,
+    "valueOn": 2,
+    "amount": {
+      "kind": "signed",
+      "column": 4
+    },
+    "label": 3,
+    "memo": null,
+    "bankId": null,
+    "currency": 5
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "Guessed: PayPal's Activity Download report, as PayPal's public description of it tells, shipped with Gousset until 0.6, never checked on a real export. Its columns are found by their names, whichever others are selected; only the rows that moved the balance in the account's currency count.",
+  "separator": ",",
+  "encoding": "utf8",
+  "skipRows": 0,
+  "headerRow": true,
+  "dateFormat": "MM/DD/YYYY",
+  "decimalMark": ".",
+  "columns": {
+    "bookedOn": 1,
+    "valueOn": null,
+    "amount": {
+      "kind": "signed",
+      "column": 10
+    },
+    "label": 4,
+    "memo": 5,
+    "bankId": 13,
+    "currency": 7
+  },
+  "layout": "paypal-activity"
+}

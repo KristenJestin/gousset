@@ -50,17 +50,23 @@ const MAPPING: ReadonlyArray<CsvField> = ["bookedOn", "label", "ignored", "amoun
 /** The broker's own reference of each row, in a fifth column. */
 const REFERENCES = ["R-20261021-3", "R-20261020-2", "R-20261018-1"];
 
+/** A profile of the library (#258), as the import screen offers it. */
+const LIBRARY_PROFILE = "French style: debit and credit columns";
+
 /**
  * The preview as the import screen fills it, its mapping and settings kept by the story; for a
  * broker's operations, the words of its kind column under the mapping, and, with a reference column
- * (`reference`), whether each row's reference is unique.
+ * (`reference`), whether each row's reference is unique; started from a profile of the library
+ * (`library`), where it comes from under the profile's row, its name offered to save it under.
  */
 function Preview({
   operations = false,
   reference = false,
+  library = false,
 }: {
   readonly operations?: boolean;
   readonly reference?: boolean;
+  readonly library?: boolean;
 }) {
   const [words, setWords] = useState<ReadonlyArray<{ word: string; kind: string | null }>>([
     { word: "CB", kind: "purchase" },
@@ -77,6 +83,10 @@ function Preview({
 
   const rows = reference ? ROWS.map((row, index) => [...row, REFERENCES[index] ?? ""]) : ROWS;
 
+  const readWithLibrary = library
+    ? [{ value: "library:fr", label: `${LIBRARY_PROFILE} (library)` }]
+    : [];
+
   return (
     <div className="w-full max-w-4xl rounded-lg border bg-card p-6">
       <CsvPreview
@@ -88,16 +98,32 @@ function Preview({
             <Select
               label="Read with"
               size="sm"
-              value="hand"
+              value={library ? "library:fr" : "hand"}
               items={[
                 { value: "hand", label: "The columns as mapped below" },
-                { value: "shipped:fr", label: "French bank, debit and credit" },
+                { value: "stored:mine", label: "Riverside bank" },
+                ...readWithLibrary,
+              ]}
+            />
+            <Select
+              label="Start from the library"
+              size="sm"
+              placeholder="Choose a profile"
+              value={library ? "fr" : null}
+              items={[
+                { value: "fr", label: `${LIBRARY_PROFILE} · guessed · reads this file` },
+                { value: "us", label: "US style: one signed amount, month first · guessed" },
               ]}
             />
             <FileButton size="sm" icon="import" accept=".json" onFile={() => undefined}>
               Import a profile file
             </FileButton>
           </>
+        }
+        origin={
+          library ? (
+            <StatusMessage message="From Gousset's library, version 1 · Guessed: a common style of French bank export, never checked on a real export. It is not one of your profiles until you save it." />
+          ) : undefined
         }
         mapping={
           <CsvMapping
@@ -199,7 +225,11 @@ function Preview({
         }
         save={
           <>
-            <TextField label="Name of the profile" size="sm" defaultValue="" />
+            <TextField
+              label="Name of the profile"
+              size="sm"
+              defaultValue={library ? LIBRARY_PROFILE : ""}
+            />
             <Button variant="secondary" size="sm">
               Save as a profile
             </Button>
@@ -260,6 +290,16 @@ export const Operations: Story = {
 export const OperationsReferenceUnique: Story = {
   ...Default,
   render: () => <Preview operations reference />,
+};
+
+/**
+ * Started from a profile of the library (#258): the list offers it, those that read the file
+ * first, each checked or guessed; under the profile's row, where it comes from, and that it is not
+ * the user's until saved, under the library's name the field offers.
+ */
+export const FromTheLibrary: Story = {
+  ...Default,
+  render: () => <Preview library />,
 };
 
 /** On a phone everything stacks; the lines scroll sideways. */

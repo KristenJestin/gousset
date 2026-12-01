@@ -4,8 +4,9 @@ import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
 import { csvFile, matchCsvHeader, readCsv, testReadCsv } from "./csv";
-import { SHIPPED_PROFILES, shippedProfile } from "./csv-shipped";
 import { MalformedFile } from "./errors";
+import { LIBRARY, libraryProfile } from "./library";
+import { readsOperations } from "./operations-profile";
 
 // PayPal's activity read as an account's statement (#201, docs/data-model.md, "PayPal's
 // activity"), on invented exports (`@gousset/fixture`): the rows that moved the balance in the
@@ -21,21 +22,25 @@ const HEADER_EN =
 const HEADER_FR =
   "Date,Heure,Fuseau horaire,Nom,Type,État,Devise,Brut,Frais,Net,De l'adresse email,À l'adresse email,Numéro de transaction,Numéro de transaction de référence,Numéro de reçu,Impact sur le solde";
 
+/** The library's PayPal profile, an account's statement's. */
 function paypal() {
-  const found = shippedProfile("paypal-activity");
+  const found = libraryProfile("paypal-activity");
 
-  if (found === undefined) {
-    throw new Error("No PayPal profile is shipped.");
+  if (found === undefined || readsOperations(found.profile)) {
+    throw new Error("The library has no PayPal profile for a statement.");
   }
 
-  return found;
+  return { ...found, profile: found.profile };
 }
 
 const read = (bytes: Uint8Array, currency = "EUR") =>
   Effect.runSync(readCsv(bytes, paypal().profile, { currency })).lines;
 
+/** The library's statements' profiles, as a user who took them all has them. */
+const STATEMENTS = LIBRARY.filter((each) => each.reads === "statement");
+
 const matched = (bytes: Uint8Array) =>
-  Effect.runSync(matchCsvHeader(csvFile(bytes), SHIPPED_PROFILES))?.key;
+  Effect.runSync(matchCsvHeader(csvFile(bytes), STATEMENTS))?.key;
 
 /** A euro conversion for a payment whose Currency cell (line 2, column 7) holds `currency`. */
 const conversionFor = (currency: string) =>
@@ -346,7 +351,7 @@ describe("PayPal's activity", () => {
       expect(matched(sample.bytes), sample.fileName).not.toBe("paypal-activity");
     }
 
-    const others = SHIPPED_PROFILES.filter((each) => each.key !== "paypal-activity");
+    const others = STATEMENTS.filter((each) => each.key !== "paypal-activity");
 
     expect(
       Effect.runSync(matchCsvHeader(csvFile(paypalActivity.english.bytes), others)),

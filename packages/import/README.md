@@ -172,12 +172,18 @@ column): how a profile without a header is tried on a file, and the import scree
 encoding, separator and lines skipped), each value as written: the preview where the user maps
 each column.
 
-**Shipped profiles** (`SHIPPED_PROFILES`, `src/csv-shipped.ts`): common styles of bank export, each
-with a stable `key` (what `import.shipped_profile` keeps), an English name, the kind `statement`,
-the header its files have and its definition. They are named by a style, never by a bank, and
-cover what detection cannot settle alone: a statement whose days are all the 12th or before reads
-day first and month first, and columns such as `Paid out` and `Paid in` say no direction
-detection knows.
+**The library** (`LIBRARY`, `src/library.ts`, its files in `profiles/` and their README, #258):
+profile files for given styles and institutions, offered to nobody by default. No profile of it
+reads a file until the user takes it, a copy into his own profiles that keeps its key and version
+(`packages/core`, `docs/data-model.md`, "Import profiles"). Each has a stable `key` (what a copy
+keeps, and `import.shipped_profile` for an import read with one without taking it), an English
+name, a `version` raised at each change of its file, whether it reads statements or a broker's
+operations, whether it was checked on a real export or guessed (its `description`'s first word),
+the header its files have (`null` for a profile finding its columns by their names) and its
+definition. Its statements' profiles are the styles Gousset shipped until 0.6, under the same
+keys, named by a style, never by a bank: what detection cannot settle alone, a statement whose
+days are all the 12th or before reading day first and month first, and columns such as `Paid out`
+and `Paid in` saying no direction detection knows.
 
 | Key               | Style                                                                                             | Header                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -187,8 +193,8 @@ detection knows.
 | `us-signed`       | `,`, UTF-8, `MM/DD/YYYY`, `.`, one signed amount, a running balance left aside                    | `Date,Description,Amount,Running Bal.`                     |
 | `paypal-activity` | PayPal's Activity Download, its columns found by name (below)                                     | its mandatory columns, `Date,Time,TimeZone,Name,Type,…`    |
 
-An ISO style (`YYYY-MM-DD`) is not shipped: its dates are never ambiguous, and detection reads it.
-`shippedProfile(key)` finds one; a key no longer shipped gives `undefined`.
+An ISO style (`YYYY-MM-DD`) has none: its dates are never ambiguous, and detection reads it.
+`libraryProfile(key)` finds one; a key the library does not have gives `undefined`.
 
 **Detection** (`detectCsvProfile`, `src/csv-detect.ts`) proposes a profile for a file it has none
 for, which the import screen shows over the preview, from the top of the file (200 rows, within
@@ -305,8 +311,9 @@ top as `testReadCsv` does. Each row is an `OperationRow`, in the file's order:
 
 **No broker's profile is shipped** (#250): Gousset recognises no broker by itself. A broker's
 export is read with a profile of the user's, mapped by hand on the import screen or through the
-MCP door (`imports`: `test_profile`, `save_profile`, `confirm`), or imported from a profile file,
-such as those of the library in this package ([`profiles/`](profiles/README.md)).
+MCP door (`imports`: `test_profile`, `save_profile`, `confirm`), or taken from the library in
+this package ([`profiles/`](profiles/README.md), #258: the screen's "Start from the library", the
+MCP door's `library` and `take_profile`), or imported from a profile file.
 
 An operations profile, version 2, is a statement profile's table (`separator`, `encoding`,
 `skipRows`, `headerRow`, `dateFormat`, `decimalMark`, read as above) with, instead of its

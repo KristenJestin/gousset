@@ -259,7 +259,7 @@ describe.each(LIBRARY)("the library's $file", ({ file, files }) => {
       header: null,
       profile: imported(file),
       profileId: "imported",
-      shippedProfile: null,
+      libraryKey: null,
     };
 
     expect(Effect.runSync(matchProfile(bytes, [candidate]))?.profileId).toBe("imported");

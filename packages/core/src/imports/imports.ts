@@ -47,6 +47,7 @@ import {
   UnknownFormat,
 } from "./errors";
 import { unpairForUndo } from "../transfers/pair-lines";
+import { ProfileLibrary } from "./library";
 import { resolveProfile } from "./profiles";
 import { findSummary, isId, selectSummaries, summaryOf } from "./rows";
 import type { ImportJobInput } from "./run";
@@ -435,6 +436,7 @@ export const importsLayer = Layer.effect(
   Effect.gen(function* () {
     const userData = yield* UserData;
     const jobs = yield* ImportJobs;
+    const library = yield* ProfileLibrary;
 
     const inTransaction = <A>(owner: string, work: (transaction: UserTransaction) => Promise<A>) =>
       userData.transaction(owner, work);
@@ -886,6 +888,7 @@ export const importsLayer = Layer.effect(
               ? undefined
               : yield* resolveProfile(owner, answers.profile).pipe(
                   Effect.provideService(UserData, userData),
+                  Effect.provideService(ProfileLibrary, library),
                 );
 
           const outcome = yield* inTransaction(owner, async (transaction) => {
@@ -901,7 +904,7 @@ export const importsLayer = Layer.effect(
                 accountId: accountId ?? found.account?.id ?? null,
                 // The profile chosen; none for a definition given, or for the job to choose again.
                 profileId: chosen?.profileId ?? null,
-                shippedProfile: chosen?.shippedProfile ?? null,
+                shippedProfile: chosen?.libraryKey ?? null,
                 // The job it replaces is forgotten at once: the new one's id comes with its send.
                 jobId: null,
               })

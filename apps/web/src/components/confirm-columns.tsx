@@ -3,6 +3,7 @@ import type {
   CsvPreview as Preview,
   ImportProfileEntry,
   ImportSummary as Import,
+  LibraryEntry,
   ProfileChoice,
 } from "@gousset/core/imports";
 import type { OperationKind, OperationsProfile } from "@gousset/import";
@@ -105,12 +106,12 @@ const KINDS: ReadonlyArray<OperationKind> = [
 function choiceOf(entry: ImportProfileEntry): ProfileChoice {
   return entry.source === "stored"
     ? { kind: "stored", id: entry.id }
-    : { kind: "shipped", key: entry.key };
+    : { kind: "library", key: entry.key };
 }
 
 /** A profile as the list of profiles names it: its source and its id or key. */
 function valueOf(choice: ProfileChoice): string {
-  return choice.kind === "stored" ? `stored:${choice.id}` : `shipped:${choice.key}`;
+  return choice.kind === "stored" ? `stored:${choice.id}` : `library:${choice.key}`;
 }
 
 /** A profile file's name as the profile's: `my-bank.gousset-profile.json` is `my-bank`. */
@@ -280,6 +281,11 @@ function useColumns(initialSettings: CsvFileSettings, initialMapping: ReadonlyAr
     chosen,
     draft,
     referenceUnique,
+    /**
+     * The library profile the user last started from (#258): a profile saved from here stays a
+     * copy of it, linked to its version, whatever was changed since.
+     */
+    fromLibrary: startedFrom?.kind === "library" ? startedFrom.key : null,
     /** The profile the list names: the one chosen, or the one still read its own way. */
     readWith: chosen ?? (settings.layout === undefined && started === null ? null : startedFrom),
     /** What each column holds, as the preview shows it under the file's header. */
@@ -360,7 +366,13 @@ function useProfileFiles(columns: Columns, header: string | null) {
       }
 
       const answer = await saveImportProfile({
-        data: { name, institution: null, definition: columns.draft.profile, header },
+        data: {
+          name,
+          institution: null,
+          definition: columns.draft.profile,
+          header,
+          fromLibrary: columns.fromLibrary,
+        },
       });
 
       if ("refused" in answer) {
@@ -417,6 +429,42 @@ function useProfileFiles(columns: Columns, header: string | null) {
   };
 }
 
+/** A library profile as its list offers it: checked or guessed, and whether it reads the file. */
+function libraryLabel(entry: LibraryEntry, readsTheFile: boolean): string {
+  const known = entry.checked ? m.importCsvLibraryChecked() : m.importCsvLibraryGuessed();
+
+  if (readsTheFile) {
+    return m.importCsvLibraryEntryFits({ name: entry.name, known });
+  }
+
+  return entry.copies > 0
+    ? m.importCsvLibraryEntryTaken({ name: entry.name, known })
+    : m.importCsvLibraryEntry({ name: entry.name, known });
+}
+
+/**
+ * The library's profiles the list offers for a file (#258): those that read it first, then the
+ * others of what it holds; and the one the user started from, if any.
+ */
+function useLibrary(summary: Import, columns: Columns) {
+  const { data: fitting } = useQuery(importQueries.profilesFor(summary.id));
+  const { data: library = [] } = useQuery(importQueries.library());
+
+  const fits = (fitting?.library ?? []).flatMap(({ profile }) =>
+    profile.source === "library" ? [profile] : [],
+  );
+
+  const fitKeys = new Set(fits.map((entry) => entry.key));
+
+  const others = library.filter((entry) => !fitKeys.has(entry.key) && entry.kind === columns.holds);
+
+  return {
+    offered: [...fits, ...others],
+    readsTheFile: (entry: LibraryEntry) => fitKeys.has(entry.key),
+    started: library.find((entry) => entry.key === columns.fromLibrary),
+  };
+}
+
 /** Which kind of file it is, the profile it is read with, and the profile files' actions. */
 function ProfileChoices({
   summary,
@@ -446,6 +494,18 @@ function ProfileChoices({
 
   const listed = [...fits, ...others];
   const { readWith } = columns;
+  const library = useLibrary(summary, columns);
+
+  // The library's profile started from, while it reads the file its way: the list names it.
+  const fromLibrary =
+    library.started === undefined
+      ? []
+      : [
+          {
+            value: valueOf(choiceOf(library.started)),
+            label: m.importCsvProfileLibrary({ name: library.started.name }),
+          },
+        ];
 
   return (
     <>
@@ -476,13 +536,33 @@ function ProfileChoices({
             label: m.importCsvProfileFits({ name: entry.name }),
           })),
           ...others.map((entry) => ({ value: valueOf(choiceOf(entry)), label: entry.name })),
+          ...fromLibrary,
         ]}
         onValueChange={(value) => {
-          const entry = listed.find((each) => valueOf(choiceOf(each)) === value);
+          const entry = [...listed, ...library.offered].find(
+            (each) => valueOf(choiceOf(each)) === value,
+          );
 
           if (entry === undefined) {
             columns.byHandNow(shown, table.header);
           } else {
+            columns.startFrom(entry, table.width);
+          }
+        }}
+      />
+      <Select
+        label={m.importCsvLibrary()}
+        size="sm"
+        placeholder={m.importCsvLibraryPlaceholder()}
+        value={columns.fromLibrary}
+        items={library.offered.map((entry) => ({
+          value: entry.key,
+          label: libraryLabel(entry, library.readsTheFile(entry)),
+        }))}
+        onValueChange={(value) => {
+          const entry = library.offered.find((each) => each.key === value);
+
+          if (entry !== undefined) {
             columns.startFrom(entry, table.width);
           }
         }}
@@ -594,15 +674,20 @@ function FileSettings({ columns }: { columns: Columns }) {
   );
 }
 
-/** Saving the mapping as a named profile, once the test read reads the file. */
+/**
+ * Saving the mapping as a named profile, once the test read reads the file; started from a library
+ * profile, its name is offered.
+ */
 function SaveProfile({
   readable,
+  initialName,
   onSave,
 }: {
   readable: boolean;
+  initialName: string;
   onSave: (name: string) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
 
   return (
     <>
@@ -645,9 +730,25 @@ function ColumnsPreview({
     column: table.columns[shown.indexOf("kind")] ?? m.importCsvFieldKind(),
   });
 
+  // No profile of the user's reads it (#258): the screen says he maps it, or starts from the
+  // library.
+  const { data: fitting } = useQuery(importQueries.profilesFor(summary.id));
+  const unread = fitting !== undefined && fitting !== null && fitting.fitting.length === 0;
+  const started = useLibrary(summary, columns).started;
+
   return (
     <CsvPreview
-      intro={<StatusMessage message={m.importCsvIntro()} />}
+      intro={<StatusMessage message={unread ? m.importCsvIntroNoProfile() : m.importCsvIntro()} />}
+      origin={
+        started === undefined ? undefined : (
+          <StatusMessage
+            message={m.importCsvFromLibrary({
+              version: String(started.version),
+              description: started.description,
+            })}
+          />
+        )
+      }
       profile={
         <ProfileChoices
           summary={summary}
@@ -711,7 +812,14 @@ function ColumnsPreview({
           <CsvTestRead label={m.importCsvTestRead()} result={result} />
         )
       }
-      save={<SaveProfile readable={readable} onSave={files.save} />}
+      save={
+        <SaveProfile
+          key={columns.fromLibrary ?? BY_HAND}
+          readable={readable}
+          initialName={started?.name ?? ""}
+          onSave={files.save}
+        />
+      }
       messages={
         <>
           <StatusMessage message={files.notice} />

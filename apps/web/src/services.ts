@@ -12,6 +12,7 @@ import {
   importProfilesLayer,
   importsLayer,
   investmentsLayer,
+  profileLibraryLayer,
   merchantsLayer,
   monthFactsLayer,
   priceFetchingOf,
@@ -50,8 +51,8 @@ export const auth = createAuth(ENV, db);
 
 /**
  * What Gousset's logic needs: the user's accounts in the database, the imports (#20) and their
- * profiles (#19), the export (#22), every line searched across accounts (#21), the transfers
- * between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
+ * profiles (#19) and their library (#258), the export (#22), every line searched across accounts
+ * (#21), the transfers between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
  * from (#34), the rows of a month (#32), the positions and operations of the investment
  * accounts (#250), and the prices entered by hand (#251).
@@ -83,8 +84,8 @@ const core = ManagedRuntime.make(
     Layer.provide(DatabaseAccountStore, userData),
     Layer.provide(DatabaseLineStore, userData),
     Layer.provide(DatabaseCategoryStore, userData),
-    importsLayer.pipe(Layer.provide(Layer.mergeAll(userData, importJobs))),
-    importProfilesLayer.pipe(Layer.provide(userData)),
+    importsLayer.pipe(Layer.provide(Layer.mergeAll(userData, importJobs, profileLibraryLayer))),
+    importProfilesLayer.pipe(Layer.provide(Layer.mergeAll(userData, profileLibraryLayer))),
     dataExportLayer.pipe(Layer.provide(userData)),
     transfersLayer.pipe(Layer.provide(userData)),
     merchantsLayer.pipe(Layer.provide(userData)),

@@ -531,6 +531,7 @@ test("the same bank statement dropped with no account chosen still reads as a st
         },
       },
       header: "date;label;amount",
+      fromLibrary: null,
     }),
   );
 

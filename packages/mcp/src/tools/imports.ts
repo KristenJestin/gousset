@@ -16,6 +16,8 @@ import type {
   ImportPage,
   ImportProfileEntry,
   ImportSummary,
+  LibraryEntry,
+  LibraryNotices,
   ProfileChoice,
   ProfilesForImport,
   Started,
@@ -78,9 +80,13 @@ const ImportsInput = Schema.Struct({
     "test_profile",
     "save_profile",
     "confirm",
+    "library",
+    "take_profile",
+    "update_profile",
+    "keep_profile",
   ]).annotate({
     description:
-      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the CSV import profiles, or those that read one import's file. test_profile: read a waiting CSV import's file with a profile you write. save_profile: keep that profile as the user's. confirm: import the waiting file with a profile.",
+      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the user's CSV import profiles, or those that read one import's file. test_profile: read a waiting CSV import's file with a profile you write. save_profile: keep that profile as the user's. confirm: import the waiting file with a profile. library (reads): Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until the user takes one: each one's key, version, checked on a real export or guessed; with profile (a key or name), that one with its profile file. take_profile (writes): profile (a library key or name): copies it into the user's profiles; a copy never changed takes the library's newer versions on its own. update_profile, keep_profile (writes): profile (the name of a copy the user changed): take the library's newer version in place of the changes, or keep the user's and stop saying it. profiles also says of a copy its version, whether the user changed it and a newer version, and with import the library's profiles that would read the file; a copy brought up to date by an import is said there until an import's answer or the import screen says it. A CSV file no profile of the user's reads can also start from the library: library, then take_profile, or test_profile with its profile file. Refused: a key or name the library does not have; update_profile or keep_profile on a profile that is no copy of the library's. Example: {\"action\":\"take_profile\",\"profile\":\"fr-debit-credit\"}",
   }),
   file_name: Schema.optional(
     Schema.String.annotate({
@@ -139,7 +145,8 @@ const ImportsInput = Schema.Struct({
   ),
   profile: Schema.optional(
     Schema.String.annotate({
-      description: "confirm, instead of profile_json: a profile's name, as profiles lists it.",
+      description:
+        "confirm, instead of profile_json: a profile's name, as profiles lists it. library, take_profile: a library profile's key or name. update_profile, keep_profile: the name of the user's copy. save_profile: the key of the library profile it started from, to keep the link.",
     }),
   ),
   before: Schema.optional(
@@ -163,7 +170,8 @@ Actions:
 - status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.
 - list (reads): the imports, newest first, 50 a page.
 - undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
-- profiles (reads): the CSV import profiles, the user's and those shipped with Gousset, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.
+- profiles (reads): the user's CSV import profiles, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.
+- library (reads), take_profile, update_profile, keep_profile (writes): see action.
 - test_profile (reads): import (a CSV import waiting for its columns) and profile_json: the file's first row and lines as the profile reads them, or where it fails.
 - save_profile (writes): name, profile_json and import, once test_profile reads it: the user's profile, recognising the next such file.
 - confirm (writes): imports the waiting file with profile (a name) or profile_json, once it reads it; account if it waits for one.
@@ -314,7 +322,7 @@ function waitingText(
   viaFileUpload: boolean,
 ): string {
   if (summary.waitingFor === "profile") {
-    return `${summary.fileName} waits for its CSV columns to be confirmed: the user confirms them on Gousset's import screen (Imports), where this import waits, then call: ${call({ action: "status", import: summary.id })}. Or map them yourself: ${call({ action: "test_profile", import: summary.id, profile_json: "…" })}, then confirm.`;
+    return `${summary.fileName} waits for its CSV columns to be confirmed: the user confirms them on Gousset's import screen (Imports), where this import waits, then call: ${call({ action: "status", import: summary.id })}. Or map them yourself: ${call({ action: "test_profile", import: summary.id, profile_json: "…" })}, then confirm. No profile of the user's reads it; Gousset's library has ready-made ones, none the user's until taken: ${call({ action: "library" })}, and which would read it: ${call({ action: "profiles", import: summary.id })}.`;
   }
 
   const names = accounts.map((each) => each.name);
@@ -455,14 +463,35 @@ function settle(owner: string, summary: ImportSummary) {
   });
 }
 
+/**
+ * What an import's answer says first of the user's copies of library profiles (#258): those its job
+ * brought up to date, then forgotten, said once; the changed ones with a newer version, said until
+ * the user chooses. Only a write says it once: a read says it and forgets nothing.
+ */
+function noticesSaid(owner: string): Effect.Effect<string, never, ImportProfiles> {
+  return Effect.gen(function* () {
+    const service = yield* ImportProfiles;
+    const notices = yield* service.notices(owner);
+
+    yield* service.acknowledge(
+      owner,
+      notices.updated.map((each) => each.id),
+    );
+
+    return noticesText(notices)
+      .map((line) => `${line}\n`)
+      .join("");
+  }).pipe(Effect.catchTag("QueryFailed", failure));
+}
+
 function settledText(
   owner: string,
   started: Started,
   summary: ImportSummary,
   viaFileUpload: boolean,
-): Effect.Effect<string, never, Imports> {
+): Effect.Effect<string, never, Imports | ImportProfiles> {
   return Effect.gen(function* () {
-    const notice = sameFileText(started);
+    const notice = `${yield* noticesSaid(owner)}${sameFileText(started)}`;
 
     switch (summary.status) {
       case "done": {
@@ -923,10 +952,33 @@ function readsText(profile: Definition): string {
   return [...tableText(profile), amounts].join(", ");
 }
 
+/** What a copy of a library profile says of its link: its version, a change, a newer version. */
+function linkText(entry: ImportProfileEntry): string {
+  if (entry.source === "library" || entry.library === null) {
+    return "";
+  }
+
+  const { key, version, changed, newer } = entry.library;
+  const state = changed ? ", changed by the user" : "";
+  const onItsOwn = changed ? "" : ", taken on its own at the next import";
+  const later = newer === null ? "" : `; the library has a version ${newer}${onItsOwn}`;
+
+  return ` (${clip(key, 60)}, version ${version}${state}${later})`;
+}
+
+/** Whose a profile is: the user's, his copy of a library profile, or the library's. */
+function whoseText(entry: ImportProfileEntry): string {
+  if (entry.source === "library") {
+    return "in Gousset's library, not the user's until taken";
+  }
+
+  return entry.library === null ? "the user's" : `the user's, from the library${linkText(entry)}`;
+}
+
 /** A profile by its name: whose it is, and the institution it reads. */
 function profileName(entry: ImportProfileEntry): string {
   const institution = entry.institution === null ? "" : ` (${clip(entry.institution, 60)})`;
-  const whose = entry.source === "stored" ? "the user's" : "shipped with Gousset";
+  const whose = whoseText(entry);
   const operations = entry.kind === "operations" ? ", for a broker's operations" : "";
 
   return `${clip(entry.name, 100)}${institution}, ${whose}${operations}`;
@@ -934,7 +986,29 @@ function profileName(entry: ImportProfileEntry): string {
 
 const PROFILES_OF_IMPORT = call({ action: "profiles", import: "<a CSV import's id>" });
 
-function profilesText(entries: ReadonlyArray<ImportProfileEntry>): string {
+const LIBRARY_CALL = call({ action: "library" });
+
+/**
+ * What the library's newer versions did to the user's copies (`ImportProfiles.notices`): those
+ * brought up to date, said once, and those he changed, said until he chooses; nothing otherwise.
+ */
+function noticesText(notices: LibraryNotices): ReadonlyArray<string> {
+  const updated = notices.updated.map(
+    (each) =>
+      `Brought up to date from Gousset's library, never changed by the user: ${clip(each.name, 100)}, from version ${each.from} to ${each.to}.`,
+  );
+
+  const newer = notices.newer.map(
+    (each) =>
+      `Gousset's library has a version ${each.newer} of ${clip(each.name, 100)}, which the user changed after taking version ${each.version}. Take it in place of the changes: ${call({ action: "update_profile", profile: each.name })}; or keep the user's: ${call({ action: "keep_profile", profile: each.name })}.`,
+  );
+
+  const said = [...updated, ...newer];
+
+  return said.length === 0 ? [] : [...said, ""];
+}
+
+function profilesText(entries: ReadonlyArray<ImportProfileEntry>, notices: LibraryNotices): string {
   const lines = entries.map((entry) =>
     entry.definition === null
       ? `- ${profileName(entry)}: its definition can no longer be read; the user saves it again on Gousset's import screen.`
@@ -942,20 +1016,26 @@ function profilesText(entries: ReadonlyArray<ImportProfileEntry>): string {
   );
 
   return [
-    "CSV import profiles, the user's first, then those shipped with Gousset. On upload, a CSV file is read with the first profile whose header row it has, or, for PayPal activity and a profile that finds its columns by their names, whose header row names those columns among any others.",
+    ...noticesText(notices),
+    lines.length === 0
+      ? "The user has no CSV import profile yet."
+      : "The user's CSV import profiles. On upload, a CSV file is read with the first profile whose header row it has, or, for PayPal activity and a profile that finds its columns by their names, whose header row names those columns among any others.",
     ...lines,
     "",
     `Which of them read one CSV import's file: ${PROFILES_OF_IMPORT}`,
+    `Gousset's library has ready-made profiles, none read until taken: ${LIBRARY_CALL}`,
   ].join("\n");
 }
 
 function usedText(found: ProfilesForImport): string {
   if (found.used !== null) {
-    return `This import read its file with ${clip(found.used.name, 100)}.`;
+    return found.used.source === "library"
+      ? `This import read its file with ${clip(found.used.name, 100)}, from Gousset's library, without taking it.`
+      : `This import read its file with ${clip(found.used.name, 100)}.`;
   }
 
   return found.status === "done"
-    ? "This import names no profile Gousset still has: its columns were detected or confirmed on Gousset's import screen, or the profile it used was deleted since or is no longer shipped."
+    ? "This import names no profile Gousset still has: its columns were detected or confirmed on Gousset's import screen, or the profile it used was deleted since."
     : `No profile has read it yet (it is ${found.status}).`;
 }
 
@@ -983,10 +1063,22 @@ function profilesForText(found: ProfilesForImport): string {
     return `- ${profileName(profile)}: ${by === "header" ? header : "a test read of the file's first lines succeeds"}.`;
   });
 
+  const offered = found.library.map(({ profile, by }) => {
+    const { definition } = profile;
+
+    const header = definition === null ? "its header row is the file's" : headerText(definition);
+    const key = profile.source === "library" ? profile.key : profile.name;
+
+    return `- ${profileName(profile)}: ${by === "header" ? header : "a test read of the file's first lines succeeds"}. Take it: ${call({ action: "take_profile", profile: key })}`;
+  });
+
   return [
     lines.length === 0
-      ? `No profile reads ${fileName}: Gousset's import screen proposes its columns from the file, and the user can save them as a profile there.`
+      ? `No profile of the user's reads ${fileName}: Gousset's import screen proposes its columns from the file, and the user can save them as a profile there.`
       : `Profiles that read ${fileName}:\n${lines.join("\n")}`,
+    offered.length === 0
+      ? `No profile of Gousset's library reads it either: ${LIBRARY_CALL}`
+      : `Gousset's library has profiles that would read it:\n${offered.join("\n")}`,
     usedText(found),
   ].join("\n");
 }
@@ -997,9 +1089,13 @@ function profiles(input: ImportsInput, owner: string) {
   return Effect.gen(function* () {
     const service = yield* ImportProfiles;
 
-    return importId === undefined
-      ? profilesText(yield* service.list(owner))
-      : profilesForText(yield* service.forImport(owner, importId));
+    if (importId !== undefined) {
+      return profilesForText(yield* service.forImport(owner, importId));
+    }
+
+    const notices = yield* service.notices(owner);
+
+    return profilesText(yield* service.list(owner), notices);
   }).pipe(
     Effect.catchTags({
       ImportNotFound: () =>
@@ -1163,10 +1259,16 @@ function saveProfile(input: ImportsInput, owner: string) {
       institution: null,
       definition,
       header: preview.header,
+      fromLibrary: input.profile ?? null,
     });
 
+    const linked =
+      saved.source === "stored" && saved.library !== null
+        ? `, a copy of the library's ${clip(saved.library.key, 60)} (version ${saved.library.version}${saved.library.changed ? ", changed" : ""})`
+        : "";
+
     return [
-      `Saved ${clip(saved.name, 100)} as the user's profile${saved.kind === "operations" ? ", for a broker's operations" : ""}: a file with the same header row is read with it on upload.`,
+      `Saved ${clip(saved.name, 100)} as the user's profile${saved.kind === "operations" ? ", for a broker's operations" : ""}${linked}: a file with the same header row is read with it on upload.`,
       `Import the waiting file with it: ${call({ action: "confirm", import: importId, profile: saved.name })}`,
     ].join("\n");
   }).pipe(
@@ -1187,6 +1289,189 @@ function saveProfile(input: ImportsInput, owner: string) {
           `The user keeps ${tooMany.limit} profiles, the most: one must be deleted on Gousset's import screen first. Meanwhile, import the file with profile_json: confirm needs no saved profile.`,
           { ...TEST_EXAMPLE, action: "confirm" },
         ),
+      ProfileNotFound: (missing) =>
+        refuse(
+          `Gousset's library has no profile ${clip(missing.profile, 80)}: give in profile the key of the library profile this one started from, as library lists it, or leave profile out.`,
+          { action: "library" },
+        ),
+      QueryFailed: failure,
+    }),
+  );
+}
+
+/** A library profile's line: name, key, version, checked or guessed, what it reads. */
+function libraryLine(entry: LibraryEntry): string {
+  const reads = entry.kind === "operations" ? "a broker's operations" : "an account's statement";
+
+  const copies =
+    entry.copies === 0
+      ? ""
+      : `, ${entry.copies === 1 ? "one profile" : `${entry.copies} profiles`} of the user's a copy of it`;
+
+  return `- ${clip(entry.name, 100)} (${entry.key}), version ${entry.version}, ${entry.checked ? "checked on a real export" : "guessed"}, ${reads}${copies}: ${clip(entry.description, 600)}`;
+}
+
+function libraryText(entries: ReadonlyArray<LibraryEntry>, notices: LibraryNotices): string {
+  return [
+    ...noticesText(notices),
+    "Gousset's library of import profiles: ready-made, offered to nobody by default, none read until the user takes it (a copy into the user's profiles, which keeps its key and version).",
+    ...entries.map(libraryLine),
+    "",
+    `One whole, with its profile file: ${call({ action: "library", profile: "fr-debit-credit" })}`,
+    `Take one as the user's: ${call({ action: "take_profile", profile: "fr-debit-credit" })}; or adapt it to a waiting file: test_profile with its file as profile_json, then save_profile with the same profile_json and its key in profile.`,
+  ].join("\n");
+}
+
+/** The library profile named by `name`: by its key, or its name in any case. */
+function libraryNamed(
+  entries: ReadonlyArray<LibraryEntry>,
+  name: string,
+): LibraryEntry | undefined {
+  const wanted = name.trim().toLowerCase();
+
+  return entries.find(
+    (entry) => entry.key === wanted || entry.name.trim().toLowerCase() === wanted,
+  );
+}
+
+const NOT_IN_LIBRARY = (name: string, entries: ReadonlyArray<LibraryEntry>) =>
+  refuse(
+    `Gousset's library has no profile ${clip(name, 80)}.${entries.length === 0 ? " List it to find its keys." : ` Its profiles' keys: ${entries.map((entry) => entry.key).join(", ")}.`}`,
+    { action: "library" },
+  );
+
+function library(input: ImportsInput, owner: string) {
+  return Effect.gen(function* () {
+    const service = yield* ImportProfiles;
+    const entries = yield* service.library(owner);
+
+    if (input.profile === undefined) {
+      return libraryText(entries, yield* service.notices(owner));
+    }
+
+    const found = libraryNamed(entries, input.profile);
+
+    if (found === undefined) {
+      return yield* NOT_IN_LIBRARY(input.profile, entries);
+    }
+
+    const file = yield* service.exportFile(owner, { kind: "library", key: found.key });
+
+    const header =
+      found.header === null
+        ? "It finds its columns by their names: it recognises any file whose header row names them."
+        : `It recognises the files whose header row is: ${clip(found.header, 600)}`;
+
+    return [
+      libraryLine(found),
+      found.definition === null ? "" : `It reads: ${readsText(found.definition)}.`,
+      header,
+      `Take it as the user's: ${call({ action: "take_profile", profile: found.key })}`,
+      `Or adapt it: test_profile on a waiting import with this file as profile_json, then save_profile with the same profile_json and "profile":"${found.key}", which keeps the link to the library.`,
+      "Its profile file:",
+      file.content,
+    ]
+      .filter((line) => line !== "")
+      .join("\n");
+  }).pipe(
+    Effect.catchTags({
+      ProfileNotFound: () => NOT_IN_LIBRARY(input.profile ?? "", []),
+      ProfileUnreadable: () => NOT_IN_LIBRARY(input.profile ?? "", []),
+      QueryFailed: failure,
+    }),
+  );
+}
+
+function takeProfile(input: ImportsInput, owner: string) {
+  return Effect.gen(function* () {
+    const service = yield* ImportProfiles;
+    const entries = yield* service.library(owner);
+
+    if (input.profile === undefined) {
+      return yield* refuse("take_profile needs profile: the key or name of a library profile.", {
+        action: "take_profile",
+        profile: "fr-debit-credit",
+      });
+    }
+
+    const found = libraryNamed(entries, input.profile);
+
+    if (found === undefined) {
+      return yield* NOT_IN_LIBRARY(input.profile, entries);
+    }
+
+    const taken = yield* service.take(owner, found.key);
+
+    return [
+      `Took ${clip(taken.name, 100)} from Gousset's library (version ${found.version}): it is now one of the user's profiles, and the next file it recognises is read with it on upload. Never changed, it takes the library's newer versions on its own.`,
+      `Import a CSV waiting for its columns with it: ${call({ action: "confirm", import: "<the waiting import's id>", profile: taken.name })}`,
+    ].join("\n");
+  }).pipe(
+    Effect.catchTags({
+      ProfileNotFound: (missing) => NOT_IN_LIBRARY(missing.profile, []),
+      ProfileNameMissing: () => NOT_IN_LIBRARY(input.profile ?? "", []),
+      ProfileTooLong: () => NOT_IN_LIBRARY(input.profile ?? "", []),
+      TooManyProfiles: (tooMany) =>
+        refuse(
+          `The user keeps ${tooMany.limit} profiles, the most: one must be deleted on Gousset's import screen first. Meanwhile, import a waiting file with the library profile's file as profile_json: confirm needs no saved profile.`,
+          { action: "library", profile: input.profile ?? "fr-debit-credit" },
+        ),
+      QueryFailed: failure,
+    }),
+  );
+}
+
+/** update_profile and keep_profile: the user's copy, by its name, and what is done with it. */
+function chooseVersion(input: ImportsInput, owner: string, keep: boolean) {
+  const action = keep ? "keep_profile" : "update_profile";
+
+  return Effect.gen(function* () {
+    const service = yield* ImportProfiles;
+
+    if (input.profile === undefined) {
+      return yield* refuse(`${action} needs profile: the name of the user's copy.`, {
+        action,
+        profile: "Fortuneo: history of operations",
+      });
+    }
+
+    const entries = yield* service.list(owner);
+    const wanted = input.profile.trim().toLowerCase();
+
+    const found = entries.find(
+      (entry) => entry.source === "stored" && entry.name.trim().toLowerCase() === wanted,
+    );
+
+    if (found === undefined || found.source !== "stored" || found.library === null) {
+      const copies = entries.flatMap((entry) =>
+        entry.source === "stored" && entry.library !== null ? [entry.name] : [],
+      );
+
+      return yield* refuse(
+        `The user has no copy of a library profile named ${clip(input.profile, 80)}. Their profiles taken from the library: ${copies.length === 0 ? "none" : clip(copies.join(", "), 1000)}.`,
+        { action: "profiles" },
+      );
+    }
+
+    const { newer } = found.library;
+
+    if (newer === null) {
+      return `${clip(found.name, 100)} has no newer version in Gousset's library to take or to keep its own over: nothing was done.`;
+    }
+
+    if (keep) {
+      yield* service.keepOwn(owner, found.id);
+
+      return `Kept ${clip(found.name, 100)} as the user changed it: Gousset no longer says the library's version ${newer} is newer (a later version is said again).`;
+    }
+
+    yield* service.takeNewer(owner, found.id);
+
+    return `${clip(found.name, 100)} now reads as the library's version ${newer}: the user's changes to it are replaced. Imports made with it keep what they read.`;
+  }).pipe(
+    Effect.catchTags({
+      ProfileNotFound: () =>
+        refuse("This profile is no longer the user's.", { action: "profiles" }),
       QueryFailed: failure,
     }),
   );
@@ -1231,7 +1516,7 @@ function confirmedProfile(
       choice:
         found.source === "stored"
           ? { kind: "stored", id: found.id }
-          : { kind: "shipped", key: found.key },
+          : { kind: "library", key: found.key },
     };
   });
 }
@@ -1305,6 +1590,10 @@ export const importsTool = defineTool<
     test_profile: "read",
     save_profile: "write",
     confirm: "write",
+    library: "read",
+    take_profile: "write",
+    update_profile: "write",
+    keep_profile: "write",
   },
   run: (input, caller) => {
     const owner = caller.userId;
@@ -1400,6 +1689,22 @@ export const importsTool = defineTool<
 
       case "confirm": {
         return confirm(input, owner);
+      }
+
+      case "library": {
+        return library(input, owner);
+      }
+
+      case "take_profile": {
+        return takeProfile(input, owner);
+      }
+
+      case "update_profile": {
+        return chooseVersion(input, owner, false);
+      }
+
+      case "keep_profile": {
+        return chooseVersion(input, owner, true);
       }
     }
   },

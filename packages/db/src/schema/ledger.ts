@@ -223,11 +223,30 @@ export const importProfile = pgTable.withRLS(
     definition: jsonb("definition").notNull(),
     // The file's header row, normalised, to recognise a file the profile reads.
     header: text("header"),
+    // Added by #258: a copy of a profile of the library keeps its key, the version it was copied
+    // from, and the definition as copied, against which a change of the user's is told (compared,
+    // never dated).
+    libraryKey: text("library_key"),
+    libraryVersion: integer("library_version"),
+    libraryDefinition: jsonb("library_definition"),
+    // The version it was brought up to date from on its own, until the screen or the MCP door says
+    // so.
+    libraryUpdatedFrom: integer("library_updated_from"),
+    // The library's newer version the user chose not to take for his changed copy: not said again.
+    libraryKeptVersion: integer("library_kept_version"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     unique("import_profile_user_id_id_key").on(table.userId, table.id),
+    check(
+      "import_profile_library_whole",
+      sql`(${table.libraryKey} is null) = (${table.libraryVersion} is null) and (${table.libraryKey} is null) = (${table.libraryDefinition} is null)`,
+    ),
+    check(
+      "import_profile_library_notes",
+      sql`${table.libraryKey} is not null or (${table.libraryUpdatedFrom} is null and ${table.libraryKeptVersion} is null)`,
+    ),
     ownRowsOnly("import_profile"),
   ],
 );
@@ -244,8 +263,9 @@ export const statementImport = pgTable.withRLS(
     fileName: text("file_name").notNull(),
     fileSha256: text("file_sha256").notNull(),
     format: importFormat("format").notNull(),
-    // One of the user's CSV profiles (its foreign key is in the custom migration), or one shipped
-    // with Gousset, by its key.
+    // One of the user's CSV profiles (its foreign key is in the custom migration), or one of the
+    // library read without being taken, by its key: the keys of the profiles shipped until 0.6,
+    // which the library keeps (#258).
     profileId: uuid("profile_id"),
     shippedProfile: text("shipped_profile"),
     status: importStatus("status").default("queued").notNull(),

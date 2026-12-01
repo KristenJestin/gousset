@@ -42,6 +42,7 @@ import type { ExistingLine, ImportFormat, ReadLine } from "./keys";
 import { operationDedupKeys } from "./operation-keys";
 import { StatementReader } from "./read";
 import type { ReadOperation, ReadStatement } from "./read";
+import { ProfileLibrary } from "./library";
 import { candidatesFor, fileDestination, matchProfile, profileCandidates } from "./profiles";
 import { pairTransfers } from "../transfers/pair-lines";
 import { isId } from "./rows";
@@ -246,12 +247,13 @@ export function runImport(
   owner: string,
   input: ImportJobInput,
   progress: ImportProgress,
-): Effect.Effect<ImportRun, ImportFailed, UserData | StatementReader> {
+): Effect.Effect<ImportRun, ImportFailed, UserData | StatementReader | ProfileLibrary> {
   const { importId } = input;
 
   return Effect.gen(function* () {
     const userData = yield* UserData;
     const reader = yield* StatementReader;
+    const { profiles: library } = yield* ProfileLibrary;
 
     const inTransaction = <A>(work: (transaction: UserTransaction) => Promise<A>) =>
       userData.transaction(owner, async (transaction) => {
@@ -392,14 +394,14 @@ export function runImport(
     let csvProfile = input.csvProfile;
 
     // A CSV file with no profile given is read with the user's profile that recognises its header,
-    // else a shipped one, else as detection proposes; the import records which (none for
-    // detection). Only an investment account's file is tried with an operations profile, and with
-    // no account known a statement's profile comes first (`candidatesFor`). A profile given was
-    // recorded when the user chose it.
+    // else as detection proposes; the import records which (none for detection). No profile of the
+    // library is tried until the user takes it (#258). Only an investment account's file is tried
+    // with an operations profile, and with no account known a statement's profile comes first
+    // (`candidatesFor`). A profile given was recorded when the user chose it.
     if (loaded.format === "csv" && csvProfile === null) {
       const candidates = yield* inTransaction(async (transaction) =>
         candidatesFor(
-          await profileCandidates(transaction),
+          await profileCandidates(transaction, library),
           await fileDestination(transaction, loaded.account?.id ?? null),
         ),
       );
@@ -408,7 +410,7 @@ export function runImport(
 
       yield* setStatus({
         profileId: matched?.profileId ?? null,
-        shippedProfile: matched?.shippedProfile ?? null,
+        shippedProfile: matched?.libraryKey ?? null,
       });
 
       csvProfile = matched?.profile ?? null;
