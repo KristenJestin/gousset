@@ -43,6 +43,12 @@ export type SubjectFiguresProps = {
   cost: Money;
   /** The same in other currencies, never converted: said apart, under the cost. */
   elsewhere?: ReadonlyArray<Money>;
+  /**
+   * A short line under the cost, already worded (#300): what a group's cost counts ("its 2 subjects
+   * together, each expense once"), or when the last expense was for a period without one
+   * ("nothing in 2026 · last expense Jun 2022").
+   */
+  note?: string;
   /** Its cost per month over the period's months; none without an expense. */
   perMonth: Money | null;
   /**
@@ -60,7 +66,8 @@ export type SubjectFiguresProps = {
 /**
  * A subject's figures (docs/wireframes, screen 5, block 2): its cost in the period and per month,
  * and for a subject with a value its estimated value and its loan's balance. Other currencies are
- * said apart, never converted.
+ * said apart, never converted. A note under the cost says what a group's cost counts, or when the
+ * last expense was for a period without one.
  *
  * Motion: when the period changes, every amount rolls to its new value in 200 ms, ease-out
  * (`Amount`), as the review's do when the month changes. Cut under reduced motion.
@@ -69,6 +76,7 @@ export function SubjectFigures({
   costLabel,
   cost,
   elsewhere = [],
+  note,
   perMonth,
   asset,
   locale,
@@ -82,6 +90,11 @@ export function SubjectFigures({
       <div className="flex flex-wrap gap-3">
         <FigureBox label={costLabel} slot="subject-cost">
           <Amount value={cost} size="lg" whole locale={writtenIn} />
+          {note === undefined ? null : (
+            <span data-slot="subject-cost-note" className="max-w-64 text-xs text-muted-foreground">
+              {note}
+            </span>
+          )}
         </FigureBox>
         <FigureBox label={messages.perMonth} slot="subject-per-month">
           {perMonth === null ? (

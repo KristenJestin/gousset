@@ -86,6 +86,15 @@ export function longDay(day: string, locale: string): string {
   }).format(asDate(day));
 }
 
+/** "Jun 2022": a month (`YYYY-MM`), a subject's last expense's (#300). */
+export function shortMonth(month: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(asDate(`${month}-01`));
+}
+
 /** "October": the month `in`/`out` cover on an account's page. */
 export function monthLabel(day: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(asDate(day));

@@ -3,6 +3,7 @@ import type { AnchorHTMLAttributes, ReactNode, Ref } from "react";
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { cn } from "../lib/utils";
 import { Chip } from "./chip";
+import { Icon } from "./icon";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
 // The subjects' screen (docs/wireframes, screen 5): their tree in a column, the chosen subject's
@@ -74,7 +75,9 @@ export type SubjectTreeProps = {
 /**
  * The user's subjects as a tree (docs/wireframes, screen 5, block 1): each a link to its page, its
  * children indented under it, its cost per month or its dates at the end, an archived one marked.
- * The subject shown is the current link (`aria-current="page"`, set by the router).
+ * A subject that groups others (#300) shows a folder before its name, set in bold, and its subjects
+ * hang from a line under it. The subject shown is the current link (`aria-current="page"`, set by
+ * the router).
  */
 export function SubjectTree({ label, action, children }: SubjectTreeProps) {
   return (
@@ -99,6 +102,9 @@ export function SubjectTree({ label, action, children }: SubjectTreeProps) {
 /** How far a row is indented, by its depth; deeper ones stay at the last step. */
 const INDENT = ["ps-2", "ps-6", "ps-10", "ps-14", "ps-18"] as const;
 
+/** Where the line of a group at each depth runs: under its folder's middle. */
+const RAIL = ["start-4", "start-8", "start-12", "start-16"] as const;
+
 export type SubjectTreeItemProps = Omit<
   AnchorHTMLAttributes<HTMLAnchorElement>,
   "className" | "children"
@@ -107,22 +113,32 @@ export type SubjectTreeItemProps = Omit<
   name: string;
   /** 0 at the top: a child is indented under its parent. */
   depth: number;
-  /** At the end of the row, already worded: "€165/month", "3–17 Jul. 2028". */
+  /**
+   * At the end of the row, already worded: "€165/month", "€68/month in all" for a group, "last Jun
+   * 2022" for one with nothing this year, "3–17 Jul. 2028".
+   */
   figure: string;
   archived?: boolean;
+  /**
+   * A subject that groups others (#300): what it is, already worded ("group of 2"), said to screen
+   * readers; seen as a folder before its name, in bold. Left out for any other subject.
+   */
+  group?: string;
 };
 
 /**
  * One subject of a `SubjectTree`: a link to its page, the app's router link (`createLink`). The
  * current one stands out. Its background shows on hover in 150 ms, cut under reduced motion; its
  * focus ring is drawn inside, the rows touching each other. A name cut short shows whole, on two
- * lines, while the row is hovered or focused; its figure always holds one line.
+ * lines, while the row is hovered or focused; its figure always holds one line. A group's row has
+ * its folder and its name in bold; each row within a group draws the line of every group above it.
  */
 export function SubjectTreeItem({
   name,
   depth,
   figure,
   archived = false,
+  group,
   ...props
 }: SubjectTreeItemProps) {
   const messages = useUiMessages().subjects;
@@ -134,20 +150,38 @@ export function SubjectTreeItem({
         data-slot="subject-row"
         data-depth={depth}
         data-archived={archived ? "" : undefined}
+        data-group={group === undefined ? undefined : ""}
         className={cn(
-          "group flex h-10 items-center gap-2 rounded-md pe-2 text-sm transition-colors duration-150 ease-out hover:bg-muted",
+          "group relative flex h-10 items-center gap-2 rounded-md pe-2 text-sm transition-colors duration-150 ease-out hover:bg-muted",
           "aria-[current=page]:bg-muted aria-[current=page]:font-medium",
           "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           INDENT[Math.min(depth, INDENT.length - 1)],
           archived ? "text-muted-foreground" : "text-foreground",
         )}
       >
+        {RAIL.slice(0, depth).map((place) => (
+          <span
+            key={place}
+            aria-hidden="true"
+            data-slot="subject-row-rail"
+            className={cn("absolute -inset-y-px w-px bg-border", place)}
+          />
+        ))}
+        {group === undefined ? null : (
+          <span className="flex shrink-0 text-muted-foreground">
+            <Icon name="group" />
+          </span>
+        )}
         <span
           data-slot="subject-row-name"
-          className="min-w-0 flex-1 truncate group-hover:line-clamp-2 group-hover:whitespace-normal group-focus-visible:line-clamp-2 group-focus-visible:whitespace-normal"
+          className={cn(
+            "min-w-0 flex-1 truncate group-hover:line-clamp-2 group-hover:whitespace-normal group-focus-visible:line-clamp-2 group-focus-visible:whitespace-normal",
+            group !== undefined && "font-semibold",
+          )}
         >
           {name}
         </span>
+        {group === undefined ? null : <span className="sr-only">{group}</span>}
         {archived ? <Chip>{messages.archived}</Chip> : null}
         <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           {figure}
