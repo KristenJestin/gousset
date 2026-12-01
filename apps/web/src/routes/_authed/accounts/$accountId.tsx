@@ -38,7 +38,7 @@ import {
 import type { AccountDeletionView } from "@/functions/accounts";
 import { accountDeletionDescription, accountHoldingsMessage } from "@/i18n/account-deletion";
 import { accountRefusalMessage } from "@/i18n/messages";
-import { longDay, monthLabel, shortDay } from "@/lib/account-day";
+import { longDay, monthLabel, otherYear, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
 import {
@@ -349,6 +349,7 @@ function AccountPage() {
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
+        today={detail.day}
         onSubmit={handleEdit}
       />
       <AlertDialog
@@ -429,7 +430,7 @@ function Figures({ accountId }: { accountId: string }) {
 
   return (
     <AccountFigures
-      balanceDay={shortDay(detail.day, locale)}
+      balanceDay={shortDay(detail.day, locale, detail.day)}
       balance={detail.balance}
       period={monthLabel(detail.day, locale)}
       in={detail.monthIn}
@@ -451,7 +452,7 @@ function Check({ accountId }: { accountId: string }) {
   }
 
   const earlierMismatches = check.earlierMismatches.map((mismatch) => ({
-    day: shortDay(mismatch.day, locale),
+    day: shortDay(mismatch.day, locale, detail.day),
     app: mismatch.app,
     statement: mismatch.statement,
     difference: mismatch.difference,
@@ -462,7 +463,7 @@ function Check({ accountId }: { accountId: string }) {
       state="agrees"
       app={check.app}
       statement={check.statement}
-      day={shortDay(check.day, locale)}
+      day={shortDay(check.day, locale, detail.day)}
       earlierMismatches={earlierMismatches}
     />
   ) : (
@@ -470,7 +471,7 @@ function Check({ accountId }: { accountId: string }) {
       state="disagrees"
       app={check.app}
       statement={check.statement}
-      day={shortDay(check.day, locale)}
+      day={shortDay(check.day, locale, detail.day)}
       difference={check.difference}
       earlierMismatches={earlierMismatches}
     />
@@ -652,7 +653,8 @@ function balanceCategoryLabel(account: AccountDetail["account"]): string {
 function toRow(line: AccountLine, today: string, locale: string): AccountLineRow {
   return {
     id: line.id,
-    day: shortDay(line.bookedOn, locale),
+    day: shortDay(line.bookedOn, locale, today),
+    year: otherYear(line.bookedOn, today),
     // The movement a noted balance makes has no label of its own.
     label: line.fromBalance ? m.lineFromBalance() : line.label,
     amount: line.amount,
@@ -774,13 +776,15 @@ function NoteBalanceDialog({
 
     // A receipt on its movement keeps it, named so that it is deleted first (#347).
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code, "receipts" in result ? result.receipts : []));
+      const receipts = "receipts" in result ? result.receipts : [];
+
+      setError(accountRefusalMessage(result.code, { receipts, today: day }));
 
       return;
     }
 
     setError(undefined);
-    onSaved(m.accountNoteBalanceRemoved({ day: shortDay(noteDay, locale) }));
+    onSaved(m.accountNoteBalanceRemoved({ day: shortDay(noteDay, locale, day) }));
     // Its movement went with it, and the next one counts from the balance before.
     await Promise.all([invalidateAccounts(queryClient), invalidateCategories(queryClient)]);
     onOpenChange(false);
@@ -808,8 +812,8 @@ function NoteBalanceDialog({
 
     onSaved(
       already === null
-        ? m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale) })
-        : m.accountNoteBalanceCorrected({ day: shortDay(noteDay, locale) }),
+        ? m.accountNoteBalanceSaved({ day: shortDay(noteDay, locale, day) })
+        : m.accountNoteBalanceCorrected({ day: shortDay(noteDay, locale, day) }),
     );
 
     // The balance made its movement, and the one after it again: the months and the categories
@@ -838,7 +842,7 @@ function NoteBalanceDialog({
                   {m.accountNoteBalanceRemove()}
                 </Button>
               }
-              title={m.accountNoteBalanceRemoveTitle({ day: shortDay(noteDay, locale) })}
+              title={m.accountNoteBalanceRemoveTitle({ day: shortDay(noteDay, locale, day) })}
               description={m.accountNoteBalanceRemoveDescription()}
               confirmLabel={m.accountNoteBalanceRemove()}
               destructive

@@ -79,7 +79,7 @@ import {
   merchantRefusalMessage,
   subjectRefusalMessage,
 } from "@/i18n/messages";
-import { dayRange, longDay, shortDay, shortDays } from "@/lib/account-day";
+import { dayRange, longDay, otherYear, shortDay, shortDays } from "@/lib/account-day";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
@@ -399,15 +399,16 @@ function useReviewMode({ applied, loaded, total, openId, detailRead, openLine }:
 function announcementOf(
   queued: QueuedLine | undefined,
   locale: string,
+  currentMonth: string,
   nameOf: (account: LineAccount) => string,
 ) {
   return queued === undefined
     ? undefined
     : m.reviewAnnounce({
-        day: shortDay(queued.line.bookedOn, locale),
+        day: shortDay(queued.line.bookedOn, locale, currentMonth),
         label: lineLabel(queued.line),
         amount: formatMoney(queued.line.amount, { locale }),
-        proposal: proposalText(queued.proposal, locale, nameOf),
+        proposal: proposalText(queued.proposal, locale, currentMonth, nameOf),
       });
 }
 
@@ -415,16 +416,17 @@ function Operations() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const locale = usePageLanguage();
+  const { currentMonth } = Route.useRouteContext();
   const applied = filtersOf(search);
   const { draft, change } = useFilterBar(applied);
   const { lines, pages, refusal, failed, total, none } = useShownLines(applied);
   const { data: accounts } = useQuery(accountQueries.list());
   const { data: subjects } = useQuery(subjectQueries.list());
   const nameOf = accountNames(accounts);
-  const dayOf = shortDays(locale);
+  const dayOf = shortDays(locale, currentMonth);
 
   const loaded = pages.flatMap((page) =>
-    page.lines.map((line): OperationRow => toRow(line, dayOf, nameOf)),
+    page.lines.map((line): OperationRow => toRow(line, currentMonth, dayOf, nameOf)),
   );
 
   const openId = search.line;
@@ -523,6 +525,7 @@ function Operations() {
                     label={lineLabel(open.line)}
                     nameOf={nameOf}
                     locale={locale}
+                    currentMonth={currentMonth}
                     onReviewed={reviewedLine}
                   />
                 )
@@ -551,7 +554,7 @@ function Operations() {
           onApplied={(jobId) => setRuleJobs([...ruleJobs, jobId])}
         />
       )}
-      <ReviewAnnouncer message={announcementOf(queued?.queued, locale, nameOf)} />
+      <ReviewAnnouncer message={announcementOf(queued?.queued, locale, currentMonth, nameOf)} />
     </Page>
   );
 }
@@ -619,12 +622,14 @@ function FilterBar({
 
 function toRow(
   line: LineRow,
+  currentMonth: string,
   dayOf: (day: string) => string,
   nameOf: (account: LineAccount) => string,
 ): OperationRow {
   return {
     id: line.id,
     day: dayOf(line.bookedOn),
+    year: otherYear(line.bookedOn, currentMonth),
     label: lineLabel(line),
     account: nameOf(line.account),
     amount: line.amount,
@@ -1055,11 +1060,12 @@ function FundingOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
 
   const view = (expense: FundedExpense): FundedExpenseView => ({
     id: expense.line.lineId,
-    day: shortDay(expense.happenedOn, locale),
+    day: shortDay(expense.happenedOn, locale, currentMonth),
     category: categoryPath(expense.category),
     label: expense.line.label,
     net: expense.net,
@@ -1129,11 +1135,12 @@ function TransferOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
 
   const view = (side: TransferSide): TransferSideView => ({
     id: side.id,
-    day: shortDay(side.bookedOn, locale),
+    day: shortDay(side.bookedOn, locale, currentMonth),
     label: side.label,
     account: nameOf(side.account),
     amount: side.amount,
@@ -1397,6 +1404,7 @@ function ExpenseOf({
   onOpen: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
   const [error, setError] = useState<string>();
   // A split's refusal about one of its shares, said under it (#37).
   const [shareError, setShareError] = useState<{ index: number; message: string }>();
@@ -1414,7 +1422,7 @@ function ExpenseOf({
 
   const view = (part: ExpensePart): ExpenseLineView => ({
     id: part.lineId,
-    day: shortDay(part.bookedOn, locale),
+    day: shortDay(part.bookedOn, locale, currentMonth),
     label: part.label,
     account: nameOf(part.account),
     amount: part.amount,
@@ -1476,7 +1484,7 @@ function ExpenseOf({
 
   const candidates = found.map((row): ExpenseLineView => ({
     id: row.id,
-    day: shortDay(row.bookedOn, locale),
+    day: shortDay(row.bookedOn, locale, currentMonth),
     label: row.label,
     account: nameOf(row.account),
     amount: row.amount,
@@ -1580,7 +1588,7 @@ function ExpenseOf({
         <LineFundedBy
           fundings={only.fundings.map((funding) => ({
             id: funding.outLineId,
-            day: shortDay(funding.bookedOn, locale),
+            day: shortDay(funding.bookedOn, locale, currentMonth),
             label: funding.label,
             account: nameOf(funding.account),
             amount: funding.amount,
@@ -1621,6 +1629,7 @@ function OpenLine({
   /** A rule its correction proposed was applied to the past: its job. */
   onRuleJob: (jobId: string) => void;
 }) {
+  const { currentMonth } = Route.useRouteContext();
   const twin = line.duplicateOf;
   const source = line.import;
 
@@ -1648,7 +1657,7 @@ function OpenLine({
         twin === null
           ? undefined
           : m.operationsLooksLike({
-              day: shortDay(twin.bookedOn, locale),
+              day: shortDay(twin.bookedOn, locale, currentMonth),
               label: twin.label,
               amount: formatMoney(twin.amount, { locale }),
             })
