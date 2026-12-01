@@ -9,9 +9,11 @@ import {
   dailyBalances,
   daysFrom,
   groupAccounts,
+  groupByInstitution,
   looksEmpty,
   totalsByCurrency,
 } from "./balances";
+import { lookOf } from "./look";
 
 const byLines = { mode: "lines" as const, openingBalanceMinor: 10_000 };
 const byBalance = { mode: "balance" as const, openingBalanceMinor: 10_000 };
@@ -250,6 +252,77 @@ describe("groupAccounts", () => {
       ["invested", 0],
       ["owed", 0],
     ]);
+  });
+});
+
+/** An account at a bank (#209), shown with the bank's look; at none for `null`. */
+const atBank = (
+  bank: { readonly id: string; readonly name: string } | null,
+  ...rest: Parameters<typeof account>
+) => ({
+  ...account(...rest),
+  institution: bank?.name ?? null,
+  institutionId: bank?.id ?? null,
+  institutionLook: bank === null ? null : lookOf(null, null),
+});
+
+describe("groupByInstitution (#209)", () => {
+  const riverside = { id: "b1", name: "Riverside Bank" };
+  const harbor = { id: "b2", name: "Harbor Broker" };
+  const northbank = { id: "b3", name: "Northbank" };
+
+  test("groups the open accounts by bank, by name, those at none last, with totals", () => {
+    const groups = groupByInstitution([
+      atBank(riverside, "1", "Current", "current", 120_000),
+      atBank(riverside, "2", "Livret A", "savings", 500_000),
+      atBank(riverside, "3", "Mortgage", "loan", -9_000_000),
+      atBank(harbor, "4", "PEA", "investment", 250_000),
+      atBank(harbor, "5", "Brokerage", "investment", 1_000_000, "USD"),
+      atBank(null, "6", "Meal vouchers", "benefit", 8000),
+      atBank(null, "7", "Cash", "current", 4000),
+      atBank(northbank, "8", "Old account", "current", 4200, "EUR", "2025-12-31"),
+    ]);
+
+    const named = groups.map((group) => [
+      group.institution?.name ?? null,
+      group.accounts.map((each) => each.name),
+    ]);
+
+    // Northbank's only account is closed: no group, as it is out of every total.
+    expect(named).toEqual([
+      ["Harbor Broker", ["Brokerage", "PEA"]],
+      ["Riverside Bank", ["Current", "Livret A", "Mortgage"]],
+      [null, ["Cash", "Meal vouchers"]],
+    ]);
+    expect(groups.map((group) => group.totals)).toEqual([
+      [
+        { minor: 250_000, currency: "EUR" },
+        { minor: 1_000_000, currency: "USD" },
+      ],
+      // A loan's debt counts in its bank's total.
+      [{ minor: -8_380_000, currency: "EUR" }],
+      [{ minor: 12_000, currency: "EUR" }],
+    ]);
+  });
+
+  test("keeps banks whose names only look alike apart, each headed with its look", () => {
+    const look = lookOf("teal", "ab".repeat(32));
+    const alike = { id: "b4", name: "NorthBank" };
+    const savings = { ...atBank(northbank, "1", "Savings", "savings", 100), institutionLook: look };
+    const groups = groupByInstitution([savings, atBank(alike, "2", "Joint", "current", 200)]);
+    const heading = groups.find((group) => group.institution?.id === "b3")?.institution;
+
+    const ids = groups.map((group) => group.institution?.id ?? "");
+
+    expect(ids.toSorted((a, b) => a.localeCompare(b))).toEqual(["b3", "b4"]);
+    expect(heading).toEqual({ id: "b3", name: "Northbank", look });
+  });
+
+  test("gives no group for no account, nor for closed ones only", () => {
+    const closed = atBank(northbank, "1", "Old account", "current", 4200, "EUR", "2025-12-31");
+
+    expect(groupByInstitution([])).toEqual([]);
+    expect(groupByInstitution([closed])).toEqual([]);
   });
 });
 

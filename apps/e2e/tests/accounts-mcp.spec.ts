@@ -122,6 +122,8 @@ test("an MCP client shows a benefit account's restricted money, the credits left
   baseURL,
   mcpClientId,
 }) => {
+  const mealCard = await data.institutionId(owner, "MealCard");
+
   await data.asUser(owner, async (each) => {
     const [created] = await each
       .insert(account)
@@ -129,7 +131,7 @@ test("an MCP client shows a benefit account's restricted money, the credits left
         userId: owner,
         name: "E2E MealCard MCP",
         kind: "benefit",
-        institution: "MealCard",
+        institutionId: mealCard,
         currency: "EUR",
       })
       .returning({ id: account.id });

@@ -221,6 +221,12 @@ export const IssuerAliases = Schema.Array(IssuerAlias).check(
 export const AccountInput = Schema.Struct({
   name: Schema.Trim.check(Schema.isNonEmpty({ message: "An account needs a name." })),
   choice: AccountChoice,
+  /**
+   * The bank, by name (#209): the user's institution of that very name, made when they have none.
+   * Blank or left out: none. Only a bank made is held to `MAX_INSTITUTION_NAME` characters, which
+   * the logic checks (`./accounts`): one the user has keeps the name the migration copied, however
+   * long it was typed before banks had a limit.
+   */
   institution: Schema.optional(Schema.Trim),
   currency: Currency,
   mode: AccountMode,

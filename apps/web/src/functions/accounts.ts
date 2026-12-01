@@ -48,6 +48,8 @@ export type AccountRefusalCode =
   | "EXPIRY_BEFORE_CREDIT"
   | "BALANCE_CATEGORY_UNKNOWN"
   | "BALANCE_CATEGORY_ARCHIVED"
+  | "BANK_NAME_BLANK"
+  | "BANK_NAME_TOO_LONG"
   | "MOVEMENT_RECEIPTS";
 
 const refused = (code: AccountRefusalCode) => Effect.succeed({ ok: false as const, code });
@@ -73,6 +75,9 @@ const BALANCE_CATEGORY_CODES = {
   unknown: "BALANCE_CATEGORY_UNKNOWN",
   archived: "BALANCE_CATEGORY_ARCHIVED",
 } as const;
+
+/** A bank's name refused when the bank is made with the account (#209), by its reason. */
+const BANK_NAME_CODES = { blank: "BANK_NAME_BLANK", too_long: "BANK_NAME_TOO_LONG" } as const;
 
 /** The accounts page: the four groups with their totals per currency, then the closed accounts. */
 export const getAccounts = createServerFn({ method: "GET" })
@@ -111,8 +116,9 @@ export const getAccount = createServerFn({ method: "GET" })
   });
 
 /**
- * Creates an account; a card's current account that is not right, or a category for its movements
- * that is none of the user's or archived, comes back as a code.
+ * Creates an account, at the user's bank of that name, made when they have none (#209); a card's
+ * current account that is not right, a category for its movements that is none of the user's or
+ * archived, or a new bank's name too long, comes back as a code.
  */
 export const createAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -124,6 +130,7 @@ export const createAccount = createServerFn({ method: "POST" })
         Effect.catchTags({
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
+          InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
         }),
       ),
     ),
@@ -133,7 +140,7 @@ export const createAccount = createServerFn({ method: "POST" })
  * Changes an account's settings, all at once. Refused with a code: an account the user does not
  * have, a new currency once it has a line or a balance, a card's current account that is not right,
  * a category for its movements that is none of the user's or archived (unless it has it already),
- * kept by its lines while its movements hold receipts.
+ * kept by its lines while its movements hold receipts, a new bank's name too long (#209).
  */
 export const editAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -149,6 +156,7 @@ export const editAccount = createServerFn({ method: "POST" })
           CurrencyLocked: () => refused("CURRENCY_LOCKED"),
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
+          InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
           MovementHoldsReceipts: receiptsKept,
         }),
       ),

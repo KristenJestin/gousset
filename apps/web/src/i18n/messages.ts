@@ -82,6 +82,10 @@ export function accountRefusalMessage(code: string, refusing?: RefusingReceipts)
       return m.accountRefusalBalanceCategoryUnknown();
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
+    case "BANK_NAME_BLANK":
+      return m.bankRefusalNameBlank();
+    case "BANK_NAME_TOO_LONG":
+      return m.accountRefusalBankNameTooLong();
     case "MOVEMENT_RECEIPTS":
       return m.accountRefusalMovementReceipts({
         receipts: refusing === undefined ? "" : receiptsNamed(refusing),
@@ -222,6 +226,34 @@ export function merchantRefusalMessage(code: string, name?: string, label?: stri
       return m.merchantRefusalLogoType();
     case "LOGO_EMPTY":
       return m.merchantRefusalLogoEmpty();
+    default:
+      return m.errorUnknown();
+  }
+}
+
+/**
+ * A bank write's refusal (`InstitutionRefusalCode`, #209), or its logo's (the codes of the logo
+ * route, which a merchant's logo shares), by its code; `name` is the bank it is about, when the
+ * refusal names one (the one that has the name already, the one that holds accounts).
+ */
+export function bankRefusalMessage(code: string, name?: string): string {
+  switch (code) {
+    case "INSTITUTION_NOT_FOUND":
+      return m.bankRefusalNotFound();
+    case "NAME_BLANK":
+      return m.bankRefusalNameBlank();
+    case "NAME_TOO_LONG":
+      return m.bankRefusalNameTooLong();
+    case "NAME_TAKEN":
+      return name === undefined ? m.errorUnknown() : m.bankRefusalNameTaken({ name });
+    case "MERGE_INTO_ITSELF":
+      return m.bankRefusalMergeIntoItself();
+    case "HAS_ACCOUNTS":
+      return name === undefined ? m.errorUnknown() : m.bankRefusalHasAccounts({ name });
+    case "LOGO_TOO_LARGE":
+    case "LOGO_TYPE":
+    case "LOGO_EMPTY":
+      return merchantRefusalMessage(code);
     default:
       return m.errorUnknown();
   }

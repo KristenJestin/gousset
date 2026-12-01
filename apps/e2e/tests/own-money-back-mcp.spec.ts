@@ -83,6 +83,7 @@ async function withCard(
 ) {
   const person = await addUser(app.baseURL, user, personOfItsOwn(local));
   const owner = await data.ownerOf(person.email);
+  const perksHub = await data.institutionId(owner, "PerksHub");
 
   const [bank, card] = await data.asUser(owner, (transaction) =>
     transaction
@@ -93,7 +94,7 @@ async function withCard(
           userId: owner,
           name: "Lunch vouchers",
           kind: "benefit",
-          institution: "PerksHub",
+          institutionId: perksHub,
           currency: "EUR",
         },
       ])

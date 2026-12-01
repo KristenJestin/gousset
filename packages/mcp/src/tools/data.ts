@@ -3,6 +3,7 @@ import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
   IMPORT_FILES_FOLDER,
+  INSTITUTION_LOGOS_FOLDER,
   MANIFEST,
   MERCHANT_LOGOS_FOLDER,
   RECEIPT_FILES_FOLDER,
@@ -26,7 +27,7 @@ type DataInput = typeof DataInput.Type;
 const DESCRIPTION = `Says what an export of all the user's Gousset data holds, and where the user downloads it. Use it when the user asks to export, download, back up or take away their data, or what Gousset keeps of theirs.
 
 Actions:
-- export (reads): counts what the export holds (accounts, statement lines, balances, imports, CSV profiles, the files imported, the merchants' logos and the receipts' files, left out past what a zip holds) and gives the page where the user downloads it, signed in to Gousset in a browser: Settings, Data (${EXPORT_PAGE}). The archive is a zip of JSON and CSV files, readable without Gousset, with a manifest saying what each file holds.
+- export (reads): counts what the export holds (accounts, statement lines, balances, imports, CSV profiles, the files imported, the merchants' and banks' logos and the receipts' files, left out past what a zip holds) and gives the page where the user downloads it, signed in to Gousset in a browser: Settings, Data (${EXPORT_PAGE}). The archive is a zip of JSON and CSV files, readable without Gousset, with a manifest saying what each file holds.
 
 The archive itself never comes through MCP: it holds every row and every file the user imported, to be saved by them, not read in a conversation. To read the data, use the other tools. A backup of the whole installation is the administrator's, outside Gousset.
 
@@ -46,6 +47,7 @@ function contentsText(contents: ExportContents): string {
     ),
     `- ${IMPORT_FILES_FOLDER}/: ${plural(contents.files, "file", "files")} you imported, as you dropped them.`,
     `- ${MERCHANT_LOGOS_FOLDER}/: ${plural(contents.logos, "logo", "logos")} you uploaded for your merchants, as you uploaded them.`,
+    `- ${INSTITUTION_LOGOS_FOLDER}/: ${plural(contents.institutionLogos, "logo", "logos")} you uploaded for your banks, as you uploaded them.`,
     contents.receiptFilesLeftOut
       ? `- ${RECEIPT_FILES_FOLDER}/: left out: with the files of your ${plural(contents.receipts, "receipt", "receipts")} the archive would pass what a zip holds (65,534 files or 4 GiB). Their list is in line-attachments; the user downloads them in Gousset, a subject's in one zip from its page, or one by one from each line.`
       : `- ${RECEIPT_FILES_FOLDER}/: the files of ${plural(contents.receipts, "receipt", "receipts")} you attached to lines, as you attached them.`,

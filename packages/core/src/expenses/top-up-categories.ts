@@ -10,6 +10,7 @@ import {
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 
+import { institutionNameOf } from "../institutions/columns";
 import type { DefaultScope } from "../merchants/default-classification";
 import { merchantKey } from "../merchants/labels";
 import { issuerKeys, namesAnyIssuer } from "./top-up-match";
@@ -54,7 +55,7 @@ export async function topUpsToBalanceCategories(
         id: account.id,
         mode: account.mode,
         currency: account.currency,
-        institution: account.institution,
+        institution: institutionNameOf(account.institutionId),
         issuerAliases: account.issuerAliases,
         categoryId: category.id,
         categoryKind: category.kind,

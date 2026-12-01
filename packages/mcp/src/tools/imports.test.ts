@@ -12,6 +12,7 @@ import {
   ImportProfiles,
   ImportUnavailable,
   Imports,
+  Institutions,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -285,6 +286,7 @@ function runnerOf(state: Fake): Runner<GoussetServices> {
           Layer.mock(ReceiptStorage, {}),
           Layer.mock(Subscriptions, {}),
           Layer.mock(MonthFacts, {}),
+          Layer.mock(Institutions, {}),
         ),
       ),
     );
@@ -319,6 +321,7 @@ function runnerWithTime(state: Fake): Runner<GoussetServices> {
             Layer.mock(ReceiptStorage, {}),
             Layer.mock(Subscriptions, {}),
             Layer.mock(MonthFacts, {}),
+            Layer.mock(Institutions, {}),
             TestClock.layer(),
           ),
         ),

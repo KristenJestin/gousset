@@ -3,6 +3,7 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   Merchants,
   MonthFacts,
   ReceiptStorage,
@@ -149,6 +150,7 @@ function connect(given: Connection = {}) {
               Layer.mock(UserData, {}),
               Layer.mock(RuleJobs, {}),
               Layer.mock(ReceiptStorage, {}),
+              Layer.mock(Institutions, {}),
               Layer.succeed(Subscriptions, {
                 charges: (_owner, range) =>
                   Effect.sync(() => {

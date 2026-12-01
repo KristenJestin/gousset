@@ -16,8 +16,14 @@ import { NOT_EXPORTED, SEED_LOGO, USER_TABLES, keysOf, openUserData } from "../s
 /** The user tables an export carries, as rows or as files. */
 const EXPORTED = USER_TABLES.filter((table) => !NOT_EXPORTED.has(table.name));
 
-/** The user tables an export carries as files, each in its folder: imported files, logos (#204). */
-const AS_FILES = new Set(["import_file", "merchant_logo"]);
+/**
+ * The user tables an export carries as files, each in its folder: imported files, merchants' logos
+ * (#204), banks' logos (#209).
+ */
+const AS_FILES = new Set(["import_file", "merchant_logo", "institution_logo"]);
+
+/** The folder an export writes each bank's logo in (#209): `<bank id>.png`, `.jpg` or `.webp`. */
+const BANK_LOGOS_FOLDER = "institution-logos";
 
 // Issue #22, exporting one's data: from Settings, Data, a user downloads one archive of every row
 // of theirs as JSON and CSV, and every file they imported, with a manifest; the MCP door's `data`
@@ -53,6 +59,10 @@ async function personWithData(
 const Imports = Schema.Array(Schema.Struct({ id: Schema.String, file_sha256: Schema.String }));
 
 const Merchants = Schema.Array(
+  Schema.Struct({ id: Schema.String, color: Schema.NullOr(Schema.String) }),
+);
+
+const Banks = Schema.Array(
   Schema.Struct({ id: Schema.String, color: Schema.NullOr(Schema.String) }),
 );
 
@@ -113,6 +123,23 @@ test("an export of the made-up data holds every row", async ({ app, user, page }
         continue;
       }
 
+      // Each bank's logo (#209), named by its bank, byte for byte as the seed wrote it.
+      if (table.name === "institution_logo") {
+        const logos = Object.keys(archive.files).filter((path) =>
+          path.startsWith(`${BANK_LOGOS_FOLDER}/`),
+        );
+
+        expect(logos.toSorted(), table.name).toEqual(
+          keys.map((key) => `${BANK_LOGOS_FOLDER}/${key}.png`).toSorted(),
+        );
+
+        for (const path of logos) {
+          expect(archive.files[path], path).toEqual(SEED_LOGO);
+        }
+
+        continue;
+      }
+
       const exported = EXPORT_TABLES.find((each) => each.table === table.name);
 
       expect(exported, `${table.name} is exported`).toBeDefined();
@@ -142,6 +169,13 @@ test("an export of the made-up data holds every row", async ({ app, user, page }
 
   expect(merchants.filter((each) => each.color === "teal")).toHaveLength(1);
   expect(archive.manifest.about).toContain(`${MERCHANT_LOGOS_FOLDER}/`);
+
+  // A bank's colour (#209) is in its row too, and its logo's folder is described.
+  const banksFile = EXPORT_TABLES.find((each) => each.table === "institution")?.file ?? "";
+  const banks = Schema.decodeUnknownSync(Banks)(JSON.parse(archive.text(`${banksFile}.json`)));
+
+  expect(banks.filter((each) => each.color === "teal")).toHaveLength(1);
+  expect(archive.manifest.about).toContain(`${BANK_LOGOS_FOLDER}/`);
 
   // Each file imported comes back byte for byte: its SHA-256 is the one its import recorded.
   const imports = Schema.decodeUnknownSync(Imports)(JSON.parse(archive.text("imports.json")));
@@ -260,10 +294,19 @@ test("an MCP client with read access learns what the export holds and where to g
       const count = (await data.asUser(owner, (transaction) => keysOf(transaction, table))).length;
       const exported = EXPORT_TABLES.find((each) => each.table === table.name);
 
-      // The tables carried as files have a folder each: imported files, merchants' logos (#204).
+      // The tables carried as files have a folder each: imported files, merchants' logos (#204),
+      // banks' logos (#209).
       if (table.name === "merchant_logo") {
         expect(answer.text).toContain(
           `- ${MERCHANT_LOGOS_FOLDER}/: ${count} logo${count === 1 ? "" : "s"} you uploaded`,
+        );
+
+        continue;
+      }
+
+      if (table.name === "institution_logo") {
+        expect(answer.text).toContain(
+          `- ${BANK_LOGOS_FOLDER}/: ${count} logo${count === 1 ? "" : "s"} you uploaded`,
         );
 
         continue;

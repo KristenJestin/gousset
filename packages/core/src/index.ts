@@ -261,6 +261,7 @@ export type {
   AccountDeletion,
   AccountDetail,
   AccountGroupList,
+  AccountInstitutionGroup,
   AccountLine,
   AccountList,
   AccountSummary,
@@ -273,6 +274,7 @@ export type {
 export { AccountStore } from "./account-store";
 
 export type {
+  AccountInstitution,
   AccountRecord,
   BalanceCategory,
   LineExpiry,
@@ -290,9 +292,50 @@ export { DatabaseAccountStore } from "./account-store-database";
 
 export { memoryAccountStore, memoryId } from "./account-store-memory";
 
-export type { MemoryBalance, MemoryImport, MemoryLine, MemoryRows } from "./account-store-memory";
+export type {
+  MemoryBalance,
+  MemoryImport,
+  MemoryInstitution,
+  MemoryLine,
+  MemoryRows,
+} from "./account-store-memory";
 
-export type { DayBalance } from "./balances";
+export type { DayBalance, GroupInstitution } from "./balances";
+
+export {
+  Institutions,
+  createInstitution,
+  deleteInstitution,
+  editInstitution,
+  institutionLogoOf,
+  institutionsLayer,
+  listInstitutions,
+  mergeInstitutions,
+  removeInstitutionLogo,
+  setInstitutionLogo,
+} from "./institutions/institutions";
+
+export type {
+  InstitutionAccounts,
+  InstitutionDeleted,
+  InstitutionEdit,
+  InstitutionInput,
+  InstitutionLogo,
+  InstitutionSummary,
+  InstitutionsMerged,
+} from "./institutions/institutions";
+
+export {
+  InstitutionHasAccounts,
+  InstitutionLogoNotFound,
+  InstitutionLogoRefused,
+  InstitutionMergeRefused,
+  InstitutionNameRefused,
+  InstitutionNameTaken,
+  InstitutionNotFound,
+} from "./institutions/errors";
+
+export { MAX_INSTITUTION_NAME, institutionName } from "./institutions/names";
 
 export {
   AVERAGE_MONTHS,
@@ -620,6 +663,7 @@ export type { ExportArchive, ExportStream } from "./export/archive";
 export {
   EXPORT_TABLES,
   IMPORT_FILES_FOLDER,
+  INSTITUTION_LOGOS_FOLDER,
   MERCHANT_LOGOS_FOLDER,
   RECEIPT_FILES_FOLDER,
 } from "./export/tables";

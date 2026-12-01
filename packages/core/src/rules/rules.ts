@@ -23,6 +23,7 @@ import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
 import { AccountNotFound, CategoryNotFound } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { MerchantNotFound } from "../merchants/errors";
 import { merchantKey } from "../merchants/labels";
 import { pathOf, treeOrder } from "../subjects/counting";
@@ -254,14 +255,22 @@ const transferAccount = alias(account, "transfer_account");
 /** The user's accounts, by name. */
 const accountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<RuleAccount>> =>
   transaction
-    .select({ id: account.id, name: account.name, institution: account.institution })
+    .select({
+      id: account.id,
+      name: account.name,
+      institution: institutionNameOf(account.institutionId),
+    })
     .from(account)
     .orderBy(asc(account.name), asc(account.id));
 
 /** The accounts a rule's lines may be transfers with, by name: open, kept by their balance. */
 const transferAccountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<RuleAccount>> =>
   transaction
-    .select({ id: account.id, name: account.name, institution: account.institution })
+    .select({
+      id: account.id,
+      name: account.name,
+      institution: institutionNameOf(account.institutionId),
+    })
     .from(account)
     .where(and(eq(account.mode, "balance"), isNull(account.closedOn)))
     .orderBy(asc(account.name), asc(account.id));
@@ -328,7 +337,7 @@ async function summaries(
       parentName: parent.name,
       parentColor: parent.color,
       transferName: transferAccount.name,
-      transferInstitution: transferAccount.institution,
+      transferInstitution: institutionNameOf(transferAccount.institutionId),
       transferMode: transferAccount.mode,
       transferClosedOn: transferAccount.closedOn,
     })

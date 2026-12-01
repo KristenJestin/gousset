@@ -292,6 +292,54 @@ function uiMessages(locale: Locale) {
       creditsEditExpiryOf: (label: string) => m.uiAccountsCreditsEditExpiryOf({ label }, options),
       creditsUncovered: (amount: string) => m.uiAccountsCreditsUncovered({ amount }, options),
       creditsEmpty: m.uiAccountsCreditsEmpty({}, options),
+      /** The accounts page's choice of grouping (#209): by use, or by bank. */
+      grouping: m.uiAccountsGrouping({}, options),
+      byUse: m.uiAccountsByUse({}, options),
+      byBank: m.uiAccountsByBank({}, options),
+      /** The group of the accounts at no bank, last. */
+      noBank: m.uiAccountsNoBank({}, options),
+      /** How many accounts a bank holds: "3 accounts", "no account". */
+      count: (count: number) => {
+        if (count === 0) {
+          return m.uiAccountsCountNone({}, options);
+        }
+
+        return pluralRules[locale].select(count) === "one"
+          ? m.uiAccountsCountOne({ count }, options)
+          : m.uiAccountsCountOther({ count }, options);
+      },
+      /** Beside a bank's net total, when it holds money and owes some: the two amounts written. */
+      bankSplit: (held: string, owed: string) => m.uiAccountsBankSplit({ held, owed }, options),
+    },
+    /** The user's banks (#209): the account's bank field, and Settings, Banks. */
+    banks: {
+      field: m.uiBanksField({}, options),
+      fieldDescription: m.uiBanksFieldDescription({}, options),
+      /** The bank field's first line for a name none of the user's banks has. */
+      create: (name: string) => m.uiBanksCreate({ name }, options),
+      list: m.uiBanksList({}, options),
+      newBank: m.uiBanksNew({}, options),
+      newDescription: m.uiBanksNewDescription({}, options),
+      name: m.uiBanksName({}, options),
+      color: m.uiBanksColor({}, options),
+      colorAutomatic: m.uiBanksColorAutomatic({}, options),
+      logo: m.uiBanksLogo({}, options),
+      logoDescription: m.uiBanksLogoDescription({}, options),
+      accounts: m.uiBanksAccounts({}, options),
+      accountsNone: m.uiBanksAccountsNone({}, options),
+      accountClosed: (name: string) => m.uiBanksAccountClosed({ name }, options),
+      mergeInto: m.uiBanksMergeInto({}, options),
+      mergeSearch: m.uiBanksMergeSearch({}, options),
+      mergeAbout: m.uiBanksMergeAbout({}, options),
+      mergeWhat: (bank: string, into: string) => m.uiBanksMergeWhat({ bank, into }, options),
+      merge: m.uiBanksMerge({}, options),
+      mergeTitle: (bank: string, into: string) => m.uiBanksMergeTitle({ bank, into }, options),
+      delete: m.uiBanksDelete({}, options),
+      deleteHeld: m.uiBanksDeleteHeld({}, options),
+      deleteTitle: (bank: string) => m.uiBanksDeleteTitle({ bank }, options),
+      deleteWhat: m.uiBanksDeleteWhat({}, options),
+      save: m.uiBanksSave({}, options),
+      add: m.uiBanksAdd({}, options),
     },
     /** `RecurringCalendar`: what recurs this month, and the marks it draws. */
     recurring: {

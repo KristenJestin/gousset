@@ -2,6 +2,8 @@ import type { BalanceCategory, CategoryTree, EntryKind } from "@gousset/core";
 import type { AccountChoice, AccountMode, CreditOrder } from "@gousset/core/account-values";
 import { ACCOUNT_CHOICES, IssuerAliases, MAX_TOP_UP_DAYS } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
+import { BankField } from "@gousset/ui/components/bank-field";
+import type { BankFieldBank } from "@gousset/ui/components/bank-field";
 import { Button } from "@gousset/ui/components/button";
 import { Combobox } from "@gousset/ui/components/combobox";
 import { DatePicker } from "@gousset/ui/components/date-picker";
@@ -21,13 +23,19 @@ import { accountRefusalMessage } from "@/i18n/messages";
 import { accountChoiceLabel } from "@/lib/account-labels";
 import { creditOrderLabel } from "@/lib/benefit-credits";
 import { categoryPath, choicesOf, shownPath } from "@/lib/categories";
+import { institutionAvatar } from "@/lib/institution-logo";
 import { whileBusy } from "@/lib/while-busy";
 import { categoryQueries } from "@/queries/categories";
+import { institutionQueries } from "@/queries/institutions";
 
 /** What the create and edit forms send: `AccountInput`'s shape, with `institution` never `undefined`. */
 export type AccountFormValues = {
   name: string;
   choice: AccountChoice;
+  /**
+   * Its bank's name (#209), empty for none: one of the user's banks, or a new name, which the server
+   * makes into a bank of theirs with the account.
+   */
   institution: string;
   currency: string;
   mode: AccountMode;
@@ -77,6 +85,9 @@ const MODE_SET: ReadonlySet<string> = new Set([
 function isAccountMode(value: string): value is AccountMode {
   return MODE_SET.has(value);
 }
+
+/** The refusals said under the Bank field rather than under the form. */
+const BANK_CODES: ReadonlySet<string> = new Set(["BANK_NAME_BLANK", "BANK_NAME_TOO_LONG"]);
 
 const CREDIT_ORDERS = [
   "oldest_first",
@@ -215,7 +226,8 @@ export type AccountFormProps = {
 /**
  * The account create and edit form, a long form in a side `Sheet` (docs/design.md, "Actions and
  * forms"; a sheet along the bottom edge on a phone) composed of `packages/ui` fields: name, kind,
- * institution, currency, tracking, opening balance, opened on and, for a card, the current account
+ * bank (#209: one of the user's banks, which it reads itself, or a new one by its name, made with
+ * the account), currency, tracking, opening balance, opened on and, for a card, the current account
  * it settles into; for a benefit account, the order its credits are used in and, kept by its lines,
  * the days its issuer takes to book a top-up and its daily cap (#28), and in both modes the other
  * names its issuer goes by on bank lines (#215); for an account kept by
@@ -239,6 +251,7 @@ export function AccountForm({
 }: AccountFormProps) {
   const messages = useUiMessages();
   const { data: categories } = useQuery(categoryQueries.list());
+  const { data: institutions } = useQuery(institutionQueries.list());
   const [name, setName] = useState(initial.name);
   const [choice, setChoice] = useState<AccountChoice>(initial.choice);
   const [institution, setInstitution] = useState(initial.institution);
@@ -264,6 +277,7 @@ export function AccountForm({
   const aliases = aliasesIn(aliasesText);
   const aliasesInvalid = !areIssuerAliases(aliases);
   const [error, setError] = useState<string>();
+  const [bankError, setBankError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   const choiceItems: ReadonlyArray<ChoiceItem> = ACCOUNT_CHOICES.map((value) => ({
@@ -279,6 +293,11 @@ export function AccountForm({
   const creditOrderItems: ReadonlyArray<ChoiceItem> = CREDIT_ORDERS.map((value) => ({
     value,
     label: creditOrderLabel(value),
+  }));
+
+  const banks: ReadonlyArray<BankFieldBank> = (institutions ?? []).map((bank) => ({
+    ...institutionAvatar(bank),
+    accounts: bank.accounts.open + bank.accounts.closed,
   }));
 
   const settlesItems: ReadonlyArray<ChoiceItem> = settlesIntoChoices.map((account) => ({
@@ -338,12 +357,21 @@ export function AccountForm({
     );
 
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code, { receipts: result.receipts ?? [], today }));
+      const message = accountRefusalMessage(result.code, {
+        receipts: result.receipts ?? [],
+        today,
+      });
+
+      const aboutBank = BANK_CODES.has(result.code);
+
+      setBankError(aboutBank ? message : undefined);
+      setError(aboutBank ? undefined : message);
 
       return;
     }
 
     setError(undefined);
+    setBankError(undefined);
     onSaved?.(result.id);
     onOpenChange(false);
   }
@@ -379,11 +407,14 @@ export function AccountForm({
         onValueChange={onChoiceChange}
         required
       />
-      <TextField
-        label={m.fieldInstitution()}
+      <BankField
         value={institution}
-        onChange={(event) => setInstitution(event.target.value)}
-        autoComplete="off"
+        onValueChange={(next) => {
+          setInstitution(next);
+          setBankError(undefined);
+        }}
+        banks={banks}
+        error={bankError}
       />
       <Combobox
         label={m.fieldCurrency()}

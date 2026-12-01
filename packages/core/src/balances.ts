@@ -2,6 +2,8 @@ import { ACCOUNT_GROUPS, groupOf } from "./account-values";
 import type { AccountGroup, AccountKind, AccountMode } from "./account-values";
 import { scheduledBalanceAt } from "./loans/schedule";
 import type { ScheduleRow } from "./loans/schedule";
+import { lookOf } from "./look";
+import type { Look } from "./look";
 import type { Money } from "./month";
 
 // The dense pure logic of the accounts: balances at the end of a day, day by day and after each
@@ -193,6 +195,85 @@ export function groupAccounts<Account extends Groupable>(
     }),
     closed: sorted.filter((account) => account.closedOn !== null),
   };
+}
+
+/** What the grouping by bank reads of an account (#209): the institution it is at, if any. */
+type AtInstitution = Groupable & {
+  readonly institutionId: string | null;
+  readonly institutionLook: Look | null;
+};
+
+/** An institution as its group is headed: its name and how it is shown. */
+export type GroupInstitution = { readonly id: string; readonly name: string; readonly look: Look };
+
+/** The open accounts at one institution, by name, and their totals per currency. */
+export type InstitutionGroup<Account> = {
+  /** Null for the accounts at none. */
+  readonly institution: GroupInstitution | null;
+  readonly accounts: ReadonlyArray<Account>;
+  readonly totals: ReadonlyArray<Money>;
+};
+
+/** The institution an account is at, as its group is headed; null for none. */
+function headingOf(account: AtInstitution): GroupInstitution | null {
+  if (account.institutionId === null) {
+    return null;
+  }
+
+  return {
+    id: account.institutionId,
+    name: account.institution ?? "",
+    look: account.institutionLook ?? lookOf(null, null),
+  };
+}
+
+/** Groups by their institution's name, then its id; the accounts at none last. */
+function byInstitution(
+  a: { readonly institution: GroupInstitution | null },
+  b: { readonly institution: GroupInstitution | null },
+): number {
+  if (a.institution === null || b.institution === null) {
+    return Number(a.institution === null) - Number(b.institution === null);
+  }
+
+  return (
+    a.institution.name.localeCompare(b.institution.name) ||
+    a.institution.id.localeCompare(b.institution.id)
+  );
+}
+
+/**
+ * The open accounts grouped by the institution they are at (#209), beside the groups by use: each
+ * group's accounts by name, and its totals per currency, never converted, of every one of them, a
+ * loan's debt included. The groups come by their institution's name, the accounts at none last. An
+ * institution no open account is at has no group; closed accounts are left out, as they are of the
+ * totals.
+ */
+export function groupByInstitution<Account extends AtInstitution>(
+  accounts: ReadonlyArray<Account>,
+): ReadonlyArray<InstitutionGroup<Account>> {
+  const open = [...accounts].sort(byName).filter((account) => account.closedOn === null);
+
+  const groups = new Map<
+    string | null,
+    { readonly institution: GroupInstitution | null; readonly accounts: Array<Account> }
+  >();
+
+  for (const account of open) {
+    const group = groups.get(account.institutionId);
+
+    if (group === undefined) {
+      groups.set(account.institutionId, { institution: headingOf(account), accounts: [account] });
+    } else {
+      group.accounts.push(account);
+    }
+  }
+
+  return [...groups.values()].sort(byInstitution).map((group) => ({
+    institution: group.institution,
+    accounts: group.accounts,
+    totals: totalsByCurrency(group.accounts.map((account) => account.balance)),
+  }));
 }
 
 /**

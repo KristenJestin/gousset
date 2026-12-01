@@ -12,6 +12,8 @@ import {
   importProfile,
   importUpload,
   instalmentPlan,
+  institution,
+  institutionLogo,
   lineAttachment,
   loanInstalment,
   merchant,
@@ -68,6 +70,8 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
   { name: "line_attachment", key: "id", rows: "lines' receipts" },
   { name: "instalment_plan", key: "first_entry_id", rows: "instalment plans" },
+  { name: "institution", key: "id", rows: "banks" },
+  { name: "institution_logo", key: "institution_id", rows: "banks' logos" },
   { name: "loan_instalment", key: "id", rows: "loans' instalments" },
 ];
 
@@ -77,7 +81,10 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
  */
 export const NOT_EXPORTED: ReadonlySet<string> = new Set(["import_upload"]);
 
-/** A merchant's logo for the seed (#204): a PNG's first bytes, made here, no real picture. */
+/**
+ * A merchant's logo (#204) and a bank's (#209) for the seed: a PNG's first bytes, made here, no
+ * real picture.
+ */
 export const SEED_LOGO = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
@@ -283,6 +290,37 @@ export function openUserData(database: string) {
       return found.id;
     },
 
+    /**
+     * The id of `owner`'s institution named `name` (#209), made in their own transaction when they
+     * have none yet, as `packages/core`'s `institutionIdIn` does for an account's bank: unique
+     * `(user_id, name)`, the name compared exactly.
+     */
+    async institutionId(owner: string, name: string): Promise<string> {
+      return Effect.runPromise(
+        transaction(owner, async (each) => {
+          const [existing] = await each
+            .select({ id: institution.id })
+            .from(institution)
+            .where(eq(institution.name, name));
+
+          if (existing !== undefined) {
+            return existing.id;
+          }
+
+          const [made] = await each
+            .insert(institution)
+            .values({ userId: owner, name })
+            .returning({ id: institution.id });
+
+          if (made === undefined) {
+            throw new Error(`The institution ${name} was not made.`);
+          }
+
+          return made.id;
+        }),
+      );
+    },
+
     /** Whether the default categories of the user of this e-mail are marked as in their language. */
     async defaultsSettled(email: string): Promise<boolean | undefined> {
       const [found] = await db
@@ -382,6 +420,33 @@ export function openUserData(database: string) {
                   },
                   setMerchantId: shop?.id ?? null,
                   createdFrom: "user",
+                });
+              });
+
+              // A bank of the user's (#209), its colour and its logo, so that its tables hold a row
+              // of theirs: the made-up accounts are each at their bank already (packages/db's seed),
+              // the first by name given its look.
+              yield* userData.transaction(owner, async (each) => {
+                const [bank] = await each
+                  .select({ id: institution.id })
+                  .from(institution)
+                  .orderBy(institution.name)
+                  .limit(1);
+
+                if (bank === undefined) {
+                  throw new Error("The seed wrote no bank.");
+                }
+
+                await each
+                  .update(institution)
+                  .set({ color: "teal" })
+                  .where(eq(institution.id, bank.id));
+                await each.insert(institutionLogo).values({
+                  institutionId: bank.id,
+                  userId: owner,
+                  mediaType: "image/png",
+                  content: Buffer.from(SEED_LOGO),
+                  sha256: createHash("sha256").update(SEED_LOGO).digest("hex"),
                 });
               });
 

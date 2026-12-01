@@ -68,10 +68,12 @@ const bankStatement = {
 
 /** A new account of the user's in euros, at an institution. */
 async function newAccount(owner: string, name: string, institution: string): Promise<string> {
+  const institutionId = await data.institutionId(owner, institution);
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
-      .values({ userId: owner, name, kind: "current", currency: "EUR", institution })
+      .values({ userId: owner, name, kind: "current", currency: "EUR", institutionId })
       .returning({ id: account.id }),
   );
 

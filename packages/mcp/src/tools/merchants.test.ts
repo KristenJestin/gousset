@@ -8,6 +8,7 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   LineMerchantRefused,
   LineNotFound,
   MAX_MERCHANT_NAME,
@@ -632,6 +633,7 @@ function runnerOf(state: Store): Runner<GoussetServices> {
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(Institutions, {}),
     merchantsOf(state),
   );
 

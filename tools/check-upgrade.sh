@@ -9,7 +9,9 @@
 # password (a banned one still cannot), that a session made before still works, that a user's
 # export holds their rows as they were, and that a statement the release imported adds nothing
 # when imported again, and that a merchant's colour and logo (#204) set after the update survive
-# migrate run again and come out in the export. Removes everything it started, whatever happened.
+# migrate run again and come out in the export; from a release that kept an account's bank as text,
+# that each user's bank of one exact text became one bank of theirs, its accounts linked to it
+# (#209). Removes everything it started, whatever happened.
 #   tools/check-upgrade.sh <tag>                   from the last release (the highest tag vX.Y.Z)
 #   tools/check-upgrade.sh --from 0.1.1 <tag>
 #   docker build -t ghcr.io/kristenjestin/gousset:local . && tools/check-upgrade.sh local
@@ -340,6 +342,8 @@ fi
 
 # 4. The data as the release leaves it, the app stopped (an owner's update replaces it).
 "${compose[@]}" stop web > /dev/null 2>&1
+# Whether the release has the user's banks already (#209), or keeps an account's bank as text.
+had_banks=$(sql "select to_regclass('public.institution') is not null")
 columns "$work/columns-before"
 : > "$work/none"
 dump "$work/columns-before" "$work/none" "$work/before"
@@ -420,6 +424,32 @@ migrate "$work/migrate-2"
 [ "$(applied)" = "$expected" ] || fail "migrate run again applied more migrations."
 dump "$work/columns-before" "$work/added" "$work/again"
 diff -q "$work/after" "$work/again" > /dev/null || fail "migrate run again changed rows."
+
+# Banks typed as text become each user's own (#209), by the update's migration, once: one bank per
+# user and exact text, each account with a bank's text linked to its user's bank of that very name,
+# none without. Camille's two accounts typed "Northbank" end up under one bank, her "NorthBank",
+# spelled otherwise, stays apart (tools/check-upgrade.sql), and the administrator's "Northbank" is
+# a bank of his own. Every other column of the accounts is as it was: the rows' comparison above.
+# From a release that has banks, its own app made them, and this file's accounts have none.
+if [ "$had_banks" = f ]; then
+  banks=$(sql "select coalesce(string_agg(i.name || ':' || (select count(*) from account a
+      where a.institution_id = i.id), ',' order by i.name collate \"C\"), '')
+    from institution i where i.user_id = '$camille' and i.name in ('Northbank', 'NorthBank')")
+  [ "$banks" = "NorthBank:1,Northbank:2" ] ||
+    fail "Camille's banks and their accounts after the update are \"$banks\", not \"NorthBank:1,Northbank:2\"."
+  astray=$(sql "select count(*) from account a left join institution i on i.id = a.institution_id
+    where case when a.institution is null then a.institution_id is not null
+      else i.id is null or i.user_id <> a.user_id or i.name <> a.institution end")
+  [ "$astray" = 0 ] ||
+    fail "$astray account(s) are not at their user's bank of their very text after the update."
+  made=$(sql "select count(*) from institution")
+  typed=$(sql "select count(*) from (select distinct user_id, institution from account
+    where institution is not null) typed")
+  [ "$made" = "$typed" ] ||
+    fail "the update made $made bank(s), not one per user and text typed: $typed."
+  say "each user's bank typed as text is a bank of theirs: Camille's two Northbank accounts share one,"
+  say "  her NorthBank stays apart, and the administrator's Northbank is his own."
+fi
 
 # Every counted line with an amount has its one entry, paid by the whole line (v0.3, #23), but a
 # side of a transfer (#26), which has none: the update gives one to each line the release held,

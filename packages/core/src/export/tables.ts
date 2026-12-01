@@ -34,7 +34,11 @@ export const ACCOUNTS: ExportTable = {
     { name: "name", holds: "the account's name, as you call it" },
     { name: "kind", holds: "current, savings, card, investment, loan or benefit" },
     { name: "envelope", holds: "its tax envelope: pea, life_insurance, livret_a, other, or empty" },
-    { name: "institution", holds: "the bank, broker or issuer" },
+    {
+      name: "institution",
+      holds:
+        "the bank as it was typed before institutions (#209), no longer kept up to date: institution_id names it",
+    },
     { name: "currency", holds: "the ISO 4217 code every amount of the account is in" },
     { name: "mode", holds: "lines (kept by its lines) or balance (kept by a balance noted)" },
     { name: "opening_balance_minor", holds: "the balance before its first line, in minor units" },
@@ -70,6 +74,29 @@ export const ACCOUNTS: ExportTable = {
       name: "issuer_aliases",
       holds: "a benefit account: the other names its issuer goes by on bank lines, a list",
     },
+    // Added after the others (#209): the database keeps it last.
+    {
+      name: "institution_id",
+      holds: "the bank, broker or issuer (institutions.id) it is at; empty for none",
+    },
+  ],
+};
+
+export const INSTITUTIONS: ExportTable = {
+  table: "institution",
+  file: "institutions",
+  holds: "the banks, brokers and issuers your accounts are at",
+  columns: [
+    ID,
+    OWNER,
+    { name: "name", holds: "its name, as you see it" },
+    {
+      name: "color",
+      holds:
+        "the palette colour its avatar is drawn on (red, orange, amber, olive, green, teal, cyan, blue, indigo, violet, pink, grey); empty for the automatic one",
+    },
+    CREATED_AT,
+    UPDATED_AT,
   ],
 };
 
@@ -574,6 +601,7 @@ export const LOAN_INSTALMENTS: ExportTable = {
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
+  INSTITUTIONS,
   ACCOUNT_BALANCES,
   STATEMENT_LINES,
   IMPORTS,
@@ -601,6 +629,9 @@ export const IMPORT_FILES_FOLDER = "import-files";
 
 /** Where the merchants' logos go (#204): one file each, named by its merchant's id. */
 export const MERCHANT_LOGOS_FOLDER = "merchant-logos";
+
+/** Where the institutions' logos go (#209): one file each, named by its institution's id. */
+export const INSTITUTION_LOGOS_FOLDER = "institution-logos";
 
 /** Where the receipts' files go (#217): one folder per receipt, named by its id. */
 export const RECEIPT_FILES_FOLDER = "receipt-files";

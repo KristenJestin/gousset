@@ -28,6 +28,7 @@ import { takeCategoryTurn } from "../category-turn";
 import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
 import { schedulesOf } from "../loans/loans";
 import type { MerchantNotFound } from "../merchants/errors";
@@ -426,7 +427,7 @@ const accountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<Account
     .select({
       id: account.id,
       name: account.name,
-      institution: account.institution,
+      institution: institutionNameOf(account.institutionId),
       kind: account.kind,
       currency: account.currency,
       mode: account.mode,

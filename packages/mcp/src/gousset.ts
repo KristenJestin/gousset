@@ -5,6 +5,7 @@ import type {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   LineStore,
   Merchants,
   MonthFacts,
@@ -33,10 +34,12 @@ import { subjectsTool } from "./tools/subjects";
  * The services Gousset's tools need (the user's accounts, the imports and their profiles, the
  * export, every line searched across accounts, the transfers between accounts, the merchants, the
  * categories, the rules' database and job, the expenses made of several lines, the charges
- * subscriptions are detected from, the rows of a month, and the receipts' files).
+ * subscriptions are detected from, the rows of a month, the receipts' files, and the banks the
+ * accounts are at).
  */
 export type GoussetServices =
   | AccountStore
+  | Institutions
   | Imports
   | ImportProfiles
   | DataExport

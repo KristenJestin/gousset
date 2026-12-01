@@ -25,6 +25,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import { remakeBalanceLines } from "../balance-lines";
 import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines, paymentsOfLines, settleEntries } from "../entries";
+import { institutionNameOf } from "../institutions/columns";
 import type {
   FileUploadPartRefused,
   ImportUnavailable,
@@ -912,7 +913,7 @@ export const importsLayer = Layer.effect(
               id: account.id,
               name: account.name,
               currency: account.currency,
-              institution: account.institution,
+              institution: institutionNameOf(account.institutionId),
             })
             .from(account)
             .where(isNull(account.closedOn))

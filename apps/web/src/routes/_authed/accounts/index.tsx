@@ -1,18 +1,26 @@
+import type { AccountSummary } from "@gousset/core";
 import { DEFAULT_TOP_UP_DAYS } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
 import {
   AccountGroup,
+  AccountsGroupingChoice,
   AccountsOverviewSkeleton,
   AccountsTotals,
+  BankGroup,
   ClosedAccounts,
+  GroupedAccounts,
 } from "@gousset/ui/components/accounts-overview";
-import type { AccountsOverviewTotal } from "@gousset/ui/components/accounts-overview";
+import type {
+  AccountsGrouping,
+  AccountsOverviewTotal,
+} from "@gousset/ui/components/accounts-overview";
 import { Page } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { Effect, Option, Schema } from "effect";
 import { useState } from "react";
 
 import { AccountRowLink } from "@/components/app-link";
@@ -22,11 +30,32 @@ import { DataBlock } from "@/components/data-block";
 import { createAccount } from "@/functions/accounts";
 import { shortDay } from "@/lib/account-day";
 import { accountEnvelopeLabel, accountGroupLabel } from "@/lib/account-labels";
+import { allRestricted, bankSides } from "@/lib/bank-groups";
+import { institutionAvatar } from "@/lib/institution-logo";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
+import { institutionQueries } from "@/queries/institutions";
+
+/**
+ * The page's address: how its accounts are grouped (#209), by use when it names none
+ * (`?grouping=bank` for by bank), as the operations keep their filters in theirs: an address opens
+ * the same grouping. One that cannot be read is by use.
+ */
+const AccountsSearch = Schema.Struct({
+  grouping: Schema.optional(
+    Schema.UndefinedOr(Schema.Literals(["use", "bank"])).pipe(
+      Schema.catchDecoding(() => Effect.succeed(Option.some(undefined))),
+    ),
+  ),
+});
 
 export const Route = createFileRoute("/_authed/accounts/")({
+  validateSearch: Schema.toStandardSchemaV1(AccountsSearch),
   loader: async ({ context: { queryClient } }) => {
-    await queryClient.ensureQueryData(accountQueries.list());
+    // The banks too: the account's form offers them as soon as it opens.
+    await Promise.all([
+      queryClient.ensureQueryData(accountQueries.list()),
+      queryClient.ensureQueryData(institutionQueries.list()),
+    ]);
   },
   component: AccountsPage,
 });
@@ -47,6 +76,17 @@ const NEW_ACCOUNT: Omit<AccountFormValues, "currency"> = {
   issuerAliases: [],
 };
 
+/** An account's bank as its row draws it; undefined for none. */
+function bankOf(account: AccountSummary) {
+  return account.institutionId === null || account.institution === null
+    ? undefined
+    : institutionAvatar({
+        id: account.institutionId,
+        name: account.institution,
+        look: account.institutionLook ?? { color: null, logo: null },
+      });
+}
+
 function AccountsPage() {
   return (
     <Page title={m.accountsTitle()}>
@@ -64,6 +104,8 @@ function AccountsPage() {
 function Overview() {
   const { data } = useSuspenseQuery(accountQueries.list());
   const { user, currentMonth } = Route.useRouteContext();
+  const { grouping = "use" } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [formOpen, setFormOpen] = useState(false);
@@ -81,6 +123,14 @@ function Overview() {
     setFormOpen(true);
   }
 
+  const chooseGrouping = (next: AccountsGrouping) => {
+    void navigate({
+      search: { grouping: next === "use" ? undefined : next },
+      replace: true,
+      resetScroll: false,
+    });
+  };
+
   async function handleCreate(values: AccountFormValues): Promise<AccountFormResult> {
     try {
       const result = await createAccount({ data: accountFormInput(values) });
@@ -89,6 +139,7 @@ function Overview() {
         return result;
       }
 
+      // The list, and the banks: one may have been made with the account, or counts one more.
       await invalidateAccounts(queryClient);
 
       return { ok: true, id: result.id };
@@ -137,46 +188,68 @@ function Overview() {
     );
   }
 
+  // One row as every grouping draws it: each group shows what it needs of it.
+  const row = (account: AccountSummary, rowIndex: number) => (
+    <AccountRowLink
+      key={account.id}
+      to="/accounts/$accountId"
+      params={{ accountId: account.id }}
+      name={account.name}
+      envelope={accountEnvelopeLabel(account.choice)}
+      bank={bankOf(account)}
+      use={accountGroupLabel(account.group)}
+      tracking={account.mode}
+      through={
+        account.statementsUntil === null
+          ? null
+          : shortDay(account.statementsUntil.day, locale, currentMonth)
+      }
+      balance={account.balance}
+      restricted={account.group === "restricted"}
+      justCreated={account.id === justCreatedId}
+      index={rowIndex}
+    />
+  );
+
+  const byUse = data.groups
+    .filter((group) => group.accounts.length > 0)
+    .map((group, index) => (
+      <AccountGroup
+        key={group.group}
+        id={group.group}
+        title={accountGroupLabel(group.group)}
+        totals={group.totals}
+        index={index}
+      >
+        {group.accounts.map((account, rowIndex) => row(account, rowIndex))}
+      </AccountGroup>
+    ));
+
+  // By name, the accounts at no bank last, as the server gives them.
+  const byBank = data.byInstitution.map((group, index) => (
+    <BankGroup
+      key={group.institution?.id ?? "none"}
+      bank={group.institution === null ? null : institutionAvatar(group.institution)}
+      count={group.accounts.length}
+      totals={group.totals}
+      split={bankSides(group.accounts)}
+      restricted={allRestricted(group.accounts)}
+      index={index}
+    >
+      {group.accounts.map((account, rowIndex) => row(account, rowIndex))}
+    </BankGroup>
+  ));
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AccountsGroupingChoice value={grouping} onChange={chooseGrouping} />
         <Button icon="add" onClick={openForm}>
           {m.accountsAddAccount()}
         </Button>
       </div>
       <AccountsTotals totals={totals} />
-      {data.groups
-        .filter((group) => group.accounts.length > 0)
-        .map((group, index) => (
-          <AccountGroup
-            key={group.group}
-            id={group.group}
-            title={accountGroupLabel(group.group)}
-            totals={group.totals}
-            index={index}
-          >
-            {group.accounts.map((account, rowIndex) => (
-              <AccountRowLink
-                key={account.id}
-                to="/accounts/$accountId"
-                params={{ accountId: account.id }}
-                name={account.name}
-                envelope={accountEnvelopeLabel(account.choice)}
-                institution={account.institution ?? undefined}
-                tracking={account.mode}
-                through={
-                  account.statementsUntil === null
-                    ? null
-                    : shortDay(account.statementsUntil.day, locale, currentMonth)
-                }
-                balance={account.balance}
-                restricted={group.group === "restricted"}
-                justCreated={account.id === justCreatedId}
-                index={rowIndex}
-              />
-            ))}
-          </AccountGroup>
-        ))}
+      <GroupedAccounts grouping={grouping} byUse={byUse} byBank={byBank} />
       {data.closed.length === 0 ? null : (
         <ClosedAccounts count={data.closed.length}>
           {data.closed.map((account) => (
@@ -186,7 +259,7 @@ function Overview() {
               params={{ accountId: account.id }}
               name={account.name}
               envelope={accountEnvelopeLabel(account.choice)}
-              institution={account.institution ?? undefined}
+              bank={bankOf(account)}
               tracking={account.mode}
               through={
                 account.statementsUntil === null

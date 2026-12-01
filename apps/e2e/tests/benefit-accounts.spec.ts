@@ -32,6 +32,11 @@ async function seedAccount(
   values: { name: string; kind: "current" | "benefit"; openingBalanceMinor?: number },
   lines: ReadonlyArray<SeedLine>,
 ): Promise<string> {
+  const institutionId = await data.institutionId(
+    owner,
+    values.kind === "benefit" ? "MealCard" : "Riverside Bank",
+  );
+
   return data.asUser(owner, async (each) => {
     const [created] = await each
       .insert(account)
@@ -39,7 +44,7 @@ async function seedAccount(
         userId: owner,
         name: values.name,
         kind: values.kind,
-        institution: values.kind === "benefit" ? "MealCard" : "Riverside Bank",
+        institutionId,
         currency: "EUR",
         openingBalanceMinor: values.openingBalanceMinor ?? 0,
       })
@@ -228,6 +233,8 @@ test("a credit's expiry date is set from the account page", async ({ userPage: p
 test("a benefit account kept by its balance shows no credits, its balance hatched", async ({
   userPage: page,
 }) => {
+  const mealCard = await data.institutionId(owner, "MealCard");
+
   const [created] = await data.asUser(owner, (each) =>
     each
       .insert(account)
@@ -235,7 +242,7 @@ test("a benefit account kept by its balance shows no credits, its balance hatche
         userId: owner,
         name: "E2E MealCard Balance",
         kind: "benefit",
-        institution: "MealCard",
+        institutionId: mealCard,
         currency: "EUR",
         mode: "balance",
         openingBalanceMinor: 4200,

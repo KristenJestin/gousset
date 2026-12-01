@@ -29,6 +29,7 @@ import {
   IMPORTS,
   IMPORT_PROFILES,
   INSTALMENT_PLANS,
+  INSTITUTIONS,
   LINE_ATTACHMENTS,
   LOAN_INSTALMENTS,
   MERCHANTS,
@@ -102,6 +103,39 @@ function madeUpExport(): ExportData {
 
   const [expenseFallback, incomeFallback] = categories;
 
+  // Each bank once (#209), as the update makes them of the banks typed: its accounts are at it.
+  const institutions: Array<ExportRow> = [];
+  const institutionIds = new Map<string, string>();
+  const institutionLogos: Array<ExportData["institutionLogos"][number]> = [];
+
+  for (const { bank } of madeUpAccounts) {
+    if (!institutionIds.has(bank)) {
+      const id = nextId();
+      // The first has a colour and a logo: a WebP's first bytes, made here, no real picture.
+      const first = institutions.length === 0;
+
+      institutionIds.set(bank, id);
+      institutions.push(
+        row(INSTITUTIONS, {
+          id,
+          user_id: OWNER,
+          name: bank,
+          color: first ? "blue" : null,
+          created_at: "2026-09-01T08:00:00+00:00",
+          updated_at: "2026-09-01T08:00:00+00:00",
+        }),
+      );
+
+      if (first) {
+        institutionLogos.push({
+          institutionId: id,
+          mediaType: "image/webp",
+          content: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]),
+        });
+      }
+    }
+  }
+
   for (const account of madeUpAccounts) {
     const id = nextId();
 
@@ -113,6 +147,7 @@ function madeUpExport(): ExportData {
         name: account.name,
         kind: account.kind,
         institution: account.bank,
+        institution_id: institutionIds.get(account.bank) ?? null,
         currency: account.currency,
         mode: "lines",
         opening_balance_minor: 0,
@@ -401,6 +436,7 @@ function madeUpExport(): ExportData {
 
   const byTable = new Map<ExportTable, ReadonlyArray<ExportRow>>([
     [ACCOUNTS, accounts],
+    [INSTITUTIONS, institutions],
     [ACCOUNT_BALANCES, balances],
     [STATEMENT_LINES, lines],
     [IMPORTS, imports],
@@ -427,6 +463,7 @@ function madeUpExport(): ExportData {
     tables: EXPORT_TABLES.map((table) => ({ table, rows: byTable.get(table) ?? [] })),
     files,
     logos,
+    institutionLogos,
   };
 }
 
@@ -584,6 +621,28 @@ describe("the export's archive", () => {
     expect(read.json("merchants.json").map((each) => each["color"])).toEqual(["teal"]);
   });
 
+  test("every bank's logo is in the archive, byte for byte, named by its bank (#209)", () => {
+    expect(data.institutionLogos.length).toBeGreaterThan(0);
+
+    for (const logo of data.institutionLogos) {
+      const path = `institution-logos/${logo.institutionId}.webp`;
+      const entry = read.manifest().files.find((each) => each.path === path);
+
+      expect(read.files[path]).toEqual(logo.content);
+      expect(entry?.bytes).toBe(logo.content.byteLength);
+      expect(entry?.holds).toContain(logo.institutionId);
+    }
+
+    const colors = read.json("institutions.json").map((each) => each["color"]);
+    const ids = new Set(read.json("institutions.json").map((each) => each["id"]));
+    const accounts = read.json("accounts.json");
+
+    expect(read.manifest().about).toContain("institution-logos/");
+    expect(colors).toEqual(["blue", null, null]);
+    // Each account names its institution by its id.
+    expect(accounts.every((each) => ids.has(each["institution_id"]))).toBe(true);
+  });
+
   test("a logo's file takes its type's extension", () => {
     const merchantId = "00000000-0000-7000-8000-0000000000b1";
     const jpeg = { merchantId, mediaType: "image/jpeg" as const, content: strToU8("jpeg") };
@@ -594,9 +653,10 @@ describe("the export's archive", () => {
       mediaType: "image/webp" as const,
     };
 
-    expect(
-      Object.keys(unzipped({ tables: [], files: [], logos: [jpeg, webp] }).files).toSorted(),
-    ).toEqual([
+    const logos = [jpeg, webp];
+    const archived = unzipped({ tables: [], files: [], logos, institutionLogos: [] });
+
+    expect(Object.keys(archived.files).toSorted()).toEqual([
       MANIFEST,
       "merchant-logos/00000000-0000-7000-8000-0000000000b1.jpg",
       "merchant-logos/00000000-0000-7000-8000-0000000000b2.webp",
@@ -743,6 +803,7 @@ const beside = (bytes: number) =>
   exportFilesWeighed({
     files: [{ importId: "i1", fileName: "october.ofx", bytes: 4000 }],
     logos: [],
+    institutionLogos: [],
     receipts: [{ receiptId: "r1", fileName: "scan.jpg", bytes }],
   });
 
@@ -836,6 +897,7 @@ describe("a file imported", () => {
         { importId: "00000000-0000-7000-8000-0000000000a2", fileName: "october.ofx", content },
       ],
       logos: [],
+      institutionLogos: [],
     };
 
     expect(Object.keys(unzipped(data).files).toSorted()).toEqual([
