@@ -103,12 +103,16 @@ export function exampleDeposits(
   /**
    * A user of the test's own whose PayPal account holds three deposits as an import before #290
    * left them (`names_no_one` false), and "Example Deposit", the merchant of their type, whose
-   * default category, Expense claims, their entries went in.
+   * default category, Expense claims, their entries went in. PayPal's profile is the library's
+   * (#258): the user takes it, and it reads his exports.
    */
   async function depositor(baseURL: string, admin: TestUser, local: string): Promise<Depositor> {
     const person = await addUser(baseURL, admin, personOfItsOwn(local));
     const owner = await data.ownerOf(person.email);
     const paypal = await imports.createAccount(owner, "PayPal");
+
+    await imports.withProfiles((profiles) => profiles.take(owner, "paypal-activity"));
+
     const imported = await imports.importFile(owner, paypal, DEPOSITS);
 
     expect(imported.status).toBe("done");
