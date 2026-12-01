@@ -8,6 +8,7 @@ import {
   InvestmentFigures,
   InvestmentFiguresSkeleton,
   InvestmentOperations,
+  InvestmentsOverall,
   InvestmentOperationsSkeleton,
   OperationForm,
   PositionsTable,
@@ -18,6 +19,7 @@ import type {
   InvestmentOperationRow,
   OperationFormErrors,
   OperationFormValues,
+  OverallFigures,
   PositionRow,
 } from "./investments";
 
@@ -127,6 +129,14 @@ const REASONS: ReadonlyArray<PositionRow> = [
     isin: "XX0000000085",
     value: { noPrice: "No price yet" },
   },
+];
+
+/** `PRICED` with each one's gain: its value less its cost here, as nothing was sold. */
+const GAINS: ReadonlyArray<PositionRow> = [
+  { ...EMERGING, gain: { total: eur(766), percent: 0.0638 } },
+  { ...BOND, gain: { missing: "No price" } },
+  { ...GREEN, gain: { total: eur(4190), percent: 0.0873 } },
+  { ...WORLD, gain: { total: eur(28_028), percent: 0.0719 } },
 ];
 
 const INCOMPLETE: PositionRow = {
@@ -272,6 +282,78 @@ export const FiguresPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/**
+ * Its returns (#252, mockup A): the net contributions, each year's under them; the gain, its share
+ * of what was put in, its realised and latent parts; the annualised return since the first flow.
+ * The value less the contributions is the gain: 4,317.94 − 4,050.00 = 267.94, of which the
+ * positions' 287.94 latent and 20.00 of fees realised.
+ */
+export const FiguresReturns: Story = {
+  args: {
+    contributed: {
+      total: eur(405_000),
+      byYear: [
+        { year: "2025", amount: eur(210_000) },
+        { year: "2026", amount: eur(195_000) },
+      ],
+    },
+    gain: { total: eur(26_794), percent: 0.0662, realised: eur(-2000), latent: eur(28_794) },
+    annualised: { rate: 0.052, since: "14 Mar. 2025" },
+  },
+};
+
+/**
+ * A figure not told says why: no value, so no gain; an account opened under a year ago, no
+ * annualised return.
+ */
+export const FiguresReturnsNotTold: Story = {
+  args: {
+    value: { missing: "1 position has no price in EUR" },
+    contributed: { total: eur(300_000), byYear: [{ year: "2026", amount: eur(300_000) }] },
+    gain: { missing: "No value to measure it against" },
+    annualised: { missing: "Under a year: since 2 June 2026" },
+  },
+};
+
+/** On a phone the seven figures go two a line. */
+export const FiguresReturnsPhone: Story = {
+  ...FiguresReturns,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+export const FiguresReturnsFrench: Story = {
+  ...FiguresReturns,
+  render: (args) => (
+    <InFrench>
+      <InvestmentFigures {...args} />
+    </InFrench>
+  ),
+};
+
+/** The returns over all accounts, one strip per currency, with what is left out. */
+const OVERALL: ReadonlyArray<OverallFigures> = [
+  {
+    currency: "EUR",
+    contributed: eur(705_000),
+    gain: { total: eur(32_994), percent: 0.0468 },
+    annualised: { rate: 0.0481 },
+    leftOut: "Left out, their gain unknown: Riverside securities",
+  },
+  {
+    currency: "USD",
+    contributed: { minor: 150_000, currency: "USD" },
+    gain: { total: { minor: 4210, currency: "USD" }, percent: 0.0281 },
+    annualised: { missing: "Under a year: since 2 June 2026" },
+  },
+];
+
+export const Overall: Story = { render: () => <InvestmentsOverall overall={OVERALL} /> };
+
+export const OverallPhone: Story = {
+  ...Overall,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 const caption = "Positions of Northbank PEA";
 
 /**
@@ -293,6 +375,20 @@ export const PositionsPrices: Story = {
 /** On a phone each position is a card: a line each for its units, cost, price and value. */
 export const PositionsPricesPhone: Story = {
   ...PositionsPrices,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/**
+ * Each position's gain (#252, mockup A): its value less what the cash put into it, and its share;
+ * one with no price has none, and says so.
+ */
+export const PositionsGains: Story = {
+  render: () => <PositionsTable positions={GAINS} cash={CASH} label={caption} {...onPrice} />,
+};
+
+/** On a phone the gain is the card's last line. */
+export const PositionsGainsPhone: Story = {
+  ...PositionsGains,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 

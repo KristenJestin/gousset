@@ -7,6 +7,7 @@ import {
   formatMoneyInput,
   formatPercent,
   formatQuantity,
+  formatRate,
   formatUnitAmount,
   breakdownBars,
   isSteady,
@@ -262,6 +263,14 @@ describe("comparing to a reference", () => {
     expect(formatPercent(0, { locale: "en", sign: "always" })).toBe("0%");
     expect(formatPercent(5, { locale: "fr", sign: "always" })).toBe(`+5${NO_BREAK_SPACE}%`);
     expect(formatPercent(-20, { locale: "en" })).toBe(`${MINUS}20%`);
+  });
+
+  it("writes a fraction as a percentage to one decimal, a gain's or a yearly rate", () => {
+    expect(formatRate(0.064, { locale: "en", sign: "always" })).toBe("+6.4%");
+    expect(formatRate(-0.0123, { locale: "en" })).toBe(`${MINUS}1.2%`);
+    expect(formatRate(0.1, { locale: "en" })).toBe("10.0%");
+    expect(formatRate(0.1, { locale: "fr", sign: "always" })).toBe(`+10,0${NO_BREAK_SPACE}%`);
+    expect(formatRate(1.5, { locale: "en", sign: "always" })).toBe("+150.0%");
   });
 });
 
