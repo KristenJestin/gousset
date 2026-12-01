@@ -256,6 +256,25 @@ test("a real client creates a file upload, a large invented file is sent to it, 
     await timed.close();
   }
 
+  // TEMPORARY, removed before review (#335): one more remake, every statement's plan logged, on a
+  // connection of its own (the app's keep the 50 ms threshold).
+  const explaining = new pg.Client({ connectionString: databaseUrl(app.database) });
+
+  await explaining.connect();
+  await explaining.query(`ALTER DATABASE "${app.database}" SET auto_explain.log_min_duration = 0`);
+  await explaining.query(
+    `ALTER DATABASE "${app.database}" SET auto_explain.log_parameter_max_length = 0`,
+  );
+  await explaining.end();
+
+  const explained = openUserData(app.database);
+
+  try {
+    await Effect.runPromise(remakeEveryBalanceLine(owner).pipe(Effect.provide(explained.layer)));
+  } finally {
+    await explained.close();
+  }
+
   expect(status).toContain(`three-years.xml (camt053): done`);
   expect(status).toContain(`Account: ${ACCOUNT_NAME}.`);
   expect(status).toContain("3000 lines read: 3000 added, 0 already known (duplicates)");
