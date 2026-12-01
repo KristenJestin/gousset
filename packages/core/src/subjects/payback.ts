@@ -58,7 +58,7 @@ export type PaybackSettings = {
 export type SubjectPayback = PaybackSettings & {
   /** What it and its descendants cost, by the counting rule. */
   readonly spent: Money;
-  /** The sum of its payback lines. */
+  /** The sum of its payback lines and of its descendants' (#346). */
   readonly paidBack: Money;
   /** Paid back less spent, either way: positive when more came back than it cost. */
   readonly difference: Money;
