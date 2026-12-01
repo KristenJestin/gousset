@@ -40,12 +40,15 @@ const AGENT_TOOLING = [".agents/**", ".claude/**"];
  */
 const FORMATTED_BY_HAND = [
   "apps/e2e/tests/mcp-import-library.spec.ts",
+  "apps/web/src/functions/import-profile-inputs.test.ts",
   "apps/web/src/functions/import-profiles.ts",
   "packages/core/src/fmt-check.test.ts",
   "packages/core/src/imports/library-copies.test.ts",
   "packages/core/src/imports/profiles.ts",
   "packages/import/src/operations.test.ts",
+  "packages/import/src/paypal.test.ts",
   "packages/mcp/src/tools/imports.ts",
+  "packages/ui/e2e/csv-preview.e2e.ts",
 ];
 
 const ZOD = 'No zod in Gousset: validate with Effect `Schema` (`import { Schema } from "effect"`).';
