@@ -67,6 +67,11 @@ const rowMotion = {
   gone: () => ({ height: 0, opacity: 0, transition: transition.base }),
 } satisfies Variants;
 
+/** Every row's id, of every group. */
+function idsOf(groups: ReadonlyArray<RecurringGroup>): ReadonlySet<string> {
+  return new Set(groups.flatMap((group) => group.rows.map((row) => row.id)));
+}
+
 /**
  * The month's subscriptions and instalment plans (#324), in groups: each row the merchant's face,
  * its name and a chip, a line the page writes, what one payment costs, and a menu of what the user
@@ -79,6 +84,9 @@ const rowMotion = {
  */
 export function RecurringList({ groups }: RecurringListProps) {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // The rows of the first render are drawn as they are (no style attribute in the server's markup,
+  // which the Content Security Policy forbids); only a row that comes after fades in.
+  const [first] = useState(() => idsOf(groups));
 
   async function run(row: RecurringRow, action: RecurringAction) {
     if (!action.leaves) {
@@ -101,6 +109,7 @@ export function RecurringList({ groups }: RecurringListProps) {
             key={group.id}
             group={group}
             rows={group.rows.filter((row) => !gone.has(row.id))}
+            first={first}
             onAction={(row, action) => {
               void run(row, action);
             }}
@@ -114,11 +123,14 @@ export function RecurringList({ groups }: RecurringListProps) {
 function Group({
   group,
   rows,
+  first,
   onAction,
 }: {
   group: RecurringGroup;
   /** Its rows still shown. */
   rows: ReadonlyArray<RecurringRow>;
+  /** The rows of the list's first render, which do not fade in. */
+  first: ReadonlySet<string>;
   onAction: (row: RecurringRow, action: RecurringAction) => void;
 }) {
   const heading = useId();
@@ -135,8 +147,8 @@ function Group({
               key={row.id}
               data-slot="subscription-row"
               variants={rowMotion}
-              initial="hidden"
-              animate="shown"
+              initial={first.has(row.id) ? undefined : "hidden"}
+              animate={first.has(row.id) ? undefined : "shown"}
               exit="gone"
               transition={transition.base}
               // Hidden overflow: a row folding away takes its content with it.
