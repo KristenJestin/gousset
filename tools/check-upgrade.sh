@@ -282,6 +282,12 @@ if [ -n "$first_import" ]; then
   [ -z "$shipped_read" ] ||
     say "Camille read a French export and PayPal's activity with the profiles $from ships."
 fi
+# A release that read no file with a shipped profile (none had an import route, or shipped none)
+# leaves Camille nothing to copy: the rows the update would insert for her are not expected.
+if [ -z "$shipped_read" ]; then
+  jq -c '[.[] | select(has("inserted") | not)]' "$work/changes" > "$work/changes-read"
+  mv "$work/changes-read" "$work/changes"
+fi
 
 # 4. The data as the release leaves it, the app stopped (an owner's update replaces it).
 "${compose[@]}" stop web > /dev/null 2>&1
