@@ -24,12 +24,13 @@ declare global {
  */
 export async function storyAtRest(page: Page): Promise<void> {
   await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished" &&
-          document.fonts.status === "loaded",
-      ),
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            window.__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished" &&
+            document.fonts.status === "loaded",
+        ),
       { timeout: 15_000 },
     )
     .toBe(true);
