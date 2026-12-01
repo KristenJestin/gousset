@@ -43,6 +43,19 @@ function othersText(count: number, locale: string): string {
   }`;
 }
 
+/** "The other refund proposed with it is linked too." after a refund with others (#207). */
+function togetherText(count: number, locale: string): string {
+  if (count === 0) {
+    return "";
+  }
+
+  return ` ${
+    PLURALS[uiLocaleOf(locale)].select(count) === "one"
+      ? m.reviewProposalTogetherOne()
+      : m.reviewProposalTogetherOther({ count })
+  }`;
+}
+
 /** What Gousset proposes for a line to review, in one sentence. */
 export function proposalText(
   proposal: Proposal,
@@ -81,7 +94,7 @@ export function proposalText(
         label: line.label,
         category: categoryPath(category),
         amount: formatMoney(net, { locale }),
-      })}${othersText(proposal.others, locale)}`;
+      })}${othersText(proposal.others, locale)}${togetherText(proposal.expense.together.length, locale)}`;
     }
 
     case "category": {

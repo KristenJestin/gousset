@@ -63,6 +63,7 @@ import {
   classifyLine,
   fundLine,
   linkLine,
+  linkLines,
   pairLine,
   pairLineWithAccount,
   refuseRefund,
@@ -646,6 +647,7 @@ function toRow(
     categoryIcon: line.category?.icon ?? null,
     categoryColor: line.category?.color ?? null,
     maybeRefund: line.maybeRefund,
+    refundsWith: line.refundsWith,
   };
 }
 
@@ -1518,7 +1520,15 @@ function ExpenseOf({
           ...view(proposal.line),
           category: categoryPath(proposal.category),
           net: proposal.net,
+          together: proposal.together.map(view),
         }))}
+        openLine={{
+          id: line.id,
+          day: shortDay(line.bookedOn, locale, currentMonth),
+          label: line.label,
+          account: nameOf(line.account),
+          amount: whole,
+        }}
         onOpenLine={onOpen}
         onUnlink={
           together
@@ -1528,8 +1538,13 @@ function ExpenseOf({
             : undefined
         }
         maybeRefund={expenses.maybeRefund}
-        onConfirmRefund={async (intoId) => {
-          await linkTo(intoId);
+        onConfirmRefund={async (intoId, others) => {
+          // With the other refunds of that purchase the user kept (#207), all linked or none.
+          if (others.length === 0) {
+            await linkTo(intoId);
+          } else {
+            await run(() => linkLines({ data: { lineIds: [line.id, ...others], intoId } }));
+          }
         }}
         onRefuseRefund={
           expenses.proposals.length === 0

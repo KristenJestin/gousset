@@ -58,6 +58,11 @@ export type OperationRow = {
    * label, and no category, which would read as an income of it.
    */
   maybeRefund?: boolean;
+  /**
+   * Among the lines to review, a maybe refund listed for its group (#207): how many other lines
+   * coming back are proposed with it as refunds of one purchase, said in place of the category.
+   */
+  refundsWith?: number;
 };
 
 export type OperationsListProps = {
@@ -577,6 +582,25 @@ function RowButton({
   register: (button: HTMLButtonElement | null) => void;
 }) {
   const messages = useUiMessages().operations;
+  // A maybe refund listed once for its group (#207): said at every width.
+  const refundsWith = row.maybeRefund === true ? messages.refundsWith(row.refundsWith ?? 0) : "";
+
+  const labelled = (
+    <>
+      <span className="truncate">{row.label}</span>
+      {row.toReview === true ? (
+        // The label gives way, never the chip: a narrow row truncates the label alone.
+        <span className="flex shrink-0">
+          <Chip>{messages.toReview}</Chip>
+        </span>
+      ) : null}
+      {row.maybeRefund === true ? (
+        <span data-slot="maybe-refund" className="flex shrink-0">
+          <Chip>{messages.maybeRefund}</Chip>
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <button
@@ -612,18 +636,24 @@ function RowButton({
             )}
           </span>
         ) : null}
-        <span className="truncate">{row.label}</span>
-        {row.toReview === true ? (
-          // The label gives way, never the chip: a narrow row truncates the label alone.
-          <span className="flex shrink-0">
-            <Chip>{messages.toReview}</Chip>
+        {refundsWith === "" ? (
+          labelled
+        ) : (
+          // Without the category column (a narrow list), the group's mention takes a line of its
+          // own under the label and its chips, the column's whole width: the chips never give way.
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">{labelled}</span>
+            <span
+              data-slot="refunds-with"
+              className={cn(
+                "truncate text-xs text-muted-foreground",
+                withCategory ? "@3xl:hidden" : undefined,
+              )}
+            >
+              {refundsWith}
+            </span>
           </span>
-        ) : null}
-        {row.maybeRefund === true ? (
-          <span data-slot="maybe-refund" className="flex shrink-0">
-            <Chip>{messages.maybeRefund}</Chip>
-          </span>
-        ) : null}
+        )}
       </span>
       {withCategory ? (
         <span className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}>
@@ -642,7 +672,7 @@ function RowButton({
               <Icon name={row.categoryIcon ?? "other"} size="sm" />
             </span>
           )}
-          <span className="truncate">{row.maybeRefund === true ? null : row.category}</span>
+          <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
         </span>
       ) : null}
       {withSubjects ? (

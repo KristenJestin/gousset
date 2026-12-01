@@ -200,6 +200,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "categories-categorysheet--phone", width: 320 },
   { id: "operations-linedetail--with-category" },
   { id: "operations-lineexpense--linked" },
+  // Refunds of one purchase proposed together (#207), on a desktop and a phone, and their group
+  // listed once among the lines to review, its mention said at every width.
+  { id: "operations-lineexpense--several-refunds" },
+  { id: "operations-lineexpense--several-refunds-phone", width: 390 },
+  { id: "operations-operationslist--refunds-together" },
+  { id: "operations-operationslist--refunds-together-phone", width: 390 },
+  { id: "money-review-lines--refunds-together" },
+  { id: "money-review-lines--refunds-together-phone", width: 390 },
   // A works council refund and the expense it funds, each on its side's detail (#29).
   { id: "operations-linefunding--funds" },
   { id: "operations-linefunding--funded-by" },

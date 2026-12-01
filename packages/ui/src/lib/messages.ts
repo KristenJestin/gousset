@@ -389,6 +389,25 @@ function uiMessages(locale: Locale) {
       /** A line that counts as no income until the user answers (#208). */
       maybeRefundWaiting: m.uiOperationsMaybeRefundWaiting({}, options),
       notARefund: m.uiOperationsNotARefund({}, options),
+      /** The other lines coming back proposed with this one as refunds of a purchase (#207). */
+      refundsOfPurchase: m.uiOperationsRefundsOfPurchase({}, options),
+      /** A line to review listed for its group: "with 1 other refund of this purchase"; none: "". */
+      refundsWith: (count: number) =>
+        count === 0
+          ? ""
+          : pluralRules[locale].select(count) === "one"
+            ? m.uiOperationsRefundsWithOne({ count }, options)
+            : m.uiOperationsRefundsWithOther({ count }, options),
+      thisRefund: m.uiOperationsThisRefund({}, options),
+      /** A refund among them, as its box is named: "Oct 4, CARD PIXELPLAY STORE, €30.00". */
+      refundLine: (day: string, label: string, amount: string) =>
+        m.uiOperationsRefundLine({ day, label, amount }, options),
+      wouldCost: (amount: string) => m.uiOperationsWouldCost({ amount }, options),
+      /** Two lines or more, the open one among them. */
+      linkRefunds: (count: number) => m.uiOperationsLinkRefunds({ count }, options),
+      linkRefundsTitle: (count: number) => m.uiOperationsLinkRefundsTitle({ count }, options),
+      linkRefundsDescription: (count: number, amount: string, label: string, cost: string) =>
+        m.uiOperationsLinkRefundsDescription({ count, amount, label, cost }, options),
       /** Under a proposed expense: "Eating out · costs €56.00". */
       proposalCosts: (category: string, amount: string) =>
         m.uiOperationsProposalCosts({ category, amount }, options),

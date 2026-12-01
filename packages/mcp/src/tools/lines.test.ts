@@ -1169,6 +1169,7 @@ const pixelProposal = {
   },
   category: lineCategory(otherExpense),
   net: { minor: 9000, currency: "EUR" },
+  together: [],
 };
 
 const pixelIncome: Expense = {

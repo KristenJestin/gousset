@@ -39,6 +39,7 @@ const refund = (lineId: string): RefundProposal => ({
   },
   category: groceries,
   net: { minor: 3000, currency: "EUR" },
+  together: [],
 });
 
 const original = {
@@ -59,6 +60,16 @@ const facts = (change: Partial<ProposalFacts> = {}): ProposalFacts => ({
   merchant: null,
   ...change,
 });
+
+/** The key of a refund of the line l-c, proposed with the lines `lineIds` (#207). */
+function withOthers(...lineIds: ReadonlyArray<string>): string {
+  const proposal: RefundProposal = {
+    ...refund("l-c"),
+    together: lineIds.map((lineId) => refund(lineId).line),
+  };
+
+  return proposalKey(proposalOf(facts({ refunds: [proposal], amountMinor: 3000 })));
+}
 
 describe("proposalOf", () => {
   test("a counted line still classified by default keeps its category, with its merchant", () => {
@@ -149,5 +160,13 @@ describe("proposalKey", () => {
     expect(proposalKey(proposalOf(facts({ candidates: [side("l-a"), side("l-b")] })))).not.toBe(
       proposalKey(proposalOf(facts({ candidates: [side("l-b"), side("l-a")] }))),
     );
+  });
+
+  test("refunds proposed together (#207): another group is another key, the same group in any order the same", () => {
+    expect(withOthers()).toBe("refund:l-c");
+    expect(withOthers("l-d")).toMatch(/^refund:l-c\+1\./);
+    expect(withOthers("l-d")).not.toBe(withOthers("l-e"));
+    expect(withOthers("l-d", "l-e")).not.toBe(withOthers("l-d"));
+    expect(withOthers("l-d", "l-e")).toBe(withOthers("l-e", "l-d"));
   });
 });
