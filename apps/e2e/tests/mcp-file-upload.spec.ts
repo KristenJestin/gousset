@@ -253,7 +253,8 @@ const ExplainRows = Schema.Struct({
 
 const decodeExplain = Schema.decodeUnknownSync(ExplainRows);
 const countedParts = alias(entryPart, "counted");
-const idsOf = (ids: ReadonlyArray<string>) => sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
+const idsOf = (ids: ReadonlyArray<string>) =>
+  sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
 
 const overRefundedOf = (transaction: UserTransaction) =>
   transaction
@@ -376,10 +377,10 @@ async function measureSettling(database: string, owner: string): Promise<void> {
             sql`explain (analyze, costs off) ${deleting(transaction, ids)}`,
           );
 
+          const rows = decodeExplain(result).rows.map((row) => row["QUERY PLAN"]);
+
           took = since(started);
-          plan = decodeExplain(result)
-            .rows.map((row) => row["QUERY PLAN"])
-            .join("\n");
+          plan = rows.join("\n").replaceAll(/'\{[^}]*\}'/g, "'{…}'");
         });
 
         note(`the delete ${form}, round ${round} (${explained}): ${took}`);
