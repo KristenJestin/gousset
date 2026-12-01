@@ -519,17 +519,18 @@ test.describe("SubjectEditor", () => {
   });
 });
 
+/** What came back through a paid-back subject's subjects (#357), a row each. */
+const through = (page: Page) => page.getByRole("list", { name: "Through its subjects" });
+
+/** What a row's background moves by, as the browser computes it: none under reduced motion. */
+const backgroundTransition = (row: Locator) =>
+  row.evaluate((node) => {
+    const style = getComputedStyle(node);
+
+    return { property: style.transitionProperty, duration: style.transitionDuration };
+  });
+
 test.describe("SubjectPayback through its subjects", () => {
-  const through = (page: Page) => page.getByRole("list", { name: "Through its subjects" });
-
-  /** What a row's background moves by, as the browser computes it: none under reduced motion. */
-  const backgroundTransition = (row: Locator) =>
-    row.evaluate((node) => {
-      const style = getComputedStyle(node);
-
-      return { property: style.transitionProperty, duration: style.transitionDuration };
-    });
-
   test("says what came through its subjects, a row each leading to its page, then its own lines", async ({
     page,
   }) => {
@@ -568,12 +569,17 @@ test.describe("SubjectPayback through its subjects", () => {
     expect(transition.property).toContain("background-color");
     expect(await transitionSeconds(row)).toBe(0.15);
 
-    const before = await row.evaluate((node) => getComputedStyle(node).backgroundColor);
+    // A phone has no hover: its rows keep their background, the press leads to the page.
+    const hovers = await page.evaluate(() => matchMedia("(hover: hover)").matches);
 
-    await row.hover();
-    await expect
-      .poll(() => row.evaluate((node) => getComputedStyle(node).backgroundColor))
-      .not.toBe(before);
+    if (hovers) {
+      const before = await row.evaluate((node) => getComputedStyle(node).backgroundColor);
+
+      await row.hover();
+      await expect
+        .poll(() => row.evaluate((node) => getComputedStyle(node).backgroundColor))
+        .not.toBe(before);
+    }
   });
 
   test("under reduced motion, a row's background changes at once", async ({ page }) => {
