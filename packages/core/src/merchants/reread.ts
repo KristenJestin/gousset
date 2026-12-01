@@ -6,12 +6,15 @@ import { Effect, Option } from "effect";
 
 import { takeCategoryTurn } from "../category-turn";
 import { conditionMerchantsIn } from "../rules/rules";
+import { classifyByMerchants } from "./default-classification";
+import { giveKnownDefaultsIn } from "./known-merchants";
 import { formerMerchantKey, keyBeforeCardForms, merchantKey, merchantName } from "./labels";
 import type { MerchantKey } from "./labels";
 import { recogniseIn } from "./merchants";
 import type { Recognised } from "./merchants";
 import { isUntouched, mergeTownMerchantsIn } from "./town-merge";
 import type { AliasRow, MerchantRow } from "./town-merge";
+import { shopsOfLines } from "./towns";
 
 // The merchants made before the operation prefixes (#194; docs/data-model.md, v0.3, "Operation
 // prefixes"), read again once at every boot: a merchant recognition made from a label's prefix
@@ -224,12 +227,44 @@ async function forgetStaleIn(
 }
 
 /**
+ * Gives, in `owner`'s transaction, the merchants of a well-known name that the user never touched
+ * and that have no default their default category (#196, `giveKnownDefaultsIn`), then classifies
+ * the entries: only those still classified by default move, and stay so. The boot runs it once per
+ * user made before (`UserData.givingKnownMerchantDefaults`); a user made since gets it as
+ * recognition makes each merchant. Gives how many merchants got one.
+ */
+export async function giveKnownMerchantDefaultsIn(
+  transaction: UserTransaction,
+  owner: string,
+): Promise<number> {
+  await takeCategoryTurn(transaction, owner);
+
+  const labels = await transaction
+    .selectDistinct({
+      label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+    })
+    .from(statementLine)
+    .where(ne(statementLine.state, "discarded"));
+
+  const given = await giveKnownDefaultsIn(transaction, shopsOfLines(labels));
+
+  if (given > 0) {
+    await classifyByMerchants(transaction, { every: true });
+  }
+
+  return given;
+}
+
+/**
  * Reads `owner`'s merchants again (#194), what the app does once at every boot: merges, once per
  * user, those made one per town of a shop that the user never touched (#193,
  * `mergeTownMerchantsIn`, in a transaction of its own that marks the user); forgets, once per user,
  * those made from the `CARD` of an English card label that the user never touched (#243,
- * `forgetCardMerchantsIn`, in a transaction of its own that marks the user); then forgets those made
- * from an operation prefix that the user never touched (`forgetOperationMerchantsIn`), and
+ * `forgetCardMerchantsIn`, in a transaction of its own that marks the user); gives, once per user,
+ * those of a well-known name that the user never touched their default category (#196,
+ * `giveKnownMerchantDefaultsIn`, in a transaction of its own that marks the user); then forgets those
+ * made from an operation prefix that the user never touched (`forgetOperationMerchantsIn`), and
  * recognises the merchant of every line whose cleaned label names none yet, in one transaction.
  */
 export const rereadMerchants = (owner: string) =>
@@ -243,6 +278,10 @@ export const rereadMerchants = (owner: string) =>
     const cards = yield* userData
       .rereadingCardLabels(owner, (transaction) => forgetCardMerchantsIn(transaction))
       .pipe(Effect.map(Option.getOrElse(() => 0)));
+
+    yield* userData.givingKnownMerchantDefaults(owner, (transaction) =>
+      giveKnownMerchantDefaultsIn(transaction, owner),
+    );
 
     return yield* userData.transaction(owner, async (transaction): Promise<Reread> => {
       await takeCategoryTurn(transaction, owner);

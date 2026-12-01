@@ -525,14 +525,17 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    and, where the release has its import route (from 0.2.0), a user uploads an invented statement
    (`tools/check-upgrade.ofx`, whose bank encodes entities twice, #132), read as that release
    reads it, then a second one of English card labels (`tools/check-upgrade.cards.ofx`, #243),
-   whose merchant "Debit" she renames;
+   whose merchant "Debit" she renames, then a third one of a well-known chain
+   (`tools/check-upgrade.known.ofx`, #196), one of whose two lines she classifies by hand where the
+   release has entries;
 3. stops the app, as an update does, and reads every row of every table of the `public` schema;
    from a release that has entries, every counted line with an amount must already have its one
    entry: invented data the release could not hold fails here, not as the update's fault;
 4. puts the image under test in its place, as the [update](#installing) does, the compose file
    unchanged: **`migrate` runs and ends**, and has recorded every migration of the commit; run
    again, it applies nothing and changes nothing; the user's untouched default categories Bank
-   fees and Interest are marked with their operation (#194);
+   fees and Interest are marked with their operation (#194), and the fifteen the well-known
+   merchants go in with their preset (#196);
 5. reads every row again: **every table and column of before is still there, and every row is
    identical**, but in the columns and tables the new migrations add (those of the commit's
    `packages/db/src/migrations` the release did not have), each of which must be named in them
@@ -554,7 +557,9 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    which she split by town, and Cafe Bora Bora, of no sure town, stay as they were; the merchant
    "Card" a release before #243 made of her English card labels, which she never touched, is
    forgotten, once, and each of its lines names its shop, while the one she renamed stays as she
-   left it; once every boot job
+   left it; the well-known chain's merchant, which a release before #196 left with no default
+   category, gets its category, once, its entry still classified by default goes in it, and the one
+   she classified by hand stays; once every boot job
    has ended, **her transfers kept before v0.3 are paired** (#192: a clear pair and one across her
    savings account's fortnight, never paired by the release, are transfers; an ambiguous one waits
    in the review; from 0.3.0, two whose side she classified, by hand and by a rule of hers, stay
