@@ -349,6 +349,7 @@ function AccountPage() {
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}
+        today={detail.day}
         onSubmit={handleEdit}
       />
       <AlertDialog
@@ -775,7 +776,9 @@ function NoteBalanceDialog({
 
     // A receipt on its movement keeps it, named so that it is deleted first (#347).
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code, "receipts" in result ? result.receipts : []));
+      const receipts = "receipts" in result ? result.receipts : [];
+
+      setError(accountRefusalMessage(result.code, { receipts, today: day }));
 
       return;
     }

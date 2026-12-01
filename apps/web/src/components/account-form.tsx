@@ -202,6 +202,11 @@ export type AccountFormProps = {
    * archived, which no other account may choose.
    */
   balanceCategory?: BalanceCategory | null;
+  /**
+   * Today, or the current month, on the server's clock: a receipt a refusal names carries its
+   * day's year when it is another year's (#288).
+   */
+  today: string;
   onSubmit: (values: AccountFormValues) => Promise<AccountFormResult>;
   /** Called once a write succeeds, before the sheet closes, with the account's id when given. */
   onSaved?: (accountId: string | undefined) => void;
@@ -228,6 +233,7 @@ export function AccountForm({
   initial,
   settlesIntoChoices,
   balanceCategory = null,
+  today,
   onSubmit,
   onSaved,
 }: AccountFormProps) {
@@ -332,7 +338,7 @@ export function AccountForm({
     );
 
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code, result.receipts));
+      setError(accountRefusalMessage(result.code, { receipts: result.receipts ?? [], today }));
 
       return;
     }

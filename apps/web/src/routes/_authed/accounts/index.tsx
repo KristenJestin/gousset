@@ -106,6 +106,7 @@ function Overview() {
       submitLabel={m.accountFormCreateSubmit()}
       initial={{ ...NEW_ACCOUNT, currency: user.currency }}
       settlesIntoChoices={openCurrentAccounts}
+      today={currentMonth}
       onSubmit={handleCreate}
       onSaved={setJustCreatedId}
     />
