@@ -1047,28 +1047,29 @@ describe("the accounts tool, writing", () => {
     expect(accountsTool.description.length).toBeLessThan(2048);
   });
 
-  test("says the schedule action and its table where its arguments are: the description is at its cap", () => {
+  test("lists the schedule action, and says it and its table in its help (#387)", async () => {
     const schema = JSON.stringify(accountsTool.inputSchema);
+    const { text } = await (await connect())({ action: "help", about: "schedule" });
 
     expect(schema).toContain('"schedule"');
-    expect(schema).toContain(
+    expect(text).toContain(
       "schedule (a write): a loan's amortization schedule, the bank's table",
     );
-    expect(schema).toContain("capital left (capital restant dû)");
-    expect(schema).toContain("At most 600 rows.");
+    expect(text).toContain("capital left (capital restant dû)");
+    expect(text).toContain("At most 600 rows.");
   });
 
-  test("says in the schedule field what setting one does and what refuses it, and its size", () => {
-    const schema = JSON.stringify(accountsTool.inputSchema);
+  test("says in the schedule field's help what setting one does and what refuses it, and its size", async () => {
+    const { text } = await (await connect())({ action: "help", about: "schedule" });
 
-    expect(schema).toContain("The text holds at most 200,000 characters.");
-    expect(schema).toContain(
+    expect(text).toContain("The text holds at most 200,000 characters.");
+    expect(text).toContain(
       "It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it.",
     );
-    expect(schema).toContain(
+    expect(text).toContain(
       "its interest and insurance stay its expense, its capital is the debt going down, set aside.",
     );
-    expect(schema).toContain(
+    expect(text).toContain(
       "Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile",
     );
   });
@@ -1536,8 +1537,9 @@ describe("accounts institution_delete (#209)", () => {
 });
 
 describe("the accounts tool, its banks", () => {
-  test("says the bank actions where its arguments are: the description is at its cap", () => {
+  test("lists the bank actions, and says them in their help (#387)", async () => {
     const schema = JSON.stringify(accountsTool.inputSchema);
+    const call = await connectBanks(reader);
 
     for (const action of [
       "institutions",
@@ -1548,10 +1550,10 @@ describe("the accounts tool, its banks", () => {
       expect(schema).toContain(`"${action}"`);
     }
 
-    expect(schema).toContain(
+    expect((await call({ action: "help", about: "institution_merge" })).text).toContain(
       "institution_merge (a write): moves the accounts of institution to into",
     );
-    expect(schema).toContain(
+    expect((await call({ action: "help", about: "institution_delete" })).text).toContain(
       "institution_delete (a write): a bank no account is at, open or closed.",
     );
   });
@@ -1603,9 +1605,10 @@ describe("the accounts tool's help, its banks", () => {
     const call = await connectBanks(reader);
     const wrong = await call({ action: "help", about: "banks" });
 
+    // The fields with help follow the actions (#387).
     expectRefusal(
       wrong,
-      `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}.`,
+      `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}, name, `,
     );
   });
 });
