@@ -159,6 +159,13 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "forms-moneyfield--default" },
   { id: "data-chip--several" },
   { id: "accounts-overview--default" },
+  // The accounts by bank (#209): a bank holding a loan, a hatched one, "No bank" last; the account's
+  // bank field offering a creation; Settings, Banks: the list, a bank's sheet, a merge's question.
+  { id: "accounts-overview--by-bank" },
+  { id: "forms-bankfield--creating", open: "focus" },
+  { id: "settings-banks--default" },
+  { id: "settings-banks--editing" },
+  { id: "settings-banks--merging", open: "click", trigger: "Merge" },
   { id: "accounts-accountfigures--default" },
   { id: "accounts-balancecheck--disagrees" },
   { id: "accounts-balancechart--default" },
