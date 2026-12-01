@@ -1,4 +1,4 @@
-import type { SubjectHeadline, SubjectListed } from "@gousset/core";
+import type { SubjectListed } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
@@ -17,7 +17,7 @@ import { useState } from "react";
 
 import { PaybackWaitingLink, SubjectTreeLink } from "@/components/app-link";
 import { SubjectSheet } from "@/components/subject-sheet";
-import { dayRange, shortDay } from "@/lib/account-day";
+import { dayRange, shortDay, shortMonth } from "@/lib/account-day";
 import { subjectQueries } from "@/queries/subjects";
 
 /**
@@ -36,13 +36,27 @@ export const Route = createFileRoute("/_authed/subjects")({
   component: Subjects,
 });
 
-/** What a subject's row says at its end: its cost per month this year, or its dates. */
-function figureOf(headline: SubjectHeadline, locale: string): string {
+/**
+ * What a subject's row says at its end: its cost per month this year, "in all" for a group (#300),
+ * when its last expense was with none this year, or its dates.
+ */
+function figureOf(subject: SubjectListed, locale: string): string {
+  const { headline } = subject;
+
   switch (headline.kind) {
-    case "monthly":
-      return headline.perMonth === null
-        ? m.subjectsNothingYet()
-        : m.subjectsPerMonth({ amount: formatMoney(headline.perMonth, { locale, whole: true }) });
+    case "monthly": {
+      if (headline.perMonth === null) {
+        return subject.lastExpense === null
+          ? m.subjectsNothingYet()
+          : m.subjectsLastShort({ month: shortMonth(subject.lastExpense, locale) });
+      }
+
+      const amount = formatMoney(headline.perMonth, { locale, whole: true });
+
+      return subject.within > 0
+        ? m.subjectsPerMonthInAll({ amount })
+        : m.subjectsPerMonth({ amount });
+    }
     case "dated":
       return headline.endsOn === null
         ? m.subjectsFromDay({ day: shortDay(headline.startsOn, locale) })
@@ -117,8 +131,11 @@ function Subjects() {
                   params={{ subjectId: subject.id }}
                   name={subject.name}
                   depth={subject.depth}
-                  figure={figureOf(subject.headline, locale)}
+                  figure={figureOf(subject, locale)}
                   archived={subject.archived}
+                  group={
+                    subject.within > 0 ? m.subjectsGroupOf({ count: subject.within }) : undefined
+                  }
                 />
               ))}
             </SubjectTree>
