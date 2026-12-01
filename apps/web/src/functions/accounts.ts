@@ -201,7 +201,7 @@ function deletionView(deletion: AccountDeletion): AccountDeletionView {
         ...(rule.category === null ? [] : [rule.category.name]),
         ...(rule.subject === null ? [] : [rule.subject.path]),
       ],
-      transfer: rule.transfer?.name ?? null,
+      transfer: rule.transfer?.account?.name ?? null,
       fate,
     })),
   };

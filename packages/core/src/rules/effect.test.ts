@@ -47,9 +47,14 @@ const entry = (change: Partial<RuleLine> = {}): RuleLine => ({
 const sets = (change: Partial<RuleDoes>): RuleDoes => ({
   setMerchantId: null,
   setCategoryId: null,
+  setTransfer: false,
   transferAccountId: null,
   ...change,
 });
+
+/** A rule whose lines are transfers with `accountId`; none once that account was deleted. */
+const transferTo = (accountId: string | null) =>
+  sets({ setTransfer: true, transferAccountId: accountId });
 
 describe("a rule's effect on an entry", () => {
   test("sets its category and merchant", () => {
@@ -92,24 +97,21 @@ describe("a rule's effect on an entry", () => {
   });
 
   test("makes the line a transfer with its account, money out or in", () => {
-    expect(outcomeOf(sets({ transferAccountId: "pea" }), entry(), FACTS)).toEqual({
-      transferAccountId: "pea",
-    });
-
-    const income = entry({ kind: "income" });
-
-    expect(outcomeOf(sets({ transferAccountId: "pea" }), income, FACTS)).toEqual({
+    expect(outcomeOf(transferTo("pea"), entry(), FACTS)).toEqual({ transferAccountId: "pea" });
+    expect(outcomeOf(transferTo("pea"), entry({ kind: "income" }), FACTS)).toEqual({
       transferAccountId: "pea",
     });
   });
 
   test("makes no transfer with an account kept by its lines or closed, of another currency, or its own", () => {
     // Kept by its lines, closed or deleted: not among the accounts a transfer may be made with.
-    expect(outcomeOf(sets({ transferAccountId: "old-pea" }), entry(), FACTS)).toBeNull();
-    expect(outcomeOf(sets({ transferAccountId: "usd-brokerage" }), entry(), FACTS)).toBeNull();
-    expect(
-      outcomeOf(sets({ transferAccountId: "pea" }), entry({ accountId: "pea" }), FACTS),
-    ).toBeNull();
+    expect(outcomeOf(transferTo("old-pea"), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(transferTo("usd-brokerage"), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(transferTo("pea"), entry({ accountId: "pea" }), FACTS)).toBeNull();
+  });
+
+  test("of a transfer's rule whose account was deleted is none, never a classification", () => {
+    expect(outcomeOf(transferTo(null), entry(), FACTS)).toBeNull();
   });
 
   test("of a rule without a transfer is what it sets", () => {
@@ -174,13 +176,14 @@ describe("the rule that classifies an entry", () => {
 
   test("may be a transfer's, in its turn, unless its account makes none", () => {
     const transfers = [
-      { id: "old", ...sets({ transferAccountId: "old-pea" }) },
-      { id: "pea", ...sets({ transferAccountId: "pea" }) },
+      { id: "gone", ...transferTo(null) },
+      { id: "old", ...transferTo("old-pea") },
+      { id: "pea", ...transferTo("pea") },
       ...rules,
     ];
 
     expect(firstApplying(transfers, () => true, entry(), FACTS)).toEqual({
-      rule: transfers[1],
+      rule: transfers[2],
       wanted: { transferAccountId: "pea" },
     });
   });

@@ -366,7 +366,7 @@ async function deletionFacts(
     // A rule whose lines are transfers with it (#214) would make none: it is turned off.
     const after: RuleAfterAccount | null = !rule.enabled
       ? null
-      : rule.transfer?.id === found.id
+      : rule.transfer?.account?.id === found.id
         ? { fate: "turned_off", conditions: rule.conditions }
         : afterAccountGone(rule.conditions, found.id);
 

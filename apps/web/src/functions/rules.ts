@@ -48,6 +48,7 @@ export type RuleRefusalCode =
   | "TRANSFER_WITH_OTHER"
   | "TRANSFER_KEPT_BY_LINES"
   | "TRANSFER_CLOSED"
+  | "TRANSFER_ACCOUNT_MISSING"
   | "TRANSFER_ACCOUNT_NOT_FOUND"
   | "TOO_MANY_RULES"
   | "JOB_UNAVAILABLE"
@@ -77,6 +78,7 @@ const EFFECT_CODES = {
   transfer_with_other: "TRANSFER_WITH_OTHER",
   transfer_kept_by_lines: "TRANSFER_KEPT_BY_LINES",
   transfer_closed: "TRANSFER_CLOSED",
+  transfer_account_missing: "TRANSFER_ACCOUNT_MISSING",
 } as const satisfies { [Reason in RuleEffectRefused["reason"]]: RuleRefusalCode };
 
 /** Every refusal a rule's conditions and effect may meet, as its code. */

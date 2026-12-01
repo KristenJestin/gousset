@@ -25,8 +25,14 @@ export type RuleSets = {
   readonly setCategoryId: string | null;
 };
 
-/** What a rule does: what it sets, or in its place the account its lines are transfers with. */
-export type RuleDoes = RuleSets & { readonly transferAccountId: string | null };
+/**
+ * What a rule does: what it sets, or in its place a transfer with an account (`setTransfer`), none
+ * once that account was deleted.
+ */
+export type RuleDoes = RuleSets & {
+  readonly setTransfer: boolean;
+  readonly transferAccountId: string | null;
+};
 
 /** The categories and the merchants' default categories a rule's effect reads. */
 export type EffectFacts = {
@@ -94,11 +100,16 @@ export function targetOf(sets: RuleSets, target: RuleEntry, facts: EffectFacts):
 /**
  * What a rule does to an entry, or null when it does not apply: `targetOf`, or in its place a
  * transfer with its account (#214), which applies to a line of another account, in that account's
- * currency, while that account is open and kept by its balance.
+ * currency, while that account is open and kept by its balance. A transfer's rule whose account
+ * was deleted applies to nothing.
  */
 export function outcomeOf(rule: RuleDoes, target: RuleLine, facts: RuleFacts): RuleOutcome | null {
-  if (rule.transferAccountId === null) {
+  if (!rule.setTransfer) {
     return targetOf(rule, target, facts);
+  }
+
+  if (rule.transferAccountId === null) {
+    return null;
   }
 
   const account = facts.transferAccounts.get(rule.transferAccountId);

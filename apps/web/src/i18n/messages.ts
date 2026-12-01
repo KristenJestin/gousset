@@ -263,6 +263,8 @@ export function ruleRefusalMessage(
       return m.ruleRefusalTransferKeptByLines();
     case "TRANSFER_CLOSED":
       return m.ruleRefusalTransferClosed();
+    case "TRANSFER_ACCOUNT_MISSING":
+      return m.ruleRefusalTransferAccountMissing();
     case "TRANSFER_ACCOUNT_NOT_FOUND":
       return m.ruleRefusalTransferAccountNotFound();
     case "TOO_MANY_RULES":

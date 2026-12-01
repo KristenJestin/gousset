@@ -96,15 +96,18 @@ export type RuleSubject = {
 export type RuleMerchant = { readonly id: string; readonly name: string };
 
 /**
- * The account kept by its balance a rule's lines are transfers with (#214), and why it makes none
- * now: the account is kept by its lines, or closed, since it was chosen. It makes transfers again
- * once the account is open and kept by its balance.
+ * The transfer a rule makes its lines (#214): the account kept by its balance they are transfers
+ * with, and why it makes none now: the account is kept by its lines, or closed, since it was chosen
+ * (it makes transfers again once the account is open and kept by its balance), or it was deleted
+ * (none: the rule is off until the user gives it one).
  */
 export type RuleTransferAccount = {
-  readonly id: string;
-  readonly name: string;
-  readonly institution: string | null;
-  readonly stopped: "kept_by_lines" | "closed" | null;
+  readonly account: {
+    readonly id: string;
+    readonly name: string;
+    readonly institution: string | null;
+  } | null;
+  readonly stopped: "kept_by_lines" | "closed" | "deleted" | null;
 };
 
 /** One rule, as the list gives it. */
@@ -141,6 +144,8 @@ export type RuleAccount = {
  */
 export type RuleNames = {
   readonly accounts: ReadonlyArray<RuleAccount>;
+  /** Those a rule's lines may be transfers with (#214): open, and kept by their balance. */
+  readonly transferAccounts: ReadonlyArray<RuleAccount>;
   readonly merchants: ReadonlyArray<RuleMerchant>;
   readonly subjects: ReadonlyArray<RuleSubject>;
 };
@@ -251,6 +256,14 @@ const accountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<RuleAcc
   transaction
     .select({ id: account.id, name: account.name, institution: account.institution })
     .from(account)
+    .orderBy(asc(account.name), asc(account.id));
+
+/** The accounts a rule's lines may be transfers with, by name: open, kept by their balance. */
+const transferAccountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<RuleAccount>> =>
+  transaction
+    .select({ id: account.id, name: account.name, institution: account.institution })
+    .from(account)
+    .where(and(eq(account.mode, "balance"), isNull(account.closedOn)))
     .orderBy(asc(account.name), asc(account.id));
 
 /** Every subject of the user's, in tree order, named with their ancestors: a user has 200 at most. */
@@ -366,13 +379,16 @@ async function summaries(
           each.row.attachSubjectId === null
             ? null
             : (subjectOf.get(each.row.attachSubjectId) ?? null),
-        transfer:
-          each.row.transferAccountId === null || each.transferName === null
-            ? null
+        transfer: !each.row.setTransfer
+          ? null
+          : each.row.transferAccountId === null || each.transferName === null
+            ? { account: null, stopped: "deleted" }
             : {
-                id: each.row.transferAccountId,
-                name: each.transferName,
-                institution: each.transferInstitution,
+                account: {
+                  id: each.row.transferAccountId,
+                  name: each.transferName,
+                  institution: each.transferInstitution,
+                },
                 stopped:
                   each.transferClosedOn !== null
                     ? "closed"
@@ -404,6 +420,7 @@ export async function listIn(transaction: UserTransaction): Promise<RuleList> {
   return {
     rules,
     accounts: await accountsOf(transaction),
+    transferAccounts: await transferAccountsOf(transaction),
     merchants: merchants.map((each) => ({ id: each.id, name: each.name })),
     subjects,
   };
@@ -1234,13 +1251,15 @@ async function detailOf(
     setMerchantId: found.merchant?.id ?? null,
     setCategoryId: found.category?.id ?? null,
     attachSubjectId: found.subject?.id ?? null,
-    transferAccountId: found.transfer?.id ?? null,
+    setTransfer: found.transfer !== null,
+    transferAccountId: found.transfer?.account?.id ?? null,
   });
 
   return {
     ...found,
     reach,
     accounts: listed.accounts,
+    transferAccounts: listed.transferAccounts,
     merchants: listed.merchants.filter((each) =>
       merchantsNamed(found.conditions).includes(each.id),
     ),
@@ -1449,6 +1468,7 @@ export const previewRule = (
             setMerchantId: draft.merchantId,
             setCategoryId: draft.categoryId,
             attachSubjectId: draft.subjectId ?? null,
+            setTransfer: (draft.transferAccountId ?? null) !== null,
             transferAccountId: draft.transferAccountId ?? null,
           }),
         );
@@ -1513,6 +1533,7 @@ export const createRule = (owner: string, input: RuleInput) =>
             setMerchantId: input.merchantId,
             setCategoryId: input.categoryId,
             attachSubjectId: input.subjectId ?? null,
+            setTransfer: (input.transferAccountId ?? null) !== null,
             transferAccountId: input.transferAccountId ?? null,
             createdFrom: input.createdFrom,
           })
@@ -1578,16 +1599,24 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
           transferAccountId: keptUnless(edit.transferAccountId, row.transferAccountId, toOther),
         };
 
+        // A transfer's rule stays one until another effect is chosen or its transfer is cleared:
+        // once its account was deleted, still one, with none (#214).
+        const setTransfer =
+          toTransfer || (!toOther && edit.transferAccountId !== null && row.setTransfer);
+
         // A rule that keeps its category (turned off or on, say) is not refused for a category
         // archived since, nor for a merchant marked an intermediary since, nor for a subject
         // archived since, nor for a transfer's account kept by its lines or closed since: it keeps
         // what it had.
-        const problem = await problemOf(transaction, conditions, effect, {
-          categoryId: row.setCategoryId,
-          merchantId: row.setMerchantId,
-          subjectId: row.attachSubjectId,
-          transferAccountId: row.transferAccountId,
-        });
+        const problem =
+          setTransfer && effect.transferAccountId === null
+            ? missingAccount(edit)
+            : await problemOf(transaction, conditions, effect, {
+                categoryId: row.setCategoryId,
+                merchantId: row.setMerchantId,
+                subjectId: row.attachSubjectId,
+                transferAccountId: row.transferAccountId,
+              });
 
         if (problem !== null) {
           return Result.fail(problem);
@@ -1600,6 +1629,7 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
             setMerchantId: effect.merchantId,
             setCategoryId: effect.categoryId,
             attachSubjectId: effect.subjectId,
+            setTransfer,
             transferAccountId: effect.transferAccountId,
             enabled: edit.enabled ?? row.enabled,
           })
@@ -1613,6 +1643,24 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
 
     return yield* Effect.fromResult(edited);
   });
+
+/**
+ * Whether a change of a transfer's rule whose account was deleted (#214) is refused: turned on
+ * again, or changed in any other way than turned off, it needs an account; turned off, it is not.
+ */
+function missingAccount(edit: RuleEdit): RuleEffectRefused | null {
+  const changed =
+    edit.enabled === true ||
+    [
+      edit.conditions,
+      edit.merchantId,
+      edit.categoryId,
+      edit.subjectId,
+      edit.transferAccountId,
+    ].some((each) => each !== undefined);
+
+  return changed ? new RuleEffectRefused({ reason: "transfer_account_missing" }) : null;
+}
 
 /**
  * Deletes a rule. The lines it classified keep their category and merchant, still classified by a

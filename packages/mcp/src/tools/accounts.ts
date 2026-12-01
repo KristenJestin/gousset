@@ -480,6 +480,8 @@ function ruleChangeText(naming: NamingRule, account: string): string {
 
   const sets = set.length === 0 ? "" : `, which sets ${set.join(", ")}`;
 
+  const transferTo = rule.transfer?.account ?? null;
+
   const keptTo = rule.conditions.children.some(
     (each) => each.field === "account" && each.operator === "eq",
   );
@@ -487,7 +489,7 @@ function ruleChangeText(naming: NamingRule, account: string): string {
   const done =
     naming.fate === "condition_dropped"
       ? `its condition "account is not ${account}" dropped, which every line meets once the account is gone: it stays on, matching the same lines`
-      : rule.transfer !== null && named(rule.transfer) === account
+      : transferTo !== null && named(transferTo) === account
         ? `turned off, as its lines are transfers with ${account}, which it could make no more`
         : keptTo
           ? `turned off, as it keeps to ${account}'s lines and would match none`
