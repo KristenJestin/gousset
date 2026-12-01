@@ -57,11 +57,15 @@ export type CategoryPreset =
 
 /**
  * A child of the set: its names and its icon; its colour is its parent's; `preset` when the
- * well-known merchants of a kind go in it.
+ * well-known merchants of a kind go in it. `addedIn`, the issue that added it after the migrations
+ * that gave the set to every user who existed before (`*_categories_isolation`,
+ * `*_default_category_looks`): they never wrote it, and only a user who signs up from then on has
+ * it.
  */
 export type DefaultChild = DefaultName & {
   readonly icon: CategoryIconKey;
   readonly preset?: CategoryPreset;
+  readonly addedIn?: number;
 };
 
 /** A top-level category of the set, with its icon, its colour and its children, in their order. */
@@ -211,6 +215,7 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       children: [
         { en: "Bank fees", fr: "Frais bancaires", icon: "bank", operation: "fee" },
         { en: "Taxes", fr: "Impôts", icon: "taxes" },
+        { en: "Loans", fr: "Prêts", icon: "loan", operation: "loan", addedIn: 197 },
       ],
     },
     { en: "Other", fr: "Autre", icon: "other", color: "grey", fallback: true, children: [] },

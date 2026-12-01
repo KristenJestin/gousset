@@ -89,6 +89,29 @@ const ROWS: ReadonlyArray<CategoryTreeRow> = [
     entries: 41,
     actions: ACTIONS,
   },
+  {
+    id: "fees",
+    name: "Fees and taxes",
+    icon: "fees",
+    color: "olive",
+    average: eur(1500),
+    benchmark: "automatic · €15",
+    entries: 12,
+    actions: ACTIONS,
+  },
+  {
+    id: "bank-fees",
+    name: "Bank fees",
+    child: true,
+    icon: "bank",
+    color: "olive",
+    average: eur(600),
+    benchmark: "automatic",
+    entries: 9,
+    actions: ACTIONS,
+    // It takes the bank's fees (#197): its tag says so.
+    operation: "fee",
+  },
   // No colour of its own nor a parent's, nor an icon: a neutral tile with `other`'s drawing.
   { id: "other", name: "Other", average: [], benchmark: "automatic", entries: 0, actions: ACTIONS },
 ];
@@ -131,13 +154,14 @@ function Adding() {
  * children indented under it, each with its icon on a tile of the colour it is shown in (its own,
  * else its parent's, #205; a neutral tile without one), the six-month average (one figure per currency, never
  * converted), the benchmark as the page words it (one set by the user in bold), the lines it holds
- * and a ⋮ menu of the page's actions, named after the category ("Actions on Groceries").
+ * and a ⋮ menu of the page's actions, named after the category ("Actions on Groceries"). A category
+ * that takes an operation's lines (#197) has its tag beside its name ("Fees").
  *
  * Loading: `CategoryTreeSkeleton`, the same rows at the same heights.
  *
  * Motion: rows fade and slide up on first paint (200 ms, ease-out, staggered); a category just
- * added (`justCreated`) slides in from the side (200 ms). The menu opens as `Menu` (150 ms). Cut
- * under reduced motion.
+ * added (`justCreated`) slides in from the side (200 ms). The menu opens as `Menu` (150 ms). A tag
+ * fades in where it lands (150 ms). Cut under reduced motion.
  *
  * Don't: nest a third level (the core refuses it), or put a form in the menu: each action opens a
  * dialog.
@@ -168,7 +192,7 @@ export const Added: Story = { render: () => <Adding /> };
 export const Loading: Story = {
   render: () => (
     <div className="max-w-3xl">
-      <CategoryTreeSkeleton rows={7} />
+      <CategoryTreeSkeleton rows={9} />
     </div>
   ),
 };
