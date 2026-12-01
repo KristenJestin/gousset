@@ -109,6 +109,17 @@ function later() {
   });
 }
 
+/** An answer a server refuses, after 300 ms: the row comes back. */
+const refuse: Answered = () => ({
+  label: "Not a subscription",
+  leaves: true,
+  onSelect: async () => {
+    await later();
+
+    return false;
+  },
+});
+
 /**
  * The list with its answers working: "Not a subscription", "Not an instalment plan" and "Take my
  * answer back" take the row away after 300 ms, as a server would; Corner Bakery's "Not a
@@ -125,16 +136,6 @@ function Answering({ shown = EVERY_ROW }: { shown?: ReadonlySet<string> }) {
       setRows((before) => new Set([...before].filter((each) => each !== id)));
 
       return true;
-    },
-  });
-
-  const refuse: Answered = () => ({
-    label: "Not a subscription",
-    leaves: true,
-    onSelect: async () => {
-      await later();
-
-      return false;
     },
   });
 

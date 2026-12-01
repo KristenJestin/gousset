@@ -316,7 +316,7 @@ test("a series labelled 1/4 to 3/4 is proposed as a plan; confirmed with 4, it i
   await expect(rowIn(november, "Paid in instalments", SHOP.merchant)).toBeVisible();
   await expect(rowIn(november, "Subscriptions", SHOP.merchant)).toHaveCount(0);
   await expect(november).not.toContainText("Stopped");
-  await expect(block(page, "Flags")).not.toContainText(SHOP.merchant);
+  await expect(block(page, "Flagged")).not.toContainText(SHOP.merchant);
 });
 
 test("a plan refused is a subscription again; taking the answer back proposes it again", async ({

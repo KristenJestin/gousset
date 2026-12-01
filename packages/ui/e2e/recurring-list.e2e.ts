@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { openStory } from "./story";
 
-const DEFAULT = "money-recurringlist--default";
+const DEFAULT = "money-recurring-list--default";
 
 test.describe("RecurringList", () => {
   test("a row's menu holds what the user can say of it", async ({ page }) => {
@@ -39,7 +39,7 @@ test.describe("RecurringList", () => {
   });
 
   test("a group with no row says so", async ({ page }) => {
-    await openStory(page, "money-recurringlist--no-plan");
+    await openStory(page, "money-recurring-list--no-plan");
     await expect(page.getByText("No instalment plan this month.")).toBeVisible();
   });
 });

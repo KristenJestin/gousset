@@ -302,14 +302,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-accountlines--over-several-years" },
   { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
   // The month's subscriptions and instalment plans, each row's menu of answers (#324).
-  { id: "money-recurringlist--default" },
+  { id: "money-recurring-list--default" },
   {
-    id: "money-recurringlist--default",
+    id: "money-recurring-list--default",
     open: "click",
     trigger: "Actions for Corner Bakery",
-    name: "money-recurringlist--menu",
+    name: "money-recurring-list--menu",
   },
-  { id: "money-recurringlist--phone", width: 390, fullPage: true },
+  { id: "money-recurring-list--phone", width: 390, fullPage: true },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {
