@@ -311,6 +311,10 @@ function uiMessages(locale: Locale) {
       legend: m.uiRecurringLegend({}, options),
       empty: m.uiRecurringEmpty({}, options),
     },
+    /** `RecurringList`: a row's menu button, named after it (#324). */
+    recurringList: {
+      actionsFor: (name: string) => m.uiRecurringActionsFor({ name }, options),
+    },
     jobs: {
       /** A background job's state, beside its title. */
       waiting: m.uiJobWaiting({}, options),

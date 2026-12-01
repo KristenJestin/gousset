@@ -301,17 +301,15 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
   { id: "accounts-accountlines--over-several-years" },
   { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
-  // #324's mockups: the month's subscriptions and instalment plans with the user's answers (A: every
-  // row's menu; B: a proposed plan asks in its row), the menus, the count and the merchant's page.
-  { id: "mockups-subscription-controls--a", fullPage: true },
-  { id: "mockups-subscription-controls--a-phone", width: 390, fullPage: true },
-  { id: "mockups-subscription-controls--b", fullPage: true },
-  { id: "mockups-subscription-controls--b-phone", width: 390, fullPage: true },
-  { id: "mockups-subscription-controls--row-menus", fullPage: true },
-  { id: "mockups-subscription-controls--count" },
-  { id: "mockups-subscription-controls--count-phone", width: 390 },
-  { id: "mockups-subscription-controls--merchant" },
-  { id: "mockups-subscription-controls--merchant-phone", width: 390, fullPage: true },
+  // The month's subscriptions and instalment plans, each row's menu of answers (#324).
+  { id: "money-recurringlist--default" },
+  {
+    id: "money-recurringlist--default",
+    open: "click",
+    trigger: "Actions for Corner Bakery",
+    name: "money-recurringlist--menu",
+  },
+  { id: "money-recurringlist--phone", width: 390, fullPage: true },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

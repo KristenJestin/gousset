@@ -1,0 +1,215 @@
+import { AnimatePresence, domAnimation, LazyMotion, m } from "motion/react";
+import type { Variants } from "motion/react";
+import { useId, useState } from "react";
+
+import { useUiMessages } from "../hooks/use-ui-messages";
+import type { Money } from "../lib/money";
+import { transition } from "../lib/motion";
+import { Amount } from "./amount";
+import { Avatar } from "./avatar";
+import type { AvatarFace } from "./avatar";
+import { Chip } from "./chip";
+import { IconButton } from "./icon-button";
+import { Menu, MenuItem } from "./menu";
+import { Skeleton, SkeletonFrame } from "./skeleton";
+
+/** What the user can say of a row, from its menu, in the page's words. */
+export type RecurringAction = {
+  label: string;
+  /**
+   * The answer takes the row out of its group (no subscription, no plan, taken back): it folds
+   * away at once, and comes back when `onSelect` answers false (refused). Else (a dialog it opens)
+   * the row stays.
+   */
+  leaves: boolean;
+  /** Runs it: true once done (and the rows read again), false when refused. */
+  onSelect: () => Promise<boolean>;
+};
+
+/** A subscription or a plan, already worded by the page. */
+export type RecurringRow = {
+  /** Stable from one read to the next, and unique among every group's rows. */
+  id: string;
+  /** The merchant. */
+  name: string;
+  /** The merchant's face (#204), beside its name. */
+  avatar?: AvatarFace;
+  /** Under its name: "Monthly · next 5 Nov.", "3 of 4 paid · last one 5 Nov." */
+  line: string;
+  /** What one payment costs. */
+  amount: Money;
+  /** After its name: "Proposed", "Stopped", "Not a plan". */
+  chip?: string;
+  /** Its menu, in order. */
+  actions: ReadonlyArray<RecurringAction>;
+};
+
+/** One group of rows under its title: the subscriptions, or the plans. */
+export type RecurringGroup = {
+  id: string;
+  title: string;
+  /** What the group says with no row. */
+  emptyText: string;
+  rows: ReadonlyArray<RecurringRow>;
+};
+
+export type RecurringListProps = {
+  groups: ReadonlyArray<RecurringGroup>;
+};
+
+// A row that comes into a group once the list is on screen (an answer moved it there, or undid
+// one) fades in, 200 ms. One that leaves folds away as the operations' row just reviewed does
+// (`operations-list.tsx`): its height to 0 with its opacity, in 200 ms, ease-out, the rows under it
+// coming up. Motion's, cut under reduced motion (`lib/reduced-motion.ts`).
+const rowMotion = {
+  hidden: { opacity: 0 },
+  shown: { opacity: 1 },
+  gone: () => ({ height: 0, opacity: 0, transition: transition.base }),
+} satisfies Variants;
+
+/**
+ * The month's subscriptions and instalment plans (#324), in groups: each row the merchant's face,
+ * its name and a chip, a line the page writes, what one payment costs, and a menu of what the user
+ * can say of it ("Not a subscription", "Paid in instalments…"). An answer that takes the row out
+ * of its group folds it away at once; it comes back if the answer is refused.
+ *
+ * Motion: a row that leaves folds away (height and opacity, 200 ms, ease-out); one that comes
+ * fades in (200 ms); the first paint does not move. The menu is `Menu`'s. Cut under reduced
+ * motion.
+ */
+export function RecurringList({ groups }: RecurringListProps) {
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+
+  async function run(row: RecurringRow, action: RecurringAction) {
+    if (!action.leaves) {
+      await action.onSelect();
+
+      return;
+    }
+
+    setGone((before) => new Set([...before, row.id]));
+    // A failure is a refusal. The rows were read again by now: one still there comes back.
+    await action.onSelect().catch(() => false);
+    setGone((before) => new Set([...before].filter((id) => id !== row.id)));
+  }
+
+  return (
+    <LazyMotion features={domAnimation}>
+      <div data-slot="recurring-list" className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <Group
+            key={group.id}
+            group={group}
+            rows={group.rows.filter((row) => !gone.has(row.id))}
+            onAction={(row, action) => {
+              void run(row, action);
+            }}
+          />
+        ))}
+      </div>
+    </LazyMotion>
+  );
+}
+
+function Group({
+  group,
+  rows,
+  onAction,
+}: {
+  group: RecurringGroup;
+  /** Its rows still shown. */
+  rows: ReadonlyArray<RecurringRow>;
+  onAction: (row: RecurringRow, action: RecurringAction) => void;
+}) {
+  const heading = useId();
+
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 id={heading} className="text-xs font-medium text-muted-foreground uppercase">
+        {group.title}
+      </h3>
+      <ul aria-labelledby={heading} className="flex flex-col divide-y">
+        <AnimatePresence initial={false}>
+          {rows.map((row) => (
+            <m.li
+              key={row.id}
+              data-slot="subscription-row"
+              variants={rowMotion}
+              initial="hidden"
+              animate="shown"
+              exit="gone"
+              transition={transition.base}
+              // Hidden overflow: a row folding away takes its content with it.
+              className="overflow-hidden"
+            >
+              <Row row={row} onAction={onAction} />
+            </m.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+      {rows.length === 0 ? (
+        <p className="flex h-10 items-center text-sm text-muted-foreground">{group.emptyText}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function Row({
+  row,
+  onAction,
+}: {
+  row: RecurringRow;
+  onAction: (row: RecurringRow, action: RecurringAction) => void;
+}) {
+  const messages = useUiMessages().recurringList;
+
+  return (
+    <div className="flex min-h-12 items-center gap-3 py-2">
+      {row.avatar === undefined ? null : (
+        <Avatar name={row.avatar.name} src={row.avatar.src} color={row.avatar.color} size="sm" />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-medium">{row.name}</span>
+          {row.chip === undefined ? null : <Chip>{row.chip}</Chip>}
+        </span>
+        <span className="truncate text-xs text-muted-foreground">{row.line}</span>
+      </div>
+      <Amount value={row.amount} size="sm" />
+      <Menu
+        align="end"
+        trigger={<IconButton icon="more" size="sm" label={messages.actionsFor(row.name)} />}
+      >
+        {row.actions.map((action) => (
+          <MenuItem
+            key={action.label}
+            onSelect={() => {
+              onAction(row, action);
+            }}
+          >
+            {action.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </div>
+  );
+}
+
+/** `RecurringList` on its way: a group's title and `rows` rows of the same height. */
+export function RecurringListSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <SkeletonFrame>
+      <div className="flex flex-col gap-1">
+        <Skeleton className="h-4 w-28" />
+        <ul className="flex flex-col divide-y">
+          {Array.from({ length: rows }, (_, index) => (
+            <li key={index} className="flex min-h-12 items-center gap-3 py-2">
+              <Skeleton className="size-6 shrink-0" />
+              <Skeleton className="h-4 w-40 max-w-full" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </SkeletonFrame>
+  );
+}
