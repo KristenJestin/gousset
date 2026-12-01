@@ -12,27 +12,36 @@ import {
   investmentOperations,
   investmentPosition,
   investmentPositionByIsin,
+  investmentsOverview,
   parseIsin,
   today,
 } from "@gousset/core";
 import type {
   AccountRecord,
   AccountStore,
+  Annualised,
+  Gain,
   HandPriceRefused,
   HandPrices,
   InvalidIsin,
   InvalidQuantity,
   InvestmentAccount,
   Investments,
+  InvestmentsOverview,
+  NoAccountGain,
+  NoPositionGain,
+  NoRate,
   NoValue,
   NotAnInvestmentAccount,
   OperationInput,
   OperationPage,
   OperationRead,
   OperationRefused,
+  OverallReturns,
   PositionDetail,
   PositionRead,
   SecurityRead,
+  TotalMissing,
 } from "@gousset/core";
 import { Day, choiceOf } from "@gousset/core/account-values";
 import { readAmount } from "@gousset/import";
@@ -43,7 +52,9 @@ import { CHOICE_NAMES, amount, envelopeText, named } from "./accounts";
 
 // The investments family (#250; docs/mcp.md, "Tools"): an investment account's positions and
 // operations, read and written through `@gousset/core` as the investments page does; each
-// position's value at its latest price, and the prices entered by hand (#251).
+// position's value at its latest price, and the prices entered by hand (#251); the net
+// contributions, gain and annualised return of each account and position, and over all accounts of
+// a currency (#252), as the core computes them.
 
 /** The operations `show` gives a page when none are asked for, and the most it gives. */
 const DEFAULT_OPERATIONS = 20;
@@ -142,9 +153,9 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. No gain or return yet. \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value; incomplete when more was sold than held), and its total when every position is valued in its currency. \`show\` with \`account\`: its envelope, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position and its operations.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, an account kept by a noted balance, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations.
 
-Use it for "what do I hold, what did it cost, what is it worth?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
+Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
 Writes need a connection allowed to write. \`add_operation\` enters one by hand on an investment account kept by its lines; not idempotent: a repeat adds a second. \`edit_operation\` corrects one, by its \`operation\` handle from \`show\` and its \`account\`, given whole as for add. \`delete_operation\` deletes one and its cash line. A deposit or a withdrawal is paired at once with its only transfer candidate. \`enter_price\` enters a price by hand: \`isin\`, a \`day\` up to today, \`unit_price\` in the security's currency; it replaces that day's and values the position whatever it lacked. \`delete_price\` deletes one, by \`isin\` and \`day\`.
 
@@ -224,9 +235,83 @@ function valueText(position: PositionRead): string {
   return `Value ${amount(value.value)} at ${value.price.value} ${value.price.currency} on ${value.day}, ${origin}${stale}`;
 }
 
-/** A position's row: its security, at cost, and at value. */
+/** A fraction as a percent with two decimals: `9.87%`. */
+const percentText = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
+
+/** `gain 17.18 EUR (3.85%): realised 0.00 EUR, latent 17.18 EUR` (#252). */
+function gainText(gain: Gain): string {
+  const percent =
+    gain.percent === null ? ", nothing net put in" : ` (${percentText(gain.percent)})`;
+
+  return `gain ${amount(gain.total)}${percent}: realised ${amount(gain.realised)}, latent ${amount(gain.latent)}`;
+}
+
+/** Why no annualised return is told (docs/data-model.md, "Gain and return"). */
+function noRateText(why: NoRate): string {
+  switch (why.none) {
+    case "nothingPaidIn": {
+      return "nothing paid in";
+    }
+
+    case "tooShort": {
+      return `under a year, from ${why.from} to ${why.to}`;
+    }
+
+    case "noSingleRate": {
+      return "no single rate fits the money put in and taken back";
+    }
+  }
+}
+
+/** `annualised return 2.79% a year`, or why none is told. */
+function annualisedText(annualised: Annualised): string {
+  if ("rate" in annualised) {
+    return `annualised return ${percentText(annualised.rate)} a year`;
+  }
+
+  return `no annualised return: ${noRateText(annualised)}`;
+}
+
+/** Why a position's gain is not told, in an account of `currency`. */
+function noPositionGainText(why: NoPositionGain, currency: string): string {
+  switch (why.none) {
+    case "incomplete": {
+      return "its earlier operations are missing";
+    }
+
+    case "noPrice": {
+      return "it has no price";
+    }
+
+    case "otherCurrency": {
+      return `it is valued in ${why.currency}, not in the account's ${currency}`;
+    }
+  }
+}
+
+/** `Net invested 445.99 EUR; gain …; annualised …`, or why its gain is not told. */
+function positionReturnsText(position: PositionRead): string {
+  const { invested, figures } = position.returns;
+
+  if ("none" in figures) {
+    return `Net invested ${amount(invested)}; no gain nor return: ${noPositionGainText(figures, invested.currency)}`;
+  }
+
+  return `Net invested ${amount(invested)}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}`;
+}
+
+/** A position's row: its security, at cost, at value, and its returns. */
 const positionLine = (position: PositionRead) =>
-  `- ${securityText(position.security)}: ${costText(position)}. ${valueText(position)}.`;
+  `- ${securityText(position.security)}: ${costText(position)}. ${valueText(position)}. ${positionReturnsText(position)}.`;
+
+/** What keeps one position out of the account's total value. */
+function missingText(missing: TotalMissing<PositionRead>): string {
+  const { name } = missing.position.security;
+
+  return missing.reason === "noPrice"
+    ? `no price for ${name}`
+    : `${name} valued in ${missing.currency}`;
+}
 
 /**
  * The account's positions at value, and with its cash, when every one is valued in the account's
@@ -236,16 +321,59 @@ function totalText(account: InvestmentAccount): string {
   const total = accountTotal(account);
 
   if ("missing" in total) {
-    const missing = total.missing.map((each) =>
-      each.reason === "noPrice"
-        ? `no price for ${each.position.security.name}`
-        : `${each.position.security.name} valued in ${each.currency}`,
-    );
-
-    return `No total value: ${missing.join("; ")}.`;
+    return `No total value: ${total.missing.map(missingText).join("; ")}.`;
   }
 
   return `Positions' value ${amount(total.positions)}; with cash, ${amount(total.withCash)}.`;
+}
+
+/** Why an account's gain is not told. */
+function noAccountGainText(why: NoAccountGain<PositionRead>): string {
+  switch (why.none) {
+    case "keptByBalance": {
+      return "it is kept by a noted balance, whose changes mix gains and money put in";
+    }
+
+    case "incomplete": {
+      const names = why.positions.map((each) => each.security.name);
+
+      return `the earlier operations of ${names.join(", ")} are missing`;
+    }
+
+    case "noValue": {
+      return `its value is not known (${why.missing.map(missingText).join("; ")})`;
+    }
+  }
+}
+
+/** `Net contributions 1,000.00 EUR (2026: 1,000.00 EUR); gain …; annualised …`, or why not. */
+function accountReturnsText(account: InvestmentAccount): string {
+  const { contributed, byYear, figures } = account.returns;
+  const years = byYear.map((each) => `${each.year}: ${amount(each.amount)}`).join("; ");
+  const contributions = `Net contributions ${amount(contributed)}${years === "" ? "" : ` (${years})`}`;
+
+  if ("none" in figures) {
+    return `${contributions}; no gain nor return: ${noAccountGainText(figures)}.`;
+  }
+
+  return `${contributions}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}.`;
+}
+
+/** The returns over every investment account of one currency, and the accounts left out. */
+function overallText(overall: OverallReturns<InvestmentAccount>): string {
+  const leftOut = overall.leftOut.map((account) => {
+    const { figures } = account.returns;
+
+    if ("none" in figures) {
+      return `${named(account)}: ${noAccountGainText(figures)}`;
+    }
+
+    return named(account);
+  });
+
+  const tail = leftOut.length === 0 ? "" : ` Left out: ${leftOut.join("; ")}.`;
+
+  return `Over all investment accounts in ${overall.currency}: net contributions ${amount(overall.contributed)}; ${gainText(overall.gain)}; ${annualisedText(overall.annualised)}.${tail}`;
 }
 
 /** What an operation was, in Gousset's words. */
@@ -317,17 +445,26 @@ function accountText(account: InvestmentAccount): string {
     `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}${kept}${closed}: cash ${amount(account.cash)}.`,
     ...envelope,
     ...positions,
+    accountReturnsText(account),
     `Its operations: ${showCall(account)}`,
   ].join("\n");
 }
 
-function listText(accounts: ReadonlyArray<InvestmentAccount>): string {
+function listText(overview: InvestmentsOverview): string {
+  const { accounts } = overview;
+
   if (accounts.length === 0) {
     return 'The user has no investment account in Gousset yet: create one with accounts {"action":"create","name":"…","kind":"pea"} (or life_insurance, securities).';
   }
 
+  // Over all accounts of a currency, once it has more than one.
+  const overall = overview.overall.flatMap((each) =>
+    each.accounts.length + each.leftOut.length > 1 ? [overallText(each)] : [],
+  );
+
   return [
-    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. No gain or return yet.",
+    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. Each account's net contributions (what came from the user's pocket, less what went back), its gain (realised and latent: value less net contributions) and its annualised return (money-weighted); each position's net invested, gain and annualised return.",
+    ...overall,
     ...accounts.map(accountText),
   ].join("\n\n");
 }
@@ -364,9 +501,13 @@ function positionText(detail: PositionDetail): string {
       ? ["Nothing held now: its position is closed, or none of its operations is booked yet."]
       : [`At cost: ${costText(detail.position)}.`, `${valueText(detail.position)}.`];
 
+  // A closed position's gain is what it realised.
+  const returns = detail.position === null ? [] : [`${positionReturnsText(detail.position)}.`];
+
   return [
     `${securityText(detail.security)} on ${named(detail.account)}, quoted in ${detail.security.currency}.`,
     ...held,
+    ...returns,
     "Its operations there, newest first:",
     ...detail.operations.map(operationLine),
   ].join("\n");
@@ -528,15 +669,18 @@ const show = (owner: string, input: InvestmentsInput) =>
       limit,
     }).pipe(Effect.catchTags({ AccountNotFound: () => gone(name), QueryFailed: Effect.die }));
 
-    // Its tax envelope (#253) heads its operations: its cap, the room left, its key date.
-    const accounts = yield* investmentAccounts(owner).pipe(
+    const overview = yield* investmentsOverview(owner).pipe(
       Effect.catchTag("QueryFailed", Effect.die),
     );
 
-    const figures = accounts.find((each) => each.id === found.id)?.envelopeFigures ?? null;
+    // Its tax envelope (#253: its cap, the room left, its key date) and its returns (#252) head
+    // its operations.
+    const shown = overview.accounts.find((each) => each.id === found.id);
+    const figures = shown?.envelopeFigures ?? null;
     const envelope = figures === null ? [] : [envelopeText(figures, found.currency)];
+    const returns = shown === undefined ? [] : [accountReturnsText(shown)];
 
-    return [...envelope, pageText(found, page, input, limit)].join("\n");
+    return [...envelope, ...returns, pageText(found, page, input, limit)].join("\n");
   });
 
 /** The kinds that take money out of the account; the others bring it in. */
@@ -948,7 +1092,7 @@ export const investmentsTool = defineTool<
   run: (input, caller) => {
     switch (input.action) {
       case "list": {
-        return investmentAccounts(caller.userId).pipe(
+        return investmentsOverview(caller.userId).pipe(
           Effect.map(listText),
           Effect.catchTag("QueryFailed", Effect.die),
         );

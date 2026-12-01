@@ -100,6 +100,15 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--positions-no-price-reasons" },
   { id: "investments-investmentfigures--hand-price" },
   { id: "investments-investmentfigures--hand-price-phone", width: 390 },
+  // Its returns (#252, mockup A): the net contributions, the gain and the annualised return in the
+  // figures' row, told or not, on a desktop and on a phone; each position's gain; over all accounts.
+  { id: "investments-investmentfigures--figures-returns" },
+  { id: "investments-investmentfigures--figures-returns-not-told" },
+  { id: "investments-investmentfigures--figures-returns-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--positions-gains" },
+  { id: "investments-investmentfigures--positions-gains-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--overall" },
+  { id: "investments-investmentfigures--overall-phone", width: 390 },
   { id: "settings-pricesettings--failed" },
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },

@@ -446,10 +446,12 @@ export {
   investmentPosition,
   investmentPositionByIsin,
   investmentsLayer,
+  investmentsOverview,
 } from "./investments/investments";
 
 export type {
   InvestmentAccount,
+  InvestmentsOverview,
   OperationPage,
   OperationPaging,
   PositionDetail,
@@ -460,6 +462,7 @@ export { investmentAccountIn } from "./investments/rows";
 export type {
   AccountRefusal,
   AccountRefused,
+  AccountFlows,
   NamedSecurity,
   OperationRead,
   PositionRead,
@@ -523,6 +526,25 @@ export type {
 export { accountTotal } from "./investments/total";
 
 export type { AccountTotal, TotalFacts, TotalMissing } from "./investments/total";
+
+export { accountReturns, overallReturns, positionReturns } from "./investments/gain";
+
+export type {
+  AccountFigures,
+  AccountReturns,
+  DayAmount,
+  Gain,
+  NoAccountGain,
+  NoPositionGain,
+  OverallReturns,
+  PositionFigures,
+  PositionReturns,
+  YearContributions,
+} from "./investments/gain";
+
+export { MIN_ANNUALISED_DAYS, annualisedReturn } from "./investments/returns";
+
+export type { Annualised, Flow, NoRate } from "./investments/returns";
 
 export {
   HandPriceNotFound,

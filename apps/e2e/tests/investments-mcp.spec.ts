@@ -26,6 +26,8 @@ import { openUserData } from "../src/user-data";
 // Each test has a user of its own, so that no other test's operations meet its own. Every amount
 // and ISIN is invented; the ISINs are in the country code XX, which no country has. Issue #251: the
 // positions' values, after the price job's fetch on a fake source, and the prices entered by hand.
+// Issue #252: an account's net contributions, gain and annualised return, against figures computed
+// by hand.
 
 const PEA = "Northbank PEA (Northbank)";
 
@@ -147,6 +149,14 @@ function yesterday(): string {
   return `${date.getFullYear()}-${month}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/** The day `count` days before today on this machine, which the app shares. */
+function daysAgo(count: number): string {
+  const date = new Date(Date.now() - count * 86_400_000);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+
+  return `${date.getFullYear()}-${month}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 /**
  * The price job's fetch, as the app's role, on a fake source: `priced` has a symbol and a price on
  * `day`, `unlisted` has no symbol, and every other ISIN of the worker's database is down, so that
@@ -185,7 +195,7 @@ test("list shows the made-up PEA's positions at cost", async ({ app, user, page,
 
   expect(isError, text).toBe(false);
   expect(text).toContain("at cost: what was paid, fees included");
-  expect(text).toContain("No gain or return yet");
+  expect(text).toContain("Each account's net contributions (what came from the user's pocket");
   expect(text).toContain(`${PEA}, PEA in EUR: cash ${euros(held.cash.minor)}.`);
 
   for (const position of held.positions) {
@@ -460,4 +470,85 @@ test("a position shows its value and the date of its price", async ({
     `Deleted the price entered by hand of Invented Unlisted Fund (${unlisted}) on ${day}: 95.5 EUR.`,
   );
   expect(deleted.text).toContain(NO_SYMBOL);
+});
+
+test("an account's gain and return match the hand-computed figures", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  // A PEA of Octave's own, set up through the MCP door alone: 1,000.00 EUR in 730 days ago, all of
+  // it in 10 units of an invented fund at 100.00 EUR, priced 121.00 EUR by hand since. Worth
+  // 1,210.00 EUR: 210.00 EUR of gain, 21.00% of what came in, and 1.21^(365 / 730) − 1 = 10.00% a
+  // year, for the account and its position alike.
+  const person = await addUser(app.baseURL, user, personOfItsOwn("octave"));
+
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: app.baseURL,
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const call = async (name: string, args: Arguments) => {
+    const result = await session.client.callTool({ name, arguments: args });
+    const [answer] = result.content ?? [];
+    const text = answer?.type === "text" ? answer.text : "";
+
+    expect(result.isError === true, text).toBe(false);
+
+    return text;
+  };
+
+  const fund = inventedIsin();
+  const start = daysAgo(730);
+
+  await call("accounts", { action: "create", name: "Octave PEA", kind: "pea", currency: "EUR" });
+
+  await call("investments", {
+    action: "add_operation",
+    account: "Octave PEA",
+    kind: "deposit",
+    day: start,
+    amount: "1000.00",
+  });
+
+  await call("investments", {
+    action: "add_operation",
+    account: "Octave PEA",
+    kind: "purchase",
+    day: start,
+    isin: fund,
+    security_name: "Invented Growth Fund",
+    quantity: "10",
+    unit_price: "100",
+    amount: "-1000.00",
+  });
+
+  await call("investments", {
+    action: "enter_price",
+    isin: fund,
+    day: yesterday(),
+    unit_price: "121",
+  });
+
+  const figures =
+    "gain 210.00 EUR (21.00%): realised 0.00 EUR, latent 210.00 EUR; annualised return 10.00% a year.";
+
+  const listed = await call("investments", { action: "list" });
+
+  expect(listed).toContain(
+    `Net contributions 1,000.00 EUR (${start.slice(0, 4)}: 1,000.00 EUR); ${figures}`,
+  );
+  expect(rowOf(listed, "Invented Growth Fund")).toContain(`Net invested 1,000.00 EUR; ${figures}`);
+
+  const shown = await call("investments", { action: "show", account: "Octave PEA" });
+
+  expect(shown).toMatch(
+    /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year\.\nOperations of /,
+  );
 });

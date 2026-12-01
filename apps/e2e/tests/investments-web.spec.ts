@@ -6,6 +6,7 @@ import {
   DatabaseAccountStore,
   PriceStore,
   changePriceSettings,
+  createAccount,
   enterInvestmentOperation,
   fakePriceSource,
   fetchPrices,
@@ -37,7 +38,8 @@ import { openUserData } from "../src/user-data";
 // buys two ETFs and pays a custody fee; its ISINs are in the country code XX, which no country has.
 // Issue #251: each position at its latest price, after the price job's fetch on a fake source, the
 // price entered by hand, and the installation's price settings; the funds priced are invented, each
-// test's own, so that no other test's prices meet them.
+// test's own, so that no other test's prices meet them. Issue #252: an account's net contributions,
+// gain and annualised return, and the returns over all accounts, against figures computed by hand.
 
 let data: ReturnType<typeof openUserData>;
 
@@ -606,6 +608,116 @@ test("the price's sheet slides in, from the bottom on a phone, and nothing moves
   await expect(sheet).toBeVisible();
   expect(await transitionSeconds(sheet)).toBe(0);
   await expect(fund).toHaveCSS("animation-duration", "0s");
+});
+
+/** An investment account of `owner`'s kept by its lines, with no opening balance: its id. */
+async function accountOf(
+  owner: string,
+  account: { readonly name: string; readonly choice: "pea" | "securities"; readonly on: string },
+): Promise<string> {
+  const created = await run(
+    createAccount(owner, {
+      institution: "Northbank",
+      currency: "EUR",
+      mode: "lines",
+      name: account.name,
+      choice: account.choice,
+      openingBalanceMinor: 0,
+      openedOn: account.on,
+    }),
+  );
+
+  return created.id;
+}
+
+test("an account's gain and return match the hand-computed figures", async ({
+  page,
+  app,
+  user,
+}) => {
+  // A PEA of Philémon's own: 1,000.00 EUR in on 15 November 2024, 730 days before the page's
+  // `TODAY`, all of it in 10 units of an invented fund at 100.00 EUR, priced 121.00 EUR by hand on
+  // the page. Worth 1,210.00 EUR: 210.00 EUR of gain, 21.0% of what came in, and
+  // 1.21^(365 / 730) − 1 = 10.0% a year. A securities account beside it, with nothing in it, adds
+  // nothing to the returns over both, and has no annualised return, nothing being paid in.
+  const owner = await personOn(page, app, user, "philemon", false);
+  const start = "2024-11-15";
+  const pea = await accountOf(owner, { name: "Philémon PEA", choice: "pea", on: start });
+
+  const empty = await accountOf(owner, {
+    name: "Philémon securities",
+    choice: "securities",
+    on: start,
+  });
+
+  const fund = inventedIsin();
+
+  const enter = (kind: "deposit" | "purchase", amountMinor: number) =>
+    run(
+      enterInvestmentOperation(owner, pea, {
+        kind,
+        bookedOn: start,
+        amountMinor,
+        isin: kind === "purchase" ? fund : null,
+        securityName: kind === "purchase" ? "Invented Growth Fund" : null,
+        quantity: kind === "purchase" ? "10" : null,
+        unitPrice: kind === "purchase" ? "100" : null,
+        feesMinor: 0,
+        valueOn: null,
+        securityCurrency: null,
+        label: null,
+      }),
+    );
+
+  await enter("deposit", 100_000);
+  await enter("purchase", -100_000);
+  await visit(page, `/investments?account=${pea}`);
+
+  const figures = page.getByRole("region", { name: "Philémon PEA" });
+
+  // No price yet: no value, so neither gain nor return is told, and the page says why.
+  await expect(figures).toContainText("Net contributions€1,000.00");
+  await expect(figures).toContainText("2024: €1,000.00");
+  await expect(figures).toContainText("No value to measure it against");
+
+  const row = page
+    .getByRole(onPhone(page) ? "list" : "table", { name: "Positions of Philémon PEA" })
+    .getByRole(onPhone(page) ? "listitem" : "row")
+    .filter({ hasText: "Invented Growth Fund" });
+
+  await expect(row).toContainText("No price");
+
+  await row.getByRole("button", { name: "Enter a price" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Enter a price" });
+
+  await sheet.getByRole("textbox", { name: "Price" }).fill("121");
+  await sheet.getByRole("button", { name: "Save the price" }).click();
+  await expect(sheet).toBeHidden();
+
+  await expect(figures).toContainText("Value€1,210.00");
+  await expect(figures).toContainText("Gain+€210.00");
+  await expect(figures).toContainText("+21.0%");
+  await expect(figures).toContainText("Realised €0.00 · latent +€210.00");
+  await expect(figures).toContainText("Annualised return+10.0%");
+  await expect(figures).toContainText("A year, since November 15, 2024");
+  await expect(row).toContainText("+€210.00");
+  await expect(row).toContainText("+21.0%");
+
+  // Over both accounts, in euros: the PEA's figures, the empty account adding nothing.
+  const overall = page.locator('[data-slot="investments-overall"]');
+
+  await expect(overall).toContainText("All investment accounts, in EUR");
+  await expect(overall).toContainText("Net contributions€1,000.00");
+  await expect(overall).toContainText("Gain+€210.00");
+  await expect(overall).toContainText("Annualised return+10.0% a year");
+  await expectAccessible(page);
+
+  // The empty account: nothing paid in, so no annualised return, and why.
+  await visit(page, `/investments?account=${empty}`);
+  await expect(page.getByRole("region", { name: "Philémon securities" })).toContainText(
+    "Nothing paid in",
+  );
 });
 
 test("the administrator switches fetching off in settings, and a non-administrator cannot", async ({

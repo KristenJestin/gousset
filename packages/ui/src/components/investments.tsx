@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { usePageLanguage } from "../hooks/use-page-language";
-import { formatMoney, formatQuantity, formatUnitAmount } from "../lib/money";
+import { formatMoney, formatQuantity, formatRate, formatUnitAmount } from "../lib/money";
 import type { Money, UnitAmount } from "../lib/money";
 import { staggerDelay } from "../lib/stagger";
 import { cn } from "../lib/utils";
@@ -26,8 +26,8 @@ import { TextField } from "./text-field";
 
 // An investment account's page (docs/wireframes, screen 4; #250): its figures, its positions by
 // ISIN and its operations, at cost and at their latest price (#251), and the price entered by hand.
-// Net contributions, gain and annualised return (#252) join the figures' row as boxes of their own;
-// nothing here assumes there are four.
+// Net contributions, gain and annualised return (#252) join the figures' row as boxes of their own,
+// after the value (mockup A); over all accounts, a strip says the same by currency.
 
 /** What an operation is, in the order the form offers them. */
 const INVESTMENT_KINDS = ["deposit", "withdrawal", "purchase", "sale", "dividend", "fee"] as const;
@@ -64,17 +64,132 @@ export type InvestmentFiguresProps = {
    * price in EUR"). Left out, the row has no value.
    */
   value?: { withCash: Money } | { missing: string };
+  /** Its net contributions (#252): over all time, and by calendar year, oldest first. */
+  contributed?: ContributionsFigure;
+  /** Its gain (#252); or, already worded, why it is not told. */
+  gain?: GainFigure | { missing: string };
+  /** Its annualised return (#252); or, already worded, why it is not told. */
+  annualised?: RateFigure | { missing: string };
 };
+
+/** A gain: the value less what was put in, its realised and latent parts adding up to it. */
+export type GainFigure = {
+  total: Money;
+  /** The total over what was put in, as a fraction (0.072 is 7.2 %); null when nothing net was. */
+  percent: number | null;
+  realised: Money;
+  latent: Money;
+};
+
+/** Net contributions: over all time, and by calendar year, oldest first. */
+export type ContributionsFigure = {
+  total: Money;
+  byYear: ReadonlyArray<{ year: string; amount: Money }>;
+};
+
+/** A yearly rate, as a fraction (0.064 is 6.4 % a year), since a day already worded. */
+export type RateFigure = { rate: number; since: string };
+
+/** A figure not told: a dash, and why under it. */
+function NotTold({ why }: { why: string }) {
+  return (
+    <>
+      <span aria-hidden="true" className="text-xl font-semibold text-muted-foreground">
+        —
+      </span>
+      <span className="text-xs text-muted-foreground">{why}</span>
+    </>
+  );
+}
+
+/** A rate as a block's headline figure, as tall as an `Amount` of size `lg`. */
+function RateText({ children }: { children: string }) {
+  return <span className="text-3xl font-semibold tracking-tight tabular-nums">{children}</span>;
+}
+
+/** The net contributions' box: over all time, each year's under them. */
+function ContributedBox({ contributed }: { contributed: ContributionsFigure }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  const years = contributed.byYear.map((each) =>
+    messages.contributedYear(each.year, formatMoney(each.amount, { locale })),
+  );
+
+  return (
+    <FigureBox label={messages.contributed}>
+      <Amount value={contributed.total} size="lg" locale={locale} />
+      {years.length === 0 ? null : (
+        <span className="text-xs text-muted-foreground">{years.join(" · ")}</span>
+      )}
+    </FigureBox>
+  );
+}
+
+/** The gain's box: its amount and share, its realised and latent parts under it; or why not. */
+function GainBox({ gain }: { gain: GainFigure | { missing: string } }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  if ("missing" in gain) {
+    return (
+      <FigureBox label={messages.gain}>
+        <NotTold why={gain.missing} />
+      </FigureBox>
+    );
+  }
+
+  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
+
+  return (
+    <FigureBox label={messages.gain}>
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <Amount value={gain.total} size="lg" sign="always" locale={locale} />
+        {gain.percent === null ? null : (
+          <span className="text-sm font-medium text-muted-foreground tabular-nums">
+            {formatRate(gain.percent, { locale, sign: "always" })}
+          </span>
+        )}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        {messages.gainParts(signed(gain.realised), signed(gain.latent))}
+      </span>
+    </FigureBox>
+  );
+}
+
+/** The annualised return's box: the rate, since when; or why not. */
+function AnnualisedBox({ annualised }: { annualised: RateFigure | { missing: string } }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  return (
+    <FigureBox label={messages.annualised}>
+      {"missing" in annualised ? (
+        <NotTold why={annualised.missing} />
+      ) : (
+        <>
+          <RateText>{formatRate(annualised.rate, { locale, sign: "always" })}</RateText>
+          <span className="text-xs text-muted-foreground">
+            {messages.rateSince(annualised.since)}
+          </span>
+        </>
+      )}
+    </FigureBox>
+  );
+}
 
 /**
  * An investment account's headline figures (docs/wireframes, screen 4, block 1): its institution
- * and envelope as chips, then its value at the latest prices with its cash (#251), its total at
- * cost, its positions at cost and its cash. A value that cannot be told is a dash, with why under
- * it. Each figure is a box of its own in a row that wraps, so that the net contributions, the gain
- * and the annualised return join it later.
+ * and envelope as chips, then its value at the latest prices with its cash (#251); its net
+ * contributions, each year's under them; its gain, with its share of what was put in and its
+ * realised and latent parts under it; its annualised return, since its first flow (#252); then its
+ * total at cost, its positions at cost and its cash. A figure that cannot be told is a dash, with
+ * why under it. Each figure is a box of its own in a row that wraps: two a line on a phone.
  *
  * Motion: when a figure changes (an operation entered, a price entered), its digits roll to the
- * new value (200 ms, ease-out; `Amount`). Cut under reduced motion.
+ * new value (200 ms, ease-out; `Amount`); a rate or a share changes at once. Cut under reduced
+ * motion.
  */
 export function InvestmentFigures({
   institution,
@@ -83,6 +198,9 @@ export function InvestmentFigures({
   cash,
   positionsCost,
   value,
+  contributed,
+  gain,
+  annualised,
 }: InvestmentFiguresProps) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
@@ -106,15 +224,13 @@ export function InvestmentFigures({
                 <span className="text-xs text-muted-foreground">{messages.valueNote}</span>
               </>
             ) : (
-              <>
-                <span aria-hidden="true" className="text-xl font-semibold text-muted-foreground">
-                  —
-                </span>
-                <span className="text-xs text-muted-foreground">{value.missing}</span>
-              </>
+              <NotTold why={value.missing} />
             )}
           </FigureBox>
         )}
+        {contributed === undefined ? null : <ContributedBox contributed={contributed} />}
+        {gain === undefined ? null : <GainBox gain={gain} />}
+        {annualised === undefined ? null : <AnnualisedBox annualised={annualised} />}
         <FigureBox label={messages.totalAtCost}>
           <Amount
             value={{ ...cash, minor: cash.minor + positionsCost.minor }}
@@ -133,7 +249,7 @@ export function InvestmentFigures({
   );
 }
 
-/** `InvestmentFigures` on its way: the chips' place and four figures, at the same heights. */
+/** `InvestmentFigures` on its way: the chips' place and seven figures, at the same heights. */
 export function InvestmentFiguresSkeleton() {
   return (
     <SkeletonFrame>
@@ -143,7 +259,7 @@ export function InvestmentFiguresSkeleton() {
           <Skeleton className="h-5 w-24 rounded-full" />
         </div>
         <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-          {Array.from({ length: 4 }, (_, index) => (
+          {Array.from({ length: 7 }, (_, index) => (
             <div key={index} className="flex flex-col gap-2 rounded-lg border p-3 sm:w-36">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-7 w-24" />
@@ -152,6 +268,76 @@ export function InvestmentFiguresSkeleton() {
         </div>
       </div>
     </SkeletonFrame>
+  );
+}
+
+/** The returns over every investment account of one currency whose gain is told (#252). */
+export type OverallFigures = {
+  /** Their currency: amounts of two currencies are never added up. */
+  currency: string;
+  contributed: Money;
+  gain: { total: Money; percent: number | null };
+  /** A yearly rate, as a fraction; or, already worded, why none is told. */
+  annualised: { rate: number } | { missing: string };
+  /** The accounts of the currency left out, already worded; left out when none is. */
+  leftOut?: string;
+};
+
+/** One figure of the strip over all accounts: what it is, then its value. */
+function OverallLine({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="flex items-baseline gap-2">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * The returns over all investment accounts (#252; mockup A), one strip per currency above the
+ * account's blocks: their net contributions, their gain and its share, and their annualised return
+ * or why none is told; under them, the accounts left out. Its figures wrap on a phone.
+ *
+ * Motion: an amount that changes rolls to its new value (200 ms, ease-out; `Amount`); a rate
+ * changes at once. Cut under reduced motion.
+ */
+export function InvestmentsOverall({ overall }: { overall: ReadonlyArray<OverallFigures> }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  return (
+    <div data-slot="investments-overall" className="flex flex-col gap-3">
+      {overall.map((each) => (
+        <section key={each.currency} className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+          <h2 className="font-medium">{messages.overall(each.currency)}</h2>
+          <dl className="flex flex-wrap gap-x-6 gap-y-1">
+            <OverallLine label={messages.contributed}>
+              <Amount value={each.contributed} size="sm" locale={locale} />
+            </OverallLine>
+            <OverallLine label={messages.gain}>
+              <Amount value={each.gain.total} size="sm" sign="always" locale={locale} />
+              {each.gain.percent === null ? null : (
+                <span className="text-muted-foreground tabular-nums">
+                  {formatRate(each.gain.percent, { locale, sign: "always" })}
+                </span>
+              )}
+            </OverallLine>
+            <OverallLine label={messages.annualised}>
+              {"missing" in each.annualised ? (
+                <span className="text-muted-foreground">{each.annualised.missing}</span>
+              ) : (
+                <span className="font-medium tabular-nums">
+                  {messages.rate(formatRate(each.annualised.rate, { locale, sign: "always" }))}
+                </span>
+              )}
+            </OverallLine>
+          </dl>
+          {each.leftOut === undefined ? null : (
+            <p className="text-xs text-muted-foreground">{each.leftOut}</p>
+          )}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -173,7 +359,15 @@ export type PositionRow = {
    * the source"): it is then shown at cost.
    */
   value: { price: PositionPrice } | { noPrice: string };
+  /**
+   * Its gain (#252): its value less what the account's cash put into it, and that as a share; or,
+   * already worded, why it is not told ("No price"). Left out, the table has no gain column.
+   */
+  gain?: PositionGain;
 };
+
+/** A position's gain, or why it is not told. */
+export type PositionGain = { total: Money; percent: number | null } | { missing: string };
 
 /** A position's latest price, and what its units are worth at it. */
 export type PositionPrice = {
@@ -300,6 +494,31 @@ function EnterPrice({
   );
 }
 
+/** A position's gain and its share, or a dash and why. */
+function GainCell({ gain }: { gain: PositionGain }) {
+  const locale = usePageLanguage();
+
+  if ("missing" in gain) {
+    return (
+      <span className="flex flex-col items-end gap-0.5 text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        <span className="text-xs">{gain.missing}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex flex-col items-end gap-0.5">
+      <Amount value={gain.total} size="sm" sign="always" locale={locale} />
+      {gain.percent === null ? null : (
+        <span className="text-xs text-muted-foreground">
+          {formatRate(gain.percent, { locale, sign: "always" })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** One line of a position's card on a phone: what it is, then its figure at the end. */
 function CardLine({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -317,11 +536,12 @@ function CardLine({ label, children }: { label: string; children: ReactNode }) {
  * price and one entered by hand say so under their day. A position with no price says why under its
  * name, offers "Enter a price" in the price's place and shows its cost as its value, "at cost"; a
  * priced one offers to enter another price, or to delete the one entered by hand, in its menu. An
- * incomplete position says that some earlier operations are missing.
+ * incomplete position says that some earlier operations are missing. With their gains (#252), a
+ * last column gives each one's gain and its share of what was put in, or a dash and why.
  *
  * On a wide screen it is a table; below Tailwind's `xl` the ISIN goes under the name and the
  * average cost leaves. Below `lg` (a phone, a tablet beside the sidebar) each position is a card:
- * its name and ISIN, then a line each for the units, the cost, the price and the value.
+ * its name and ISIN, then a line each for the units, the cost, the price, the value and the gain.
  *
  * Motion: the rows and the cards fade and slide up on first paint (200 ms, staggered); a cost or a
  * value that changes rolls to its new figure (200 ms); the menu fades and grows out of its button
@@ -337,6 +557,7 @@ export function PositionsTable({
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
   const withMenu = onEnterPrice !== undefined;
+  const withGain = positions.some((each) => each.gain !== undefined);
 
   return (
     <div data-slot="positions">
@@ -367,17 +588,22 @@ export function PositionsTable({
             </th>
             <th
               scope="col"
-              className={cn(headClasses, withMenu ? "text-right" : "pr-0 text-right")}
+              className={cn(headClasses, "text-right", !withMenu && !withGain && "pr-0")}
             >
               {messages.value}
             </th>
+            {withGain ? (
+              <th scope="col" className={cn(headClasses, "text-right", !withMenu && "pr-0")}>
+                {messages.gain}
+              </th>
+            ) : null}
             {withMenu ? <td /> : null}
           </tr>
         </thead>
         <tbody className="divide-y">
           {positions.length === 0 ? (
             <tr>
-              <td colSpan={9} className="py-3 text-muted-foreground">
+              <td colSpan={withGain ? 10 : 9} className="py-3 text-muted-foreground">
                 {messages.noPosition}
               </td>
             </tr>
@@ -440,13 +666,18 @@ export function PositionsTable({
                     </span>
                   )}
                 </td>
-                <td className={cn("py-3 text-right align-top", withMenu && "pr-3")}>
+                <td className={cn("py-3 text-right align-top", (withMenu || withGain) && "pr-3")}>
                   {price === undefined ? (
                     <AtCost cost={position.cost} messages={messages} />
                   ) : (
                     <Amount value={price.value} size="sm" locale={locale} />
                   )}
                 </td>
+                {withGain ? (
+                  <td className={cn("py-3 text-right align-top", withMenu && "pr-3")}>
+                    {position.gain === undefined ? null : <GainCell gain={position.gain} />}
+                  </td>
+                ) : null}
                 {onEnterPrice === undefined ? null : (
                   <td className="w-8 py-2 align-top">
                     {price === undefined ? null : (
@@ -472,9 +703,10 @@ export function PositionsTable({
             <td />
             <td />
             <td />
-            <td className={cn("py-3 text-right", withMenu && "pr-3")}>
+            <td className={cn("py-3 text-right", (withMenu || withGain) && "pr-3")}>
               <Amount value={cash} size="sm" locale={locale} />
             </td>
+            {withGain ? <td /> : null}
             {withMenu ? <td /> : null}
           </tr>
         </tbody>
@@ -536,6 +768,11 @@ export function PositionsTable({
                     <Amount value={price.value} size="sm" locale={locale} />
                   )}
                 </CardLine>
+                {position.gain === undefined ? null : (
+                  <CardLine label={messages.gain}>
+                    <GainCell gain={position.gain} />
+                  </CardLine>
+                )}
               </dl>
               {"noPrice" in position.value ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">

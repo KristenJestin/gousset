@@ -5,11 +5,18 @@ import {
   deleteInvestmentOperation,
   enterHandPrice,
   enterInvestmentOperation,
-  investmentAccounts,
   investmentOperations,
-  today,
+  investmentsOverview,
 } from "@gousset/core";
-import type { AccountTotal, InvestmentAccount, OperationRead, PositionRead } from "@gousset/core";
+import type {
+  AccountTotal,
+  Annualised,
+  Gain,
+  InvestmentAccount,
+  Money,
+  OperationRead,
+  PositionRead,
+} from "@gousset/core";
 import { AccountId } from "@gousset/core/account-values";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
@@ -101,25 +108,43 @@ export type ShownInvestmentAccount = InvestmentAccount & {
   readonly total: AccountTotal<PositionRead>;
 };
 
+/** The returns over the investment accounts of one currency, naming those left out (#252). */
+export type ShownOverall = {
+  readonly currency: string;
+  readonly contributed: Money;
+  readonly gain: Gain;
+  readonly annualised: Annualised;
+  /** The names of the accounts of the currency whose gain is not told. */
+  readonly leftOut: ReadonlyArray<string>;
+};
+
 /**
  * The investments page: the user's investment accounts, open and closed, each with its cash, its
- * open positions at cost and at their latest price, and its total value (#251); and today, the day
- * an operation or a price entered starts from.
+ * open positions at cost and at their latest price, its total value (#251), its net contributions,
+ * gain and annualised return (#252); the returns over them, per currency; and today, the day every
+ * figure is read on and an operation or a price entered starts from.
  */
 export const getInvestments = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
   .handler(({ context }) =>
     runCore(
       Effect.gen(function* () {
-        const accounts = yield* investmentAccounts(context.owner);
-        const day = yield* today;
+        const overview = yield* investmentsOverview(context.owner);
 
-        const shown = accounts.map((account): ShownInvestmentAccount => ({
+        const shown = overview.accounts.map((account): ShownInvestmentAccount => ({
           ...account,
           total: accountTotal(account),
         }));
 
-        return { day, accounts: shown };
+        const overall = overview.overall.map((each): ShownOverall => ({
+          currency: each.currency,
+          contributed: each.contributed,
+          gain: each.gain,
+          annualised: each.annualised,
+          leftOut: each.leftOut.map((account) => account.name),
+        }));
+
+        return { day: overview.day, accounts: shown, overall };
       }),
     ),
   );

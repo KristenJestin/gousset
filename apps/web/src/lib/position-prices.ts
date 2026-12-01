@@ -4,6 +4,7 @@ import type { InvestmentFiguresProps, PositionRow } from "@gousset/ui/components
 import { formatCount } from "@gousset/ui/lib/count";
 
 import { shortDay } from "@/lib/account-day";
+import { positionGainOf } from "@/lib/returns";
 
 // A position's value at its latest price (#251; docs/data-model.md, v0.6, "A position's value") as
 // the investments page shows it: why it has none, how old a stale price is, and what keeps the
@@ -50,7 +51,10 @@ function daysFrom(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-/** A position as the positions' table shows it, on `today`: at cost, and at its latest price. */
+/**
+ * A position as the positions' table shows it, on `today`: at cost, at its latest price, and its
+ * gain (#252).
+ */
 export function positionRowOf(position: PositionRead, today: string, locale: string): PositionRow {
   const { value } = position;
 
@@ -74,6 +78,7 @@ export function positionRowOf(position: PositionRead, today: string, locale: str
               staleDays: value.stale ? daysFrom(value.day, today) : undefined,
             },
           },
+    gain: positionGainOf(position.returns),
   };
 }
 

@@ -628,6 +628,17 @@ function uiMessages(locale: Locale) {
       priceDayHelp: m.uiInvestmentsPriceDayHelp({}, options),
       priceUnit: m.uiInvestmentsPriceUnit({}, options),
       priceUnitHelp: (currency: string) => m.uiInvestmentsPriceUnitHelp({ currency }, options),
+      /** The net contributions, the gain and the annualised return (#252). */
+      contributed: m.uiInvestmentsContributed({}, options),
+      contributedYear: (year: string, amount: string) =>
+        m.uiInvestmentsContributedYear({ year, amount }, options),
+      gain: m.uiInvestmentsGain({}, options),
+      gainParts: (realised: string, latent: string) =>
+        m.uiInvestmentsGainParts({ realised, latent }, options),
+      annualised: m.uiInvestmentsAnnualised({}, options),
+      rateSince: (day: string) => m.uiInvestmentsRateSince({ day }, options),
+      rate: (rate: string) => m.uiInvestmentsRate({ rate }, options),
+      overall: (currency: string) => m.uiInvestmentsOverall({ currency }, options),
     },
     /** The installation's price settings (#251), the administrator's to change. */
     prices: {

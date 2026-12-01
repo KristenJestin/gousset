@@ -166,6 +166,27 @@ export function formatPercent(
     .join("");
 }
 
+/**
+ * A fraction as a percentage to one decimal, rounded half away from zero: `0.064` is `+6.4%`, a
+ * gain over what was put in or a yearly rate (#252). A rate is no money: it comes as a float.
+ */
+export function formatRate(
+  fraction: number,
+  format: { locale: string; sign?: "auto" | "always" },
+): string {
+  const formatter = cached(format.locale, {
+    style: "percent",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    roundingMode: "halfExpand",
+    signDisplay: format.sign === "always" ? "exceptZero" : "negative",
+  });
+
+  return trueMinus(formatter.formatToParts(fraction))
+    .map((part) => part.value)
+    .join("");
+}
+
 export type Comparison = {
   /** `value − reference`, in the same currency. */
   change: Money;

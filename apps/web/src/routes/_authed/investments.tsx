@@ -13,6 +13,7 @@ import {
   InvestmentFiguresSkeleton,
   InvestmentOperations,
   InvestmentOperationsSkeleton,
+  InvestmentsOverall,
   OperationForm,
   PositionsTable,
   PositionsTableSkeleton,
@@ -45,13 +46,18 @@ import {
   enterPrice,
   getInvestmentOperations,
 } from "@/functions/investments";
-import type { PriceRefusalCode, ShownInvestmentAccount } from "@/functions/investments";
+import type {
+  PriceRefusalCode,
+  ShownInvestmentAccount,
+  ShownOverall,
+} from "@/functions/investments";
 import { operationRefusalMessage, priceRefusalMessage } from "@/i18n/messages";
 import { longDay, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountEnvelopeLabel } from "@/lib/account-labels";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
 import { accountValueOf, positionRowOf } from "@/lib/position-prices";
+import { accountReturnsOf, overallOf } from "@/lib/returns";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
@@ -59,8 +65,10 @@ import { invalidatePositionValues } from "@/queries/invalidate";
 import { investmentQueries } from "@/queries/investments";
 
 // The investments page (#250; docs/wireframes, screen 4): one investment account at a time, its
-// figures, its positions by ISIN at cost and at their latest price (#251), and its operations,
-// entered, corrected and deleted by hand. Any position's price can be entered by hand, and one
+// figures, its net contributions, gain and annualised return among them (#252), its positions by
+// ISIN at cost, at their latest price and with their gain (#251, #252), and its operations,
+// entered, corrected and deleted by hand. With several accounts, a strip above the blocks gives the
+// returns over all of them, per currency (mockup A). Any position's price can be entered by hand, and one
 // entered by hand deleted; the account's value is told when every position is valued in its
 // currency. With several accounts, a select above the blocks chooses which, kept in the address
 // (`?account=`) so that a link and the back button reach the same one: a select holds any number
@@ -175,6 +183,7 @@ function InvestmentsPage() {
       key={account.id}
       account={account}
       accounts={data.accounts}
+      overall={data.overall}
       day={data.day}
       onChoose={(accountId) => void navigate({ search: { account: accountId } })}
     />
@@ -184,11 +193,13 @@ function InvestmentsPage() {
 function AccountInvestments({
   account,
   accounts,
+  overall,
   day,
   onChoose,
 }: {
   account: ShownInvestmentAccount;
   accounts: ReadonlyArray<ShownInvestmentAccount>;
+  overall: ReadonlyArray<ShownOverall>;
   day: string;
   onChoose: (accountId: string) => void;
 }) {
@@ -433,6 +444,9 @@ function AccountInvestments({
     >
       <StatusMessage message={status} />
       <FormMessage message={deleteError} />
+      {accounts.length > 1 && overall.length > 0 ? (
+        <InvestmentsOverall overall={overall.map((each) => overallOf(each, locale))} />
+      ) : null}
       <DataBlock
         title={account.name}
         skeleton={<InvestmentFiguresSkeleton />}
@@ -452,6 +466,7 @@ function AccountInvestments({
             currency: account.currency,
           }}
           value={accountValueOf(account.total, account.currency, locale)}
+          {...accountReturnsOf(account.returns, locale)}
         />
       </DataBlock>
       {account.envelopeFigures === null ? null : (

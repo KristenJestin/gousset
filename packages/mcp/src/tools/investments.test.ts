@@ -22,15 +22,21 @@ import {
   memoryCategoryStore,
   memoryId,
   memoryLineStore,
+  parseDecimal,
+  positionOf,
+  positionReturns,
 } from "@gousset/core";
 import type {
+  AccountFlows,
   AccountRecord,
   CheckedOperation,
   HandPrice,
   MemoryRows,
   OperationRead,
   PositionDetail,
+  PositionOperation,
   PositionRead,
+  PositionReturns,
   PositionValue,
   SecurityRead,
 } from "@gousset/core";
@@ -136,6 +142,42 @@ const FETCHED = {
   stale: false,
 } satisfies PositionValue;
 
+/** A purchase or a sale, as a position reads it (#252). */
+const traded = (
+  kind: "purchase" | "sale",
+  bookedOn: string,
+  amountMinor: number,
+  units: string,
+): PositionOperation => ({
+  kind,
+  bookedOn,
+  lineId: `${kind} ${bookedOn}`,
+  amountMinor,
+  quantity: Result.getOrThrow(parseDecimal(units)),
+});
+
+/** The World Index ETF's purchases: 1 unit for 110.00 EUR, then 2.9791 for 335.99 EUR. */
+const WORLD_TRADES = [
+  traded("purchase", "2026-09-14", -11_000, "1"),
+  traded("purchase", "2026-10-14", -33_599, "2.9791"),
+];
+
+/** The Emerging Markets ETF's sale, with no purchase before it: incomplete. */
+const EMERGING_TRADES = [traded("sale", "2026-10-02", 9000, "1")];
+
+/** What the core gives a position of these operations at `value`, on `TODAY`. */
+const returnsAt = (
+  operations: ReadonlyArray<PositionOperation>,
+  value: PositionValue,
+): PositionReturns =>
+  positionReturns({
+    operations,
+    position: positionOf(operations),
+    value,
+    currency: "EUR",
+    day: TODAY,
+  });
+
 const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: PositionRead }> = [
   {
     accountId: pea.id,
@@ -147,6 +189,7 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       incomplete: true,
       open: true,
       value: { none: "noSymbol" },
+      returns: returnsAt(EMERGING_TRADES, { none: "noSymbol" }),
     },
   },
   {
@@ -159,17 +202,42 @@ const POSITIONS: ReadonlyArray<{ readonly accountId: string; readonly position: 
       incomplete: false,
       open: true,
       value: FETCHED,
+      returns: returnsAt(WORLD_TRADES, FETCHED),
     },
   },
 ];
 
 /** The World Index ETF's position alone on the PEA, at `value`. */
 const worldAt = (value: PositionValue) =>
-  POSITIONS.flatMap((each) =>
-    each.position.security.id === WORLD.id
-      ? [{ ...each, position: { ...each.position, value } }]
-      : [],
-  );
+  POSITIONS.flatMap((each) => {
+    const returns = returnsAt(WORLD_TRADES, value);
+
+    return each.position.security.id === WORLD.id
+      ? [{ ...each, position: { ...each.position, value, returns } }]
+      : [];
+  });
+
+/** What the accounts' returns read beside their positions: the PEA's deposit of 1,000.00 EUR. */
+const FLOWS: ReadonlyArray<AccountFlows> = [
+  {
+    accountId: pea.id,
+    opening: { day: "2026-10-12", minor: 0 },
+    contributions: [{ day: "2026-10-12", minor: 100_000 }],
+    otherMinor: 0,
+  },
+  {
+    accountId: kept.id,
+    opening: { day: TODAY, minor: 500_000 },
+    contributions: [],
+    otherMinor: 0,
+  },
+  {
+    accountId: life.id,
+    opening: { day: TODAY, minor: 0 },
+    contributions: [],
+    otherMinor: 0,
+  },
+];
 
 let made = 0;
 
@@ -243,6 +311,8 @@ type Fake = {
   }>;
   /** The prices entered by hand. */
   readonly prices: Array<HandPrice>;
+  /** What the accounts' returns read beside their positions (#252). */
+  readonly flows: ReadonlyArray<AccountFlows>;
 };
 
 const newest = (a: OperationRead, b: OperationRead) =>
@@ -362,6 +432,7 @@ function investmentsOf(state: Fake) {
 
   return Layer.succeed(Investments, {
     positions: () => Effect.succeed(state.positions),
+    flows: () => Effect.succeed(state.flows),
     operations: (_owner, accountId, paging) => {
       if (!accounts.some((each) => each.id === accountId)) {
         return Effect.fail(new AccountNotFound({ accountId }));
@@ -514,6 +585,7 @@ function fake(change: Partial<Fake> = {}): Fake {
     operations: [deposit, purchase, dividend, soldOut],
     positions: POSITIONS,
     prices: [],
+    flows: FLOWS,
     ...change,
   };
 }
@@ -611,7 +683,7 @@ describe("investments list", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain("at cost");
-    expect(text).toContain("No gain or return yet");
+    expect(text).toContain("Each account's net contributions (what came from the user's pocket");
     expect(text).toContain("Northbank PEA (Northbank), PEA in EUR: cash 1,000.00 EUR.");
     expect(text).toContain(
       "- World Index ETF (XX0000000002): 3.9791 units, average cost 112.0857 EUR, cost 445.99 EUR.",
@@ -750,6 +822,103 @@ describe("investments show", () => {
       await call({ action: "show", account: "Harbour Life", isin: "XX0000000002" }),
       "Harbour Life (Harbour) has no operation of XX0000000002",
     );
+  });
+});
+
+/** A line of the PEA's, as the memory store keeps it. */
+const peaLine = (bookedOn: string, amountMinor: number) => ({
+  id: memoryId(),
+  accountId: pea.id,
+  bookedOn,
+  valueOn: null,
+  amountMinor,
+  label: "",
+  memo: null,
+  counterpartyName: null,
+});
+
+/** The PEA's lines when it holds the World Index ETF alone: 500.00 EUR in, two purchases. */
+const HELD: MemoryRows = {
+  accounts: [pea, kept, life, current],
+  lines: [
+    peaLine("2025-09-01", 50_000),
+    peaLine("2026-09-14", -11_000),
+    peaLine("2026-10-14", -33_599),
+  ],
+};
+
+/** What the PEA's returns read when it holds the World Index ETF alone: its deposit. */
+const HELD_FLOWS: ReadonlyArray<AccountFlows> = [
+  {
+    accountId: pea.id,
+    opening: { day: "2025-09-01", minor: 0 },
+    contributions: [{ day: "2025-09-01", minor: 50_000 }],
+    otherMinor: 0,
+  },
+  ...FLOWS.filter((each) => each.accountId !== pea.id),
+];
+
+/**
+ * A client on the PEA holding the World Index ETF alone: 500.00 EUR in on 2025-09-01, 445.99 EUR of
+ * it in the ETF, now worth 463.17 EUR, and 54.01 EUR of cash left. 517.18 EUR in all, 17.18 EUR of
+ * gain over 448 days: (517.18 / 500)^(365 / 448) − 1 = 2.79% a year.
+ */
+const heldPea = () =>
+  connect(fake({ positions: worldAt(FETCHED), flows: HELD_FLOWS }), writer, HELD);
+
+describe("investments returns (#252)", () => {
+  test("list gives each account's net contributions, gain and annualised return", async () => {
+    const { text, isError } = await (await heldPea())({ action: "list" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Net contributions 500.00 EUR (2025: 500.00 EUR); gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year.",
+    );
+    expect(text).toContain(
+      "Net invested 445.99 EUR; gain 17.18 EUR (3.85%): realised 0.00 EUR, latent 17.18 EUR; no annualised return: under a year, from 2026-09-14 to 2026-11-23.",
+    );
+    expect(text).toContain(
+      "Over all investment accounts in EUR: net contributions 500.00 EUR; gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year. Left out: Old PEA (Northbank): it is kept by a noted balance, whose changes mix gains and money put in.",
+    );
+    expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  test("show gives an account's returns before its operations, and a position's", async () => {
+    const call = await heldPea();
+    const account = await call({ action: "show", account: "Northbank PEA" });
+    const position = await call({ action: "show", isin: "XX0000000002" });
+
+    expect(account.isError, account.text).toBe(false);
+    expect(account.text).toMatch(
+      /(^|\n)Net contributions 500\.00 EUR \(2025: 500\.00 EUR\); gain 17\.18 EUR .*\nOperations of /,
+    );
+    expect(position.isError, position.text).toBe(false);
+    expect(position.text).toContain(
+      "\nNet invested 445.99 EUR; gain 17.18 EUR (3.85%): realised 0.00 EUR, latent 17.18 EUR;",
+    );
+  });
+
+  test("says why a gain is not told, and still gives the net contributions", async () => {
+    const { text, isError } = await (await connect())({ action: "list" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Net contributions 1,000.00 EUR (2026: 1,000.00 EUR); no gain nor return: the earlier operations of Emerging Markets ETF are missing.",
+    );
+    expect(text).toContain(
+      "Net invested -90.00 EUR; no gain nor return: its earlier operations are missing.",
+    );
+    expect(text).toContain(
+      "Net contributions 5,000.00 EUR (2026: 5,000.00 EUR); no gain nor return: it is kept by a noted balance, whose changes mix gains and money put in.",
+    );
+
+    const unpriced = await connect(fake({ positions: worldAt({ none: "noSymbol" }) }));
+    const listed = await unpriced({ action: "list" });
+
+    expect(listed.text).toContain(
+      "no gain nor return: its value is not known (no price for World Index ETF).",
+    );
+    expect(listed.text).toContain("Net invested 445.99 EUR; no gain nor return: it has no price.");
   });
 });
 

@@ -138,6 +138,30 @@ describe("a position", () => {
     ).toMatchObject({ quantity: "1", costMinor: 20_000, incomplete: true });
   });
 
+  test("realises a sale beyond the cost it took off, its dividends and its fees", () => {
+    // 20 units for 2,000.00, 10 sold for 1,100.00: 1,000.00 of cost off, 100.00 realised.
+    const position = positionOf([
+      operation("purchase", "2025-01-01", -200_000, "20"),
+      operation("sale", "2026-01-01", 110_000, "10"),
+      operation("dividend", "2026-03-02", 1840),
+      operation("fee", "2026-03-02", -150),
+    ]);
+
+    const held = positionOf([operation("purchase", "2025-01-01", -200_000, "20")]);
+
+    expect(position).toMatchObject({ costMinor: 100_000, realisedMinor: 10_000 + 1840 - 150 });
+    expect(held.realisedMinor).toBe(0);
+  });
+
+  test("realises, on a sale of more than held, what it received beyond the cost left", () => {
+    const position = positionOf([
+      operation("purchase", "2026-09-14", -10_000, "1"),
+      operation("sale", "2026-10-20", 25_000, "2.5"),
+    ]);
+
+    expect(position.realisedMinor).toBe(15_000);
+  });
+
   test("reads its operations in the order of their lines: booked on, then id", () => {
     const sale = operation("sale", "2026-10-02", 12_500, "1");
     const first = operation("purchase", "2026-09-14", -10_000, "1");
@@ -185,7 +209,12 @@ describe("positions, whatever the purchases", () => {
         const sale = { ...operation("sale", "2026-12-31", received), quantity: held };
         const position = positionOf([...operations, sale]);
 
-        expect(position).toEqual({ quantity: decimalOf(0n), costMinor: 0, incomplete: false });
+        expect(position).toEqual({
+          quantity: decimalOf(0n),
+          costMinor: 0,
+          incomplete: false,
+          realisedMinor: received - each.reduce((sum, [, minor]) => sum + minor, 0),
+        });
         expect(isOpen(position)).toBe(false);
       }),
     );
@@ -217,12 +246,14 @@ describe("positions, whatever the purchases", () => {
             BigInt(after.costMinor) * before.quantity.scaled - BigInt(before.costMinor) * left;
 
           expect(2n * (off < 0n ? -off : off) <= before.quantity.scaled).toBe(true);
+          // What it realised is what it received beyond the cost it took off.
+          expect(after.realisedMinor).toBe(received - (before.costMinor - after.costMinor));
         },
       ),
     );
   });
 
-  test("are left alone by dividends and fees, wherever they come", () => {
+  test("keep their units and cost through dividends and fees, which they realise", () => {
     fc.assert(
       fc.property(purchases, fc.array(someMinor, { maxLength: 5 }), (each, others) => {
         const operations = bought(each);
@@ -233,7 +264,11 @@ describe("positions, whatever the purchases", () => {
             : operation("fee", "2026-01-15", -minor),
         );
 
-        expect(positionOf([...operations, ...income])).toEqual(positionOf(operations));
+        const before = positionOf(operations);
+        const after = positionOf([...operations, ...income]);
+
+        expect({ ...after, realisedMinor: 0 }).toEqual(before);
+        expect(after.realisedMinor).toBe(income.reduce((sum, one) => sum + one.amountMinor, 0));
       }),
     );
   });

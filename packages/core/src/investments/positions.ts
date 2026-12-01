@@ -8,7 +8,9 @@ import type { Decimal } from "./decimal";
 // its quantity and its cost (the money it took, fees included); a sale takes off its quantity and
 // the share of the cost it held (cost × sold / held, rounded to the nearest minor unit, half away
 // from zero), so that the average cost does not move with a sale: the weighted average cost a
-// French broker shows (prix de revient unitaire). A dividend and a fee leave both alone.
+// French broker shows (prix de revient unitaire). A dividend and a fee leave both alone. What a
+// sale received beyond the cost it took off, each dividend and each fee are its realised gain
+// (#252).
 
 /** What an operation is (`operation_kind`). */
 export type OperationKind = (typeof operationKind.enumValues)[number];
@@ -35,6 +37,11 @@ export type Position = {
    * are missing, and the figures say so from then on, whatever comes after.
    */
   readonly incomplete: boolean;
+  /**
+   * What its sales, dividends and fees gave or cost (#252), in minor units of the account's
+   * currency: each sale's amount less the share of the cost it took off, each dividend, each fee.
+   */
+  readonly realisedMinor: number;
 };
 
 const inLineOrder = (a: PositionOperation, b: PositionOperation) =>
@@ -49,6 +56,7 @@ function next(position: Position, operation: PositionOperation): Position {
         quantity: add(position.quantity, quantity),
         costMinor: position.costMinor - operation.amountMinor,
         incomplete: position.incomplete,
+        realisedMinor: position.realisedMinor,
       };
     }
 
@@ -58,7 +66,12 @@ function next(position: Position, operation: PositionOperation): Position {
       // More sold than held: the cost goes to nothing and the quantity below it, rather than the
       // file being refused.
       if (quantity.scaled > held) {
-        return { quantity: subtract(position.quantity, quantity), costMinor: 0, incomplete: true };
+        return {
+          quantity: subtract(position.quantity, quantity),
+          costMinor: 0,
+          incomplete: true,
+          realisedMinor: position.realisedMinor + operation.amountMinor - position.costMinor,
+        };
       }
 
       const share = Number(roundDivide(BigInt(position.costMinor) * quantity.scaled, held));
@@ -67,13 +80,18 @@ function next(position: Position, operation: PositionOperation): Position {
         quantity: subtract(position.quantity, quantity),
         costMinor: position.costMinor - share,
         incomplete: position.incomplete,
+        realisedMinor: position.realisedMinor + operation.amountMinor - share,
       };
     }
 
-    case "deposit":
-    case "withdrawal":
+    // A dividend and a fee leave the units and their cost alone: the investment earns or costs.
     case "dividend":
     case "fee": {
+      return { ...position, realisedMinor: position.realisedMinor + operation.amountMinor };
+    }
+
+    case "deposit":
+    case "withdrawal": {
       return position;
     }
   }
@@ -83,7 +101,7 @@ function next(position: Position, operation: PositionOperation): Position {
 export function positionOf(operations: ReadonlyArray<PositionOperation>): Position {
   return operations
     .toSorted(inLineOrder)
-    .reduce(next, { quantity: decimalOf(0n), costMinor: 0, incomplete: false });
+    .reduce(next, { quantity: decimalOf(0n), costMinor: 0, incomplete: false, realisedMinor: 0 });
 }
 
 /** Whether it is still held: one whose quantity reached zero is closed, and leaves the list. */
