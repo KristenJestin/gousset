@@ -89,16 +89,20 @@ export function Combobox({
   // item's, which only exists once the list has been drawn, never on a page opened closed.
   const chosen = items.find((item) => item.value === chosenValue);
   const [controller] = useState(() => createComboboxController());
-  const label = chosen?.label;
+  const chosenLabel = chosen?.label;
 
   // ui-sdk writes the chosen item's label in the input when the value changes, and only then: a
   // label that changes under the same value (the page's language, a category renamed) is put back
   // here (#197), unless the list is open, where the text is what someone types.
   useEffect(() => {
-    if (label !== undefined && !controller.isOpen() && controller.getQuery() !== label) {
-      controller.setQuery(label);
+    if (
+      chosenLabel !== undefined &&
+      !controller.isOpen() &&
+      controller.getQuery() !== chosenLabel
+    ) {
+      controller.setQuery(chosenLabel);
     }
-  }, [controller, label]);
+  }, [controller, chosenLabel]);
 
   return (
     <FormField
