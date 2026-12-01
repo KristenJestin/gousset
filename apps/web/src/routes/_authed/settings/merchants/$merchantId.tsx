@@ -19,7 +19,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { MerchantForm } from "@/components/merchant-form";
+import { readAgainAfterAnswer } from "@/components/recurring-block";
 import { deleteMerchant, mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
+import { setSubscriptionDismissed } from "@/functions/subscriptions";
 import type { MerchantRefusalCode } from "@/functions/merchants";
 import { merchantRefusalMessage } from "@/i18n/messages";
 import { otherYear, shortDays } from "@/lib/account-day";
@@ -40,6 +42,8 @@ const TYPING_WAIT_MS = 200;
  * logo and colour) in the merchant's form, a side sheet (#204); merge it into another merchant, or
  * move one of its labels to another merchant (a new one when the name is new), which splits it,
  * each in a dialog; or delete it, asked first in a dialog that says how many lines it holds (#333).
+ * Once its payments were said to be no subscription, a block says so, and proposes them again
+ * (#324).
  * No way back of its own: the settings' Merchants section, marked current here, leads back to the
  * list (docs/design.md, "A detail's way back").
  *
@@ -165,6 +169,7 @@ function MerchantPage() {
           ))}
         </List>
       </Block>
+      {merchant.subscriptionDismissed ? <SubscriptionDismissed merchant={merchant} /> : null}
       <Block title={m.merchantLinesTitle()}>
         <AccountLines rows={rows} emptyText={m.merchantLinesEmpty()} locale={locale} />
       </Block>
@@ -224,6 +229,42 @@ function DeleteMerchant({ merchant, locale }: { merchant: MerchantDetail; locale
       destructive
       onConfirm={remove}
     />
+  );
+}
+
+/**
+ * Its payments said to be no subscription (#34): none is proposed as one, until the user proposes
+ * them again (#324).
+ */
+function SubscriptionDismissed({ merchant }: { merchant: MerchantDetail }) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+
+  async function proposeAgain() {
+    const data = { merchantId: merchant.id, dismissed: false };
+    const answer = await whileBusy(setBusy, () => answerOf(setSubscriptionDismissed({ data })));
+
+    if (!answer.ok) {
+      notify.failed({
+        description:
+          answer.code === "MERCHANT_NOT_FOUND" ? m.reviewRecurringMerchantGone() : undefined,
+      });
+
+      return;
+    }
+
+    await readAgainAfterAnswer(queryClient);
+    notify.saved({ description: m.merchantSubscriptionProposed({ name: merchant.name }) });
+  }
+
+  return (
+    <Block title={m.merchantSubscriptionTitle()} description={m.merchantSubscriptionDismissed()}>
+      <Actions>
+        <Button variant="secondary" loading={busy} onClick={() => void proposeAgain()}>
+          {m.merchantSubscriptionProposeAgain()}
+        </Button>
+      </Actions>
+    </Block>
   );
 }
 

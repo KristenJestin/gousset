@@ -27,6 +27,7 @@ import { MonthBar, MonthBarSkeleton } from "@gousset/ui/components/month-bar";
 import { MovementList, MovementListSkeleton } from "@gousset/ui/components/movement-list";
 import { RecurringCalendar } from "@gousset/ui/components/recurring-calendar";
 import type { RecurringItem } from "@gousset/ui/components/recurring-calendar";
+import { RecurringListSkeleton } from "@gousset/ui/components/recurring-list";
 import {
   CountChip,
   CountChipSkeleton,
@@ -47,6 +48,7 @@ import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { AppButtonLink, AppLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { MonthSwitch } from "@/components/month-switch";
+import { RecurringAnswers } from "@/components/recurring-block";
 import { shortDay } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { loadBlocks } from "@/lib/load-blocks";
@@ -240,6 +242,15 @@ function Review() {
           >
             {/* Another month starts on its own month again. */}
             <Calendar key={shown} month={shown} currentMonth={currentMonth} />
+          </DataBlock>
+          <DataBlock
+            title={m.reviewRecurringTitle()}
+            foldOnPhone
+            skeleton={<RecurringListSkeleton />}
+            resetKey={shown}
+          >
+            {/* Another month's rows are its own: none folds away from the month before. */}
+            <Recurring key={shown} month={shown} />
           </DataBlock>
         </ReviewCell>
       </ReviewGrid>
@@ -840,6 +851,25 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
         defaultView="agenda"
         onMonthChange={month === currentMonth ? (chosen) => setNext(chosen !== month) : undefined}
       />
+    </Folded>
+  );
+}
+
+/**
+ * The month's subscriptions and instalment plans (#324), each answered from its menu: no
+ * subscription, paid in instalments, no plan, the answer taken back.
+ */
+function Recurring({ month }: { month: string }) {
+  const locale = getLocale();
+  const read = useSuspenseQuery(monthQueries.review(month)).data;
+  const { subscriptions, mostInstalments: most } = read;
+  const { today } = useMonthReview(month);
+  const { recurring, stopped, instalments } = subscriptions;
+  const count = recurring.length + stopped.length + instalments.length;
+
+  return (
+    <Folded title={m.reviewRecurringTitle()} summary={<Count value={count} locale={locale} />}>
+      <RecurringAnswers read={subscriptions} today={today} locale={locale} most={most} />
     </Folded>
   );
 }
