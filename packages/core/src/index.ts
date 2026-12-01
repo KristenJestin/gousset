@@ -628,6 +628,7 @@ export type {
   RuleReach,
   RuleSubject,
   RuleSummary,
+  RuleTransferAccount,
 } from "./rules/rules";
 
 export type { ExportTable } from "./export/tables";

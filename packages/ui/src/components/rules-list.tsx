@@ -29,6 +29,14 @@ export type RulesListRow = {
   subject?: string | null;
   /** Its subject is archived: it attaches it to nothing new, and says so. */
   subjectArchived?: boolean;
+  /**
+   * In place of the merchant, the category and the subject, the transfer it makes its lines (#214):
+   * its account by name, none once deleted, and why it makes none now, which it says.
+   */
+  transfer?: {
+    account: string | null;
+    stopped: "kept_by_lines" | "closed" | "deleted" | null;
+  } | null;
   /** Off: kept in its place, classifying nothing new. */
   enabled: boolean;
   /** How many lines it classified. */
@@ -78,9 +86,16 @@ function keepFocus(row: HTMLLIElement | null) {
   }
 }
 
-/** What a rule sets, worded: "Greenmarket · Groceries", "Fuelstop · for Van". */
+/** What a rule sets, worded: "Greenmarket · Groceries", "Fuelstop · for Van", or "Transfer to PEA". */
 function thenOf(row: RulesListRow, messages: UiMessages["rules"]): string {
   const subject = row.subject ?? null;
+  const transfer = row.transfer ?? null;
+
+  if (transfer !== null) {
+    return transfer.account === null
+      ? messages.transferNoAccount
+      : messages.transferTo(transfer.account);
+  }
 
   return [row.merchant, row.category, subject === null ? null : messages.forSubject(subject)]
     .filter((each) => each !== null)
@@ -185,6 +200,15 @@ export function RulesList({
                 {/* Each its own word: "archivée" agrees with a category, "archivé" with a subject. */}
                 {row.categoryArchived === true ? <Chip>{messages.archived}</Chip> : null}
                 {row.subjectArchived === true ? <Chip>{ui.subjects.archived}</Chip> : null}
+                {row.transfer?.stopped === "kept_by_lines" ? (
+                  <Chip>{messages.transferStoppedKeptByLines}</Chip>
+                ) : null}
+                {row.transfer?.stopped === "closed" ? (
+                  <Chip>{messages.transferStoppedClosed}</Chip>
+                ) : null}
+                {row.transfer?.stopped === "deleted" ? (
+                  <Chip>{messages.transferStoppedDeleted}</Chip>
+                ) : null}
               </span>
               <span className={cn(COLUMN.used, "text-sm text-muted-foreground")}>
                 {messages.used(row.used, formatCount(row.used, writtenIn))}

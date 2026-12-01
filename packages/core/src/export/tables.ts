@@ -392,6 +392,16 @@ export const RULES: ExportTable = {
       name: "attach_subject_id",
       holds: "the subject (subjects.id) it attaches its lines' expenses to; empty for none",
     },
+    // Added after the others (#214): the database keeps them last.
+    {
+      name: "set_transfer",
+      holds: "true when it makes its lines transfers, in place of a category",
+    },
+    {
+      name: "transfer_account_id",
+      holds:
+        "the account kept by its balance (accounts.id) its lines are transfers with; empty for none, or once that account was deleted",
+    },
   ],
 };
 

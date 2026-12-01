@@ -588,7 +588,7 @@ export function runImport(
       await recogniseIn(transaction, owner);
 
       // The user's rules classify the lines it added (#25), after their merchants' defaults.
-      await applyRulesToImport(transaction, importId);
+      await applyRulesToImport(transaction, owner, importId);
 
       // A benefit card's line and the bank line its issuer charged the rest to are one expense
       // (#28), once the rules have classified each.
