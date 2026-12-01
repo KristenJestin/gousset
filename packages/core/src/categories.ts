@@ -288,11 +288,11 @@ function found(
 }
 
 /**
- * A merged category's mark, given to the category that takes its entries when that one has none
- * (#197); otherwise the mark goes with it.
+ * A merged category's mark, given to the category that takes its entries when that one, in use,
+ * has none (#197); otherwise the mark goes with it: an archived category takes nothing new.
  */
 function markPassed(merged: CategoryRecord, into: CategoryRecord): ReadonlyArray<CategoryStep> {
-  return merged.operation === null || into.operation !== null
+  return merged.operation === null || into.operation !== null || into.archivedAt !== null
     ? []
     : [
         { step: "update", id: merged.id, patch: { operation: null } },

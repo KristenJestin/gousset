@@ -669,6 +669,14 @@ function editAction(caller: Caller, input: CategoriesInput) {
 
     const kind = found.kind;
 
+    // Refused before anything is saved: an archived category takes nothing new (#197).
+    if (operation !== undefined && operation !== null && found.archivedAt !== null) {
+      return yield* refusal(
+        `"${category}" is archived: it takes no bank lines, and nothing of this call was saved. Restore it first, or give the operation to a category in use.`,
+        call({ action: "archive", category, kind, restore: true }),
+      );
+    }
+
     parent =
       input.parent === undefined
         ? undefined

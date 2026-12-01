@@ -1096,4 +1096,21 @@ describe("the marks of operations (#197)", () => {
     expect(markOf(kept, bakery)).toBe("fee");
     expect(kept.categories.some((each) => each.operation === "loan")).toBe(false);
   });
+
+  test("a merged child's mark never goes to an archived child of the target", async () => {
+    const { rows, housing, groceries } = startingRows();
+    const bank = memoryCategory("expense", "Bank", { parentId: housing.id, operation: "fee" });
+
+    const shelved = memoryCategory("expense", "Bank", {
+      parentId: groceries.id,
+      archivedAt: "2026-11-01T10:00:00.000Z",
+    });
+
+    rows.categories.push(bank, shelved);
+
+    const { rows: merged } = await run(rows, mergeCategory(ADA, housing.id, groceries.id));
+
+    expect(markOf(merged, shelved)).toBeNull();
+    expect(merged.categories.some((each) => each.operation === "fee")).toBe(false);
+  });
 });
