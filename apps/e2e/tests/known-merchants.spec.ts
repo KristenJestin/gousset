@@ -329,10 +329,24 @@ test("the boot gives a listed merchant its category once; an entry classified by
   expect(await entryOf(owner, NETFLIX)).toBe("Subscriptions > Streaming, by default");
   expect(await entryOf(owner, BAKERY)).toBe("Other, by default");
 
-  // Once per user: a default the user cleared stays cleared at the next boot.
+  // A default the user cleared stays cleared at the next boot.
   await setDefault(owner, await merchantNamed(owner, "Netflix"), null);
   await run(rereadMerchants(owner));
 
   expect(await defaultsOf(owner)).toContain("Netflix: none");
   expect(await entryOf(owner, NETFLIX)).toBe("Other, by default");
+
+  // Once per user: Carrefour put back as recognition left it, untouched with no default, gets
+  // none at the next boot, the user being marked.
+  await data.asUser(owner, (transaction) =>
+    transaction
+      .update(merchant)
+      .set({ defaultCategoryId: null, updatedAt: sql`${merchant.createdAt}` })
+      .where(eq(merchant.name, "Carrefour")),
+  );
+  await run(rereadMerchants(owner));
+
+  expect(await defaultsOf(owner)).toContain("Carrefour: none");
+  expect(await entryOf(owner, CARREFOUR[0])).toBe("Other, by default");
+  expect(await entryOf(owner, CARREFOUR[1])).toBe("Eating out > Restaurants, by user");
 });

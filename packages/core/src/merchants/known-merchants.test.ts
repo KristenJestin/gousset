@@ -111,7 +111,7 @@ describe("a listed merchant's default category", () => {
   });
 
   test("none when the user has no category of that preset, or its keys name two", () => {
-    expect(knownDefaults([held({ keys: ["EDF"] })], CATEGORIES)).toEqual([]);
+    expect(knownDefaults([held({ keys: ["ENGIE"] })], CATEGORIES)).toEqual([]);
     expect(knownDefaults([held({ keys: ["CARREFOUR", "NETFLIX"] })], CATEGORIES)).toEqual([]);
   });
 });
