@@ -111,7 +111,7 @@ const SubjectFields = {
   valueMinor: Schema.NullOr(Schema.Finite),
   // A code that is none is the core's to refuse, under the value.
   valueCurrency: Schema.NullOr(Schema.String.check(Schema.isMaxLength(3))),
-  loanAccountId: Schema.NullOr(AccountId),
+  loanAccountIds: Schema.Array(AccountId).check(Schema.isMaxLength(MAX_ATTACHED)),
   startsOn: Schema.NullOr(Day),
   endsOn: Schema.NullOr(Day),
   accountIds: Schema.Array(AccountId).check(Schema.isMaxLength(MAX_ATTACHED)),

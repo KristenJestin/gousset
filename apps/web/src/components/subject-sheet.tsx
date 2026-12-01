@@ -81,7 +81,7 @@ function draftOf(subject: SubjectDetail | null, currency: string): SubjectDraft 
       hasValue: false,
       valueMinor: null,
       valueCurrency: currency,
-      loanAccountId: null,
+      loanAccountIds: [],
       hasDates: false,
       startsOn: null,
       endsOn: null,
@@ -100,10 +100,10 @@ function draftOf(subject: SubjectDetail | null, currency: string): SubjectDraft 
   return {
     name: subject.name,
     parentId: subject.parentId,
-    hasValue: subject.value !== null || subject.loan !== null,
+    hasValue: subject.value !== null || subject.loans.length > 0,
     valueMinor: subject.value?.minor ?? null,
     valueCurrency: subject.value?.currency ?? currency,
-    loanAccountId: subject.loan?.id ?? null,
+    loanAccountIds: subject.loans.map((loan) => loan.id),
     hasDates: subject.startsOn !== null,
     startsOn: subject.startsOn,
     endsOn: subject.endsOn,
@@ -132,7 +132,7 @@ function inputOf(draft: SubjectDraft, had: ReadonlySet<string>) {
     parentId: draft.parentId,
     valueMinor: valued ? draft.valueMinor : null,
     valueCurrency: valued ? draft.valueCurrency : null,
-    loanAccountId: draft.hasValue ? draft.loanAccountId : null,
+    loanAccountIds: draft.hasValue ? [...draft.loanAccountIds] : [],
     startsOn: draft.hasDates ? draft.startsOn : null,
     endsOn: draft.hasDates ? draft.endsOn : null,
     accountIds: [...draft.accountIds],
@@ -194,10 +194,11 @@ export function SubjectSheet({
   const preview = useQuery(subjectQueries.preview(adding ? merchantIds : [], subject?.id ?? null));
 
   const openAccounts = accounts?.groups.flatMap((group) => group.accounts) ?? [];
-  const linked = subject?.accounts ?? [];
+  // Its loans and linked accounts (#295): one closed since stays offered, to be unticked.
+  const linked = [...(subject?.loans ?? []), ...(subject?.accounts ?? [])];
   const stillOpen = new Set(openAccounts.map((account) => account.id));
 
-  // The accounts it may be linked to: the open ones, and those it is linked to already.
+  // The accounts it may be linked to: the open ones, and those it has already.
   const offered = [
     ...openAccounts.map((account) => ({ id: account.id, name: account.name, kind: account.kind })),
     ...linked.flatMap((account) =>

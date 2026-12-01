@@ -7,6 +7,7 @@ import {
   statementLine,
   subject,
   subjectAccount,
+  subjectLoan,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
@@ -339,8 +340,9 @@ async function contentsOf(
 
   const loans = await transaction
     .select({ name: subject.name })
-    .from(subject)
-    .where(eq(subject.loanAccountId, accountId))
+    .from(subjectLoan)
+    .innerJoin(subject, eq(subject.id, subjectLoan.subjectId))
+    .where(eq(subjectLoan.accountId, accountId))
     .orderBy(asc(subject.name));
 
   const linked = await transaction

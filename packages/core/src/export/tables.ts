@@ -427,7 +427,11 @@ export const SUBJECTS: ExportTable = {
       holds: "what it is worth, in minor units of value_currency; empty when it has no value",
     },
     { name: "value_currency", holds: "the ISO 4217 code of its estimated value" },
-    { name: "loan_account_id", holds: "the loan (accounts.id) it is bought with; empty for none" },
+    {
+      name: "loan_account_id",
+      holds:
+        "its one loan (accounts.id) before several were kept, in subject-loans; no longer used",
+    },
     { name: "starts_on", holds: "the first day of its period; empty when it has no dates" },
     { name: "ends_on", holds: "the last day of its period; empty while it goes on" },
     CREATED_AT,
@@ -464,6 +468,19 @@ export const SUBJECT_ACCOUNTS: ExportTable = {
   columns: [
     { name: "subject_id", holds: "the subject (subjects.id)" },
     { name: "account_id", holds: "an account linked to it (accounts.id)" },
+    OWNER,
+  ],
+  orderedBy: ["subject_id", "account_id"],
+};
+
+export const SUBJECT_LOANS: ExportTable = {
+  table: "subject_loan",
+  file: "subject-loans",
+  holds:
+    "the loans each subject with a value is bought with (a home loan and a zero-rate loan, say)",
+  columns: [
+    { name: "subject_id", holds: "the subject (subjects.id)" },
+    { name: "account_id", holds: "one of its loans (accounts.id)" },
     OWNER,
   ],
   orderedBy: ["subject_id", "account_id"],
@@ -576,6 +593,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   LINE_ATTACHMENTS,
   INSTALMENT_PLANS,
   LOAN_INSTALMENTS,
+  SUBJECT_LOANS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

@@ -749,10 +749,17 @@ function uiMessages(locale: Locale) {
       archived: m.uiSubjectsArchived({}, options),
       perMonth: m.uiSubjectsPerMonth({}, options),
       value: m.uiSubjectsValue({}, options),
-      loan: m.uiSubjectsLoan({}, options),
       loanNone: m.uiSubjectsLoanNone({}, options),
-      /** Under a loan's balance: the account it is. */
-      loanOwed: (name: string) => m.uiSubjectsLoanOwed({ name }, options),
+      /** What is owed on a subject's loans, and what its owner owns in it (#295). */
+      owed: m.uiSubjectsOwed({}, options),
+      owned: m.uiSubjectsOwned({}, options),
+      /** Under what is owed: its one loan, by name. */
+      owedOn: (name: string) => m.uiSubjectsOwedOn({ name }, options),
+      /** Under what is owed: how many loans, two or more, the count already written. */
+      owedOnLoans: (count: string) => m.uiSubjectsOwedOnLoans({ count }, options),
+      ownedNote: m.uiSubjectsOwnedNote({}, options),
+      /** Under a figure: its amounts in other currencies, already written and joined. */
+      andAmounts: (amounts: string) => m.uiSubjectsAndAmounts({ amounts }, options),
       noExpense: m.uiSubjectsNoExpense({}, options),
       /** Amounts in other currencies, already written and joined. */
       elsewhere: (amounts: string) => m.uiSubjectsElsewhere({ amounts }, options),
@@ -782,7 +789,8 @@ function uiMessages(locale: Locale) {
       hasValueDescription: m.uiSubjectsHasValueDescription({}, options),
       valueField: m.uiSubjectsValueField({}, options),
       currency: m.uiSubjectsCurrency({}, options),
-      loanField: m.uiSubjectsLoanField({}, options),
+      loansField: m.uiSubjectsLoansField({}, options),
+      loansNone: m.uiSubjectsLoansNone({}, options),
       hasDates: m.uiSubjectsHasDates({}, options),
       hasDatesDescription: m.uiSubjectsHasDatesDescription({}, options),
       startsOn: m.uiSubjectsStartsOn({}, options),

@@ -237,6 +237,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "subjects-subjectgroup--phone", width: 390 },
   { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
+  // A subject bought with several loans (#295): what is owed and owned; its loans in the sheet.
+  { id: "subjects-subjectfigures--with-loans" },
+  { id: "subjects-subjectfigures--phone", width: 390 },
+  { id: "subjects-subjecteditor--with-loans" },
+  { id: "subjects-subjecteditor--with-loans-on-phone", width: 390 },
+  { id: "data-block--groups" },
   { id: "subjects-subjectproposals--default" },
   { id: "subjects-subjectmerchants--with-other-rules" },
   { id: "subjects-subjecteditor--default" },

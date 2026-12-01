@@ -52,12 +52,16 @@ export type SubjectFiguresProps = {
   /** Its cost per month over the period's months; none without an expense. */
   perMonth: Money | null;
   /**
-   * A subject that has a value: its estimated value (none when not given) and its loan with what
-   * is still owed (none without). Left out for a subject without a value: neither is shown.
+   * A subject that has a value (#295): its estimated value (none when not given), what is owed on
+   * its loans and what its owner owns in it, each per currency, the value's first, never converted;
+   * the names of its loans, one named under what is owed, several counted. Left out for a subject
+   * without a value: none is shown.
    */
   asset?: {
     value: Money | null;
-    loan: { name: string; balance: Money } | null;
+    owed: ReadonlyArray<Money>;
+    owned: ReadonlyArray<Money>;
+    loans: ReadonlyArray<string>;
   };
   /** The page's language (`<html lang>`) unless given. */
   locale?: string;
@@ -65,9 +69,9 @@ export type SubjectFiguresProps = {
 
 /**
  * A subject's figures (docs/wireframes, screen 5, block 2): its cost in the period and per month,
- * and for a subject with a value its estimated value and its loan's balance. Other currencies are
- * said apart, never converted. A note under the cost says what a group's cost counts, or when the
- * last expense was for a period without one.
+ * and for a subject with a value its estimated value, what is owed on its loans and what its owner
+ * owns in it (#295). Other currencies are said apart, never converted. A note under the cost says
+ * what a group's cost counts, or when the last expense was for a period without one.
  *
  * Motion: when the period changes, every amount rolls to its new value in 200 ms, ease-out
  * (`Amount`), as the review's do when the month changes. Cut under reduced motion.
@@ -116,19 +120,19 @@ export function SubjectFigures({
                 <Amount value={asset.value} size="lg" whole locale={writtenIn} />
               )}
             </FigureBox>
-            <FigureBox label={messages.loan} slot="subject-loan">
-              {asset.loan === null ? (
-                <span className="flex h-9 items-center text-sm text-muted-foreground">
-                  {messages.loanNone}
-                </span>
-              ) : (
-                <>
-                  <Amount value={asset.loan.balance} size="lg" whole locale={writtenIn} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {messages.loanOwed(asset.loan.name)}
-                  </span>
-                </>
-              )}
+            <FigureBox label={messages.owed} slot="subject-owed">
+              <Amounts
+                amounts={asset.owed}
+                note={
+                  asset.loans.length === 1
+                    ? messages.owedOn(asset.loans[0] ?? "")
+                    : messages.owedOnLoans(String(asset.loans.length))
+                }
+                locale={writtenIn}
+              />
+            </FigureBox>
+            <FigureBox label={messages.owned} slot="subject-owned">
+              <Amounts amounts={asset.owned} note={messages.ownedNote} locale={writtenIn} />
             </FigureBox>
           </>
         )}
@@ -146,12 +150,55 @@ export function SubjectFigures({
   );
 }
 
-/** `SubjectFigures` on its way: two figures, or four with `asset`, at the same heights. */
+/**
+ * One figure's amounts, per currency: the first large, the others said under it, after them the
+ * note; none when there is no amount.
+ */
+function Amounts({
+  amounts,
+  note,
+  locale,
+}: {
+  amounts: ReadonlyArray<Money>;
+  note: string;
+  locale: string;
+}) {
+  const messages = useUiMessages().subjects;
+  const [first, ...others] = amounts;
+
+  if (first === undefined) {
+    return (
+      <span className="flex h-9 items-center text-sm text-muted-foreground">
+        {messages.loanNone}
+      </span>
+    );
+  }
+
+  const also =
+    others.length === 0
+      ? []
+      : [
+          messages.andAmounts(
+            listFormat(locale).format(others.map((amount) => formatMoney(amount, { locale }))),
+          ),
+        ];
+
+  return (
+    <>
+      <Amount value={first} size="lg" whole locale={locale} />
+      <span className="max-w-64 truncate text-xs text-muted-foreground">
+        {[...also, note].join(" · ")}
+      </span>
+    </>
+  );
+}
+
+/** `SubjectFigures` on its way: two figures, or five with `asset`, at the same heights. */
 export function SubjectFiguresSkeleton({ asset = false }: { asset?: boolean }) {
   return (
     <SkeletonFrame>
       <div className="flex flex-wrap gap-3">
-        {Array.from({ length: asset ? 4 : 2 }, (_, index) => (
+        {Array.from({ length: asset ? 5 : 2 }, (_, index) => (
           <div key={index} className="flex min-w-36 flex-col gap-2 rounded-lg border p-3">
             <Skeleton className="h-3 w-16" />
             <Skeleton className="h-7 w-24" />

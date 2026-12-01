@@ -160,9 +160,9 @@ export {
   SUBJECT_PROPOSALS_SHOWN,
   attachSubject,
   createSubject,
+  debtOf,
   deleteSubject,
   editSubject,
-  equityOf,
   listSubjects,
   refuseProposals,
   showSubject,
@@ -174,6 +174,7 @@ export {
 export type {
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDebt,
   SubjectDeleted,
   SubjectDeletion,
   SubjectDeletionRule,

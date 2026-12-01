@@ -4,6 +4,7 @@ import { Amount } from "@gousset/ui/components/amount";
 import { Button } from "@gousset/ui/components/button";
 import {
   Block,
+  FigureGroup,
   FigureList,
   FigureListSkeleton,
   FigureMore,
@@ -63,6 +64,35 @@ export const Loading: Story = {
 /** Failed: the error stays in its block, with a retry. */
 export const Failed: Story = {
   args: { children: <ErrorState onRetry={() => {}} /> },
+};
+
+/** A made-up account of a flat's, with its balance in euros. */
+function AccountRow({ name, minor }: { name: string; minor: number }) {
+  return (
+    <FigureRow
+      label={name}
+      detail="Riverside Bank"
+      figure={<Amount value={{ minor, currency: "EUR" }} locale="en" size="sm" />}
+    />
+  );
+}
+
+/** Rows in groups, each under its title: a flat's loans, then its other accounts (#295). */
+export const Groups: Story = {
+  args: {
+    title: "Linked accounts",
+    children: (
+      <>
+        <FigureGroup title="Loans">
+          <AccountRow name="Home loan" minor={-9_800_000} />
+          <AccountRow name="Zero-rate loan" minor={-1_200_000} />
+        </FigureGroup>
+        <FigureGroup title="Other accounts">
+          <AccountRow name="Everyday account" minor={0} />
+        </FigureGroup>
+      </>
+    ),
+  },
 };
 
 /** A row with an action, as the lines to review have. */
