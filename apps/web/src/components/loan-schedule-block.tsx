@@ -255,19 +255,17 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
     ? m.loanScheduleSummaryOne(span)
     : m.loanScheduleSummaryOther(span);
 
-  const instalments = schedule.instalments.map(
-    (instalment): LoanInstalmentRow => ({
-      dueOn: instalment.dueOn,
-      day: dayOf(instalment.dueOn, locale),
-      instalment: instalment.instalment,
-      interest: instalment.interest,
-      insurance: instalment.insurance,
-      capital: instalment.capital,
-      capitalLeft: instalment.capitalLeft,
-      paidBy: instalment.line?.label ?? null,
-      due: instalment.dueOn <= schedule.day,
-    }),
-  );
+  const instalments = schedule.instalments.map((instalment): LoanInstalmentRow => ({
+    dueOn: instalment.dueOn,
+    day: dayOf(instalment.dueOn, locale),
+    instalment: instalment.instalment,
+    interest: instalment.interest,
+    insurance: instalment.insurance,
+    capital: instalment.capital,
+    capitalLeft: instalment.capitalLeft,
+    paidBy: instalment.line?.label ?? null,
+    due: instalment.dueOn <= schedule.day,
+  }));
 
   return (
     <>
