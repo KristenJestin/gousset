@@ -1,8 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { openStory } from "./story";
+
 const story = (component: string, name: string) =>
   `/iframe.html?id=import-${component}--${name}&viewMode=story`;
+
+/** Where a test fixes the page's clock: its timers keep running until it pauses them. */
+const NOON = new Date("2026-10-24T12:00:00Z");
+
+/** One frame of the page's clock, as its `requestAnimationFrame` counts them. */
+const FRAME_MS = 16;
 
 /** What to read at each frame: an element's clip, or whether a digit column shows two digits. */
 type Reading = { selector: string; read: "clip" | "rolling" };
@@ -536,15 +544,32 @@ test.describe("ImportSummary", () => {
 
   test("its counts jump under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(story("import-summary", "rolling"));
+    // The page's frames run on Playwright's clock, set before the page loads so that Motion's
+    // frame loop takes it.
+    await page.clock.setFixedTime(NOON);
+    await openStory(page, "import-import-summary--rolling");
 
-    const samples = await sampleWhile(page, "Add the second file", {
-      selector: '[data-slot="rolling-digit"]',
-      read: "rolling",
-    });
+    const read = page.locator('[data-figure="read"] [data-slot="rolling-count"]');
+    // A column on its way to a new digit holds two: the one leaving and the one coming.
+    const rolling = page.locator('[data-slot="rolling-digit"] > :nth-child(2)');
 
-    expect(samples.filter((sample) => sample === "true").length).toBeLessThanOrEqual(1);
-    await expect(page.locator('[data-figure="read"] .sr-only')).toHaveText("1,315");
+    // A column's leaving digit is removed by a render React runs after Motion's frame, as a task
+    // of its own: sampled in real time, the next frame could come first and see it once more
+    // (#382). With the clock paused, no frame runs but the one the test lets through, and every
+    // render that frame starts has time to land.
+    await page.clock.pauseAt(NOON);
+
+    try {
+      await page.getByRole("button", { name: "Add the second file" }).click();
+      await expect(read.locator(".sr-only")).toHaveText("1,315");
+      await page.clock.runFor(FRAME_MS);
+      // One frame on, and no other: each column holds its new digit alone, where a roll of 200 ms
+      // would still hold two.
+      await expect(rolling).toHaveCount(0);
+      await expect(read.locator('[aria-hidden="true"]')).toHaveText("1,315");
+    } finally {
+      await page.clock.resume();
+    }
   });
 
   test("it unfolds when it first appears", async ({ page }) => {

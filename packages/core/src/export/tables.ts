@@ -274,6 +274,12 @@ export const CATEGORIES: ExportTable = {
       name: "color",
       holds: "the key of the colour it is shown in; empty: its parent's, or none at the top",
     },
+    // Added after the colour (#196).
+    {
+      name: "preset",
+      holds:
+        "the child of the default set it is (supermarket, energy, streaming…): the well-known merchants go in it by default; empty for none",
+    },
   ],
 };
 
