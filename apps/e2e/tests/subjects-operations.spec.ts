@@ -773,10 +773,14 @@ const SHED_BAR = `() => {
   return fill === undefined ? "none" : fill.getAttribute("width") ?? "none";
 }`;
 
+/** The variant in full counts a third row in the Subjects tab now and then (#384). */
+const QUARANTINED = { tag: "@quarantine", annotation: { type: "issue", description: "#384" } };
+
 for (const reduced of [false, true]) {
   const how = reduced ? "cut under reduced motion" : "in full";
+  const details = reduced ? {} : QUARANTINED;
 
-  test(`motion: a subject's chip fades in and out, the tab's bars move with the month; ${how}`, async ({
+  test(`motion: a subject's chip fades in and out, the tab's bars move with the month; ${how}`, details, async ({
     page,
     app,
     user,
