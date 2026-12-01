@@ -28,7 +28,7 @@ const tooLong = (refusal: ProfileTooLong) =>
 const tooMany = (refusal: TooManyProfiles) =>
   Effect.succeed({ refused: "TOO_MANY_PROFILES", limit: refusal.limit });
 
-/** The user's profiles, by name, his unchanged copies of the library's brought up to date. */
+/** The user's profiles, by name; a read: a copy says the newer version it will take. */
 export const listImportProfiles = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .handler(({ context }) =>

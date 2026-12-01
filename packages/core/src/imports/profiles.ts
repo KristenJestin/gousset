@@ -120,9 +120,7 @@ function linkOf(row: StoredRow, library: Library): LibraryLink | null {
 
   // A changed copy is told until the user chooses; an unchanged one takes it at the next write.
   const newer =
-    found !== undefined &&
-    found.version > version &&
-    (!changed || (kept ?? 0) < found.version)
+    found !== undefined && found.version > version && (!changed || (kept ?? 0) < found.version)
       ? found.version
       : null;
 

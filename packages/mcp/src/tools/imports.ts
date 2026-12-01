@@ -1006,10 +1006,7 @@ function noticesText(notices: LibraryNotices): ReadonlyArray<string> {
   return said.length === 0 ? [] : [...said, ""];
 }
 
-function profilesText(
-  entries: ReadonlyArray<ImportProfileEntry>,
-  notices: LibraryNotices,
-): string {
+function profilesText(entries: ReadonlyArray<ImportProfileEntry>, notices: LibraryNotices): string {
   const lines = entries.map((entry) =>
     entry.definition === null
       ? `- ${profileName(entry)}: its definition can no longer be read; the user saves it again on Gousset's import screen.`
@@ -1324,7 +1321,10 @@ function libraryText(entries: ReadonlyArray<LibraryEntry>, notices: LibraryNotic
 }
 
 /** The library profile named by `name`: by its key, or its name in any case. */
-function libraryNamed(entries: ReadonlyArray<LibraryEntry>, name: string): LibraryEntry | undefined {
+function libraryNamed(
+  entries: ReadonlyArray<LibraryEntry>,
+  name: string,
+): LibraryEntry | undefined {
   const wanted = name.trim().toLowerCase();
 
   return entries.find(

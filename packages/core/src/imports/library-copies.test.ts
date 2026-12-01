@@ -30,7 +30,8 @@ function literal(written: string, unicode: boolean): string {
 
 /** Each copy the migration writes, by key: its rank, name, header and definition. */
 function copies() {
-  const row = /\('([a-z-]+)', (\d+), '((?:[^']|'')*)', (U&)?'((?:[^']|'')*)', '((?:[^']|'')*)'::jsonb\)/g;
+  const row =
+    /\('([a-z-]+)', (\d+), '((?:[^']|'')*)', (U&)?'((?:[^']|'')*)', '((?:[^']|'')*)'::jsonb\)/g;
 
   return [...MIGRATION.matchAll(row)].map((match) => {
     const [, key = "", rank = "", name = "", unicode, header = "", definition = ""] = match;

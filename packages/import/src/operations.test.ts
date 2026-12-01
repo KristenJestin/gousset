@@ -574,9 +574,7 @@ const headerBelow = (blank: number) =>
 
 describe("a profile kept with no header, as a profile file is imported", () => {
   test("finding its columns by name, recognises a file whose header names every one it needs", () => {
-    expect(matchedKey(fortuneoFile(FORTUNEO_ROWS), [...STATEMENTS, imported])).toBe(
-      "imported",
-    );
+    expect(matchedKey(fortuneoFile(FORTUNEO_ROWS), [...STATEMENTS, imported])).toBe("imported");
     expect(matchedKey(degiroFile(DEGIRO_ROWS), [{ ...imported, profile: DEGIRO_PROFILE }])).toBe(
       "imported",
     );

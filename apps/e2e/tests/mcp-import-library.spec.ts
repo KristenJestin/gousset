@@ -192,11 +192,13 @@ test("an agent is told of a library profile's newer version: an unchanged copy t
         .insert(account)
         .values({ userId: owner, name: ACCOUNT_NAME, kind: "current", currency: "EUR" });
 
-      await transaction.insert(importProfile).values([
-        copy("Never changed", french, "date;date de valeur;libellé;débit;crédit"),
-        copy("Changed, to update", { ...french, skipRows: 2 }, null),
-        copy("Changed, to keep", { ...french, skipRows: 4 }, null),
-      ]);
+      await transaction
+        .insert(importProfile)
+        .values([
+          copy("Never changed", french, "date;date de valeur;libellé;débit;crédit"),
+          copy("Changed, to update", { ...french, skipRows: 2 }, null),
+          copy("Changed, to keep", { ...french, skipRows: 4 }, null),
+        ]);
     });
   } finally {
     await data.close();
