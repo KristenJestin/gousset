@@ -1,6 +1,7 @@
 import { PASSWORD_LENGTH } from "@gousset/auth/password";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
+import type { Locale } from "@gousset/i18n/runtime";
 
 import { shortDay } from "../lib/account-day";
 
@@ -18,6 +19,11 @@ export function jobFailureMessage(code: string | null): string {
   }
 }
 
+const lists = {
+  en: new Intl.ListFormat("en", { type: "conjunction" }),
+  fr: new Intl.ListFormat("fr", { type: "conjunction" }),
+} satisfies { [Language in Locale]: Intl.ListFormat };
+
 /** A receipt a refusal names: its name, and its line's day. */
 type NamedReceipt = { readonly fileName: string; readonly bookedOn: string };
 
@@ -25,7 +31,7 @@ type NamedReceipt = { readonly fileName: string; readonly bookedOn: string };
 function receiptsNamed(receipts: ReadonlyArray<NamedReceipt>): string {
   const locale = getLocale();
 
-  return new Intl.ListFormat(locale, { type: "conjunction" }).format(
+  return lists[locale].format(
     receipts.map((receipt) => `${receipt.fileName} (${shortDay(receipt.bookedOn, locale)})`),
   );
 }
