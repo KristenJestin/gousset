@@ -88,9 +88,13 @@ const moves = (transform: string) =>
 const timesWhen = (frames: ReadonlyArray<Frame>, index: number, test: (value: string) => boolean) =>
   frames.flatMap(({ at, values }) => (test(values[index] ?? "") ? [at] : []));
 
-/** An account's row: its list item, holding the link named after the account. */
-function accountRow(within: Page | Locator, name: string) {
-  const link = within.getByRole("link", { name: new RegExp(`^${name}( |$)`) });
+/**
+ * An account's row, within `within` (the page by default): its list item, holding the link named
+ * after the account. The link is found from the page: a `has` locator is read inside each item, so
+ * one that starts from a group would look for that group inside the item.
+ */
+function accountRow(page: Page, name: string, within: Page | Locator = page) {
+  const link = page.getByRole("link", { name: new RegExp(`^${name}( |$)`) });
 
   return within.getByRole("listitem").filter({ has: link });
 }
@@ -149,8 +153,8 @@ test.describe("Accounts by bank", () => {
     const northbank = group(page, "Northbank");
 
     await expect(northbank.locator("ul").locator(AVATAR)).toHaveCount(0);
-    await expect(accountRow(northbank, "Current account")).toContainText("Available");
-    await expect(accountRow(northbank, "Livret A")).toContainText("Livret A");
+    await expect(accountRow(page, "Current account", northbank)).toContainText("Available");
+    await expect(accountRow(page, "Livret A", northbank)).toContainText("Livret A");
 
     // Every account of MealCard's is of restricted use: its total is hatched.
     const mealcard = group(page, "MealCard").locator("header");
