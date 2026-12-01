@@ -768,3 +768,79 @@ test("attach_payback refused to a read-only token", async ({ page, app, user, mc
 
   expect((await call("subjects", { action: "list", waiting: true })).isError).toBe(false);
 });
+
+/** A subject's figures as the list writes them once paid back in full. */
+const paidBack = (from: string, spent: string) =>
+  `paid back by ${from}: paid back, spent ${spent} EUR, paid back ${spent} EUR, difference 0.00 EUR`;
+
+test("both nested cases give the figures the rule says through MCP (subjects, month)", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  // Issue #346: a child and its parent both paid back. A parent's paid back counts its subtree's
+  // payback lines, as its spent counts its subtree's expenses, and each euro counts once.
+  const { answer, subjects, handleOf } = await paybackUser(page, app, user, mcpClientId, "solene", [
+    [`${TWO_MONTHS_AGO}-06`, -30_000, "CB LYON HOTEL"],
+    [`${TWO_MONTHS_AGO}-08`, -20_000, "CB RAILWAYS"],
+    [`${TWO_MONTHS_AGO}-09`, -10_000, "CB RIVERTON INN"],
+    [`${TWO_MONTHS_AGO}-12`, -4500, "CB BOOKSHOP"],
+    [`${LAST_MONTH}-05`, 30_000, "VIR EXAMPLE CORP LYON"],
+    [`${LAST_MONTH}-06`, 20_000, "VIR EXAMPLE CLIENT TRAIN"],
+    [`${LAST_MONTH}-07`, 10_000, "VIR EXAMPLE CLIENT INN"],
+  ]);
+
+  /** Attaches to the subject at `path` its expense and the line that pays it back. */
+  const spentAndBack = async (path: string, expense: string, back: string) => {
+    await subjects({ action: "attach", subject: path, lines: [await handleOf(expense)] });
+    await subjects({ action: "attach_payback", subject: path, lines: [await handleOf(back)] });
+  };
+
+  // Lyon, under Work, both paid back: 300.00 spent on Lyon, paid back 300.00 on Lyon.
+  await subjects({ action: "create", name: "Work", payback_from: "Example Corp" });
+  await subjects({ action: "create", name: "Lyon", parent: "Work", payback_from: "Example Corp" });
+  await spentAndBack("Work > Lyon", "CB LYON HOTEL", "VIR EXAMPLE CORP LYON");
+
+  // Client work 200.00 of its own paid back 200.00 on it; its child 100.00 paid back 100.00 on it.
+  await subjects({ action: "create", name: "Client work", payback_from: "Example Client" });
+
+  await subjects({
+    action: "create",
+    name: "Riverton visit",
+    parent: "Client work",
+    payback_from: "Example Client",
+  });
+
+  await spentAndBack("Client work", "CB RAILWAYS", "VIR EXAMPLE CLIENT TRAIN");
+  await spentAndBack("Client work > Riverton visit", "CB RIVERTON INN", "VIR EXAMPLE CLIENT INN");
+
+  const list = await subjects({ action: "list" });
+  const rowOf = (path: string) => list.split("\n").find((row) => row.startsWith(`- ${path}: `));
+
+  expect(rowOf("Work"), list).toContain(paidBack("Example Corp", "300.00"));
+  expect(rowOf("Work > Lyon"), list).toContain(paidBack("Example Corp", "300.00"));
+  expect(rowOf("Client work"), list).toContain(paidBack("Example Client", "300.00"));
+
+  expect(rowOf("Client work > Riverton visit"), list).toContain(
+    paidBack("Example Client", "100.00"),
+  );
+
+  // Work's own page lists no line: what came back paid back Lyon.
+  const work = await subjects({ action: "show", subject: "Work", period: "all" });
+
+  expect(work).toContain(
+    "spent 300.00 EUR, paid back 300.00 EUR, difference 0.00 EUR (paid back less spent). State: paid back. Of what came back, 300.00 EUR pays back subjects within it",
+  );
+  expect(work).toContain("No line pays it back yet.");
+
+  // Nothing is waited for.
+  expect(await subjects({ action: "list", waiting: true })).toContain(
+    "The user waits to be paid back for nothing",
+  );
+
+  // The month counts none of what was paid back: the bookshop alone is the user's.
+  expect(await answer("month", { action: "summary", month: TWO_MONTHS_AGO })).toContain(
+    "Spent 45.00 EUR;",
+  );
+});
