@@ -456,9 +456,17 @@ function paybackText(detail: SubjectDetail, path: string): ReadonlyArray<string>
 
   const [line] = payback.lines;
   const [candidate] = payback.candidates;
+  const own = payback.lines.reduce((sum, each) => sum + each.amount.minor, 0);
+  const below = { minor: payback.paidBack.minor - own, currency: payback.paidBack.currency };
+
+  // Its paid back counts the payback lines of the subjects within it (#346), listed on theirs.
+  const within =
+    below.minor === 0
+      ? ""
+      : ` Of what came back, ${amount(below)} pays back subjects within it, by lines of their own: show them to read those.`;
 
   return [
-    `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.`,
+    `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.${within}`,
     line === undefined
       ? "No line pays it back yet."
       : [

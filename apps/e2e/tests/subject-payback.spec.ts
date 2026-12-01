@@ -8,12 +8,14 @@ import {
   Today,
   attachPayback,
   attachSubject,
+  createCategory,
   createSubject,
   editSubject,
   expensesLayer,
   lineExpensesOf,
   lineTransferOf,
   linkLine,
+  listCategories,
   listSubjects,
   monthBenchmarks,
   monthFactsLayer,
@@ -37,7 +39,7 @@ import type {
 } from "@gousset/core";
 import { account, category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import type { UserData } from "@gousset/db/user-data";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { addUser } from "../src/auth";
@@ -425,4 +427,98 @@ test("a line only proposed as a refund can be attached as a subject's payback, a
 
   expect(shown.payback?.paidBack).toEqual(eur(3000));
   expect(shown.total).toEqual(eur(9000));
+});
+
+/** Puts the entries `entryIds` in the category `categoryId`, as the user would. */
+const inCategory = (entryIds: Array<string>, categoryId: string) =>
+  data.asUser(owner, (transaction) =>
+    transaction.update(entry).set({ categoryId }).where(inArray(entry.id, entryIds)),
+  );
+
+test("both nested cases give the figures the rule says, in the month's review, the categories and the benchmarks", async () => {
+  // Issue #346: a child and its parent both paid back. A parent's paid back counts its subtree's
+  // payback lines, as its spent counts its subtree's expenses, and each euro counts once. Kept to
+  // July and August and to a category of its own; a first entry in March makes every average
+  // count six months, whichever test runs first.
+  await line(euros, "2026-03-02", -1000, "CB CORNER SHOP 0203");
+
+  const travel = (await run(createCategory(owner, { kind: "expense", name: "Work travel" }))).id;
+
+  // Lyon, under Work, both paid back: 300.00 spent on Lyon, paid back 300.00 on Lyon.
+  const work = await newSubject({ name: "Work", paybackFrom: "Example Corp" });
+  const lyon = await newSubject({ name: "Lyon", parentId: work, paybackFrom: "Example Corp" });
+  const hotel = await line(euros, "2026-07-06", -30_000, "CB LYON HOTEL 0607");
+  const lyonBack = await line(euros, "2026-07-20", 30_000, "VIR EXAMPLE CORP LYON");
+
+  await run(attachSubject(owner, lyon, [hotel.entryId]));
+  await pay(lyon, [lyonBack.lineId]);
+
+  // Client work 200.00 of its own paid back 200.00 on it; its child 100.00 paid back 100.00 on it.
+  const client = await newSubject({ name: "Client work", paybackFrom: "Example Client" });
+
+  const visit = await newSubject({
+    name: "Riverton visit",
+    parentId: client,
+    paybackFrom: "Example Client",
+  });
+
+  const train = await line(euros, "2026-08-04", -20_000, "CB RAILWAYS 0408");
+  const room = await line(euros, "2026-08-05", -10_000, "CB RIVERTON INN 0508");
+  const books = await line(euros, "2026-08-12", -4500, "CB BOOKSHOP 1208");
+  const trainBack = await line(euros, "2026-08-20", 20_000, "VIR EXAMPLE CLIENT TRAIN");
+  const roomBack = await line(euros, "2026-08-21", 10_000, "VIR EXAMPLE CLIENT INN");
+
+  await run(attachSubject(owner, client, [train.entryId]));
+  await run(attachSubject(owner, visit, [room.entryId]));
+  await pay(client, [trainBack.lineId]);
+  await pay(visit, [roomBack.lineId]);
+  await inCategory([hotel.entryId, train.entryId, room.entryId, books.entryId], travel);
+
+  // Each subject, parents included, is paid back in full.
+  const listed = (await run(listSubjects(owner, "EUR"))).subjects;
+  const figuresOf = (id: string) => listed.find((each) => each.id === id)?.payback;
+
+  const paidBack = (spent: number) =>
+    expect.objectContaining({
+      spent: eur(spent),
+      paidBack: eur(spent),
+      difference: eur(0),
+      state: "paid_back",
+    });
+
+  expect(figuresOf(work)).toEqual(paidBack(30_000));
+  expect(figuresOf(lyon)).toEqual(paidBack(30_000));
+  expect(figuresOf(client)).toEqual(paidBack(30_000));
+  expect(figuresOf(visit)).toEqual(paidBack(10_000));
+  expect((await run(showSubject(owner, work, "EUR", "all"))).payback).toEqual(paidBack(30_000));
+
+  // Nothing is waited for.
+  const waiting = (await run(paybacksWaiting(owner, "EUR"))).map((each) => each.subjectId);
+
+  expect(waiting).not.toContain(work);
+  expect(waiting).not.toContain(lyon);
+  expect(waiting).not.toContain(client);
+  expect(waiting).not.toContain(visit);
+
+  // The month's review counts none of what was paid back: the bookshop alone is the user's.
+  expect((await run(monthSummary(owner, "2026-07", "EUR"))).spent).toEqual(eur(0));
+  expect((await run(monthSummary(owner, "2026-08", "EUR"))).spent).toEqual(eur(4500));
+
+  // The categories page: 45.00 over the six months averaged.
+  const tree = await run(listCategories(owner));
+
+  expect(tree.expense.find((each) => each.id === travel)?.average).toEqual([eur(750)]);
+
+  // The benchmarks: August's spending, and November's average of the six months before.
+  const august = await run(monthBenchmarks(owner, "2026-08", "EUR"));
+  const november = await run(monthBenchmarks(owner, "2026-11", "EUR"));
+
+  expect(august.categories.find((each) => each.id === travel)?.spent).toEqual(eur(4500));
+  // Spread over the categories, the shares add up to the month's spent, to the minor unit.
+  expect(august.categories.reduce((sum, each) => sum + each.spent.minor, 0)).toBe(4500);
+  expect(november.monthsAveraged).toBe(6);
+  expect(november.categories.find((each) => each.id === travel)?.benchmark).toEqual({
+    mode: "automatic",
+    amount: eur(750),
+  });
 });

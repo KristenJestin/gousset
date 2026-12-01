@@ -23,9 +23,9 @@ import type { Money } from "../month";
 import { today } from "../today";
 import { costsIn } from "./costs";
 import { countedIn, pathOf, subtreeOf, treeOrder } from "./counting";
-import type { SubjectCost, SubjectNode } from "./counting";
+import type { SubjectNode } from "./counting";
 import { PaybackRefused, SubjectNotFound } from "./errors";
-import { leftToUserOf, paybackStateOf } from "./payback-share";
+import { leftToUserOf, paidBackSubjectsOf, paybackStateOf } from "./payback-share";
 import type { PaidBackSubject, PaybackState } from "./payback-share";
 import { takeSubjectTurn } from "./turn";
 
@@ -58,7 +58,7 @@ export type PaybackSettings = {
 export type SubjectPayback = PaybackSettings & {
   /** What it and its descendants cost, by the counting rule. */
   readonly spent: Money;
-  /** The sum of its payback lines. */
+  /** The sum of its payback lines and of its descendants' (#346). */
   readonly paidBack: Money;
   /** Paid back less spent, either way: positive when more came back than it cost. */
   readonly difference: Money;
@@ -152,46 +152,6 @@ const paybackLineOf = (row: PaybackRow): PaybackLine => ({
   amount: money(Math.abs(row.amountMinor), row.currency),
 });
 
-/**
- * The subjects with the option among `rows`, each per currency its expenses or its payback lines
- * hold: what its subtree cost (`costs`, read for every subject with the option) and what came back.
- */
-function paidBackOf(
-  rows: ReadonlyArray<SubjectRow>,
-  costs: ReadonlyArray<SubjectCost>,
-  paybacks: ReadonlyArray<PaybackRow>,
-): ReadonlyArray<PaidBackSubject> {
-  const nodes = rows.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name }));
-
-  return rows.flatMap((row) => {
-    if (row.paybackFrom === null) {
-      return [];
-    }
-
-    const sums = new Map<string, { spentMinor: number; paidBackMinor: number }>();
-    const sumOf = (currency: string) => sums.get(currency) ?? { spentMinor: 0, paidBackMinor: 0 };
-
-    for (const cost of countedIn(costs, subtreeOf(nodes, row.id))) {
-      const known = sumOf(cost.currency);
-
-      sums.set(cost.currency, { ...known, spentMinor: known.spentMinor + cost.minor });
-    }
-
-    for (const line of paybacks) {
-      if (line.subjectId === row.id) {
-        const known = sumOf(line.currency);
-
-        sums.set(line.currency, {
-          ...known,
-          paidBackMinor: known.paidBackMinor + Math.abs(line.amountMinor),
-        });
-      }
-    }
-
-    return [...sums].map(([currency, sum]) => ({ subjectId: row.id, currency, ...sum }));
-  });
-}
-
 /** What the subjects with the option cost and got back, all time up to `day`. */
 export async function paidBackSubjectsIn(
   transaction: UserTransaction,
@@ -216,7 +176,18 @@ export async function paidBackSubjectsIn(
     withOption.map((row) => row.id),
   );
 
-  return { rows, paidBack: paidBackOf(rows, costs, paybacks) };
+  const paidBack = paidBackSubjectsOf(
+    nodes,
+    withOption.map((row) => row.id),
+    costs,
+    paybacks.map((line) => ({
+      subjectId: line.subjectId,
+      currency: line.currency,
+      minor: Math.abs(line.amountMinor),
+    })),
+  );
+
+  return { rows, paidBack };
 }
 
 /**
