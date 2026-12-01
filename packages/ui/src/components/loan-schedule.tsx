@@ -166,9 +166,11 @@ export function LoanSchedule({
   const [allLater, setAllLater] = useState(false);
   const due = instalments.filter((row) => row.due).length;
   const from = allEarlier ? 0 : Math.max(0, due - INSTALMENTS_AROUND_TODAY);
+
   const to = allLater
     ? instalments.length
     : Math.min(instalments.length, due + INSTALMENTS_AROUND_TODAY);
+
   const past = instalments.slice(from, due);
   const coming = instalments.slice(due, to);
 
