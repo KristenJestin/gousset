@@ -33,24 +33,6 @@ const VENDORED = [
 /** Agent tooling installed into the repository: skills, not Gousset's source. */
 const AGENT_TOOLING = [".agents/**", ".claude/**"];
 
-/**
- * TEMPORARY (#258): files written where no formatter runs, out of `vp fmt` until the changes the
- * formatter makes in them, which `packages/core/src/fmt-check.test.ts` prints, are made. Removed
- * with that test before the pull request is ready.
- */
-const FORMATTED_BY_HAND = [
-  "apps/e2e/tests/mcp-import-library.spec.ts",
-  "apps/web/src/functions/import-profile-inputs.test.ts",
-  "apps/web/src/functions/import-profiles.ts",
-  "packages/core/src/fmt-check.test.ts",
-  "packages/core/src/imports/library-copies.test.ts",
-  "packages/core/src/imports/profiles.ts",
-  "packages/import/src/operations.test.ts",
-  "packages/import/src/paypal.test.ts",
-  "packages/mcp/src/tools/imports.ts",
-  "packages/ui/e2e/csv-preview.e2e.ts",
-];
-
 const ZOD = 'No zod in Gousset: validate with Effect `Schema` (`import { Schema } from "effect"`).';
 
 const TABLER =
@@ -186,7 +168,6 @@ export default defineConfig({
       ...GENERATED,
       ...VENDORED,
       ...AGENT_TOOLING,
-      ...FORMATTED_BY_HAND,
       "docs/**",
       "brand/**",
       "packages/import/profiles/**/*.json",
