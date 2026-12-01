@@ -27,6 +27,7 @@ import {
   expect,
   expectAccessible,
   fixDay,
+  fullMotion,
   personOfItsOwn,
   test,
   visit,
@@ -372,6 +373,8 @@ test("the operation just entered slides in, and nothing moves under reduced moti
   user,
 }) => {
   await personOn(page, app, user, "fanny");
+  // It measures the entered operation's motion: the projects run under reduced motion.
+  await fullMotion(page);
   await visit(page, "/investments");
 
   await expect(
@@ -581,6 +584,8 @@ test("the price's sheet slides in, from the bottom on a phone, and nothing moves
   const owner = await personOn(page, app, user, "kilian");
 
   await buyInvented(owner, inventedIsin(), "Invented Unlisted Fund");
+  // It measures the sheet's motion: the projects run under reduced motion.
+  await fullMotion(page);
   await visit(page, "/investments");
 
   const fund = positionOf(page, "Invented Unlisted Fund");
