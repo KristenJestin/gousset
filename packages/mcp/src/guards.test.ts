@@ -86,6 +86,25 @@ describe("the budget", () => {
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
+  // Temporary (#389): each tool's figures and merchants' fields, failing on purpose so that they end
+  // the log. Removed before the merge.
+  test("prints each tool's figures", async () => {
+    const tools = await listing();
+
+    const each = tools.map(
+      (tool) =>
+        `${tool.name} ${JSON.stringify(tool).length} / ${JSON.stringify(tool.description).length} (${tool.description?.length ?? 0}) / ${JSON.stringify(tool.inputSchema).length}`,
+    );
+
+    const fields = Object.entries(
+      tools.find((tool) => tool.name === "merchants")?.inputSchema.properties ?? {},
+    ).map(([name, field]) => `${name} ${JSON.stringify(field).length}`);
+
+    expect(
+      `The listing ${JSON.stringify(tools).length}: ${each.join("; ")}. merchants' fields: ${fields.join("; ")}`,
+    ).toBe("");
+  });
+
   test(`every description under ${MAX_DESCRIPTION_CHARACTERS} characters`, async () => {
     for (const tool of await listing()) {
       expect(tool.description?.length ?? 0, tool.name).toBeLessThan(MAX_DESCRIPTION_CHARACTERS);
