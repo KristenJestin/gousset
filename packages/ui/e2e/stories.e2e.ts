@@ -24,6 +24,8 @@ type Shot = {
   name?: string;
   /** A phone's width, for a story whose layout is the phone's (its `Phone` story). */
   width?: number;
+  /** The whole page, for a story taller than the viewport (a phone's cards one under another). */
+  fullPage?: boolean;
 };
 
 const SHOTS: ReadonlyArray<Shot> = [
@@ -166,6 +168,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-accountsettings--benefit-account" },
   { id: "accounts-benefitcredits--default" },
   { id: "accounts-benefitcredits--uncovered" },
+  // A loan's schedule on its page (#286): its summary and its instalments folded around today, a
+  // table on a desktop and a list on a phone; the sheet that takes it, a table read and one refused.
+  { id: "accounts-loanschedule--default" },
+  { id: "accounts-loanschedule--phone", width: 390, fullPage: true },
+  { id: "accounts-loanschedulesheet--read" },
+  { id: "accounts-loanschedulesheet--refused" },
+  { id: "accounts-loanschedulesheet--phone", width: 390 },
+  { id: "forms-textareafield--error" },
   { id: "operations-operationslist--default" },
   { id: "operations-operationslist--with-avatars" },
   { id: "operations-linedetail--to-review" },
@@ -346,7 +356,9 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
 
-      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`);
+      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
+        fullPage: shot.fullPage === true,
+      });
     });
   }
 }

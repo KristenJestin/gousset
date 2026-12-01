@@ -1,5 +1,7 @@
 import { ACCOUNT_GROUPS, groupOf } from "./account-values";
 import type { AccountGroup, AccountKind, AccountMode } from "./account-values";
+import { scheduledBalanceAt } from "./loans/schedule";
+import type { ScheduleRow } from "./loans/schedule";
 import type { Money } from "./month";
 
 // The dense pure logic of the accounts: balances at the end of a day, day by day and after each
@@ -41,7 +43,8 @@ function latestBy(balances: ReadonlyArray<DayBalance>, day: string): DayBalance 
 }
 
 /**
- * What an account holds at the end of `day`. Kept by its lines: the opening balance plus every
+ * What an account holds at the end of `day`. A loan with a schedule (#286, `schedule`): what its
+ * schedule says is owed, whatever its mode. Kept by its lines: the opening balance plus every
  * counted line booked up to that day (`countedMinor`). Kept by its balance: the latest balance
  * noted up to that day (`noted`, oldest first), or the opening balance before the first.
  */
@@ -50,7 +53,12 @@ export function balanceAt(
   countedMinor: number,
   noted: ReadonlyArray<DayBalance>,
   day: string,
+  schedule: ReadonlyArray<ScheduleRow> = [],
 ): number {
+  if (schedule.length > 0) {
+    return scheduledBalanceAt(schedule, day);
+  }
+
   if (account.mode === "lines") {
     return account.openingBalanceMinor + countedMinor;
   }
@@ -85,6 +93,7 @@ export function balancesAfter(
  *   the sum of the counted lines of each day that has some.
  * - Kept by its balance: each day is the latest balance noted up to it (`noted`, oldest first),
  *   or the opening balance before the first.
+ * - A loan with a schedule (#286): what its schedule says is owed each day.
  */
 export function dailyBalances(
   account: { readonly mode: AccountMode; readonly openingBalanceMinor: number },
@@ -92,14 +101,15 @@ export function dailyBalances(
   before: number,
   moves: ReadonlyArray<DayBalance>,
   noted: ReadonlyArray<DayBalance>,
+  schedule: ReadonlyArray<ScheduleRow> = [],
 ): ReadonlyArray<DayBalance> {
   const days = Math.max(daysFrom(range.from, range.to), 0);
 
-  if (account.mode === "balance") {
+  if (account.mode === "balance" || schedule.length > 0) {
     return Array.from({ length: days }, (_, index) => {
       const day = addDays(range.from, index);
 
-      return { day, minor: balanceAt(account, 0, noted, day) };
+      return { day, minor: balanceAt(account, 0, noted, day, schedule) };
     });
   }
 

@@ -62,6 +62,8 @@ async function readLines(
       classifiedBy: entry.classifiedBy,
       refused: statementLine.linkRefused,
       parts: sql<number>`(select count(*)::int from entry_part p where p.entry_id = ${entry.id})`,
+      // A line paying a loan's instalment (#286) is split by its schedule: never matched.
+      paysInstalment: sql<boolean>`exists (select 1 from loan_instalment i where i.line_id = ${entryPart.lineId})`,
     })
     .from(entryPart)
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
@@ -82,6 +84,7 @@ async function readLines(
         row.parts !== 1 ||
         row.kind !== "expense" ||
         row.refused ||
+        row.paysInstalment ||
         classifiedBy === "user"
         ? []
         : [[row.lineId, { classifiedBy }]];

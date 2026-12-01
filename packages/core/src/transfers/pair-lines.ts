@@ -2,6 +2,7 @@ import {
   account,
   entry,
   entryPart,
+  loanInstalment,
   statementLine,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
@@ -63,6 +64,12 @@ const pairable = and(
 const notLinked = sql`not exists (select 1 from entry_part p inner join entry_part q on q.entry_id = p.entry_id and q.line_id <> p.line_id where p.line_id = ${statementLine.id})`;
 
 /**
+ * A line that pays no loan's instalment (#286): its schedule splits it, and no automatic pairing
+ * makes it a transfer; the user may, which frees it.
+ */
+const notInstalment = sql`not exists (select 1 from ${loanInstalment} where ${loanInstalment.lineId} = ${statementLine.id})`;
+
+/**
  * Which lines a pairing looks at: `automatic` (the import's, on demand, the lines to review) leaves
  * out those the user said are no transfer, and those the user linked to an expense; `by hand` (the
  * candidates a line's detail offers) keeps them, so that the user can change their mind.
@@ -103,7 +110,9 @@ export function pairableLines(
     .where(
       and(
         pairable,
-        by === "automatic" ? and(eq(statementLine.transferRefused, false), notLinked) : undefined,
+        by === "automatic"
+          ? and(eq(statementLine.transferRefused, false), notLinked, notInstalment)
+          : undefined,
         where,
       ),
     );

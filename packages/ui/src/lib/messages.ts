@@ -209,6 +209,39 @@ function uiMessages(locale: Locale) {
           ? m.uiMoneyMaybeRefundsOne({ amount }, options)
           : m.uiMoneyMaybeRefundsOther({ count: written, amount }, options),
     },
+    /** A loan's schedule on its page and the sheet that takes it (#286). */
+    loans: {
+      day: m.uiLoansDay({}, options),
+      instalment: m.uiLoansInstalment({}, options),
+      interest: m.uiLoansInterest({}, options),
+      insurance: m.uiLoansInsurance({}, options),
+      capital: m.uiLoansCapital({}, options),
+      capitalLeft: m.uiLoansCapitalLeft({}, options),
+      paidBy: m.uiLoansPaidBy({}, options),
+      toCome: m.uiLoansToCome({}, options),
+      unmatched: m.uiLoansUnmatched({}, options),
+      instalments: m.uiLoansInstalments({}, options),
+      showEarlier: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiLoansShowEarlierOne({ count }, options)
+          : m.uiLoansShowEarlierOther({ count }, options),
+      showLater: (count: number) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiLoansShowLaterOne({ count }, options)
+          : m.uiLoansShowLaterOther({ count }, options),
+      /** On a phone, what an instalment is made of, each amount already written. */
+      parts: (interest: string, insurance: string, capital: string) =>
+        m.uiLoansParts({ interest, insurance, capital }, options),
+      left: (amount: string) => m.uiLoansLeft({ amount }, options),
+      textLabel: m.uiLoansTextLabel({}, options),
+      textHint: m.uiLoansTextHint({}, options),
+      textPlaceholder: m.uiLoansTextPlaceholder({}, options),
+      fileLabel: m.uiLoansFileLabel({}, options),
+      fileDescription: m.uiLoansFileDescription({}, options),
+      read: m.uiLoansRead({}, options),
+      save: m.uiLoansSave({}, options),
+      whatWasRead: m.uiLoansWhatWasRead({}, options),
+    },
     accounts: {
       /** The "Tracking" column and the settings' value: how the account is followed. */
       trackingLines: m.uiAccountsTrackingLines({}, options),

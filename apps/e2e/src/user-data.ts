@@ -13,6 +13,7 @@ import {
   importUpload,
   instalmentPlan,
   lineAttachment,
+  loanInstalment,
   merchant,
   merchantLogo,
   rule,
@@ -65,6 +66,7 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
   { name: "line_attachment", key: "id", rows: "lines' receipts" },
   { name: "instalment_plan", key: "first_entry_id", rows: "instalment plans" },
+  { name: "loan_instalment", key: "id", rows: "loans' instalments" },
 ];
 
 /**
@@ -498,6 +500,30 @@ export function openUserData(database: string) {
                 await each
                   .insert(instalmentPlan)
                   .values({ userId: owner, firstEntryId: fuel.id, count: 2 });
+              });
+
+              // An instalment of a loan's schedule (#286), on an account that is no loan, so that
+              // no balance reads it and no line is matched to it: its odd amounts pay nothing.
+              yield* userData.transaction(owner, async (each) => {
+                const [first] = await each
+                  .select({ id: account.id })
+                  .from(account)
+                  .orderBy(account.id)
+                  .limit(1);
+
+                if (first === undefined) {
+                  throw new Error("The seed wrote no account.");
+                }
+
+                await each.insert(loanInstalment).values({
+                  userId: owner,
+                  accountId: first.id,
+                  dueOn: "2026-10-10",
+                  interestMinor: 1234,
+                  insuranceMinor: 0,
+                  capitalMinor: 5678,
+                  capitalLeftMinor: 94_322,
+                });
               });
             }),
           ),
