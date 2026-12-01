@@ -195,6 +195,7 @@ test.describe("CsvPreview", () => {
     // Under the profile's row, above the lines.
     const row = await preview.getByRole("combobox", { name: "Read with" }).boundingBox();
     const told = await origin.boundingBox();
+
     const lines = await preview
       .getByRole("table", { name: "The first lines of mealcard.csv" })
       .boundingBox();
