@@ -78,6 +78,7 @@ const SHOP: Series = {
 function seed(owner: string, series: ReadonlyArray<Series>) {
   return data.asUser(owner, async (transaction) => {
     const ids = new Map<string, string>();
+
     const [everyday] = await transaction
       .insert(account)
       .values({ userId: owner, name: "Everyday account", kind: "current", currency: "EUR" })
@@ -171,6 +172,10 @@ async function signedInWith(
   return merchants;
 }
 
+/** Allows the MCP client to read and write, on its consent page. */
+const allow = (consent: Page) =>
+  consent.getByRole("button", { name: "Allow read and write" }).click();
+
 /** The block's two groups. */
 type Group = "Subscriptions" | "Paid in instalments";
 
@@ -226,9 +231,6 @@ test("a monthly series said to be no subscription leaves the subscriptions, and 
   await expect(page.getByText(GONE)).toBeVisible();
 
   // The same answer, read through MCP: October lists no subscription of the gym's any more.
-  const allow = (consent: Page) =>
-    consent.getByRole("button", { name: "Allow read and write" }).click();
-
   const session = await connectMcp({
     baseURL: app.baseURL,
     page,
