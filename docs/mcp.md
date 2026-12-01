@@ -169,6 +169,19 @@ The lead reviews every change to the tools against this file before merging:
 
 Once per milestone, if the tools changed, the lead runs about ten real tasks through an agent on the made-up data and reads the result: calls, tokens, errors, and the transcripts.
 
+The tasks that use `lines` (#329), each in the user's words:
+
+1. "When did I last pay Corner Bistro?"
+2. "What was this 42.90 I paid, and which import brought it?"
+3. "Put the Lantern Stores purchase in Home and garden, under Shopping."
+4. "Split the 75 at Market Hall: 30 of groceries, 45 for the home and garden."
+5. "The two Harbor Home payments, 25 and 50 on two accounts, are one purchase of 75: count it once."
+6. "Sam Example sent me 20 back for the Harbor Home purchase: it lowers what it cost."
+7. "The 40 I sent to my Projects savings went into it: it is a transfer, not spending. That account is kept by its balance."
+8. "The 30 that came back from PixelPlay is no refund: it is income."
+
+`apps/e2e/tests/lines-tasks-mcp.spec.ts` replays them in CI, through the official client, on made-up lines of a user of its own: for each task, the calls an agent makes, reading the `lines` listing first and, when the listing does not say what a call needs, that action's `help`, which must say it. It writes in the log, per task, the calls, the errors and the characters read (the listing and every answer; tokens estimated at four characters each, no tokenizer run), so that a change of a tool's texts compares them before and after. **Its limit: a script is no model.** It makes the calls a careful agent makes; the wrong calls a real model would make, reading a shorter description, are not measured. That needs a session of an agent (Claude Code, for one) on a test installation with the made-up data, given the prompts above; no merge waits for it.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
