@@ -80,7 +80,7 @@ export const LastExpense: Story = {
 export const Group: Story = {
   args: {
     cost: eur(81_600),
-    perMonth: eur(6_800),
+    perMonth: eur(6800),
     asset: undefined,
     note: "its 2 subjects together, each expense once",
   },

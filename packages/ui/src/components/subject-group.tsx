@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { domAnimation, LazyMotion, m } from "motion/react";
 import type { AnchorHTMLAttributes, ReactNode, Ref } from "react";
 
 import { useAnimatedPercent } from "../hooks/use-animated-percent";
@@ -36,9 +36,11 @@ export type SubjectGroupProps = {
 export function SubjectGroup({ label, footnote, children }: SubjectGroupProps) {
   return (
     <div data-slot="subject-group" className="flex flex-col gap-1">
-      <ul aria-label={label} className="flex flex-col gap-0.5">
-        {children}
-      </ul>
+      <LazyMotion features={domAnimation}>
+        <ul aria-label={label} className="flex flex-col gap-0.5">
+          {children}
+        </ul>
+      </LazyMotion>
       {footnote === undefined ? null : (
         <p data-slot="subject-group-footnote" className="px-2 pt-1 text-xs text-muted-foreground">
           {footnote}
@@ -70,7 +72,7 @@ function GroupBar({ share }: { share: number }) {
       data-slot="subject-group-bar"
     >
       <rect width="100%" y="2" height="8" rx="4" className="fill-muted" />
-      <motion.rect
+      <m.rect
         data-slot="subject-group-fill"
         y="2"
         height="8"

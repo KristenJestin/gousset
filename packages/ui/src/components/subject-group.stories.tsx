@@ -36,7 +36,7 @@ const VEHICLES_ALL_TIME: ReadonlyArray<Row> = [
 const WITH_ITSELF: ReadonlyArray<Row> = [
   { id: "hatchback", name: "Old hatchback", detail: "archived", minor: 12_000 },
   { id: "van", name: "Van", minor: 81_600 },
-  { id: "itself", name: "Vehicles itself", minor: 8_000, own: true },
+  { id: "itself", name: "Vehicles itself", minor: 8000, own: true },
 ];
 
 function Group({
