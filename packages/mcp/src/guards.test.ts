@@ -79,19 +79,6 @@ describe("the budget", () => {
     const size = JSON.stringify(tools).length;
     const subjects = JSON.stringify(tools.find((tool) => tool.name === "subjects")).length;
 
-    const each = tools
-      .map((tool) => {
-        const properties = tool.inputSchema.properties ?? {};
-
-        return `${tool.name} listed=${JSON.stringify(tool).length} description=${JSON.stringify(tool.description ?? "").length} schema=${JSON.stringify(tool.inputSchema).length} action=${JSON.stringify(properties["action"] ?? null).length} cursor=${JSON.stringify(properties["cursor"] ?? null).length}`;
-      })
-      .join("; ");
-
-    // Temporary (#327): the figures before and after, in the run's log.
-    process.stdout.write(
-      `MCP listing: ${size} characters, instructions ${goussetServer.instructions.length} (${each})\n`,
-    );
-
     // Each run says the figures, so that a pull request reads them before and after (#300).
     await annotate(`The listing: ${size} characters, subjects ${subjects}.`);
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
