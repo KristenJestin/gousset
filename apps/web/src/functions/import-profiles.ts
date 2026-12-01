@@ -58,7 +58,10 @@ export const readLibraryNotices = createServerFn({ method: "POST" })
 
           const notices = yield* profiles.notices(context.owner);
 
-          yield* profiles.acknowledge(context.owner, notices.updated.map((each) => each.id));
+          yield* profiles.acknowledge(
+            context.owner,
+            notices.updated.map((each) => each.id),
+          );
 
           return notices;
         }),

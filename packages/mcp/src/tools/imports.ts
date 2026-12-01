@@ -473,9 +473,14 @@ function noticesSaid(owner: string): Effect.Effect<string, never, ImportProfiles
     const service = yield* ImportProfiles;
     const notices = yield* service.notices(owner);
 
-    yield* service.acknowledge(owner, notices.updated.map((each) => each.id));
+    yield* service.acknowledge(
+      owner,
+      notices.updated.map((each) => each.id),
+    );
 
-    return noticesText(notices).map((line) => `${line}\n`).join("");
+    return noticesText(notices)
+      .map((line) => `${line}\n`)
+      .join("");
   }).pipe(Effect.catchTag("QueryFailed", failure));
 }
 
