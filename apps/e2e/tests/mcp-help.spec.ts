@@ -17,8 +17,9 @@ const Choice = Schema.Struct({
 });
 
 /** The actions a choice lists. */
-const valuesOf = (choice: typeof Choice.Type) =>
-  choice.enum ?? (choice.const === undefined ? [] : [choice.const]);
+function valuesOf(choice: typeof Choice.Type) {
+  return choice.enum ?? (choice.const === undefined ? [] : [choice.const]);
+}
 
 /** What these tests read of a listed tool's schema: its actions, and the `about` help reads. */
 const HelpSchema = Schema.Struct({
