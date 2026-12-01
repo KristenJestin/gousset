@@ -228,6 +228,7 @@ export type {
   PaybackAttachment,
   PaybackLine,
   PaybackSettings,
+  PaybackThrough,
   PaybackWaiting,
   SubjectPayback,
 } from "./subjects/payback";
@@ -701,6 +702,7 @@ export {
 export type {
   ExpiringCredit,
   InstalmentsMarked,
+  MonthSubscription,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
 } from "./subscriptions/subscriptions";

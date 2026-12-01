@@ -479,14 +479,14 @@ function paybackText(detail: SubjectDetail, path: string): ReadonlyArray<string>
 
   const [line] = payback.lines;
   const [candidate] = payback.candidates;
-  const own = payback.lines.reduce((sum, each) => sum + each.amount.minor, 0);
-  const below = { minor: payback.paidBack.minor - own, currency: payback.paidBack.currency };
+  const below = payback.through.reduce((sum, each) => sum + each.paidBack.minor, 0);
 
-  // Its paid back counts the payback lines of the subjects within it (#346), listed on theirs.
+  // Its paid back counts the payback lines of the subjects within it (#346), named each with its
+  // own lines' sum (#357) and listed on theirs.
   const within =
-    below.minor === 0
+    payback.through.length === 0
       ? ""
-      : ` Of what came back, ${amount(below)} pays back subjects within it, by lines of their own: show them to read those.`;
+      : ` Of what came back, ${amount({ minor: below, currency: detail.currency })} pays back subjects within it, by lines of their own: ${payback.through.map((each) => `${[path, ...each.names].join(" > ")} ${amount(each.paidBack)} (${counted(each.lines, "line")})`).join("; ")}. Show one to read its lines.`;
 
   return [
     `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.${within}`,
@@ -1663,6 +1663,38 @@ export const subjectsTool = defineTool<
     attach: "write",
     attach_payback: "write",
     delete: "write",
+  },
+  help: {
+    actions: {
+      list: {
+        line: "the tree, each subject by its path with its options and its figure; waiting true, what the user waits to be paid back for (reads).",
+        example: { action: "list" },
+      },
+      show: {
+        line: "one subject for a period: its costs, accounts, value, children, expenses, receipts, proposals and payback (reads).",
+        example: { action: "show", subject: "House > Garden shed", period: "all" },
+      },
+      create: {
+        line: "makes a subject, with its parent, value, loan, dates, accounts, merchants, payback (writes).",
+        example: CREATE_EXAMPLE,
+      },
+      edit: {
+        line: "changes one subject: only what it is given, null clears, archived archives or restores (writes).",
+        example: { action: "edit", subject: "Garden shed", parent: null },
+      },
+      attach: {
+        line: "attaches expenses or lines to a subject, takes them off, or declines its proposals (writes).",
+        example: { action: "attach", subject: "Alps 2026", expenses: ["<an id show gave>"] },
+      },
+      attach_payback: {
+        line: "attaches the lines coming in that pay a subject back, or detaches them (writes).",
+        example: PAYBACK_EXAMPLE,
+      },
+      delete: {
+        line: "deletes a subject with none within, for good, only on the user's word (writes).",
+        example: { action: "delete", subject: "Alps 2026" },
+      },
+    },
   },
   run: (input, caller) => {
     const owner = caller.userId;
