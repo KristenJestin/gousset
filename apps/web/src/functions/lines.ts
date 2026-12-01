@@ -315,6 +315,7 @@ const SPLIT_CODES = {
   amount: "SPLIT_REFUSED",
   kind: "SPLIT_REFUSED",
   archived: "SPLIT_REFUSED",
+  investment_operation: "SPLIT_REFUSED",
   subject_unknown: "SPLIT_SUBJECT_UNKNOWN",
   subject_archived: "SPLIT_SUBJECT_ARCHIVED",
   subject_income: "SPLIT_SUBJECT_INCOME",
