@@ -247,6 +247,24 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
 
 1. **`fix(mcp)`: the instructions within Claude Code's cut.** An index, one line per tool; their guard in characters (3,500) in place of words; every tool still named. On `dev`, before `next/0.6` joins it: without it, v0.6's instructions lose their end in Claude Code.
 2. **`refactor(mcp)`: what repeats in the schemas said once.** The `cursor` described in the instructions, `action`'s description one line; about 3,000 characters fewer (estimated), with no instruction to the model lost. The listing of v0.6 then comes to about 56,000 to 57,000 (estimated), under the 60,000 of decision 1.
+
+   **Done (#327), 2,280 characters fewer, not 3,000.** `cursor` is listed with no description; the instructions' paragraph on long results says what it is for (91 characters more there: 2,660 to 2,751). Every `action` field's description now opens with "See the description.", and what the tool's description already said went. What it did not say stayed in `action`, word for word, since moving it would push a description past its guard (decision 2, moved, never lost; the lead's decision on #327): `lines` (3,997 of 4,000): what `link` does with a side of a transfer from a benefit account, `unlink` unfunding, `refuse_refund` and `delete_receipt`; `accounts` (held under 2,048 by its test): `delete`; `merchants` (3,994): that `show` gives the default category, and `delete`; `subjects`: `delete`. `rules` has no description of `action`, and kept none. No name changed. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge, on `dev` at `55bd34f8` before and on the branch merged with `71314f11` after (#300 changed no text of the listing):
+
+   | Tool | Listed before | Listed after | `action` before | `action` after |
+   |---|---:|---:|---:|---:|
+   | `lines` | 9,426 | 9,100 | 1,045 | 800 |
+   | `subjects` | 8,652 | 8,592 | 635 | 656 |
+   | `merchants` | 8,183 | 7,798 | 829 | 525 |
+   | `accounts` | 7,012 | 6,696 | 906 | 671 |
+   | `imports` | 5,518 | 5,156 | 403 | 122 |
+   | `categories` | 5,424 | 5,096 | 351 | 104 |
+   | `month` | 4,784 | 4,703 | 120 | 120 |
+   | `rules` | 4,516 | 4,435 | 91 | 91 |
+   | `review` | 2,642 | 2,442 | 208 | 89 |
+   | `data` | 1,441 | 1,300 | 144 | 84 |
+   | **All** | **57,609** | **55,329** | | |
+
+   `cursor` went from 98 characters to 17 in each tool (810 in all); `action`, from 4,732 to 3,262 (1,470). Moving what stayed in `action` waits for `help` (issue 3).
 3. **`feat(mcp)`: a `help` action in every family tool.** In `defineTool`: a help text per action, answered by the framework, read-only; the errors of wrong arguments point to it; the rule of [The budget](#the-budget) becomes "moved, never lost"; end-to-end tests through a real client. No tool's text moves yet.
 4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
