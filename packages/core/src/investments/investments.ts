@@ -78,7 +78,10 @@ export type InvestmentAccount = {
   readonly positions: ReadonlyArray<PositionRead>;
   /** Under a tax envelope (#253): its cap, the room left, its key date; null under none. */
   readonly envelopeFigures: AccountSummary["envelopeFigures"];
-  /** Its net contributions, gain and annualised return as of today (#252). */
+  /**
+   * Its net contributions, gain and annualised return as of today (#252); kept by its balance, as of
+   * its latest noted balance (#370).
+   */
   readonly returns: AccountReturns<PositionRead>;
 };
 
@@ -825,6 +828,7 @@ export const investmentsOverview = (owner: string) =>
         opening: own?.opening ?? { day, minor: 0 },
         contributions: own?.contributions ?? [],
         otherMinor: own?.otherMinor ?? 0,
+        noted: own?.noted ?? null,
         positions: all,
         total: accountTotal({ currency: each.currency, cash: each.balance, positions }),
       });

@@ -224,18 +224,21 @@ const FLOWS: ReadonlyArray<AccountFlows> = [
     opening: { day: "2026-10-12", minor: 0 },
     contributions: [{ day: "2026-10-12", minor: 100_000 }],
     otherMinor: 0,
+    noted: null,
   },
   {
     accountId: kept.id,
     opening: { day: TODAY, minor: 500_000 },
     contributions: [],
     otherMinor: 0,
+    noted: null,
   },
   {
     accountId: life.id,
     opening: { day: TODAY, minor: 0 },
     contributions: [],
     otherMinor: 0,
+    noted: null,
   },
 ];
 
@@ -854,6 +857,7 @@ const HELD_FLOWS: ReadonlyArray<AccountFlows> = [
     opening: { day: "2025-09-01", minor: 0 },
     contributions: [{ day: "2025-09-01", minor: 50_000 }],
     otherMinor: 0,
+    noted: null,
   },
   ...FLOWS.filter((each) => each.accountId !== pea.id),
 ];
@@ -878,7 +882,7 @@ describe("investments returns (#252)", () => {
       "Net invested 445.99 EUR; gain 17.18 EUR (3.85%): realised 0.00 EUR, latent 17.18 EUR; no annualised return: under a year, from 2026-09-14 to 2026-11-23.",
     );
     expect(text).toContain(
-      "Over all investment accounts in EUR: net contributions 500.00 EUR; gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year. Left out: Old PEA (Northbank): it is kept by a noted balance, whose changes mix gains and money put in.",
+      'Over all investment accounts in EUR: net contributions 500.00 EUR; gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year. Left out: Old PEA (Northbank): it is kept by a noted balance and none is noted yet: accounts {"action":"note_balance","name":"…","balance":"…"} notes one.',
     );
     expect(text.length).toBeLessThan(RESULT_LIMIT);
   });
@@ -909,7 +913,7 @@ describe("investments returns (#252)", () => {
       "Net invested -90.00 EUR; no gain nor return: its earlier operations are missing.",
     );
     expect(text).toContain(
-      "Net contributions 5,000.00 EUR (2026: 5,000.00 EUR); no gain nor return: it is kept by a noted balance, whose changes mix gains and money put in.",
+      'Net contributions 5,000.00 EUR (2026: 5,000.00 EUR); no gain nor return: it is kept by a noted balance and none is noted yet: accounts {"action":"note_balance","name":"…","balance":"…"} notes one.',
     );
 
     const unpriced = await connect(fake({ positions: worldAt({ none: "noSymbol" }) }));
@@ -919,6 +923,34 @@ describe("investments returns (#252)", () => {
       "no gain nor return: its value is not known (no price for World Index ETF).",
     );
     expect(listed.text).toContain("Net invested 445.99 EUR; no gain nor return: it has no price.");
+  });
+
+  test("an account kept by its balance gives its figures as of its latest noted balance (#370)", async () => {
+    // Old PEA: 5,000.00 EUR in when it opened on 2025-01-01, 5,500.00 EUR noted on 2026-01-01, a
+    // transfer of 1,000.00 EUR after it not in that balance yet. 500.00 EUR of gain, 10.00% of what
+    // came in, and 10.00% a year over those 365 days; its gain splits into no parts, nor does the
+    // gain over all accounts once it is among them.
+    const flows = HELD_FLOWS.map((each) =>
+      each.accountId === kept.id
+        ? {
+            ...each,
+            opening: { day: "2025-01-01", minor: 500_000 },
+            contributions: [{ day: "2026-02-02", minor: 100_000 }],
+            noted: { day: "2026-01-01", minor: 550_000 },
+          }
+        : each,
+    );
+
+    const call = await connect(fake({ positions: worldAt(FETCHED), flows }), writer, HELD);
+    const { text, isError } = await call({ action: "list" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Net contributions 5,000.00 EUR (2025: 5,000.00 EUR); gain 500.00 EUR (10.00%), not split into realised and latent; annualised return 10.00% a year; all as of the balance noted on 2026-01-01.",
+    );
+    expect(text).toContain(
+      "Over all investment accounts in EUR: net contributions 5,500.00 EUR; gain 517.18 EUR (9.40%), not split into realised and latent;",
+    );
   });
 });
 

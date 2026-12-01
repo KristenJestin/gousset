@@ -134,6 +134,7 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
     opening,
     contributions,
     otherMinor,
+    noted: null,
     positions,
     total: accountTotal({
       currency,
@@ -452,11 +453,235 @@ describe("an account's returns", () => {
     expect(accountReturns(facts).figures).toEqual(none);
     expect(heldOf(book, WORLD).figures).toEqual({ none: "incomplete" });
   });
+});
 
-  test("are not told for an account kept by a noted balance", () => {
-    const returns = returnsOf({ operations: [deposit("2025-01-01", 100_000)], mode: "balance" });
+/** What an account kept by its balance holds: its transfers, its noted balance, its opening. */
+type Kept = {
+  /** Its transfers' sides, money in positive, by day. */
+  readonly transfers: ReadonlyArray<DayAmount>;
+  /** Its latest balance noted by the day read, or none yet. */
+  readonly noted: DayAmount | null;
+  readonly opening?: DayAmount;
+  readonly day?: string;
+};
 
-    expect(returns.figures).toEqual({ none: "keptByBalance" });
+/**
+ * An account kept by its balance, as its read gathers it: no position, and each noted balance's
+ * movement among its other lines (the noted balance less the one before and the transfers between).
+ */
+function keptFacts(kept: Kept): AccountReturnsFacts<Held> {
+  const day = kept.day ?? "2026-11-15";
+  const opening = kept.opening ?? { day, minor: 0 };
+  const balance = kept.noted?.minor ?? opening.minor;
+  const cash = { minor: balance, currency: "EUR" };
+  const transferred = kept.transfers.reduce((sum, each) => sum + each.minor, opening.minor);
+
+  return {
+    currency: "EUR",
+    mode: "balance",
+    day,
+    opening,
+    contributions: kept.transfers,
+    otherMinor: kept.noted === null ? 0 : kept.noted.minor - transferred,
+    noted: kept.noted,
+    positions: [],
+    total: accountTotal({ currency: "EUR", cash, positions: [] }),
+  };
+}
+
+/** A transfer of `minor` in on the first of each month, `months` of them from `from`'s month. */
+function monthly(from: string, months: number, minor: number): ReadonlyArray<DayAmount> {
+  const [year = 0, month = 1] = from.split("-").map(Number);
+
+  return Array.from({ length: months }, (_, index) => {
+    const at = year * 12 + (month - 1) + index;
+    const shown = String((at % 12) + 1).padStart(2, "0");
+
+    return { day: `${Math.floor(at / 12)}-${shown}-01`, minor };
+  });
+}
+
+describe("an account kept by its balance", () => {
+  test("#370's example: its transfers in, its last noted balance, 9.42 % a year", () => {
+    // 24 transfers of 100.00 EUR from 1 January 2024, 2,640.00 EUR noted on 1 January 2026: 2,400.00
+    // EUR put in, 240.00 EUR of gain, 10 % of it. The rate solves Σ −100 × (1 + r)^(−tᵢ) + 2,640 ×
+    // (1 + r)^(−731 / 365) = 0, an XIRR computed apart: 9.4170 %.
+    const returns = accountReturns(
+      keptFacts({
+        transfers: monthly("2024-01", 24, 10_000),
+        noted: { day: "2026-01-01", minor: 264_000 },
+        opening: { day: "2024-01-01", minor: 0 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(240_000),
+      byYear: [
+        { year: "2024", amount: eur(120_000) },
+        { year: "2025", amount: eur(120_000) },
+      ],
+      figures: {
+        gain: { total: eur(24_000), percent: 0.1, realised: null, latent: null },
+        valuedOn: "2026-01-01",
+      },
+    });
+
+    expect(rateIn(returns.figures)).toBeCloseTo(0.0942, 4);
+  });
+
+  test("of one transfer, worth 10 % more a year later: 10 % a year", () => {
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [{ day: "2025-01-01", minor: 100_000 }],
+        noted: { day: "2026-01-01", minor: 110_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      figures: { gain: { total: eur(10_000), percent: 0.1 } },
+    });
+
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 10);
+  });
+
+  test("counts its opening balance as put in on its day", () => {
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [],
+        opening: { day: "2025-01-01", minor: 50_000 },
+        noted: { day: "2026-01-01", minor: 55_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(50_000),
+      figures: { gain: { total: eur(5000), percent: 0.1 } },
+    });
+
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 10);
+  });
+
+  test("counts an opening dated after its noted balance on that balance's day", () => {
+    // Opened on 2026-03-01 by its settings, 10,500.00 EUR noted on 2025-11-30: the 10,000.00 EUR it
+    // opened with were in that balance, so they count on its day, in its year.
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [],
+        opening: { day: "2026-03-01", minor: 1_000_000 },
+        noted: { day: "2025-11-30", minor: 1_050_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(1_000_000),
+      byYear: [{ year: "2025", amount: eur(1_000_000) }],
+      figures: { gain: { total: eur(50_000), percent: 0.05 }, valuedOn: "2025-11-30" },
+    });
+  });
+
+  test("takes a transfer out off what was put in", () => {
+    // 1,000.00 EUR in, 200.00 EUR out half a year later, 880.00 EUR noted a year after the first:
+    // 800.00 EUR put in, 80.00 EUR of gain, 10 % of it, and 8.8706 % a year (an XIRR computed apart).
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [
+          { day: "2025-01-01", minor: 100_000 },
+          { day: "2025-07-02", minor: -20_000 },
+        ],
+        noted: { day: "2026-01-01", minor: 88_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(80_000),
+      figures: { gain: { total: eur(8000), percent: 0.1 } },
+    });
+
+    expect(rateIn(returns.figures)).toBeCloseTo(0.0887, 4);
+  });
+
+  test("tells a loss", () => {
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [{ day: "2025-01-01", minor: 100_000 }],
+        noted: { day: "2026-01-01", minor: 90_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({ figures: { gain: { total: eur(-10_000), percent: -0.1 } } });
+    expect(rateIn(returns.figures)).toBeCloseTo(-0.1, 10);
+  });
+
+  test("reads its figures on the day of its last noted balance, a later transfer not yet in it", () => {
+    // 100.00 EUR in on 1 February 2026, after the balance noted on 1 January: the balance does not
+    // hold it yet, so neither what was put in nor the gain counts it until the next balance.
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [
+          { day: "2025-01-01", minor: 100_000 },
+          { day: "2026-02-01", minor: 10_000 },
+        ],
+        noted: { day: "2026-01-01", minor: 110_000 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(100_000),
+      byYear: [{ year: "2025", amount: eur(100_000) }],
+      figures: { gain: { total: eur(10_000), percent: 0.1 }, valuedOn: "2026-01-01" },
+    });
+
+    expect(rateIn(returns.figures)).toBeCloseTo(0.1, 10);
+  });
+
+  test("tells no gain nor return before a balance is noted, and gives what was put in", () => {
+    const returns = accountReturns(
+      keptFacts({ transfers: monthly("2026-01", 3, 10_000), noted: null }),
+    );
+
+    expect(returns).toEqual({
+      contributed: eur(30_000),
+      byYear: [{ year: "2026", amount: eur(30_000) }],
+      figures: { none: "noBalance" },
+    });
+  });
+
+  test("tells its gain over less than a year, and no annualised return", () => {
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [{ day: "2025-06-01", minor: 100_000 }],
+        noted: { day: "2025-12-01", minor: 105_000 },
+      }),
+    );
+
+    expect(returns.figures).toMatchObject({
+      gain: { total: eur(5000), percent: 0.05 },
+      annualised: { none: "tooShort", from: "2025-06-01", to: "2025-12-01" },
+    });
+  });
+
+  test("leaves the parts of the gain of all accounts untold when one cannot split its own", () => {
+    // A PEA kept by its lines (100.00 EUR of latent gain) beside one kept by its balance (50.00 EUR
+    // of gain, its parts unknown): 150.00 EUR of gain over both, its parts unknown.
+    const lines = factsOf({
+      operations: [deposit("2025-01-01", 100_000), purchase("2025-01-01", WORLD, "10", 100_000)],
+      values: [[WORLD, valued(110_000)]],
+    });
+
+    const kept = keptFacts({
+      transfers: [{ day: "2025-01-01", minor: 50_000 }],
+      noted: { day: "2026-01-01", minor: 55_000 },
+    });
+
+    const [overall] = overallReturns(
+      [lines, kept].map((facts) => ({ currency: "EUR", returns: accountReturns(facts) })),
+    );
+
+    expect(overall).toMatchObject({
+      contributed: eur(150_000),
+      gain: { total: eur(15_000), percent: 0.1, realised: null, latent: null },
+    });
   });
 });
 
@@ -623,6 +848,10 @@ describe("an account's returns, whatever its operations", () => {
         }
 
         const { gain } = figures;
+
+        if (gain.realised === null || gain.latent === null) {
+          throw new Error("An account kept by its lines splits its gain into parts.");
+        }
 
         expect(gain.total.minor).toBe(facts.total.withCash.minor - contributed.minor);
         expect(gain.realised.minor + gain.latent.minor).toBe(gain.total.minor);

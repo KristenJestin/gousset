@@ -104,6 +104,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   // figures' row, told or not, on a desktop and on a phone; each position's gain; over all accounts.
   { id: "investments-investmentfigures--figures-returns" },
   { id: "investments-investmentfigures--figures-returns-not-told" },
+  // An account kept by its balance (#370): its gain not split into realised and latent, no line.
+  { id: "investments-investmentfigures--figures-returns-kept-by-balance" },
   { id: "investments-investmentfigures--figures-returns-phone", width: 390, fullPage: true },
   { id: "investments-investmentfigures--positions-gains" },
   { id: "investments-investmentfigures--positions-gains-phone", width: 390, fullPage: true },

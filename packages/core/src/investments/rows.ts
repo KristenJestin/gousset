@@ -1,10 +1,10 @@
 import { investmentOperation, security } from "@gousset/db/schema/investments";
-import { account, statementLine } from "@gousset/db/schema/ledger";
+import { account, accountBalance, statementLine } from "@gousset/db/schema/ledger";
 import { securityManualPrice, securityPrice, securitySymbol } from "@gousset/db/schema/prices";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { minorDigits } from "@gousset/currency";
-import { and, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Result } from "effect";
 
@@ -414,6 +414,11 @@ export type AccountFlows = {
    * security, a line that is no operation nor transfer (interest, a bank's charge).
    */
   readonly otherMinor: number;
+  /**
+   * Its latest balance noted up to the day read (#370), the value of an account kept by its balance;
+   * null before the first. The value of its cash alone (#253) is not one.
+   */
+  readonly noted: DayAmount | null;
 };
 
 /** The line is a deposit's or a withdrawal's cash, or a side of a transfer. */
@@ -433,6 +438,7 @@ function summedWhere(kept: SQL) {
  * What the returns of every investment account read beside its positions, on `day`
  * (docs/data-model.md, v0.6, "Gain and return"): its opening balance and its day, its net
  * contributions by day, its other lines that are no position's; its counted lines by `day` only.
+ * And its latest balance noted by `day`, which values an account kept by its balance (#370).
  */
 export async function flowsIn(
   transaction: UserTransaction,
@@ -466,6 +472,31 @@ export async function flowsIn(
     .groupBy(statementLine.accountId, statementLine.bookedOn)
     .orderBy(statementLine.bookedOn);
 
+  // Oldest first, by day then by id, as the accounts' balances read them: the last one wins.
+  const balances = await transaction
+    .select({
+      accountId: accountBalance.accountId,
+      day: accountBalance.day,
+      minor: accountBalance.balanceMinor,
+    })
+    .from(accountBalance)
+    .innerJoin(account, eq(account.id, accountBalance.accountId))
+    .where(
+      and(
+        eq(account.kind, "investment"),
+        eq(accountBalance.source, "noted"),
+        eq(accountBalance.cashOnly, false),
+        lte(accountBalance.day, day),
+      ),
+    )
+    .orderBy(asc(accountBalance.day), asc(accountBalance.id));
+
+  const notedOf = new Map<string, DayAmount>();
+
+  for (const balance of balances) {
+    notedOf.set(balance.accountId, { day: balance.day, minor: balance.minor });
+  }
+
   return accounts.map((each) => {
     const own = days.filter((one) => one.accountId === each.id);
 
@@ -476,6 +507,7 @@ export async function flowsIn(
         one.contributed === 0 ? [] : [{ day: one.day, minor: one.contributed }],
       ),
       otherMinor: own.reduce((sum, one) => sum + one.other, 0),
+      noted: notedOf.get(each.id) ?? null,
     };
   });
 }

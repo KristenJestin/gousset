@@ -77,8 +77,8 @@ export type GainFigure = {
   total: Money;
   /** The total over what was put in, as a fraction (0.072 is 7.2 %); null when nothing net was. */
   percent: number | null;
-  realised: Money;
-  latent: Money;
+  /** Its realised and latent parts; null when they are not told apart (#370): no line for them. */
+  parts: { realised: Money; latent: Money } | null;
 };
 
 /** Net contributions: over all time, and by calendar year, oldest first. */
@@ -140,6 +140,7 @@ function GainBox({ gain }: { gain: GainFigure | { missing: string } }) {
   }
 
   const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
+  const { parts } = gain;
 
   return (
     <FigureBox label={messages.gain}>
@@ -151,9 +152,11 @@ function GainBox({ gain }: { gain: GainFigure | { missing: string } }) {
           </span>
         )}
       </span>
-      <span className="text-xs text-muted-foreground">
-        {messages.gainParts(signed(gain.realised), signed(gain.latent))}
-      </span>
+      {parts === null ? null : (
+        <span className="text-xs text-muted-foreground">
+          {messages.gainParts(signed(parts.realised), signed(parts.latent))}
+        </span>
+      )}
     </FigureBox>
   );
 }
@@ -183,8 +186,8 @@ function AnnualisedBox({ annualised }: { annualised: RateFigure | { missing: str
  * An investment account's headline figures (docs/wireframes, screen 4, block 1): its institution
  * and envelope as chips, then its value at the latest prices with its cash (#251); its net
  * contributions, each year's under them; its gain, with its share of what was put in and its
- * realised and latent parts under it; its annualised return, since its first flow (#252); then its
- * total at cost, its positions at cost and its cash. A figure that cannot be told is a dash, with
+ * realised and latent parts under it when they are told apart (#370); its annualised return, since
+ * its first flow (#252); then its total at cost, its positions at cost and its cash. A figure that cannot be told is a dash, with
  * why under it. Each figure is a box of its own in a row that wraps: two a line on a phone.
  *
  * Motion: when a figure changes (an operation entered, a price entered), its digits roll to the
