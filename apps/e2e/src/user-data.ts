@@ -21,6 +21,7 @@ import {
   subjectAccount,
   statementLine,
   subjectEntryRefused,
+  subjectLoan,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { recogniseMerchants } from "@gousset/core";
@@ -62,6 +63,7 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "subject", key: "id", rows: "subjects" },
   { name: "entry_subject", key: "entry_id", rows: "expenses' subjects" },
   { name: "subject_account", key: "account_id", rows: "subjects' accounts" },
+  { name: "subject_loan", key: "account_id", rows: "subjects' loans" },
   { name: "subject_entry_refused", key: "entry_id", rows: "proposals refused for a subject" },
   { name: "subject_payback", key: "line_id", rows: "subjects' payback lines" },
   { name: "line_attachment", key: "id", rows: "lines' receipts" },
@@ -439,6 +441,13 @@ export function openUserData(database: string) {
                 await each
                   .insert(subjectPayback)
                   .values({ userId: owner, subjectId: trip.id, lineId: payback.id });
+
+                // A loan's row (#295), on the subject of its own: its row alone, which the
+                // isolation spec tries every rule on; the database leaves the account's kind to
+                // packages/core.
+                await each
+                  .insert(subjectLoan)
+                  .values({ userId: owner, subjectId: trip.id, accountId: linked.id });
               });
 
               // A receipt's row on a line (#217): its row alone, no file on disk; the receipts'

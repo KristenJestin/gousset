@@ -128,11 +128,17 @@ const SubjectsInput = Schema.Struct({
       description: "With value: its ISO 4217 code; the user's own currency if left out.",
     }),
   ),
+  loans: Schema.optional(
+    Names.annotate({
+      description:
+        "create, edit: the loan accounts it is bought with (a home loan and a zero-rate one), as accounts lists them; edit replaces them all, [] removes every one. A loan is never a linked account too.",
+    }),
+  ),
   loan: Schema.optional(
     Schema.NullOr(
       Schema.String.annotate({
         description:
-          "create, edit: the loan account it is bought with, as accounts lists it; null clears it.",
+          "create, edit: one loan, as loans with it alone (kept for a release); null is loans []. Never with loans.",
       }),
     ),
   ),
@@ -250,15 +256,15 @@ const PAYBACK_EXAMPLE = {
   lines: ["<a handle show gave>"],
 } as const satisfies Encoded;
 
-const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived or deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loan it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
+const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived or deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loans it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
 
-\`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its accounts and loan with their balances, its value, children, latest expenses, its receipts (no file; \`after\` reads on); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
+\`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its loans and other accounts with their balances, its value, what is owed and owned, children, latest expenses, its receipts (no file; \`after\` reads on); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
 
 Use it for "what did the van cost this year?" or "what did the Alps trip cost?". For a month by subject, \`month\` \`spending\` with \`by: "subject"\`; for a subject's lines, \`lines\` \`search\` with \`subject\`; to share a line between subjects, \`lines\` \`split\` with each share's \`subjects\`.
 
-Writes (write scope): \`create\` (\`name\`; \`parent\`, \`value\` with \`currency\`, \`loan\`, \`starts_on\`, \`ends_on\`, \`accounts\`, \`merchants\`); \`edit\` one by \`subject\`: only what it is given changes, null clears, \`accounts\` and \`merchants\` replace the whole list, \`archived\` archives or restores it. \`merchants\`: a rule "merchant is" each attaches the subject to their expenses to come; \`attach_past: true\` attaches their past ones too. \`attach\` \`expenses\` (the ids show writes) or \`lines\` (handles lines search gives) to \`subject\`; \`remove: true\` takes them off; \`decline: true\` declines proposals, remembered: never proposed for it again unless attached by hand. \`payback_from\` (who pays it back) turns "paid back" on, null off; \`payback_asked_on\`, \`payback_settled_on\` (paid back by hand) are days. \`attach_payback\` \`lines\` (handles of lines coming in, at most ${MAX_PAYBACK_LINES}) to \`subject\`: what pays it back, no income then; \`remove: true\` detaches them, each an income again.
+Writes (write scope): \`create\` (\`name\`; \`parent\`, \`value\` with \`currency\`, \`loans\`, \`starts_on\`, \`ends_on\`, \`accounts\`, \`merchants\`); \`edit\` one by \`subject\`: only what it is given changes, null clears, \`loans\`, \`accounts\` and \`merchants\` replace the whole list, \`archived\` archives or restores it. \`merchants\`: a rule "merchant is" each attaches the subject to their expenses to come; \`attach_past: true\` attaches their past ones too. \`attach\` \`expenses\` (the ids show writes) or \`lines\` (handles lines search gives) to \`subject\`; \`remove: true\` takes them off; \`decline: true\` declines proposals, remembered: never proposed for it again unless attached by hand. \`payback_from\` (who pays it back) turns "paid back" on, null off; \`payback_asked_on\`, \`payback_settled_on\` (paid back by hand) are days. \`attach_payback\` \`lines\` (handles of lines coming in, at most ${MAX_PAYBACK_LINES}) to \`subject\`: what pays it back, no income then; \`remove: true\` detaches them, each an income again.
 
-Name subjects by path ("House > Garden shed") or by their own name when only one has it, merchants as \`merchants\` lists them, accounts as \`accounts\` does. Refused, saying what to do: an unknown or ambiguous name, a sibling's name or one holding ">", a subject under itself or one of its descendants, an archived parent, an expense attached to an archived subject, a value with more decimals than its currency, a loan that is no loan account, an end before the start or without one, an income (only expenses have subjects), over ${MAX_ATTACHED} expenses at once, ${MAX_SUBJECTS} subjects; as payback, a line going out, held, split, linked, a transfer's side, of another currency or paying back another subject, a subject without the option, "paid back" turned off while lines pay it back.
+Name subjects by path ("House > Garden shed") or by their own name when only one has it, merchants as \`merchants\` lists them, accounts as \`accounts\` does. Refused, saying what to do: an unknown or ambiguous name, a sibling's name or one holding ">", a subject under itself or one of its descendants, an archived parent, an expense attached to an archived subject, a value with more decimals than its currency, a loan that is no loan account, \`loan\` with \`loans\`, an end before the start or without one, an income (only expenses have subjects), over ${MAX_ATTACHED} expenses at once, ${MAX_SUBJECTS} subjects; as payback, a line going out, held, split, linked, a transfer's side, of another currency or paying back another subject, a subject without the option, "paid back" turned off while lines pay it back.
 
 Examples: ${JSON.stringify(CREATE_EXAMPLE)} · ${JSON.stringify(DATED_EXAMPLE)} · ${JSON.stringify(PAYBACK_EXAMPLE)} · {"action":"show","subject":"House > Garden shed","period":"all"} · {"action":"attach","subject":"Alps 2026","expenses":["<an id show gave>"]} · {"action":"edit","subject":"Garden shed","parent":null}`;
 
@@ -301,14 +307,18 @@ function headlineText(headline: SubjectHeadline): string {
   }
 }
 
-/** Its value, loan and linked accounts, in words; its dates too unless `withDates` is false. */
+/** Its value, loans and linked accounts, in words; its dates too unless `withDates` is false. */
 function optionsOf(
-  subject: Pick<SubjectRecord, "value" | "loan" | "accounts" | "startsOn" | "endsOn">,
+  subject: Pick<SubjectRecord, "value" | "loans" | "accounts" | "startsOn" | "endsOn">,
   withDates: boolean,
 ): ReadonlyArray<string> {
+  const loans = subject.loans.map(named).join(", ");
+
   return [
     ...(subject.value === null ? [] : [`worth ${amount(subject.value)}`]),
-    ...(subject.loan === null ? [] : [`bought with the loan ${named(subject.loan)}`]),
+    ...(subject.loans.length === 0
+      ? []
+      : [`bought with the loan${subject.loans.length === 1 ? "" : "s"} ${loans}`]),
     ...(withDates && subject.startsOn !== null
       ? [`dates ${datesText(subject.startsOn, subject.endsOn)}`]
       : []),
@@ -579,15 +589,23 @@ export function showText(
 ): string {
   const options = [
     ...(detail.value === null ? [] : [`Value: ${amount(detail.value)}.`]),
-    ...(detail.loan === null ? [] : [`Loan: ${balanceText(detail.loan)}.`]),
-    // What it is worth to its owner once its loan is paid off (#286).
-    ...(detail.loan === null || detail.equity === null
+    // Its loans apart, then the other linked accounts: each account once (#295).
+    ...(detail.loans.length === 0
       ? []
-      : [`Equity (value less the loan's capital left): ${amount(detail.equity)}.`]),
+      : [
+          `Loans: ${detail.loans.map(balanceText).join("; ")}.`,
+          `Owed on its loans, their capital left: ${detail.owed.map(amount).join(" and ")}.`,
+        ]),
+    // What its owner owns in it, per currency, never converted (#286, #295).
+    ...(detail.loans.length === 0 || detail.owned.length === 0
+      ? []
+      : [`Owned (value less owed): ${detail.owned.map(amount).join(" and ")}.`]),
     ...(detail.startsOn === null ? [] : [`Dates: ${datesText(detail.startsOn, detail.endsOn)}.`]),
     ...(detail.accounts.length === 0
       ? []
-      : [`Linked accounts: ${detail.accounts.map(balanceText).join("; ")}.`]),
+      : [
+          `${detail.loans.length === 0 ? "Linked accounts" : "Other linked accounts"}: ${detail.accounts.map(balanceText).join("; ")}.`,
+        ]),
     detail.merchants.length === 0
       ? "No merchant's rule attaches it."
       : `Its merchants, whose rule attaches it to their expenses: ${detail.merchants.map((merchant) => merchant.name).join(", ")}.`,
@@ -802,18 +820,48 @@ function valueOf(input: SubjectsInput, caller: Caller, encoded: Encoded) {
     : Effect.succeed({ valueMinor: minor, valueCurrency: currency });
 }
 
-/** The ids of what a create or an edit names: its parent, loan, accounts and merchants. */
+/**
+ * The loans a create or an edit names (#295): `loans`, or `loan` alone, the one-item shorthand kept
+ * for a release; never both.
+ */
+function loansOf(owner: string, input: SubjectsInput, encoded: Encoded) {
+  return Effect.gen(function* () {
+    const { loan, loans } = input;
+
+    if (loan !== undefined && loans !== undefined) {
+      const { loan: _, ...rest } = encoded;
+
+      return yield* refuse(
+        "Give loans or loan, not both: loans lists every loan the subject is bought with, loan is one alone. Put them all in loans.",
+        { ...rest, loans: [...new Set([...(loan === null ? [] : [loan]), ...loans])] },
+      );
+    }
+
+    const written = loans ?? (loan === undefined ? undefined : loan === null ? [] : [loan]);
+
+    if (written === undefined) {
+      return undefined;
+    }
+
+    return yield* Effect.forEach(written, (each) =>
+      accountOf(owner, each, loans === undefined ? "loan" : "loans").pipe(
+        Effect.map((found) => found.id),
+      ),
+    );
+  });
+}
+
+/** The ids of what a create or an edit names: its parent, loans, accounts and merchants. */
 function namesOf(owner: string, input: SubjectsInput, caller: Caller, encoded: Encoded) {
   return Effect.gen(function* () {
-    const { parent, loan, accounts, merchants } = input;
+    const { parent, accounts, merchants } = input;
 
     const parentId =
       parent === undefined || parent === null
         ? parent
         : (yield* subjectOf(owner, parent, (path) => ({ ...encoded, parent: path }))).id;
 
-    const loanAccountId =
-      loan === undefined || loan === null ? loan : (yield* accountOf(owner, loan, "loan")).id;
+    const loanAccountIds = yield* loansOf(owner, input, encoded);
 
     const accountIds =
       accounts === undefined
@@ -833,7 +881,7 @@ function namesOf(owner: string, input: SubjectsInput, caller: Caller, encoded: E
 
     return {
       parentId,
-      loanAccountId,
+      loanAccountIds,
       accountIds,
       merchantIds,
       valueMinor: value?.valueMinor,
@@ -894,7 +942,7 @@ function subjectRefusal(
     case "loan": {
       return Effect.fail(
         new ToolRefusal({
-          message: `"${clip(input.loan ?? "")}" is no loan account of the user's: name one of their accounts of kind loan, as accounts lists it, or null for none.`,
+          message: `${JSON.stringify((input.loans ?? [input.loan ?? ""]).map(clip))}: one is no loan account of the user's. Name in loans only their accounts of kind loan, as accounts lists them, or [] for none.`,
           example: `accounts ${JSON.stringify({ action: "list" })}`,
         }),
       );
@@ -1054,6 +1102,18 @@ function savedText(
   });
 }
 
+/** The accounts given as linked that are its loans: a loan stays one, listed once (#295). */
+function loansLinkedText(
+  saved: SubjectSaved,
+  accountIds: ReadonlyArray<string> | undefined,
+): string {
+  const both = saved.loans.filter((loan) => accountIds?.includes(loan.id) === true);
+
+  return both.length === 0
+    ? ""
+    : `\n${both.map(named).join(", ")}: given in accounts too, kept as a loan only, listed once.`;
+}
+
 function create(owner: string, input: SubjectsInput, caller: Caller) {
   const name = input.name?.trim() ?? "";
   const encoded = encodeInput(input);
@@ -1073,7 +1133,7 @@ function create(owner: string, input: SubjectsInput, caller: Caller) {
       parentId: names.parentId,
       valueMinor: names.valueMinor,
       valueCurrency: names.valueCurrency,
-      loanAccountId: names.loanAccountId,
+      loanAccountIds: names.loanAccountIds,
       startsOn: names.startsOn,
       endsOn: names.endsOn,
       accountIds: names.accountIds,
@@ -1084,7 +1144,7 @@ function create(owner: string, input: SubjectsInput, caller: Caller) {
       attachPast: names.attachPast,
     });
 
-    return yield* savedText(owner, caller, made, input, "Created");
+    return `${yield* savedText(owner, caller, made, input, "Created")}${loansLinkedText(made, names.accountIds)}`;
   }).pipe(Effect.catchTags(savingRefusals(input, encoded, caller)));
 }
 
@@ -1101,6 +1161,7 @@ function edit(owner: string, input: SubjectsInput, caller: Caller) {
     input.parent,
     input.value,
     input.currency,
+    input.loans,
     input.loan,
     input.starts_on,
     input.ends_on,
@@ -1114,7 +1175,7 @@ function edit(owner: string, input: SubjectsInput, caller: Caller) {
 
   if (changes.every((change) => change === undefined)) {
     return refuse(
-      "edit needs what changes: name, parent, value, loan, starts_on, ends_on, accounts, merchants, archived, payback_from, payback_asked_on or payback_settled_on.",
+      "edit needs what changes: name, parent, value, loans, starts_on, ends_on, accounts, merchants, archived, payback_from, payback_asked_on or payback_settled_on.",
       { action: "edit", subject, archived: true },
     );
   }
@@ -1128,7 +1189,7 @@ function edit(owner: string, input: SubjectsInput, caller: Caller) {
       parentId: names.parentId,
       valueMinor: names.valueMinor,
       valueCurrency: names.valueCurrency,
-      loanAccountId: names.loanAccountId,
+      loanAccountIds: names.loanAccountIds,
       startsOn: names.startsOn,
       endsOn: names.endsOn,
       accountIds: names.accountIds,
@@ -1140,7 +1201,7 @@ function edit(owner: string, input: SubjectsInput, caller: Caller) {
       archived: input.archived,
     });
 
-    return yield* savedText(owner, caller, edited, input, "Changed");
+    return `${yield* savedText(owner, caller, edited, input, "Changed")}${loansLinkedText(edited, names.accountIds)}`;
   }).pipe(
     Effect.catchTags({
       ...savingRefusals(input, encoded, caller),

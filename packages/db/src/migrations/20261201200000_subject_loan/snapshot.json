@@ -1,0 +1,225 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a4f07c62-91d3-4e58-b2a6-6c83d1e9f047",
+  "prevIds": ["b8d2e5f0-4a17-4c93-9e6b-0f3a7c1d5e28"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "subject_loan"],
+      "writes": [
+        "s|tbl|public.subject_loan",
+        "n|tbl|public.subject_loan",
+        "e|tbl|public.subject_loan",
+        "n|rel|public.subject_loan",
+        "n|type|public.subject_loan",
+        "n|rel|public.subject_loan_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "subject_loan"],
+      "writes": [
+        "s|fk|public.subject_loan.subject_loan_user_id_auth_user_id_fkey",
+        "n|fk|public.subject_loan.subject_loan_user_id_auth_user_id_fkey",
+        "e|fk|public.subject_loan.subject_loan_user_id_auth_user_id_fkey",
+        "n|con|public.subject_loan.subject_loan_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.subject_loan",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.subject_loan.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "subject_loan"],
+      "writes": [
+        "s|fk|public.subject_loan.subject_loan_subject_fk",
+        "n|fk|public.subject_loan.subject_loan_subject_fk",
+        "e|fk|public.subject_loan.subject_loan_subject_fk",
+        "n|con|public.subject_loan.subject_loan_subject_fk"
+      ],
+      "reads": [
+        "n|tbl|public.subject_loan",
+        "n|sch|public",
+        "n|tbl|public.subject",
+        "n|sch|public",
+        "n|col|public.subject_loan.user_id",
+        "n|col|public.subject_loan.subject_id",
+        "n|col|public.subject.user_id",
+        "n|col|public.subject.id",
+        "e|uniqueness|public.subject.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "subject_loan"],
+      "writes": [
+        "s|fk|public.subject_loan.subject_loan_account_fk",
+        "n|fk|public.subject_loan.subject_loan_account_fk",
+        "e|fk|public.subject_loan.subject_loan_account_fk",
+        "n|con|public.subject_loan.subject_loan_account_fk"
+      ],
+      "reads": [
+        "n|tbl|public.subject_loan",
+        "n|sch|public",
+        "n|tbl|public.account",
+        "n|sch|public",
+        "n|col|public.subject_loan.user_id",
+        "n|col|public.subject_loan.account_id",
+        "n|col|public.account.user_id",
+        "n|col|public.account.id",
+        "e|uniqueness|public.account.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "subject_loan"],
+      "writes": [
+        "s|pol|public.subject_loan.subject_loan_own_rows_only",
+        "n|pol|public.subject_loan.subject_loan_own_rows_only",
+        "e|pol|public.subject_loan.subject_loan_own_rows_only"
+      ],
+      "reads": ["n|tbl|public.subject_loan", "n|sch|public", "e|rls|public.subject_loan"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "subject_loan",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_loan_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_loan_subject_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "subject_id"],
+        "schemaTo": "public",
+        "tableTo": "subject",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_loan_account_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "account_id"],
+        "schemaTo": "public",
+        "tableTo": "account",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_loan_pkey",
+        "columns": ["subject_id", "account_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subject_loan",
+        "name": "subject_loan_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

@@ -26,8 +26,8 @@ export type SubjectDraft = {
   /** With `hasValue`: in minor units of `valueCurrency`; none while not typed. */
   valueMinor: number | null;
   valueCurrency: string;
-  /** With `hasValue`: one of the user's loan accounts; none without. */
-  loanAccountId: string | null;
+  /** With `hasValue`: the user's loan accounts it is bought with (#295); none without. */
+  loanAccountIds: ReadonlyArray<string>;
   hasDates: boolean;
   /** With `hasDates`: ISO days; the end none while it goes on. */
   startsOn: string | null;
@@ -87,7 +87,7 @@ export type SubjectEditorProps = {
   parents: ReadonlyArray<Named>;
   /** The user's loan accounts. */
   loans: ReadonlyArray<Named>;
-  /** The accounts it may be linked to. */
+  /** The accounts it may be linked to; those chosen as its loans are left out (#295). */
   accounts: ReadonlyArray<Named>;
   /** The merchants it may attach, by name; its own among them. */
   merchants: ReadonlyArray<Named>;
@@ -106,14 +106,14 @@ export type SubjectEditorProps = {
 };
 
 const TOP = "top";
-const NO_LOAN = "none";
 
 const CURRENCY_ITEMS = CURRENCY_CODES.map((code) => ({ value: code, label: code }));
 
 /**
  * A subject, new or saved, in a side sheet (docs/wireframes, screen 8; docs/design.md, "A long
  * form"): its name and the subject it is inside, "Has a value" (an estimated value in a currency,
- * the loan it is bought with), "Has dates" (its start and end), the accounts linked to it, the
+ * the loans it is bought with, left out of the linked accounts), "Has dates" (its start and end),
+ * the accounts linked to it, the
  * "Paid back" (#217: who pays it back, the day it was asked, and "Mark as paid back" with its day,
  * today unless changed), the merchants that attach their expenses automatically (each a rule), and
  * their past expenses, which it offers to attach at once; a saved one may be archived or restored. It opens on its name. While
@@ -130,6 +130,10 @@ export function SubjectEditor(props: SubjectEditorProps) {
   const [draft, setDraft] = useState<SubjectDraft>(props.initial);
   const [saving, setSaving] = useState(false);
   const linked = new Set(draft.accountIds);
+
+  // An account is its loan or linked to it, never both (#295): a loan chosen is not offered here.
+  const loans = new Set(draft.hasValue ? draft.loanAccountIds : []);
+  const linkable = props.accounts.filter((account) => !loans.has(account.id));
 
   const change = (patch: Partial<SubjectDraft>) => {
     const next = { ...draft, ...patch };
@@ -194,11 +198,11 @@ export function SubjectEditor(props: SubjectEditorProps) {
           onChange={change}
         />
         <Section title={messages.accounts}>
-          {props.accounts.length === 0 ? (
+          {linkable.length === 0 ? (
             <p className="text-sm text-muted-foreground">{messages.accountsNone}</p>
           ) : (
             <div className="flex flex-col gap-2" data-slot="subject-accounts">
-              {props.accounts.map((account) => (
+              {linkable.map((account) => (
                 <Checkbox
                   key={account.id}
                   label={account.name}
@@ -293,16 +297,7 @@ function Options({
               />
             </div>
           </div>
-          <Select
-            label={messages.loanField}
-            items={[
-              { value: NO_LOAN, label: messages.none },
-              ...loans.map((loan) => ({ value: loan.id, label: loan.name })),
-            ]}
-            value={draft.loanAccountId ?? NO_LOAN}
-            onValueChange={(value) => onChange({ loanAccountId: value === NO_LOAN ? null : value })}
-            error={errors.loan}
-          />
+          <LoansField draft={draft} loans={loans} error={errors.loan} onChange={onChange} />
         </div>
       ) : null}
       <Checkbox
@@ -367,6 +362,58 @@ function Options({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The loans a subject with a value is bought with (#295), each of the user's loan accounts a box: a
+ * home loan and a zero-rate one beside it. A loan ticked leaves the linked accounts, and comes back
+ * to them once unticked.
+ */
+function LoansField({
+  draft,
+  loans,
+  error,
+  onChange,
+}: {
+  draft: SubjectDraft;
+  loans: ReadonlyArray<Named>;
+  error: string | undefined;
+  onChange: (patch: Partial<SubjectDraft>) => void;
+}) {
+  const messages = useUiMessages().subjects;
+  const id = useId();
+  const chosen = new Set(draft.loanAccountIds);
+
+  // A loan ticked leaves the linked accounts: an account is never both.
+  const toggle = (loanId: string, checked: boolean) => {
+    const others = draft.loanAccountIds.filter((each) => each !== loanId);
+
+    onChange({
+      loanAccountIds: checked ? [...others, loanId] : others,
+      accountIds: checked ? draft.accountIds.filter((each) => each !== loanId) : draft.accountIds,
+    });
+  };
+
+  return (
+    <div role="group" aria-labelledby={id} data-slot="subject-loans" className="flex flex-col gap-2">
+      <span id={id} className="text-sm font-medium text-foreground">
+        {messages.loansField}
+      </span>
+      {loans.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{messages.loansNone}</p>
+      ) : (
+        loans.map((loan) => (
+          <Checkbox
+            key={loan.id}
+            label={loan.name}
+            checked={chosen.has(loan.id)}
+            onCheckedChange={(checked) => toggle(loan.id, checked)}
+          />
+        ))
+      )}
+      {error === undefined ? null : <FormMessage message={error} />}
     </div>
   );
 }

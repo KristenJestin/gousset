@@ -12,12 +12,16 @@ const PARENTS = [
   { id: "van", name: "Van" },
 ];
 
-const LOANS = [{ id: "harbor", name: "Harbor Savings loan" }];
+const LOANS = [
+  { id: "harbor", name: "Harbor Savings loan" },
+  { id: "zero", name: "Zero-rate loan" },
+];
 
 const ACCOUNTS = [
   { id: "current", name: "Current account" },
   { id: "harbor", name: "Harbor Savings loan" },
   { id: "livret", name: "Livret A" },
+  { id: "zero", name: "Zero-rate loan" },
 ];
 
 const MERCHANTS = [
@@ -33,7 +37,7 @@ const EMPTY: SubjectDraft = {
   hasValue: false,
   valueMinor: null,
   valueCurrency: "EUR",
-  loanAccountId: null,
+  loanAccountIds: [],
   hasDates: false,
   startsOn: null,
   endsOn: null,
@@ -125,8 +129,8 @@ function Editing({ editing, initial, errors }: EditingProps) {
 /**
  * A subject in a side sheet (docs/wireframes, screen 8; docs/design.md, "A long form"): its name and
  * the subject it is inside, the only things it needs; "Has a value" (its estimated value in a
- * currency, the loan it is bought with) and "Has dates" (its start, its end); the accounts linked to
- * it; the merchants whose expenses it gets automatically, each becoming a rule; and their past
+ * currency, the loans it is bought with, each left out of the linked accounts once ticked, #295)
+ * and "Has dates" (its start, its end); the accounts linked to it; the merchants whose expenses it gets automatically, each becoming a rule; and their past
  * expenses, attached at once when "Attach them" is ticked. A saved subject may be archived.
  *
  * It opens on its name. While sent it stays open, its button busy; a refusal is said under the
@@ -207,6 +211,24 @@ export const Refused: Story = {
     editing: "House",
     initial: { ...EMPTY, name: "House", parentId: "shed" },
     errors: { parent: "A subject cannot go inside itself, nor inside one of its own." },
+  },
+};
+
+/**
+ * A flat bought with two loans (#295): a home loan and a zero-rate one, both ticked, neither offered
+ * among the linked accounts.
+ */
+export const WithLoans: Story = {
+  args: {
+    editing: "Flat",
+    initial: {
+      ...EMPTY,
+      name: "Flat",
+      hasValue: true,
+      valueMinor: 15_000_000,
+      loanAccountIds: ["harbor", "zero"],
+      accountIds: ["current"],
+    },
   },
 };
 

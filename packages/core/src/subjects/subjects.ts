@@ -12,6 +12,7 @@ import {
   subject,
   subjectAccount,
   subjectEntryRefused,
+  subjectLoan,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
@@ -107,12 +108,12 @@ export type SubjectRecord = {
   readonly archived: boolean;
   /** "Has a value": what it is worth, in its own currency; null without. */
   readonly value: Money | null;
-  /** The loan account it is bought with; null without. */
-  readonly loan: LineAccount | null;
+  /** The loan accounts it is bought with (#295), by name; none without. */
+  readonly loans: ReadonlyArray<LineAccount>;
   /** "Has dates": its period, the end null while it goes on; both null without. */
   readonly startsOn: string | null;
   readonly endsOn: string | null;
-  /** The accounts linked to it, by name. */
+  /** The other accounts linked to it, by name: none of its loans, each account once (#295). */
   readonly accounts: ReadonlyArray<LineAccount>;
   /** "Paid back" (#217): who pays it back, and the days asked and settled; null without. */
   readonly payback: PaybackSettings | null;
@@ -189,7 +190,7 @@ export type SubjectAccountBalance = LineAccount & {
 };
 
 /** A subject's page (`showSubject`). */
-export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loan" | "payback"> & {
+export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loans" | "payback"> & {
   /**
    * "Paid back" (#217): its figures all time (its spent at full net cost), the lines that pay it
    * back, oldest first, and the candidates (`PAYBACK_CANDIDATES_SHOWN` at most, the payer's words
@@ -218,13 +219,20 @@ export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loan" | "payback">
   readonly months: ReadonlyArray<{ readonly month: string; readonly spent: Money }>;
   /** Its cost by category, in the user's currency, the largest first. */
   readonly categories: ReadonlyArray<{ readonly category: LineCategory; readonly spent: Money }>;
+  /** Its other linked accounts, by name, with their balances today: none of its loans. */
   readonly accounts: ReadonlyArray<SubjectAccountBalance>;
-  readonly loan: SubjectAccountBalance | null;
+  /** Its loans, by name, with their balances today (a loan's from its schedule, #286). */
+  readonly loans: ReadonlyArray<SubjectAccountBalance>;
   /**
-   * What it is worth to its owner (#286, `equityOf`): its value less what its loan still owes;
-   * null without a value, or with a loan in another currency than the value's.
+   * What is owed on it across its loans (#295, `debtOf`), per currency, never converted: the value's
+   * currency first; none without a loan.
    */
-  readonly equity: Money | null;
+  readonly owed: ReadonlyArray<Money>;
+  /**
+   * What its owner owns in it (#295, `debtOf`): its value less what is owed, per currency, never
+   * converted, the value's currency first; none without a value.
+   */
+  readonly owned: ReadonlyArray<Money>;
   /**
    * Its direct children, by name, each with what it cost in the period and the month (`YYYY-MM`) of
    * its last expense up to today, its own descendants' included (null with none).
@@ -268,8 +276,8 @@ export type SubjectInput = {
   /** In minor units of `valueCurrency`; both or neither. */
   readonly valueMinor?: number | null;
   readonly valueCurrency?: string | null;
-  /** One of the user's `loan` accounts. */
-  readonly loanAccountId?: string | null;
+  /** Its loans (#295), all of them, each one of the user's `loan` accounts. */
+  readonly loanAccountIds?: ReadonlyArray<string>;
   /** `YYYY-MM-DD`; an end needs a start. */
   readonly startsOn?: string | null;
   readonly endsOn?: string | null;
@@ -294,8 +302,8 @@ export type SubjectInput = {
 };
 
 /**
- * A subject's change: each field left out stays as it is. `accountIds` replaces the links, and
- * `merchantIds` its merchants.
+ * A subject's change: each field left out stays as it is. `accountIds` replaces the links,
+ * `loanAccountIds` its loans, and `merchantIds` its merchants.
  */
 export type SubjectEdit = Partial<SubjectInput> & { readonly archived?: boolean };
 
@@ -425,21 +433,40 @@ const lineAccount = (row: AccountRow): LineAccount => ({
   institution: row.institution,
 });
 
-/** Each subject's linked accounts' ids. */
-async function linksOf(
-  transaction: UserTransaction,
-): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
-  const rows = await transaction
-    .select({ subjectId: subjectAccount.subjectId, accountId: subjectAccount.accountId })
-    .from(subjectAccount);
+/** Each subject's accounts' ids: its linked accounts, and its loans (#295). */
+type Links = {
+  readonly accounts: ReadonlyMap<string, ReadonlyArray<string>>;
+  readonly loans: ReadonlyMap<string, ReadonlyArray<string>>;
+};
 
+function bySubject(
+  rows: ReadonlyArray<{ readonly subjectId: string; readonly accountId: string }>,
+): ReadonlyMap<string, ReadonlyArray<string>> {
   const links = new Map<string, Array<string>>();
 
   for (const row of rows) {
-    links.set(row.subjectId, [...(links.get(row.subjectId) ?? []), row.accountId]);
+    const known = links.get(row.subjectId);
+
+    if (known === undefined) {
+      links.set(row.subjectId, [row.accountId]);
+    } else {
+      known.push(row.accountId);
+    }
   }
 
   return links;
+}
+
+async function linksOf(transaction: UserTransaction): Promise<Links> {
+  const accounts = await transaction
+    .select({ subjectId: subjectAccount.subjectId, accountId: subjectAccount.accountId })
+    .from(subjectAccount);
+
+  const loans = await transaction
+    .select({ subjectId: subjectLoan.subjectId, accountId: subjectLoan.accountId })
+    .from(subjectLoan);
+
+  return { accounts: bySubject(accounts), loans: bySubject(loans) };
 }
 
 const subjectRows = (transaction: UserTransaction): Promise<ReadonlyArray<SubjectRow>> =>
@@ -450,9 +477,19 @@ function recordOf(
   row: SubjectRow,
   rows: ReadonlyArray<SubjectRow>,
   accounts: ReadonlyMap<string, AccountRow>,
-  links: ReadonlyMap<string, ReadonlyArray<string>>,
+  links: Links,
 ): SubjectRecord {
-  const loan = row.loanAccountId === null ? undefined : accounts.get(row.loanAccountId);
+  const loanIds = new Set(links.loans.get(row.id) ?? []);
+
+  const named = (ids: Iterable<string>) =>
+    [...ids]
+      .flatMap((id) => {
+        const found = accounts.get(id);
+
+        return found === undefined ? [] : [found];
+      })
+      .toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map(lineAccount);
 
   return {
     id: row.id,
@@ -464,18 +501,12 @@ function recordOf(
       row.estimatedValueMinor === null || row.valueCurrency === null
         ? null
         : money(row.estimatedValueMinor, row.valueCurrency),
-    loan: loan === undefined ? null : lineAccount(loan),
+    loans: named(loanIds),
     startsOn: row.startsOn,
     endsOn: row.endsOn,
     payback: paybackSettingsOf(row),
-    accounts: (links.get(row.id) ?? [])
-      .flatMap((id) => {
-        const found = accounts.get(id);
-
-        return found === undefined ? [] : [found];
-      })
-      .toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-      .map(lineAccount),
+    // A loan also ticked among the linked accounts, as before #295, is listed once, as a loan.
+    accounts: named((links.accounts.get(row.id) ?? []).filter((id) => !loanIds.has(id))),
   };
 }
 
@@ -957,19 +988,18 @@ async function showIn(
     currency,
   );
 
-  const linked = record.accounts.flatMap((each) => {
-    const found = accounts.get(each.id);
-
-    return found === undefined ? [] : [found];
-  });
-
-  const loanRow = row.loanAccountId === null ? undefined : accounts.get(row.loanAccountId);
-
+  // Its loans, then its other linked accounts: each account once (#295).
   const balances = await balancesOf(
     transaction,
-    loanRow === undefined ? linked : [...linked, loanRow],
+    [...record.loans, ...record.accounts].flatMap((each) => {
+      const found = accounts.get(each.id);
+
+      return found === undefined ? [] : [found];
+    }),
     day,
   );
+
+  const loans = balances.filter((each) => record.loans.some((loan) => loan.id === each.id));
 
   const newestFirst = [...new Set(inPeriod.toReversed().map((cost) => cost.entryId))];
 
@@ -1007,9 +1037,9 @@ async function showIn(
     elsewhere: moneyElsewhere(sums.elsewhere),
     months,
     categories,
-    accounts: balances.filter((each) => linked.some((link) => link.id === each.id)),
-    loan: balances.find((each) => each.id === loanRow?.id) ?? null,
-    equity: equityOf(record.value, balances.find((each) => each.id === loanRow?.id) ?? null),
+    accounts: balances.filter((each) => record.accounts.some((link) => link.id === each.id)),
+    loans,
+    ...debtOf(record.value, loans),
     children,
     itself: {
       total: money(itselfOnly.own, currency),
@@ -1028,21 +1058,42 @@ async function showIn(
 }
 
 /**
- * A subject's value less what its loan owes today (#286): its balance, negative, read from its
- * schedule when it has one. The value alone without a loan; null without a value, or with a loan in
- * another currency, never converted.
+ * What is owed on a subject across its loans (#295), and what its owner owns in it, per currency,
+ * never converted: the value's currency first, then the others by code. What is owed is the loans'
+ * balances today (read from a loan's schedule when it has one, #286), negative, turned around. What
+ * is owned is the value less what is owed in its currency, and in another currency what is owed
+ * there, negative; none without a value. A value without a loan is owned whole.
  */
-export function equityOf(
+export function debtOf(
   value: Money | null,
-  loan: { readonly balance: Money } | null,
-): Money | null {
-  if (value === null || loan === null) {
-    return value;
+  loans: ReadonlyArray<{ readonly balance: Money }>,
+): { readonly owed: ReadonlyArray<Money>; readonly owned: ReadonlyArray<Money> } {
+  const owed = new Map<string, number>();
+
+  for (const loan of loans) {
+    owed.set(loan.balance.currency, (owed.get(loan.balance.currency) ?? 0) - loan.balance.minor);
   }
 
-  return loan.balance.currency === value.currency
-    ? { minor: value.minor + loan.balance.minor, currency: value.currency }
-    : null;
+  const currencies = [
+    ...new Set([...(value === null ? [] : [value.currency]), ...[...owed.keys()].toSorted()]),
+  ];
+
+  return {
+    owed: currencies.flatMap((currency) => {
+      const minor = owed.get(currency);
+
+      return minor === undefined ? [] : [money(minor, currency)];
+    }),
+    owned:
+      value === null
+        ? []
+        : currencies.map((currency) =>
+            money(
+              (currency === value.currency ? value.minor : 0) - (owed.get(currency) ?? 0),
+              currency,
+            ),
+          ),
+  };
 }
 
 /** What a subject's settings are once `edit` changed `row`'s (or a new one's, with no row). */
@@ -1051,7 +1102,6 @@ type Settings = {
   readonly parentId: string | null;
   readonly valueMinor: number | null;
   readonly valueCurrency: string | null;
-  readonly loanAccountId: string | null;
   readonly startsOn: string | null;
   readonly endsOn: string | null;
   readonly paybackFrom: string | null;
@@ -1061,18 +1111,23 @@ type Settings = {
 
 type SettingsProblem = SubjectRefused | SubjectNameTaken;
 
+/** The fields of a subject's input or edit, as `givenOf` names those given. */
+type Given = keyof Settings | "accountIds" | "loanAccountIds";
+
 /**
  * What is wrong with `settings` for the subject `id` (null for a new one), against the user's
  * subjects and accounts; null when nothing. `changed` says which fields were given: those left out
- * stay as they were, and were checked when set.
+ * stay as they were, and were checked when set. `newLoans` are the loans it did not have: a loan
+ * it keeps stays, whatever its account became since.
  */
 function problemOf(
   settings: Settings,
   id: string | null,
-  changed: ReadonlySet<keyof Settings | "accountIds">,
+  changed: ReadonlySet<Given>,
   rows: ReadonlyArray<SubjectRow>,
   accounts: ReadonlyMap<string, AccountRow>,
   accountIds: ReadonlyArray<string>,
+  newLoans: ReadonlyArray<string>,
 ): SettingsProblem | null {
   const name = settings.name.trim();
 
@@ -1126,10 +1181,10 @@ function problemOf(
     }
   }
 
-  if (changed.has("loanAccountId") && settings.loanAccountId !== null) {
-    if (accounts.get(settings.loanAccountId)?.kind !== "loan") {
-      return refusal("loan", { accountId: settings.loanAccountId });
-    }
+  const notALoan = newLoans.find((each) => accounts.get(each)?.kind !== "loan");
+
+  if (changed.has("loanAccountIds") && notALoan !== undefined) {
+    return refusal("loan", { accountId: notALoan });
   }
 
   if (changed.has("startsOn") || changed.has("endsOn")) {
@@ -1170,15 +1225,15 @@ function problemOf(
 }
 
 /** The fields of an edit or an input that were given. */
-function givenOf(edit: SubjectEdit): ReadonlySet<keyof Settings | "accountIds"> {
-  const given = new Set<keyof Settings | "accountIds">();
+function givenOf(edit: SubjectEdit): ReadonlySet<Given> {
+  const given = new Set<Given>();
 
   for (const field of [
     "name",
     "parentId",
     "valueMinor",
     "valueCurrency",
-    "loanAccountId",
+    "loanAccountIds",
     "startsOn",
     "endsOn",
     "paybackFrom",
@@ -1194,21 +1249,57 @@ function givenOf(edit: SubjectEdit): ReadonlySet<keyof Settings | "accountIds"> 
   return given;
 }
 
-/** Writes `accountIds` as the subject's links, all of them. */
+/**
+ * Writes the subject's linked accounts and its loans, each list given replacing the one before. An
+ * account is a loan of the subject or linked to it, never both (#295): a loan leaves its links,
+ * which a link made before #295 beside its loan does too at the subject's next write of either.
+ */
 async function writeLinks(
   transaction: UserTransaction,
   owner: string,
   subjectId: string,
-  accountIds: ReadonlyArray<string>,
+  accountIds: ReadonlyArray<string> | undefined,
+  loanAccountIds: ReadonlyArray<string> | undefined,
 ): Promise<void> {
-  await transaction.delete(subjectAccount).where(eq(subjectAccount.subjectId, subjectId));
+  if (loanAccountIds !== undefined) {
+    await transaction.delete(subjectLoan).where(eq(subjectLoan.subjectId, subjectId));
 
-  const distinct = [...new Set(accountIds)];
+    const distinct = [...new Set(loanAccountIds)];
 
-  if (distinct.length > 0) {
+    if (distinct.length > 0) {
+      await transaction
+        .insert(subjectLoan)
+        .values(distinct.map((accountId) => ({ userId: owner, subjectId, accountId })));
+    }
+  }
+
+  if (accountIds !== undefined) {
+    await transaction.delete(subjectAccount).where(eq(subjectAccount.subjectId, subjectId));
+
+    const distinct = [...new Set(accountIds)];
+
+    if (distinct.length > 0) {
+      await transaction
+        .insert(subjectAccount)
+        .values(distinct.map((accountId) => ({ userId: owner, subjectId, accountId })));
+    }
+  }
+
+  if (accountIds !== undefined || loanAccountIds !== undefined) {
     await transaction
-      .insert(subjectAccount)
-      .values(distinct.map((accountId) => ({ userId: owner, subjectId, accountId })));
+      .delete(subjectAccount)
+      .where(
+        and(
+          eq(subjectAccount.subjectId, subjectId),
+          inArray(
+            subjectAccount.accountId,
+            transaction
+              .select({ accountId: subjectLoan.accountId })
+              .from(subjectLoan)
+              .where(eq(subjectLoan.subjectId, subjectId)),
+          ),
+        ),
+      );
   }
 }
 
@@ -1253,7 +1344,6 @@ async function createIn(
     parentId: input.parentId ?? null,
     valueMinor: input.valueMinor ?? null,
     valueCurrency: input.valueCurrency ?? null,
-    loanAccountId: input.loanAccountId ?? null,
     startsOn: input.startsOn ?? null,
     endsOn: input.endsOn ?? null,
     paybackFrom: input.paybackFrom ?? null,
@@ -1269,6 +1359,7 @@ async function createIn(
     rows,
     accounts,
     input.accountIds ?? [],
+    input.loanAccountIds ?? [],
   );
 
   if (problem !== null) {
@@ -1293,7 +1384,6 @@ async function createIn(
       parentId: settings.parentId,
       estimatedValueMinor: settings.valueMinor,
       valueCurrency: settings.valueCurrency,
-      loanAccountId: settings.loanAccountId,
       startsOn: settings.startsOn,
       endsOn: settings.endsOn,
       paybackFrom: settings.paybackFrom?.trim() ?? null,
@@ -1306,7 +1396,7 @@ async function createIn(
     throw new Error("The insert returned no row.");
   }
 
-  await writeLinks(transaction, owner, made.id, input.accountIds ?? []);
+  await writeLinks(transaction, owner, made.id, input.accountIds, input.loanAccountIds);
 
   const attached =
     merchantIds.length === 0
@@ -1348,7 +1438,6 @@ async function editIn(
     parentId: edit.parentId === undefined ? row.parentId : edit.parentId,
     valueMinor: edit.valueMinor === undefined ? row.estimatedValueMinor : edit.valueMinor,
     valueCurrency: edit.valueCurrency === undefined ? row.valueCurrency : edit.valueCurrency,
-    loanAccountId: edit.loanAccountId === undefined ? row.loanAccountId : edit.loanAccountId,
     startsOn: edit.startsOn === undefined ? row.startsOn : edit.startsOn,
     endsOn: edit.endsOn === undefined ? row.endsOn : edit.endsOn,
     paybackFrom: edit.paybackFrom === undefined ? row.paybackFrom : edit.paybackFrom,
@@ -1369,16 +1458,23 @@ async function editIn(
 
   const given = new Set(givenOf(edit));
 
-  // A parent or a loan kept as it is stays, archived since or not.
+  // A parent or a loan kept as it is stays, archived or changed since or not: only new loans are
+  // checked.
   if (settings.parentId === row.parentId) {
     given.delete("parentId");
   }
 
-  if (settings.loanAccountId === row.loanAccountId) {
-    given.delete("loanAccountId");
-  }
+  const loansBefore = new Set((await linksOf(transaction)).loans.get(row.id) ?? []);
 
-  const problem = problemOf(settings, row.id, given, rows, accounts, edit.accountIds ?? []);
+  const problem = problemOf(
+    settings,
+    row.id,
+    given,
+    rows,
+    accounts,
+    edit.accountIds ?? [],
+    (edit.loanAccountIds ?? []).filter((each) => !loansBefore.has(each)),
+  );
 
   if (problem !== null) {
     return Result.fail(problem);
@@ -1415,7 +1511,6 @@ async function editIn(
       parentId: settings.parentId,
       estimatedValueMinor: settings.valueMinor,
       valueCurrency: settings.valueCurrency,
-      loanAccountId: settings.loanAccountId,
       startsOn: settings.startsOn,
       endsOn: settings.endsOn,
       paybackFrom: settings.paybackFrom?.trim() ?? null,
@@ -1430,9 +1525,7 @@ async function editIn(
     })
     .where(eq(subject.id, row.id));
 
-  if (edit.accountIds !== undefined) {
-    await writeLinks(transaction, owner, row.id, edit.accountIds);
-  }
+  await writeLinks(transaction, owner, row.id, edit.accountIds, edit.loanAccountIds);
 
   const attached =
     edit.merchantIds === undefined

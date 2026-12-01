@@ -225,7 +225,10 @@ test("create a subject inside another, with a value and a loan", async ({ page, 
   await choose(page, sheet, "Inside", "House");
   await sheet.getByRole("checkbox", { name: "Has a value" }).click();
   await sheet.getByRole("textbox", { name: "Estimated value" }).fill("12000");
-  await choose(page, sheet, "Linked loan", "Harbor Savings loan");
+  await sheet
+    .locator('[data-slot="subject-loans"]')
+    .getByRole("checkbox", { name: "Harbor Savings loan" })
+    .click();
   await sheet.getByRole("button", { name: "Create the subject" }).click();
 
   // Accepted: the sheet closes, the focus goes back to "New", the tree has it under House.
@@ -240,7 +243,8 @@ test("create a subject inside another, with a value and a loan", async ({ page, 
   const figures = block(page, "Figures");
 
   await expect(figures.locator('[data-slot="subject-value"]')).toContainText("€12,000");
-  await expect(figures.locator('[data-slot="subject-loan"]')).toContainText("Harbor Savings loan");
+  await expect(figures.locator('[data-slot="subject-owed"]')).toContainText("Harbor Savings loan");
+  await expect(figures.locator('[data-slot="subject-owned"]')).toContainText("€12,000");
   await expectAccessible(page);
 });
 
@@ -616,8 +620,7 @@ test("the accessibility check: a subject's page with every block, then its sheet
     name: "House",
     valueMinor: 32_000_000,
     valueCurrency: "EUR",
-    loanAccountId: loan,
-    accountIds: [loan],
+    loanAccountIds: [loan],
   });
 
   await subject(owner, { name: "Garden shed", parentId: house });
