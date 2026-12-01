@@ -29,13 +29,6 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: "**/lint.e2e.ts" },
     { name: "firefox", use: { ...devices["Desktop Firefox"] }, testIgnore: "**/lint.e2e.ts" },
     { name: "phone", use: { ...devices["Pixel 7"] }, testIgnore: "**/lint.e2e.ts" },
-    // Temporary (#341): line-expense.e2e.ts 15 times in a row under Firefox; removed before merging.
-    {
-      name: "firefox-repeat",
-      use: { ...devices["Desktop Firefox"] },
-      testMatch: "**/line-expense.e2e.ts",
-      repeatEach: 15,
-    },
     // `vp lint` on a page: no browser, run once.
     { name: "lint", testMatch: "**/lint.e2e.ts" },
   ],
