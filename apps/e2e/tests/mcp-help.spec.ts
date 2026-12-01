@@ -184,7 +184,10 @@ test("the listing grows only by help among the actions and the about field", asy
 
   for (const { name, listed } of await toolsAndActions(client)) {
     expect(listed.at(-1), name).toBe("help");
-    expect(listed.filter((each) => each === "help"), name).toHaveLength(1);
+    expect(
+      listed.filter((each) => each === "help"),
+      name,
+    ).toHaveLength(1);
   }
 
   expect(client.getInstructions()).toContain('Every tool answers {"action":"help"}');
