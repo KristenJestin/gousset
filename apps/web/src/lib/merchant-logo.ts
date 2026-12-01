@@ -63,8 +63,11 @@ export function logoFileRefusal(file: File): LogoFileRefusal | undefined {
   return isLogoType(file.type) ? undefined : "LOGO_TYPE";
 }
 
-/** The answer a write gave, or `UPLOAD_FAILED` when it says nothing the page can read. */
-async function answerOf(call: Promise<Response>): Promise<LogoAnswer> {
+/**
+ * The answer a write gave, or `UPLOAD_FAILED` when it says nothing the page can read: a merchant's
+ * logo route's, and a bank's (#209), which answer alike.
+ */
+export async function logoAnswerOf(call: Promise<Response>): Promise<LogoAnswer> {
   try {
     const response = await call;
 
@@ -95,7 +98,7 @@ export async function uploadMerchantLogo(merchantId: string, file: File): Promis
     return { refused };
   }
 
-  return answerOf(
+  return logoAnswerOf(
     fetch(logoPath(merchantId), {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
@@ -106,5 +109,5 @@ export async function uploadMerchantLogo(merchantId: string, file: File): Promis
 
 /** Removes a merchant's logo: its avatar of initials is shown again. */
 export function removeMerchantLogo(merchantId: string): Promise<LogoAnswer> {
-  return answerOf(fetch(logoPath(merchantId), { method: "DELETE" }));
+  return logoAnswerOf(fetch(logoPath(merchantId), { method: "DELETE" }));
 }

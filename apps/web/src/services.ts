@@ -8,6 +8,7 @@ import {
   expensesLayer,
   importProfilesLayer,
   importsLayer,
+  institutionsLayer,
   merchantsLayer,
   monthFactsLayer,
   subscriptionsLayer,
@@ -20,6 +21,7 @@ import type {
   Expenses,
   ImportProfiles,
   Imports,
+  Institutions,
   LineStore,
   Merchants,
   MonthFacts,
@@ -48,7 +50,8 @@ export const auth = createAuth(ENV, db);
  * profiles (#19), the export (#22), every line searched across accounts (#21), the transfers
  * between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
- * from (#34), the rows of a month (#32), and the receipts' directory (#217).
+ * from (#34), the rows of a month (#32), the receipts' directory (#217), and the banks the
+ * accounts are at (#209).
  */
 export type CoreServices =
   | AccountStore
@@ -64,7 +67,8 @@ export type CoreServices =
   | Expenses
   | Subscriptions
   | MonthFacts
-  | ReceiptStorage;
+  | ReceiptStorage
+  | Institutions;
 
 /**
  * Gousset's logic (`@gousset/core`) runs on one runtime for the whole process, so that the server
@@ -81,6 +85,7 @@ const core = ManagedRuntime.make(
     dataExportLayer.pipe(Layer.provide(Layer.mergeAll(userData, receiptStorage))),
     transfersLayer.pipe(Layer.provide(userData)),
     merchantsLayer.pipe(Layer.provide(userData)),
+    institutionsLayer.pipe(Layer.provide(userData)),
     userData,
     ruleJobs,
     expensesLayer.pipe(Layer.provide(userData)),

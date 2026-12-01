@@ -31,6 +31,7 @@ import { Route as AuthedAccountsAccountIdRouteImport } from './routes/_authed/ac
 import { Route as AuthedE2eJobsRouteImport } from './routes/_authed/e2e/jobs'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsAccountRouteImport } from './routes/_authed/settings/account'
+import { Route as AuthedSettingsBanksRouteImport } from './routes/_authed/settings/banks'
 import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings/categories'
 import { Route as AuthedSettingsDataRouteImport } from './routes/_authed/settings/data'
 import { Route as AuthedSettingsRulesRouteImport } from './routes/_authed/settings/rules'
@@ -42,6 +43,7 @@ import { Route as ApiImportUploadsTokenRouteImport } from './routes/api/import-u
 import { Route as ApiReceiptsReceiptIdRouteImport } from './routes/api/receipts/$receiptId'
 import { Route as AuthedSettingsMerchantsIndexRouteImport } from './routes/_authed/settings/merchants/index'
 import { Route as AuthedSettingsMerchantsMerchantIdRouteImport } from './routes/_authed/settings/merchants/$merchantId'
+import { Route as ApiInstitutionsInstitutionIdLogoRouteImport } from './routes/api/institutions/$institutionId/logo'
 import { Route as ApiJobsJobIdEventsRouteImport } from './routes/api/jobs/$jobId/events'
 import { Route as ApiLinesLineIdReceiptsRouteImport } from './routes/api/lines/$lineId/receipts'
 import { Route as ApiMerchantsMerchantIdLogoRouteImport } from './routes/api/merchants/$merchantId/logo'
@@ -156,6 +158,11 @@ const AuthedSettingsAccountRoute = AuthedSettingsAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsBanksRoute = AuthedSettingsBanksRouteImport.update({
+  id: '/banks',
+  path: '/banks',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsCategoriesRoute =
   AuthedSettingsCategoriesRouteImport.update({
     id: '/categories',
@@ -214,6 +221,12 @@ const AuthedSettingsMerchantsMerchantIdRoute =
     path: '/merchants/$merchantId',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const ApiInstitutionsInstitutionIdLogoRoute =
+  ApiInstitutionsInstitutionIdLogoRouteImport.update({
+    id: '/api/institutions/$institutionId/logo',
+    path: '/api/institutions/$institutionId/logo',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiJobsJobIdEventsRoute = ApiJobsJobIdEventsRouteImport.update({
   id: '/api/jobs/$jobId/events',
   path: '/api/jobs/$jobId/events',
@@ -257,6 +270,7 @@ export interface FileRoutesByFullPath {
   '/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/e2e/jobs': typeof AuthedE2eJobsRoute
   '/settings/account': typeof AuthedSettingsAccountRoute
+  '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/settings/data': typeof AuthedSettingsDataRoute
   '/settings/rules': typeof AuthedSettingsRulesRoute
@@ -269,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof AuthedSettingsIndexRoute
   '/subjects/': typeof AuthedSubjectsIndexRoute
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
+  '/api/institutions/$institutionId/logo': typeof ApiInstitutionsInstitutionIdLogoRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
   '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
@@ -293,6 +308,7 @@ export interface FileRoutesByTo {
   '/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/e2e/jobs': typeof AuthedE2eJobsRoute
   '/settings/account': typeof AuthedSettingsAccountRoute
+  '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/settings/data': typeof AuthedSettingsDataRoute
   '/settings/rules': typeof AuthedSettingsRulesRoute
@@ -305,6 +321,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthedSettingsIndexRoute
   '/subjects': typeof AuthedSubjectsIndexRoute
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
+  '/api/institutions/$institutionId/logo': typeof ApiInstitutionsInstitutionIdLogoRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
   '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
@@ -333,6 +350,7 @@ export interface FileRoutesById {
   '/_authed/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/_authed/e2e/jobs': typeof AuthedE2eJobsRoute
   '/_authed/settings/account': typeof AuthedSettingsAccountRoute
+  '/_authed/settings/banks': typeof AuthedSettingsBanksRoute
   '/_authed/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/settings/data': typeof AuthedSettingsDataRoute
   '/_authed/settings/rules': typeof AuthedSettingsRulesRoute
@@ -345,6 +363,7 @@ export interface FileRoutesById {
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/subjects/': typeof AuthedSubjectsIndexRoute
   '/_authed/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
+  '/api/institutions/$institutionId/logo': typeof ApiInstitutionsInstitutionIdLogoRoute
   '/api/jobs/$jobId/events': typeof ApiJobsJobIdEventsRoute
   '/api/lines/$lineId/receipts': typeof ApiLinesLineIdReceiptsRoute
   '/api/merchants/$merchantId/logo': typeof ApiMerchantsMerchantIdLogoRoute
@@ -373,6 +392,7 @@ export interface FileRouteTypes {
     | '/accounts/$accountId'
     | '/e2e/jobs'
     | '/settings/account'
+    | '/settings/banks'
     | '/settings/categories'
     | '/settings/data'
     | '/settings/rules'
@@ -385,6 +405,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/subjects/'
     | '/settings/merchants/$merchantId'
+    | '/api/institutions/$institutionId/logo'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
     | '/api/merchants/$merchantId/logo'
@@ -409,6 +430,7 @@ export interface FileRouteTypes {
     | '/accounts/$accountId'
     | '/e2e/jobs'
     | '/settings/account'
+    | '/settings/banks'
     | '/settings/categories'
     | '/settings/data'
     | '/settings/rules'
@@ -421,6 +443,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/subjects'
     | '/settings/merchants/$merchantId'
+    | '/api/institutions/$institutionId/logo'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
     | '/api/merchants/$merchantId/logo'
@@ -448,6 +471,7 @@ export interface FileRouteTypes {
     | '/_authed/accounts/$accountId'
     | '/_authed/e2e/jobs'
     | '/_authed/settings/account'
+    | '/_authed/settings/banks'
     | '/_authed/settings/categories'
     | '/_authed/settings/data'
     | '/_authed/settings/rules'
@@ -460,6 +484,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/'
     | '/_authed/subjects/'
     | '/_authed/settings/merchants/$merchantId'
+    | '/api/institutions/$institutionId/logo'
     | '/api/jobs/$jobId/events'
     | '/api/lines/$lineId/receipts'
     | '/api/merchants/$merchantId/logo'
@@ -480,6 +505,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiImportUploadsTokenRoute: typeof ApiImportUploadsTokenRoute
   ApiReceiptsReceiptIdRoute: typeof ApiReceiptsReceiptIdRoute
+  ApiInstitutionsInstitutionIdLogoRoute: typeof ApiInstitutionsInstitutionIdLogoRoute
   ApiJobsJobIdEventsRoute: typeof ApiJobsJobIdEventsRoute
   ApiLinesLineIdReceiptsRoute: typeof ApiLinesLineIdReceiptsRoute
   ApiMerchantsMerchantIdLogoRoute: typeof ApiMerchantsMerchantIdLogoRoute
@@ -642,6 +668,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsAccountRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/banks': {
+      id: '/_authed/settings/banks'
+      path: '/banks'
+      fullPath: '/settings/banks'
+      preLoaderRoute: typeof AuthedSettingsBanksRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/categories': {
       id: '/_authed/settings/categories'
       path: '/categories'
@@ -719,6 +752,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsMerchantsMerchantIdRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/api/institutions/$institutionId/logo': {
+      id: '/api/institutions/$institutionId/logo'
+      path: '/api/institutions/$institutionId/logo'
+      fullPath: '/api/institutions/$institutionId/logo'
+      preLoaderRoute: typeof ApiInstitutionsInstitutionIdLogoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/jobs/$jobId/events': {
       id: '/api/jobs/$jobId/events'
       path: '/api/jobs/$jobId/events'
@@ -752,6 +792,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsAccountRoute: typeof AuthedSettingsAccountRoute
+  AuthedSettingsBanksRoute: typeof AuthedSettingsBanksRoute
   AuthedSettingsCategoriesRoute: typeof AuthedSettingsCategoriesRoute
   AuthedSettingsDataRoute: typeof AuthedSettingsDataRoute
   AuthedSettingsRulesRoute: typeof AuthedSettingsRulesRoute
@@ -763,6 +804,7 @@ interface AuthedSettingsRouteRouteChildren {
 
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsAccountRoute: AuthedSettingsAccountRoute,
+  AuthedSettingsBanksRoute: AuthedSettingsBanksRoute,
   AuthedSettingsCategoriesRoute: AuthedSettingsCategoriesRoute,
   AuthedSettingsDataRoute: AuthedSettingsDataRoute,
   AuthedSettingsRulesRoute: AuthedSettingsRulesRoute,
@@ -833,6 +875,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiImportUploadsTokenRoute: ApiImportUploadsTokenRoute,
   ApiReceiptsReceiptIdRoute: ApiReceiptsReceiptIdRoute,
+  ApiInstitutionsInstitutionIdLogoRoute: ApiInstitutionsInstitutionIdLogoRoute,
   ApiJobsJobIdEventsRoute: ApiJobsJobIdEventsRoute,
   ApiLinesLineIdReceiptsRoute: ApiLinesLineIdReceiptsRoute,
   ApiMerchantsMerchantIdLogoRoute: ApiMerchantsMerchantIdLogoRoute,
