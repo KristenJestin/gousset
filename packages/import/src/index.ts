@@ -44,9 +44,9 @@ export { readOperations, testReadOperations } from "./operations";
 
 export type { OperationRow, Operations } from "./operations";
 
-export { SHIPPED_PROFILES, shippedProfile } from "./csv-shipped";
+export { LIBRARY, libraryProfile } from "./library";
 
-export type { ShippedProfile } from "./csv-shipped";
+export type { LibraryProfile } from "./library";
 
 export { detectCsvProfile } from "./csv-detect";
 

@@ -15,7 +15,7 @@ import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
 import { csvFile, matchCsvHeader, normalizeHeader } from "./csv";
-import { SHIPPED_PROFILES } from "./csv-shipped";
+import { LIBRARY } from "./library";
 import { CsvDefinition, readsOperations } from "./operations-profile";
 import type { OperationKind, OperationsProfile } from "./operations-profile";
 import { readOperations, testReadOperations } from "./operations";
@@ -41,6 +41,9 @@ const WORDS = {
 const word = (kind: keyof typeof WORDS) => WORDS[kind];
 
 const decodeShared = Schema.decodeUnknownSync(Schema.fromJsonString(CsvDefinition));
+
+/** The library's statements' profiles, as a user who took them all has them. */
+const STATEMENTS = LIBRARY.filter((each) => each.reads === "statement");
 
 /** A profile of the library (`profiles/`), decoded as the profile import decodes a shared file. */
 function library(path: string): OperationsProfile {
@@ -150,7 +153,7 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
       profile: FORTUNEO_PROFILE,
     };
 
-    const matched = Effect.runSync(matchCsvHeader(csvFile(bytes), [...SHIPPED_PROFILES, saved]));
+    const matched = Effect.runSync(matchCsvHeader(csvFile(bytes), [...STATEMENTS, saved]));
 
     expect(matched?.key).toBe("saved");
     expect(read(bytes, FORTUNEO_PROFILE)).toEqual(
@@ -278,7 +281,7 @@ describe("Degiro's Transactions.csv, with the library's profile", () => {
     const saved = { key: "saved", header: "date;product", profile: DEGIRO_PROFILE };
 
     const matched = Effect.runSync(
-      matchCsvHeader(csvFile(degiroFile(DEGIRO_ROWS)), [...SHIPPED_PROFILES, saved]),
+      matchCsvHeader(csvFile(degiroFile(DEGIRO_ROWS)), [...STATEMENTS, saved]),
     );
 
     expect(matched?.key).toBe("saved");
@@ -402,7 +405,7 @@ describe("a profile mapped by hand", () => {
   test("is the JSON a user shares, decoded as operations, a statement's as a statement's", () => {
     const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CsvDefinition));
     const shared = decode(JSON.stringify(HAND_MAPPED));
-    const statement = SHIPPED_PROFILES[0]?.profile;
+    const statement = STATEMENTS[0]?.profile;
 
     expect(readsOperations(shared)).toBe(true);
     expect(shared).toEqual(HAND_MAPPED);
@@ -571,7 +574,7 @@ const headerBelow = (blank: number) =>
 
 describe("a profile kept with no header, as a profile file is imported", () => {
   test("finding its columns by name, recognises a file whose header names every one it needs", () => {
-    expect(matchedKey(fortuneoFile(FORTUNEO_ROWS), [...SHIPPED_PROFILES, imported])).toBe(
+    expect(matchedKey(fortuneoFile(FORTUNEO_ROWS), [...STATEMENTS, imported])).toBe(
       "imported",
     );
     expect(matchedKey(degiroFile(DEGIRO_ROWS), [{ ...imported, profile: DEGIRO_PROFILE }])).toBe(

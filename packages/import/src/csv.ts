@@ -292,7 +292,7 @@ export const readCsvHeader = (
  * Where a header is looked for: the first row that holds something, within 100 lines past those the
  * profile skips (at most `MAX_SKIP_ROWS`), and within 64 KiB of text for the lines skipped and as
  * much for the search. A header further down is another file's. Every profile tried on a file reads
- * it so, the user's (at most fifty) and the shipped ones: the work of each is bounded by those
+ * it so, the user's (at most fifty-five): the work of each is bounded by those
  * characters, never by the file's size, and the file is decoded once (`csvFile`).
  */
 const HEADER_SEARCH: ParseLimit = { rows: 1, lines: 100, characters: 64 * 1024 };

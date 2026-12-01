@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "Guessed: a common style of British bank export, shipped with Gousset until 0.6, never checked on a real export. Day first, money paid out and paid in in two columns; the balance column is left aside.",
+  "separator": ",",
+  "encoding": "utf8",
+  "skipRows": 0,
+  "headerRow": true,
+  "dateFormat": "DD/MM/YYYY",
+  "decimalMark": ".",
+  "columns": {
+    "bookedOn": 1,
+    "valueOn": null,
+    "amount": {
+      "kind": "debit-credit",
+      "debit": 4,
+      "credit": 5
+    },
+    "label": 3,
+    "memo": null,
+    "bankId": null,
+    "currency": null
+  }
+}
