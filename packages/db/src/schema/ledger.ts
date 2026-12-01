@@ -141,6 +141,67 @@ export const ruleOrigin = pgEnum("rule_origin", ["correction", "user"]);
  */
 export const categoryOperation = pgEnum("category_operation", ["loan", "fee", "interest"]);
 
+/**
+ * A bank, broker or issuer of the user's (#209), which accounts are at: a name, and a look as a
+ * merchant's (#204). packages/core makes one when an account names a bank no institution has the
+ * name of, or in the settings; Gousset never fetches one.
+ */
+export const institution = pgTable.withRLS(
+  "institution",
+  {
+    id: id(),
+    userId: owner(),
+    // Unique per user, compared exactly: "Northbank" and "NorthBank" are two institutions, which
+    // the user merges.
+    name: text("name").notNull(),
+    // The key of a colour of the palette its avatar is drawn on (packages/core, `look.ts`); null
+    // for the automatic one, which its name chooses, as a merchant's.
+    color: text("color"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("institution_user_id_id_key").on(table.userId, table.id),
+    unique("institution_user_id_name_key").on(table.userId, table.name),
+    ownRowsOnly("institution"),
+  ],
+);
+
+/**
+ * A logo the user uploaded for an institution (#209), one per institution, kept as a merchant's is
+ * (`merchant_logo`): in the database, PNG, JPEG or WebP as packages/core recognises them by their
+ * bytes, 256 KiB at most.
+ */
+export const institutionLogo = pgTable.withRLS(
+  "institution_logo",
+  {
+    institutionId: uuid("institution_id").primaryKey(),
+    userId: owner(),
+    mediaType: text("media_type").notNull(),
+    content: bytea("content").notNull(),
+    // Its SHA-256 in hexadecimal: the start of it versions the logo's address.
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      name: "institution_logo_institution_fk",
+      columns: [table.userId, table.institutionId],
+      foreignColumns: [institution.userId, institution.id],
+    }).onDelete("cascade"),
+    check(
+      "institution_logo_media_type",
+      sql`${table.mediaType} in ('image/png', 'image/jpeg', 'image/webp')`,
+    ),
+    check(
+      "institution_logo_size",
+      // 256 KiB, packages/core's `LOGO_MAX_BYTES`, as a merchant's logo.
+      sql`octet_length(${table.content}) between 1 and 262144`,
+    ),
+    ownRowsOnly("institution_logo"),
+  ],
+);
+
 /** One account the user follows, of every kind. */
 export const account = pgTable.withRLS(
   "account",
@@ -150,6 +211,9 @@ export const account = pgTable.withRLS(
     name: text("name").notNull(),
     kind: accountKind("kind").notNull(),
     envelope: accountEnvelope("envelope"),
+    // The bank as text, before institutions (#209): copied into `institution` by its migration,
+    // read and written by nothing since. The next version drops it (docs/data-model.md,
+    // "Migrations": a destructive change takes two releases).
     institution: text("institution"),
     // ISO 4217; fixed once the account has a line.
     currency: text("currency").notNull(),
@@ -180,6 +244,10 @@ export const account = pgTable.withRLS(
     // Read for a benefit account only (#215): the other names its issuer goes by on bank lines (a
     // brand of it), each looked for as the institution is.
     issuerAliases: text("issuer_aliases").array().default([]).notNull(),
+    // Added with the institutions (#209): the bank, broker or issuer the account is at; null for
+    // none. Its key (`on delete set null (institution_id)`, which Drizzle cannot write) is in the
+    // custom migration `*_institutions_isolation`.
+    institutionId: uuid("institution_id"),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),

@@ -1,0 +1,496 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6a3f9d14-8b2e-4c71-9e05-2d7b4f1a8c63",
+  "prevIds": ["b8d2e5f0-4a17-4c93-9e6b-0f3a7c1d5e28"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "institution"],
+      "writes": [
+        "s|tbl|public.institution",
+        "n|tbl|public.institution",
+        "e|tbl|public.institution",
+        "n|rel|public.institution",
+        "n|type|public.institution",
+        "n|rel|public.institution_pkey",
+        "n|rel|public.institution_user_id_id_key",
+        "n|rel|public.institution_user_id_name_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "institution_logo"],
+      "writes": [
+        "s|tbl|public.institution_logo",
+        "n|tbl|public.institution_logo",
+        "e|tbl|public.institution_logo",
+        "n|rel|public.institution_logo",
+        "n|type|public.institution_logo",
+        "n|rel|public.institution_logo_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "institution_id"],
+      "writes": [
+        "s|col|public.account.institution_id",
+        "n|col|public.account.institution_id",
+        "e|col|public.account.institution_id"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "institution"],
+      "writes": [
+        "s|fk|public.institution.institution_user_id_auth_user_id_fkey",
+        "n|fk|public.institution.institution_user_id_auth_user_id_fkey",
+        "e|fk|public.institution.institution_user_id_auth_user_id_fkey",
+        "n|con|public.institution.institution_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.institution",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.institution.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "institution_logo"],
+      "writes": [
+        "s|fk|public.institution_logo.institution_logo_user_id_auth_user_id_fkey",
+        "n|fk|public.institution_logo.institution_logo_user_id_auth_user_id_fkey",
+        "e|fk|public.institution_logo.institution_logo_user_id_auth_user_id_fkey",
+        "n|con|public.institution_logo.institution_logo_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.institution_logo",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.institution_logo.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "institution_logo"],
+      "writes": [
+        "s|fk|public.institution_logo.institution_logo_institution_fk",
+        "n|fk|public.institution_logo.institution_logo_institution_fk",
+        "e|fk|public.institution_logo.institution_logo_institution_fk",
+        "n|con|public.institution_logo.institution_logo_institution_fk"
+      ],
+      "reads": [
+        "n|tbl|public.institution_logo",
+        "n|sch|public",
+        "n|tbl|public.institution",
+        "n|sch|public",
+        "n|col|public.institution_logo.user_id",
+        "n|col|public.institution_logo.institution_id",
+        "n|col|public.institution.user_id",
+        "n|col|public.institution.id",
+        "e|uniqueness|public.institution.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "institution"],
+      "writes": [
+        "s|pol|public.institution.institution_own_rows_only",
+        "n|pol|public.institution.institution_own_rows_only",
+        "e|pol|public.institution.institution_own_rows_only"
+      ],
+      "reads": ["n|tbl|public.institution", "n|sch|public", "e|rls|public.institution"]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "institution_logo"],
+      "writes": [
+        "s|pol|public.institution_logo.institution_logo_own_rows_only",
+        "n|pol|public.institution_logo.institution_logo_own_rows_only",
+        "e|pol|public.institution_logo.institution_logo_own_rows_only"
+      ],
+      "reads": ["n|tbl|public.institution_logo", "n|sch|public", "e|rls|public.institution_logo"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "institution",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "institution_logo",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "institution_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "color",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "media_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "content",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "institution_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_institution_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "institution_id"],
+        "schemaTo": "public",
+        "tableTo": "institution",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "institution_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_pkey",
+        "columns": ["institution_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "institution_user_id_id_key",
+        "nameExplicit": true,
+        "columns": ["user_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "institution_user_id_name_key",
+        "nameExplicit": true,
+        "columns": ["user_id", "name"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_media_type",
+        "value": "\"media_type\" in ('image/png', 'image/jpeg', 'image/webp')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_size",
+        "value": "octet_length(\"content\") between 1 and 262144",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution",
+        "name": "institution_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "institution_logo",
+        "name": "institution_logo_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}
