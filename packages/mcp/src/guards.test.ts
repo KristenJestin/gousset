@@ -75,6 +75,8 @@ describe("the budget", () => {
   test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async () => {
     const size = JSON.stringify(await listing()).length;
 
+    // In the run's log, so that a pull request quotes the listing before and after its change.
+    process.stdout.write(`The tool listing is ${size} characters of ${MAX_LISTING_CHARACTERS}.\n`);
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
