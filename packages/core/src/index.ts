@@ -700,6 +700,7 @@ export {
 export type {
   ExpiringCredit,
   InstalmentsMarked,
+  MonthSubscription,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
 } from "./subscriptions/subscriptions";
