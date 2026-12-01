@@ -906,6 +906,38 @@ export const importsTool = defineTool<
     undo: "write",
     profiles: "read",
   },
+  help: {
+    actions: {
+      upload: {
+        line: "imports one file, given in the call or through a file upload, and answers its summary (writes).",
+        example: {
+          action: "upload",
+          file_name: "october.ofx",
+          content: "OFXHEADER:100...",
+        },
+      },
+      create_upload: {
+        line: "a file upload's id and address, for a file sent from a shell (writes).",
+        example: { action: "create_upload", file_name: "2024-2026.ofx", size: 1_048_576 },
+      },
+      status: {
+        line: "one import's state, step and counts, or whether a file upload arrived (reads).",
+        example: { action: "status", import: "<the id that upload or list gave>" },
+      },
+      list: {
+        line: "the imports, newest first, 50 a page (reads).",
+        example: { action: "list" },
+      },
+      undo: {
+        line: "removes exactly the lines one import added (writes, destructive).",
+        example: { action: "undo", import: "<the id that upload or list gave>" },
+      },
+      profiles: {
+        line: "the CSV import profiles, and how each reads a file (reads).",
+        example: { action: "profiles" },
+      },
+    },
+  },
   run: (input, caller) => {
     const owner = caller.userId;
 

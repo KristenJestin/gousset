@@ -62,6 +62,14 @@ export const dataTool = defineTool<DataInput, typeof DataInput.Encoded, DataExpo
   input: DataInput,
   example: { action: "export" },
   access: { export: "read" },
+  help: {
+    actions: {
+      export: {
+        line: "what an export of the user's data holds, and the page where they download it (reads).",
+        example: { action: "export" },
+      },
+    },
+  },
   run: (_input, caller) =>
     Effect.gen(function* () {
       const data = yield* DataExport;

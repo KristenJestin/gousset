@@ -77,9 +77,12 @@ export function pageOf(
   };
 }
 
-/** An error's text: what went wrong, what to do, and a valid call; never over its limit. */
-export function errorText(message: string, example: string | undefined): string {
-  const tail = example === undefined ? "" : `\nA valid call: ${example}`;
+/**
+ * An error's text: what went wrong, what to do, the help call that says more, and a valid call;
+ * never over its limit.
+ */
+export function errorText(message: string, example: string | undefined, help?: string): string {
+  const tail = `${help === undefined ? "" : `\nHelp: ${help}`}${example === undefined ? "" : `\nA valid call: ${example}`}`;
   const room = ERROR_LIMIT - tail.length;
   const cut = message.length > room ? `${message.slice(0, room - 1)}…` : message;
 

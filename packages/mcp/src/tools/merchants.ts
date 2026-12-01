@@ -1199,6 +1199,47 @@ export const merchantsTool = defineTool<
     assign: "write",
     delete: "write",
   },
+  help: {
+    actions: {
+      list: {
+        line: "the merchants by name (reads).",
+        example: { action: "list" },
+      },
+      search: {
+        line: "finds merchants by a piece of a name or of a cleaned label (reads).",
+        example: { action: "search", text: "greenmarket" },
+      },
+      show: {
+        line: "one merchant with its cleaned labels, default category and latest lines (reads).",
+        example: { action: "show", merchant: "Greenmarket" },
+      },
+      create: {
+        line: "makes a merchant by hand, with the labels that name it (writes).",
+        example: {
+          action: "create",
+          name: "Riverside Bakery",
+          labels: ["CB RIVERSIDE BAKERY"],
+          color: "amber",
+        },
+      },
+      edit: {
+        line: "one change a call: name, a label moved, default category, mark, colour, labels, logo, subscriptions, instalments (writes).",
+        example: { action: "edit", merchant: "Greenmarket", name: "Green Market" },
+      },
+      merge: {
+        line: "moves every cleaned label of merchant to into, then deletes merchant (writes).",
+        example: { action: "merge", merchant: "Green Mkt", into: "Greenmarket" },
+      },
+      assign: {
+        line: "sets who was paid on an intermediary's line (writes).",
+        example: { action: "assign", line: "<a handle lines gave>", merchant: "Riverside Bakery" },
+      },
+      delete: {
+        line: "deletes a merchant with its cleaned labels and logo, its lines left without one (writes).",
+        example: { action: "delete", merchant: "Green Mkt" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "list":

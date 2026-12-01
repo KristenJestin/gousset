@@ -116,6 +116,8 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 9. **The tool list comes in a fixed order**, the same for both revisions.
 10. **No deprecated feature**: no roots, sampling, logging or elicitation. A tool never asks for input mid-call.
 
+**Every family tool answers `help`** (#328, [§6](#6-a-surface-that-grows-without-raising-its-caps), lead 2): `{"action":"help"}` lists its actions, one line each; `{"action":"help","about":"<action or field>"}` answers that action's or field's examples, edge cases and details, with the call to make. A tool declares the texts in `defineTool` (`help`: a line per action, its detail and a valid call, and a text per field where it has one); the framework answers them, with no logic of its own. `help` is a read whatever the tool's other actions: a token with the read scope calls it, and the tool's annotations, which are per tool, do not change. It answers as any result (rule 13: under 20,000 characters, paged, the next call written); an unknown `about` is refused with the names it takes and a valid call (rule 14). The error of a wrong argument names the `help` call of the action it names, or the tool's when it names none of its actions. Telemetry records `help` as an action like any other (rule 16). The listing grows only by `help` among each tool's actions and an `about` field listed without a description, like `cursor`: the instructions say it once, in their last paragraph.
+
 ### The budget
 
 These guards, held by tests, say when the list grows too big to be read well:
@@ -126,6 +128,8 @@ These guards, held by tests, say when the list grows too big to be read well:
 - the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
+
+**Moved, never lost** (Kris, 2026-11-30, decision 2 of [§6](#decisions-kris-2026-11-30)): a text of a description may move to the tool's `help` or to the instructions, never be dropped. The pull request that moves one lists each text moved and where it is now, and an end-to-end test reads it there.
 
 How the surface should grow without raising them again: [§6](#6-a-surface-that-grows-without-raising-its-caps). Until its issues land, these guards hold as they are.
 
@@ -138,7 +142,7 @@ How the surface should grow without raising them again: [§6](#6-a-surface-that-
 
 ### Server instructions
 
-15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description: a text moves between the two, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
+15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, `help`, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description or its `help`: a text moves between them, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
 
 ### Telemetry
 
@@ -268,5 +272,21 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
 
    `cursor` went from 98 characters to 17 in each tool (810 in all); `action`, from 4,732 to 3,262 (1,470). Moving what stayed in `action` waits for `help` (issue 3).
 3. **`feat(mcp)`: a `help` action in every family tool.** In `defineTool`: a help text per action, answered by the framework, read-only; the errors of wrong arguments point to it; the rule of [The budget](#the-budget) becomes "moved, never lost"; end-to-end tests through a real client. No tool's text moves yet.
+
+   **Done (#328).** Each tool's minimal help is one line per action, written from its description (copied, not moved: no description, no field description changed). `about` is listed with no description, like `cursor`; the instructions' last paragraph says `help` once (2,751 characters before, 2,897 after). Every tool lists 33 characters more: `"help"` among its actions (7, with its comma) and `"about":{"type":"string"}` (26, with its comma); `data`, whose one action Effect lists as a choice of one value, takes `help` in that choice's values. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge: before on `dev` at `270b50e5`, and #374 adding 152 to `merchants` since (not measured again: its own figure); after on the branch merged with `d22acba6`:
+
+   | Tool | Listed before | Listed after |
+   |---|---:|---:|
+   | `month` | 4,703 | 4,736 |
+   | `imports` | 5,156 | 5,189 |
+   | `accounts` | 9,000 | 9,033 |
+   | `data` | 1,300 | 1,333 |
+   | `lines` | 9,100 | 9,133 |
+   | `merchants` | 7,950 | 7,983 |
+   | `categories` | 5,096 | 5,129 |
+   | `rules` | 4,435 | 4,468 |
+   | `review` | 2,442 | 2,475 |
+   | `subjects` | 8,592 | 8,625 |
+   | **All** | **57,785** | **58,115** |
 4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
