@@ -2,14 +2,9 @@ import type { Client } from "@modelcontextprotocol/client";
 import { request } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { sweepUploads } from "@gousset/core";
-import { settleEntries } from "@gousset/core/entries";
-import { account, entryPart, importUpload } from "@gousset/db/schema/ledger";
-import type { UserTransaction } from "@gousset/db/user-data";
+import { account, importUpload } from "@gousset/db/schema/ledger";
 import { exampleStatement, writeStatement } from "@gousset/fixture";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { addUser, personOfItsOwn } from "../src/auth";
 import type { TestUser } from "../src/auth";
@@ -197,7 +192,7 @@ test("a real client creates a file upload, a large invented file is sent to it, 
   page,
   mcpClientId,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(120_000);
 
   const { client, owner } = await importer(app, user, page, mcpClientId, "robin");
   const statement = largeStatement();
@@ -240,166 +235,7 @@ test("a real client creates a file upload, a large invented file is sent to it, 
 
   expect(after.isError).toBe(true);
   expect(after.text).toContain("no file upload");
-
-  await measureSettling(app.database, owner);
 });
-
-// TEMPORARY (#368): how long settleEntries takes after the 3,000 lines, then with 1,000 entries
-// refunded beyond their payments, and the delete of their refunds before and after #368.
-
-const ExplainRows = Schema.Struct({
-  rows: Schema.Array(Schema.Struct({ "QUERY PLAN": Schema.String })),
-});
-
-const decodeExplain = Schema.decodeUnknownSync(ExplainRows);
-const countedParts = alias(entryPart, "counted");
-
-const idsOf = (ids: ReadonlyArray<string>) =>
-  sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
-
-const overRefundedOf = (transaction: UserTransaction) =>
-  transaction
-    .select({ entryId: entryPart.entryId })
-    .from(entryPart)
-    .groupBy(entryPart.entryId)
-    .having(
-      sql`sum(case when ${entryPart.role} = 'payment' then ${entryPart.amountMinor} else -${entryPart.amountMinor} end) < 0`,
-    );
-
-const deleteBefore = (transaction: UserTransaction, ids: ReadonlyArray<string>): SQL =>
-  transaction
-    .delete(entryPart)
-    .where(and(inArray(entryPart.entryId, [...ids]), eq(entryPart.role, "refund")))
-    .returning({ lineId: entryPart.lineId })
-    .getSQL();
-
-const deleteAfter = (transaction: UserTransaction, ids: ReadonlyArray<string>): SQL =>
-  transaction
-    .delete(entryPart)
-    .where(
-      and(
-        sql`${entryPart.entryId} = ${idsOf(ids)}`,
-        eq(entryPart.role, "refund"),
-        sql`${entryPart.entryId} = any(array(${transaction
-          .select({ entryId: countedParts.entryId })
-          .from(countedParts)
-          .where(sql`${countedParts.entryId} = ${idsOf(ids)}`)
-          .groupBy(countedParts.entryId)
-          .having(
-            sql`sum(case when ${countedParts.role} = 'payment' then ${countedParts.amountMinor} else -${countedParts.amountMinor} end) < 0`,
-          )}))`,
-      ),
-    )
-    .returning({ lineId: entryPart.lineId })
-    .getSQL();
-
-const since = (started: number) => `${(performance.now() - started).toFixed(1)} ms`;
-
-async function measureSettling(database: string, owner: string): Promise<void> {
-  const data = openUserData(database);
-  const noted: Array<string> = [];
-
-  const note = (text: string) => {
-    noted.push(text);
-    process.stdout.write(`#368 ${text}\n`);
-  };
-
-  try {
-    for (const call of [1, 2, 3]) {
-      const started = performance.now();
-
-      await data.asUser(owner, (transaction) => settleEntries(transaction, owner, []));
-      note(`settleEntries after the import, call ${call}: ${since(started)}`);
-    }
-
-    const empty = performance.now();
-
-    await data.asUser(owner, () => Promise.resolve(0));
-    note(`an empty transaction: ${since(empty)}`);
-
-    const payments = await data.asUser(owner, (transaction) =>
-      transaction
-        .select({
-          entryId: entryPart.entryId,
-          lineId: entryPart.lineId,
-          amountMinor: entryPart.amountMinor,
-        })
-        .from(entryPart)
-        .where(eq(entryPart.role, "payment"))
-        .orderBy(asc(entryPart.lineId))
-        .limit(2000),
-    );
-
-    const refunds = payments.flatMap((paid, n) => {
-      const next = payments[n + 1];
-
-      return n % 2 === 0 && next !== undefined
-        ? [
-            {
-              userId: owner,
-              entryId: paid.entryId,
-              lineId: next.lineId,
-              role: "refund" as const,
-              amountMinor: paid.amountMinor + 1,
-            },
-          ]
-        : [];
-    });
-
-    await data.asUser(owner, (transaction) => transaction.insert(entryPart).values(refunds));
-    note(`${refunds.length} entries refunded beyond their payments`);
-
-    for (const round of [1, 2, 3]) {
-      let took = "";
-
-      const settled = await data.attempt(owner, async (transaction) => {
-        const started = performance.now();
-
-        await settleEntries(transaction, owner, []);
-        took = since(started);
-      });
-
-      note(`settleEntries on them, round ${round} (${settled}, rolled back): ${took}`);
-
-      for (const [form, deleting] of [
-        ["before", deleteBefore],
-        ["after", deleteAfter],
-      ] as const) {
-        let plan = "";
-
-        const explained = await data.attempt(owner, async (transaction) => {
-          const ids = (await overRefundedOf(transaction)).map((each) => each.entryId);
-          const started = performance.now();
-
-          const result = await transaction.execute(
-            sql`explain (analyze, costs off) ${deleting(transaction, ids)}`,
-          );
-
-          const rows = decodeExplain(result).rows.map((row) => row["QUERY PLAN"]);
-
-          took = since(started);
-          plan = rows.join("\n").replaceAll(/'\{[^}]*\}'/g, "'{…}'");
-        });
-
-        note(`the delete ${form}, round ${round} (${explained}): ${took}`);
-
-        if (round === 1) {
-          note(plan);
-        }
-      }
-    }
-  } finally {
-    await data.close();
-  }
-
-  const escaped = noted
-    .join("\n")
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
-
-  process.stdout.write(`::notice title=368 settleEntries::${escaped}\n`);
-}
 
 test("a reused file upload is refused", async ({ app, user, page, mcpClientId }) => {
   test.setTimeout(90_000);
