@@ -11,6 +11,8 @@ import { and, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { dropEntriesOfTransferSides } from "../entries";
+import { pairsMadeByItself } from "./by-itself";
+import type { WeighedLine } from "./by-itself";
 import {
   CARD_DAYS,
   LONGEST_TRANSFER_DAYS,
@@ -24,7 +26,7 @@ import {
   replacedCounterparts,
   shiftDay,
 } from "./pairing";
-import type { CardLedger, Pair, PairableLine } from "./pairing";
+import type { CardLedger, Pair } from "./pairing";
 
 // The pairing as it writes (#26): after an import, in the transaction that ends it, and on demand.
 // Every value goes in as a parameter; every row is the user's, through `UserData`.
@@ -67,9 +69,11 @@ const notLinked = sql`not exists (select 1 from entry_part p inner join entry_pa
  */
 export type PairingBy = "automatic" | "by hand";
 
-/** A pairable line, with its label for the side the app makes from it, and its review. */
-export type PoolLine = PairableLine & {
-  readonly label: string;
+/**
+ * A pairable line, with its label for the side the app makes from it, what the automatic pairing
+ * weighs (#211, `WeighedLine`), and its review.
+ */
+export type PoolLine = WeighedLine & {
   readonly reviewState: "to_review" | "done";
 };
 
@@ -89,6 +93,9 @@ export function pairableLines(
       valueOn: statementLine.valueOn,
       amountMinor: statementLine.amountMinor,
       label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+      accountName: account.name,
+      institution: account.institution,
       reviewState: statementLine.reviewState,
     })
     .from(statementLine)
@@ -421,8 +428,12 @@ export async function pairTransfers(
   const left = fresh.filter((line) => !replaced.has(line.id));
   const available = pool.filter((line) => !replaced.has(line.id));
 
-  const pairs =
-    scope.kind === "kept" ? keptPairs(left, available, decided) : clearPairs(left, available);
+  // A clear pair the automatic pairing does not make by itself (#211) waits for the user: its
+  // lines stay candidates, so that neither is paired with another line by a guess.
+  const pairs = pairsMadeByItself(
+    scope.kind === "kept" ? keptPairs(left, available, decided) : clearPairs(left, available),
+    available,
+  );
 
   const paired = await insertPairs(transaction, owner, pairs, "import");
   const taken = new Set(pairs.flatMap((pair) => [pair.outLineId, pair.inLineId]));

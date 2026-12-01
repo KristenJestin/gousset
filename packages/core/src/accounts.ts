@@ -179,6 +179,8 @@ export type AccountDetail = {
     readonly topUpDays: number;
     /** Read for a benefit account: the most the card pays a day; null when unknown. */
     readonly topUpCap: Money | null;
+    /** Read for a benefit account: other names its issuer goes by on bank lines (#215). */
+    readonly issuerAliases: ReadonlyArray<string>;
   };
   readonly day: string;
   readonly balance: Money;
@@ -405,6 +407,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         topUpDays: account.topUpDays,
         topUpCap:
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
+        issuerAliases: account.issuerAliases,
       },
       day,
       balance: money(balanceAt(account, found.countedMinor, found.noted, day), account.currency),
@@ -563,7 +566,11 @@ function settingsOf(
   settlesIntoAccountId: string | null,
   creditOrder: CreditOrder,
   balanceCategoryId: string | null,
-  topUp: { readonly days: number; readonly capMinor: number | null },
+  topUp: {
+    readonly days: number;
+    readonly capMinor: number | null;
+    readonly aliases: ReadonlyArray<string>;
+  },
 ) {
   const { kind, envelope } = storedAs(input.choice);
 
@@ -582,6 +589,7 @@ function settingsOf(
     balanceCategoryId,
     topUpDays: input.topUpDays ?? topUp.days,
     topUpCapMinor: input.topUpCapMinor === undefined ? topUp.capMinor : input.topUpCapMinor,
+    issuerAliases: [...(input.issuerAliases ?? topUp.aliases)],
   };
 }
 
@@ -615,6 +623,7 @@ function decideNew(
     ...settingsOf(input, settlesInto.success, "oldest_first", category, {
       days: DEFAULT_TOP_UP_DAYS,
       capMinor: null,
+      aliases: [],
     }),
     closedOn: null,
   }));
@@ -667,6 +676,7 @@ function decideEdit(
     settingsOf(input, settlesInto.success, account.creditOrder, chosen, {
       days: account.topUpDays,
       capMinor: account.topUpCapMinor,
+      aliases: account.issuerAliases,
     }),
   );
 }
