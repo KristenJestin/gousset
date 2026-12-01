@@ -241,22 +241,29 @@ describe("a cancellation proposed as a refund", () => {
   });
 });
 
+/** A line of PixelPlay's, coming back when `amountMinor` is positive. */
+const backOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
+  id,
+  currency: "EUR",
+  bookedOn,
+  amountMinor,
+  merchantId: "pixelplay",
+  key: "PIXELPLAY STORE",
+  netMinor: 0,
+});
+
+/** A purchase of PixelPlay's, costing all it paid. */
+const purchaseOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
+  ...backOf(id, bookedOn, -amountMinor),
+  netMinor: amountMinor,
+});
+
+const idsOf = (lines: ReadonlyArray<ProposalLine>) => lines.map((line) => line.id);
+
+const totalOf = (lines: ReadonlyArray<ProposalLine>) =>
+  lines.reduce((sum, line) => sum + line.amountMinor, 0);
+
 describe("refunds of one purchase proposed together (#207)", () => {
-  const backOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
-    id,
-    currency: "EUR",
-    bookedOn,
-    amountMinor,
-    merchantId: "pixelplay",
-    key: "PIXELPLAY STORE",
-    netMinor: 0,
-  });
-
-  const idsOf = (lines: ReadonlyArray<ProposalLine>) => lines.map((line) => line.id);
-
-  const totalOf = (lines: ReadonlyArray<ProposalLine>) =>
-    lines.reduce((sum, line) => sum + line.amountMinor, 0);
-
   test("two refunds of 30.00 against a 90.00 purchase are proposed together, from either", () => {
     const first = backOf("first", "2026-10-04", 3000);
     const second = backOf("second", "2026-10-04", 3000);
@@ -303,11 +310,6 @@ describe("refunds of one purchase proposed together (#207)", () => {
 
   test("a refund goes along with its likeliest purchase only, never one it refunds less exactly", () => {
     // Purchases P (100.00) and Q (30.00); A (50.00) may only cancel P, B (30.00) cancels Q exactly.
-    const purchaseOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
-      ...backOf(id, bookedOn, -amountMinor),
-      netMinor: amountMinor,
-    });
-
     const p = purchaseOf("p", "2026-10-01", 10_000);
     const q = purchaseOf("q", "2026-10-05", 3000);
     const a = backOf("a", "2026-10-10", 5000);

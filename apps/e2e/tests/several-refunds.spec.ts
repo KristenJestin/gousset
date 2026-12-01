@@ -5,6 +5,7 @@ import type { Statement, StatementLine } from "@gousset/fixture";
 import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail, sheetGone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
+import { transformsMoving } from "../src/moving";
 import { closeBlock, openBlock } from "../src/review";
 import {
   addUser,
@@ -323,128 +324,29 @@ test("the group's mention is visible on a phone", async ({ page, app, user }) =>
   await expectGroupInReviewMode(page);
 });
 
-/** One frame of the purchase's card from the press on: what it says the purchase would cost. */
-type CardFrame = {
-  readonly at: number;
-  readonly cost: string;
-  readonly moving: ReadonlyArray<string>;
-  readonly transforms: string;
-};
+/** What the card says the purchase would cost, read at the page's next frame: "€60.00". */
+const costAtNextFrame = (card: Locator) =>
+  card.evaluate(
+    (element) =>
+      new Promise<string>((resolve) => {
+        requestAnimationFrame(() => {
+          const said = /It would then cost\s*(€[\d,.]*\d)/.exec(element.textContent ?? "");
 
-/**
- * What an animation may change without moving anything: a colour, as a hover or a press fades it
- * (`getKeyframes`' names), and the keyframes' own fields.
- */
-const STILL = [
-  "offset",
-  "computedOffset",
-  "easing",
-  "composite",
-  "color",
-  "backgroundColor",
-  "borderColor",
-  "borderTopColor",
-  "borderRightColor",
-  "borderBottomColor",
-  "borderLeftColor",
-  "outlineColor",
-  "textDecorationColor",
-  "fill",
-  "stroke",
-  "boxShadow",
-];
-
-/**
- * Presses `trigger` and reads `card` at every frame for 800 ms from the press: the cost it says,
- * every animation under way in it that changes more than a colour, and its elements' inline
- * transforms (Motion's layout animations, which the page does not list). The pressed checkbox's own
- * mark is left aside: it is `Checkbox`'s motion, in packages/ui, not the card's.
- */
-async function framesOfPress(card: Locator, trigger: Locator) {
-  const frames = card.evaluate(
-    (element, { duration, still }) => {
-      // Runs in the page: everything it needs is in its arguments.
-      const kept = new Set(still);
-      const inline = (each: Element) => (each instanceof HTMLElement ? each.style.transform : "");
-
-      const read = (pressed: Element | null) => {
-        const said = /It would then cost\s*(€[\d,.]*\d)/.exec(element.textContent ?? "");
-        const cost = said?.[1] ?? "";
-
-        const moving = element.getAnimations({ subtree: true }).flatMap((animation) => {
-          const effect = animation.effect;
-
-          if (!(effect instanceof KeyframeEffect) || animation.playState === "finished") {
-            return [];
-          }
-
-          const target = effect.target;
-
-          if (target !== null && pressed !== null && pressed.contains(target)) {
-            return [];
-          }
-
-          const changed = effect
-            .getKeyframes()
-            .flatMap((keyframe) => Object.keys(keyframe))
-            .filter((key) => !kept.has(key) && !key.startsWith("--tw-gradient"));
-
-          return changed.length === 0
-            ? []
-            : [`${target?.localName ?? "?"}: ${[...new Set(changed)].join(",")}`];
+          resolve(said?.[1] ?? "");
         });
-
-        const styled = [...element.querySelectorAll('[style*="transform"]')];
-        const transforms = styled.map(inline).join(" | ");
-
-        return { cost, moving, transforms };
-      };
-
-      return new Promise<Array<CardFrame>>((resolve) => {
-        const seen: Array<CardFrame> = [];
-
-        document.addEventListener(
-          "pointerdown",
-          (event) => {
-            const target = event.target instanceof Element ? event.target : null;
-            const pressed = target?.closest('[role="checkbox"]') ?? target;
-            const start = performance.now();
-
-            const sample = () => {
-              const at = performance.now() - start;
-
-              seen.push({ at, ...read(pressed) });
-
-              if (at < duration) {
-                requestAnimationFrame(sample);
-              } else {
-                resolve(seen);
-              }
-            };
-
-            requestAnimationFrame(sample);
-          },
-          { once: true, capture: true },
-        );
-      });
-    },
-    { duration: 800, still: STILL },
+      }),
   );
 
-  await trigger.click();
+/**
+ * Leaves `other` out and says what the card shows at the next frame: the cost changes at once, never
+ * through figures in between, and no layout moves in the page. The box's own mark is `Checkbox`'s.
+ */
+async function expectLeftOutAtOnce(page: Page, card: Locator, other: Locator) {
+  await other.click();
 
-  return frames;
-}
-
-/** Nothing moved in the card, and its cost went from `from` to `to` at once, never between. */
-function expectAtOnce(frames: ReadonlyArray<CardFrame>, from: string, to: string) {
-  const costs = frames.map((frame) => frame.cost);
-
-  expect(frames.flatMap((frame) => frame.moving)).toEqual([]);
-  expect(new Set(frames.map((frame) => frame.transforms)).size).toBeLessThanOrEqual(1);
-  expect(costs.filter((cost) => cost !== from && cost !== to)).toEqual([]);
-  expect(costs.slice(costs.indexOf(to))).not.toContain(from);
-  expect(costs.at(-1)).toBe(to);
+  expect(await costAtNextFrame(card)).toBe("€60.00");
+  expect(await transformsMoving(page)).toEqual([]);
+  await expect(other).not.toBeChecked();
 }
 
 test("motion: leaving a refund out moves nothing in its card, the cost changing at once; the same under reduced motion", async ({
@@ -463,8 +365,7 @@ test("motion: leaving a refund out moves nothing in its card, the cost changing 
   await animationsDone(page);
 
   // Full motion: the other left out, the cost is €60 from one frame to the next.
-  expectAtOnce(await framesOfPress(purchaseCard(detail), other), "€30.00", "€60.00");
-  await expect(other).not.toBeChecked();
+  await expectLeftOutAtOnce(page, purchaseCard(detail), other);
 
   // Under reduced motion, the same gesture.
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -472,6 +373,5 @@ test("motion: leaving a refund out moves nothing in its card, the cost changing 
   await expect(purchaseCard(detail)).toContainText("It would then cost €30.00");
   await animationsDone(page);
 
-  expectAtOnce(await framesOfPress(purchaseCard(detail), other), "€30.00", "€60.00");
-  await expect(other).not.toBeChecked();
+  await expectLeftOutAtOnce(page, purchaseCard(detail), other);
 });

@@ -614,6 +614,10 @@ describe("searchLines: to review", () => {
   });
 });
 
+/** The handles of a page's lines, in its order. */
+const ids = (page: { readonly lines: ReadonlyArray<{ readonly id: string }> }) =>
+  page.lines.map((each) => each.id);
+
 describe("searchLines: refunds of one purchase proposed together (#207)", () => {
   const euro = accountOf("Current account");
   const LABEL = "CARD PIXELPLAY STORE";
@@ -621,9 +625,6 @@ describe("searchLines: refunds of one purchase proposed together (#207)", () => 
 
   const back = (bookedOn: string, amountMinor: number) =>
     line(euro.id, bookedOn, amountMinor, LABEL, { classifiedBy: "default", maybeRefund: true });
-
-  const ids = (page: { readonly lines: ReadonlyArray<{ readonly id: string }> }) =>
-    page.lines.map((each) => each.id);
 
   test("the lines to review list two refunds proposed together once, on the older", async () => {
     const first = back("2026-10-04", 3000);
