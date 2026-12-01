@@ -1,12 +1,14 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { request } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { sweepUploads } from "@gousset/core";
+import { remakeEveryBalanceLine, sweepUploads } from "@gousset/core";
 import { account, importUpload } from "@gousset/db/schema/ledger";
 import { exampleStatement, writeStatement } from "@gousset/fixture";
 import { Effect } from "effect";
+import pg from "pg";
 
 import { addUser, personOfItsOwn } from "../src/auth";
+import { databaseUrl } from "../src/database";
 import type { TestUser } from "../src/auth";
 import { connectMcp, expect, test } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -218,11 +220,41 @@ test("a real client creates a file upload, a large invented file is sent to it, 
 
   expect(arrived.text).toContain(`three-years.xml: uploaded, whole (${bytes.byteLength} bytes)`);
 
+  // TEMPORARY, removed before review (#335): statistics taken while the user's tables are nearly
+  // empty, kept so through the import.
+  const admin = new pg.Client({ connectionString: databaseUrl(app.database) });
+
+  await admin.connect();
+  await admin.query("ANALYZE account, category, entry, entry_part, statement_line");
+
+  for (const table of ["account", "category", "entry", "entry_part", "statement_line"]) {
+    await admin.query(`ALTER TABLE ${table} SET (autovacuum_enabled = false)`);
+  }
+
+  await admin.end();
+
   const imported = await callText(client, { action: "upload", file_upload: upload.id });
 
   expect(imported.isError, imported.text).toBe(false);
 
   const status = await importDone(client, imported.text);
+
+  // TEMPORARY, removed before review (#335): remakeBalanceLines on the 3,000 imported lines, timed.
+  const timed = openUserData(app.database);
+
+  try {
+    for (const round of [1, 2, 3]) {
+      const started = performance.now();
+
+      await Effect.runPromise(remakeEveryBalanceLine(owner).pipe(Effect.provide(timed.layer)));
+
+      console.log(
+        `#335 remakeBalanceLines, round ${round}: ${Math.round(performance.now() - started)} ms`,
+      );
+    }
+  } finally {
+    await timed.close();
+  }
 
   expect(status).toContain(`three-years.xml (camt053): done`);
   expect(status).toContain(`Account: ${ACCOUNT_NAME}.`);
