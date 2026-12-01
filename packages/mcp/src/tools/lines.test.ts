@@ -1369,10 +1369,39 @@ describe("the lines tool", () => {
     ]);
     expect(tool?.title).toBe("Lines");
 
-    // classify and to_review, as they are: what a caller needs to call them right.
+    // classify and to_review, as they are: what a caller needs to call them right, in the
+    // description or, since #329, in the help of each action and field.
     const description = tool?.description ?? "";
+    const topics = [
+      "search",
+      "show",
+      "pair",
+      "classify",
+      "unpair",
+      "link",
+      "unlink",
+      "split",
+      "refuse_refund",
+      "delete_receipt",
+      "to_review",
+      "category",
+      "kind",
+    ];
 
-    for (const said of [
+    const answers = await Promise.all(
+      topics.map((about) =>
+        client.callTool({ name: "lines", arguments: { action: "help", about } }),
+      ),
+    );
+
+    const said = [
+      description,
+      ...answers.flatMap((answer) =>
+        (answer.content ?? []).map((part) => (part.type === "text" ? part.text : "")),
+      ),
+    ].join("\n");
+
+    for (const text of [
       '"transfer", "expense" or "income"',
       'its one child; "Parent > Child" names a child',
       "Without `category`, the kind's fallback",
@@ -1385,11 +1414,11 @@ describe("the lines tool", () => {
       '{"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}',
       '{"action":"pair","line":"<a handle search gave>","account":"Gift card"}',
     ]) {
-      expect(description, said).toContain(said);
+      expect(said, text).toContain(text);
     }
 
-    // refuse_refund (#208) is described where its arguments are: the description is at its guard.
-    expect(JSON.stringify(tool?.inputSchema)).toContain(
+    // refuse_refund (#208), in its help since #329.
+    expect(said).toContain(
       "refuse_refund: a line coming back that show proposes as a refund is none",
     );
 
