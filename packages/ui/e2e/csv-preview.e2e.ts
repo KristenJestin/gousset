@@ -195,7 +195,9 @@ test.describe("CsvPreview", () => {
     // Under the profile's row, above the lines.
     const row = await preview.getByRole("combobox", { name: "Read with" }).boundingBox();
     const told = await origin.boundingBox();
-    const lines = await preview.getByRole("table").boundingBox();
+    const lines = await preview
+      .getByRole("table", { name: "The first lines of mealcard.csv" })
+      .boundingBox();
 
     expect(row !== null && told !== null && row.y < told.y).toBe(true);
     expect(told !== null && lines !== null && told.y < lines.y).toBe(true);
