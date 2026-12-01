@@ -361,6 +361,7 @@ export function AccountForm({
         receipts: result.receipts ?? [],
         today,
       });
+
       const aboutBank = BANK_CODES.has(result.code);
 
       setBankError(aboutBank ? message : undefined);
