@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
+import { listedInputSchema } from "./listing";
 import { ERROR_LIMIT, RESULT_LIMIT } from "./results";
 import { callText, connectInProcess } from "./test-client";
 import type { Revision } from "./test-client";
@@ -30,6 +31,20 @@ const notes = defineTool({
   input: NotesInput,
   example: { action: "add", title: "Groceries" },
   access: { list: "read", long: "read", add: "write", refuse: "read", break: "read" },
+  help: {
+    actions: {
+      list: { line: "the notes." },
+      long: { line: "a long result.", detail: "x\n".repeat(15_000) },
+      add: {
+        line: "adds a note (writes).",
+        detail: "A title is one line, as written.",
+        example: { action: "add", title: "Groceries" },
+      },
+      refuse: { line: "a refusal." },
+      break: { line: "a failure." },
+    },
+    fields: { title: "A note's title, one line." },
+  },
   run: (input) => {
     switch (input.action) {
       case "list": {
@@ -73,6 +88,7 @@ const timer = defineTool({
   }),
   example: { action: "show" },
   access: { show: "read" },
+  help: { actions: { show: { line: "shows nothing." } } },
   run: () => Effect.succeed("Nothing."),
 });
 
@@ -157,6 +173,84 @@ describe("the listing", () => {
     });
     expect(shown?.inputSchema.required).toStrictEqual(["action"]);
   });
+
+  test("lists help as one more value of an action of a single value, as data's", () => {
+    const listed = listedInputSchema(
+      Schema.Struct({
+        action: Schema.Literals(["export"]).annotate({ description: "See the description." }),
+      }),
+    );
+
+    expect(JSON.stringify(listed.properties)).toContain('"enum":["export","help"]');
+  });
+
+  test("grows by help among the actions and the about it reads, nothing more", async () => {
+    const client = await connect(reader, "2025-11-25");
+    const [, shown] = (await client.listTools()).tools;
+
+    expect(shown?.inputSchema.properties).toStrictEqual({
+      action: { type: "string", enum: ["show", "help"] },
+      label: { type: "string", description: "A label." },
+      about: { type: "string" },
+      cursor: { type: "string" },
+    });
+  });
+});
+
+describe("help", () => {
+  test("without about lists the actions, one line each, and the call that reads one", async () => {
+    const client = await connect(reader, "2025-11-25");
+    const { text, isError } = await call(client, { action: "help" });
+
+    expect(isError).toBe(false);
+    expect(text).toContain("- list: the notes.");
+    expect(text).toContain("- add: adds a note (writes).");
+    expect(text).toContain("Fields with help: title.");
+    expect(text).toContain('notes {"action":"help","about":"list"}');
+  });
+
+  test("about an action answers its text and a call, to a read-only token", async () => {
+    const client = await connect(reader, "2025-11-25");
+
+    expect(await call(client, { action: "help", about: "add" })).toStrictEqual({
+      text: 'notes add: adds a note (writes).\n\nA title is one line, as written.\n\nA call: notes {"action":"add","title":"Groceries"}',
+      isError: false,
+    });
+  });
+
+  test("about a field answers its text", async () => {
+    const client = await connect(reader, "2025-11-25");
+
+    expect(await call(client, { action: "help", about: "title" })).toStrictEqual({
+      text: "notes, the field title: A note's title, one line.",
+      isError: false,
+    });
+  });
+
+  test("an unknown about is refused with the names it takes and a valid call", async () => {
+    const client = await connect(reader, "2025-11-25");
+    const wrong = await call(client, { action: "help", about: "delete" });
+
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("list, long, add, refuse, break, title");
+    expect(wrong.text).toContain('A valid call: notes {"action":"help","about":"list"}');
+    expect(wrong.text.length).toBeLessThan(ERROR_LIMIT);
+  });
+
+  test("a long help is paged, the next call written in full", async () => {
+    const client = await connect(reader, "2025-11-25");
+    const first = await call(client, { action: "help", about: "long" });
+
+    expect(first.text.length).toBeLessThanOrEqual(RESULT_LIMIT);
+    expect(first.text).toContain(
+      'Read on with: notes {"action":"help","about":"long","cursor":"2"}',
+    );
+
+    const second = await call(client, { action: "help", about: "long", cursor: "2" });
+
+    expect(second.isError).toBe(false);
+    expect(second.text).toContain("the last.");
+  });
 });
 
 describe.each(["2025-11-25", "2026-07-28"] as const)("a call under %s", (revision) => {
@@ -196,15 +290,17 @@ describe("errors", () => {
     expect(wrong.isError).toBe(true);
     expect(wrong.text).toContain("The arguments of notes are not valid");
     expect(wrong.text).toContain('A valid call: notes {"action":"add","title":"Groceries"}');
+    expect(wrong.text).toContain('Help: notes {"action":"help","about":"add"}');
     expect(wrong.text.length).toBeLessThan(ERROR_LIMIT);
   });
 
-  test("an unknown action is refused with a valid call", async () => {
+  test("an unknown action is refused with a valid call and the tool's help", async () => {
     const client = await connect(writer, "2025-11-25");
     const wrong = await call(client, { action: "delete" });
 
     expect(wrong.isError).toBe(true);
     expect(wrong.text).toContain("A valid call:");
+    expect(wrong.text).toContain('Help: notes {"action":"help"}');
   });
 
   test("a refusal keeps the tool's own words and example", async () => {
@@ -281,6 +377,8 @@ describe("telemetry", () => {
     await call(client, { action: "refuse", title: "Taxes" });
     await call(client, { action: "break" });
     await call(client, { action: "nope" });
+    await call(client, { action: "help" });
+    await call(client, { action: "help", about: "nope" });
 
     expect(seen).toStrictEqual([
       { tool: "notes", action: "list", outcome: "ok" },
@@ -288,6 +386,8 @@ describe("telemetry", () => {
       { tool: "notes", action: "refuse", outcome: "refused" },
       { tool: "notes", action: "break", outcome: "failed" },
       { tool: "notes", action: "unknown", outcome: "invalid" },
+      { tool: "notes", action: "help", outcome: "ok" },
+      { tool: "notes", action: "help", outcome: "refused" },
     ]);
   });
 });

@@ -247,6 +247,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   // A paid-back subject (#217): its figures, its state and its payback lines.
   { id: "subjects-subjectpayback--default" },
   { id: "subjects-subjectpayback--phone", width: 390 },
+  // What came back through its subjects, a row each, then its own lines (#357).
+  { id: "subjects-subjectpayback--through-its-subjects" },
+  { id: "subjects-subjectpayback--through-its-subjects-on-phone", width: 390 },
   // What the user still waits to be paid back for, under the tree (#217).
   { id: "subjects-paybackwaiting--default" },
   { id: "subjects-paybackwaiting--phone", width: 390 },

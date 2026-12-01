@@ -550,3 +550,76 @@ test.describe("SubjectEditor", () => {
     expect(await transitionSeconds(page.locator('[data-slot="dialog-backdrop"]'))).toBe(0);
   });
 });
+
+/** What came back through a paid-back subject's subjects (#357), a row each. */
+const through = (page: Page) => page.getByRole("list", { name: "Through its subjects" });
+
+/** What a row's background moves by, as the browser computes it: none under reduced motion. */
+const backgroundTransition = (row: Locator) =>
+  row.evaluate((node) => {
+    const style = getComputedStyle(node);
+
+    return { property: style.transitionProperty, duration: style.transitionDuration };
+  });
+
+test.describe("SubjectPayback through its subjects", () => {
+  test("says what came through its subjects, a row each leading to its page, then its own lines", async ({
+    page,
+  }) => {
+    await page.goto(story("subjectpayback", "through-its-subjects"));
+
+    await expect(page.locator('[data-slot="payback-paid-back"]')).toContainText("€450.00");
+    await expect(page.locator('[data-slot="payback-through-sum"]')).toHaveText(
+      "€350.00 through its subjects",
+    );
+    await expect(through(page).getByRole("link")).toHaveCount(2);
+
+    const lyon = through(page).getByRole("link").nth(0);
+    const hotel = through(page).getByRole("link").nth(1);
+
+    await expect(lyon).toHaveAttribute("href", "#lyon");
+    await expect(lyon).toContainText("Lyon");
+    await expect(lyon).toContainText("1 payback line");
+    await expect(lyon).toContainText("€300.00");
+    await expect(hotel).toContainText("Lyon › Hotel");
+    await expect(hotel).toContainText("2 payback lines");
+    await expect(hotel).toContainText("€50.00");
+    await expect(page.getByRole("heading", { name: "Work's own lines" })).toBeVisible();
+
+    const own = page.getByRole("list", { name: "Work's own lines" });
+
+    await expect(own.locator('[data-slot="payback-line"]')).toHaveCount(1);
+    await expect(own).toContainText("VIR EXAMPLE CORP EXPENSES");
+  });
+
+  test("a row shows its background on hover in 150 ms", async ({ page }) => {
+    await page.goto(story("subjectpayback", "through-its-subjects"));
+
+    const row = through(page).getByRole("link").first();
+    const transition = await backgroundTransition(row);
+
+    expect(transition.property).toContain("background-color");
+    expect(await transitionSeconds(row)).toBe(0.15);
+
+    // A phone has no hover: its rows keep their background, the press leads to the page.
+    const hovers = await page.evaluate(() => matchMedia("(hover: hover)").matches);
+
+    if (hovers) {
+      const before = await row.evaluate((node) => getComputedStyle(node).backgroundColor);
+
+      await row.hover();
+      await expect
+        .poll(() => row.evaluate((node) => getComputedStyle(node).backgroundColor))
+        .not.toBe(before);
+    }
+  });
+
+  test("under reduced motion, a row's background changes at once", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(story("subjectpayback", "through-its-subjects"));
+
+    const row = through(page).getByRole("link").first();
+
+    expect((await backgroundTransition(row)).property).toBe("none");
+  });
+});

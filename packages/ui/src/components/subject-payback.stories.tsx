@@ -5,6 +5,7 @@ import { InFrench } from "../stories/in-french";
 import {
   PaybackCandidates,
   PaybackStateChip,
+  PaybackThroughItem,
   SubjectPayback,
   SubjectPaybackSkeleton,
 } from "./subject-payback";
@@ -157,6 +158,53 @@ export const Partly: Story = {
   ),
 };
 
+/**
+ * Work, paid back by Example Corp (#357): 350.00 came back through its subjects, Lyon's line and
+ * Lyon › Hotel's, each leading to its page, and 100.00 by a line of its own.
+ */
+function ThroughWork() {
+  return (
+    <SubjectPayback
+      from="Example Corp"
+      state="partly"
+      spent={eur(50_000)}
+      paidBack={eur(45_000)}
+      difference={eur(-5000)}
+      lines={[
+        {
+          id: "work",
+          day: "28 Mar.",
+          label: "VIR EXAMPLE CORP EXPENSES",
+          account: "Everyday account",
+          amount: eur(10_000),
+        },
+      ]}
+      through={{
+        paidBack: eur(35_000),
+        ownLines: "Work's own lines",
+        rows: (
+          <>
+            <PaybackThroughItem href="#lyon" name="Lyon" lines={1} amount={eur(30_000)} />
+            <PaybackThroughItem href="#hotel" name="Lyon › Hotel" lines={2} amount={eur(5000)} />
+          </>
+        ),
+      }}
+      onDetach={async () => true}
+    />
+  );
+}
+
+/**
+ * What came back through its subjects (#357): said under "paid back", then a row per subject
+ * within it with lines of its own, leading to its page, then its own lines.
+ */
+export const ThroughItsSubjects: Story = { render: () => <ThroughWork /> };
+
+export const ThroughItsSubjectsOnPhone: Story = {
+  render: () => <ThroughWork />,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** The server refuses: the line detached comes back, a refusal is said in the sheet. */
 export const Refused: Story = { args: { refuse: true } };
 
@@ -174,6 +222,11 @@ export const States: Story = {
 };
 
 export const Loading: Story = { render: () => <SubjectPaybackSkeleton rows={2} /> };
+
+/** On its way with what came through two subjects within it, and no line of its own (#357). */
+export const LoadingThroughItsSubjects: Story = {
+  render: () => <SubjectPaybackSkeleton rows={0} through={2} />,
+};
 
 export const French: Story = {
   render: (args) => (

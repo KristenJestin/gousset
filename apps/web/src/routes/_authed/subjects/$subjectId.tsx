@@ -45,7 +45,7 @@ import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useDeferredValue, useState } from "react";
 
-import { AppLink, SubjectGroupLink } from "@/components/app-link";
+import { AppLink, PaybackThroughLink, SubjectGroupLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { SubjectSheet } from "@/components/subject-sheet";
 import {
@@ -378,7 +378,12 @@ function SubjectPage() {
       {subject.payback === null ? null : (
         <DataBlock
           title={m.subjectsBlockPayback()}
-          skeleton={<SubjectPaybackSkeleton rows={subject.payback.lines.length} />}
+          skeleton={
+            <SubjectPaybackSkeleton
+              rows={subject.payback.lines.length}
+              through={subject.payback.through.length}
+            />
+          }
           resetKey={subjectId}
         >
           <Payback subjectId={subjectId} period={period} />
@@ -517,7 +522,8 @@ const failedPayback = { ok: false as const, code: "UNKNOWN" };
 /**
  * A paid-back subject's block (#217): where it stands, what it cost and what came back, its payback
  * lines, each to detach, and the lines that may pay it back, in a sheet, each attached on the
- * user's yes. A refusal is said in a toast for a detachment, in the sheet for an attachment.
+ * user's yes. A refusal is said in a toast for a detachment, in the sheet for an attachment. What
+ * came back through the subjects within it is said apart, each leading to its page (#357).
  */
 function Payback({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
@@ -531,6 +537,28 @@ function Payback({ subjectId, period }: BlockProps) {
   }
 
   const { payback } = subject;
+
+  const through =
+    payback.through.length === 0
+      ? undefined
+      : {
+          paidBack: {
+            minor: payback.through.reduce((sum, each) => sum + each.paidBack.minor, 0),
+            currency: subject.currency,
+          },
+          ownLines: m.subjectsPaybackOwnLines({ name: subject.name }),
+          rows: payback.through.map((each) => (
+            <PaybackThroughLink
+              key={each.subjectId}
+              to="/subjects/$subjectId"
+              params={{ subjectId: each.subjectId }}
+              name={each.names.join(" › ")}
+              lines={each.lines}
+              amount={each.paidBack}
+              locale={locale}
+            />
+          )),
+        };
 
   /** Attaches or detaches one line; false when refused, so that its row comes back. */
   async function settle(lineId: string, remove: boolean): Promise<boolean> {
@@ -569,6 +597,7 @@ function Payback({ subjectId, period }: BlockProps) {
       paidBack={payback.paidBack}
       difference={payback.difference}
       lines={payback.lines.map((line) => paybackLineOf(line, day))}
+      through={through}
       onDetach={(lineId) => settle(lineId, true)}
       find={
         subject.archived ? undefined : (
