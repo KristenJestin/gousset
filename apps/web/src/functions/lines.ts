@@ -6,6 +6,7 @@ import {
   lineExpensesOf,
   lineTransferOf,
   linkLine as linkCoreLine,
+  linkLines as linkCoreLines,
   pairLineWithAccount as pairCoreLineWithAccount,
   pairLines,
   refuseRefund as refuseCoreRefund,
@@ -295,6 +296,9 @@ export type ExpenseRefusalCode =
   | "NOT_LINKED"
   | "REFUND_NOT_PROPOSED";
 
+/** The most lines linked at once (#207): the refunds of one purchase, never that many. */
+const MAX_LINKED = 50;
+
 const expenseRefused = (code: ExpenseRefusalCode, index: number | null = null) =>
   Effect.succeed({ ok: false as const, code, index });
 
@@ -340,6 +344,32 @@ export const linkLine = createServerFn({ method: "POST" })
   .handler(({ data, context }) =>
     runCore(
       linkCoreLine(context.owner, data.lineId, data.intoId).pipe(
+        Effect.map((linked) => ({ ok: true as const, linked })),
+        Effect.catchTags({
+          LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),
+          LinkRefused: (refusal) => expenseRefused(LINK_CODES[refusal.reason]),
+        }),
+      ),
+    ),
+  );
+
+/**
+ * Links several lines into the expense of `intoId` at once, all or none (#207): the refunds of one
+ * purchase proposed together, those the user kept checked.
+ */
+export const linkLines = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        lineIds: Schema.NonEmptyArray(LineId).check(Schema.isMaxLength(MAX_LINKED)),
+        intoId: LineId,
+      }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      linkCoreLines(context.owner, data.lineIds, data.intoId).pipe(
         Effect.map((linked) => ({ ok: true as const, linked })),
         Effect.catchTags({
           LineNotFound: () => expenseRefused("LINE_NOT_FOUND"),

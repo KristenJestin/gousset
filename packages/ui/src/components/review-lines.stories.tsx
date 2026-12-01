@@ -162,6 +162,29 @@ export const MaybeRefundFrench: Story = {
   ),
 };
 
+/**
+ * Two refunds of one purchase listed once (#207): the line says the other goes with it, at every
+ * width, since accepting it links both.
+ */
+export const RefundsTogether: Story = {
+  render: () => (
+    <div className="max-w-2xl">
+      <ReviewLines
+        lines={[{ ...MAYBE_REFUND, refundsWith: 1 }, ...LINES.slice(0, 2)]}
+        label="To review"
+        locale="en"
+        footer={<TextLink href="#review">Review the month&rsquo;s lines</TextLink>}
+      />
+    </div>
+  ),
+};
+
+/** The same on a phone: the mention stays, under the title. */
+export const RefundsTogetherPhone: Story = {
+  ...RefundsTogether,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** `ReadOnly` on its way: no action's place. */
 export const ReadOnlyLoading: Story = {
   render: () => (

@@ -68,7 +68,7 @@ const DESCRIPTION = `The lines waiting for the user's review, one at a time, eac
 
 \`accept\` does the proposal: discards a held repeat, pairs the transfer with its first candidate, links the line as a refund of the expense proposed, or keeps its category as the user's choice. Refused when the line was reviewed meanwhile or its proposal changed since listed: list again. \`correct\` puts the line in \`category\` instead (named as \`lines\` classify takes it): a held line is kept and counted (category optional), a transfer's line becomes no transfer. Another candidate, another expense or a split: \`lines\`. accept and correct need the write scope.
 
-A line coming back flagged "maybe a refund" counts as no income until the user answers: accept links it as the refund proposed; if it is none, \`lines\` refuse_refund makes it an ordinary income, never proposed again.
+A line coming back flagged "maybe a refund" counts as no income until the user answers: accept links it as the refund proposed; if it is none, \`lines\` refuse_refund makes it an ordinary income, never proposed again. Several refunds of one purchase proposed together are listed once per page, on one of their lines: accept links them all; to keep one apart, link the others with \`lines\` link.
 
 Examples: {"action":"list"} · {"action":"accept","line":"<handle>","proposal":"<its proposal's handle>"} · {"action":"correct","line":"<handle>","category":"Groceries > Bakery"}`;
 
@@ -101,9 +101,14 @@ function proposalText(proposal: ReviewProposal): string {
     }
 
     case "refund": {
-      const { line, category, net } = proposal.expense;
+      const { line, category, net, together } = proposal.expense;
 
-      return `link it as a refund of the expense in ${pathText(category)} costing ${amount(net)}, paid ${line.bookedOn}, ${named(line.account)}, ${quoted(line.label)}${others(proposal.others, "expense")}`;
+      const withOthers =
+        together.length === 0
+          ? ""
+          : `, with the ${together.length} other line(s) coming back proposed with it, all linked at once (${together.map((part) => `${part.bookedOn}, ${amount(part.amount)}; line: ${part.lineId}`).join(" · ")})`;
+
+      return `link it as a refund of the expense in ${pathText(category)} costing ${amount(net)}, paid ${line.bookedOn}, ${named(line.account)}, ${quoted(line.label)}${withOthers}${others(proposal.others, "expense")}`;
     }
 
     case "category": {
@@ -177,7 +182,10 @@ function acceptedText(queued: QueuedLine): string {
     }
 
     case "refund": {
-      return `${done} is linked as a refund of that expense, which now costs less.`;
+      const count = queued.proposal.expense.together.length;
+      const withThem = count === 0 ? "," : `, with the ${count} other line(s) proposed with it,`;
+
+      return `${done} is linked as a refund of that expense${withThem} which now costs less.`;
     }
 
     case "category": {

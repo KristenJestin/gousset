@@ -155,7 +155,8 @@ function Refusable(props: LineExpenseProps) {
  * `Sheet`'s (about 300 ms), a part's hover colour 150 ms, a share's subject chip fades in and out
  * in 150 ms, "Not a refund" is `Button`'s (its colour in 150 ms, pressed in and back). Cut under
  * reduced motion. Answered, "Maybe a refund" goes at once, with no fade nor fold, under any
- * setting.
+ * setting. Several refunds of one purchase proposed together (#207): leaving one out ticks its box
+ * as `Checkbox` does (150 ms), and what the purchase would then cost changes at once.
  *
  * Don't: link a refund unasked, nor split without the sheet: the user decides what an expense is.
  */
@@ -283,6 +284,72 @@ export const MaybeRefund: Story = {
       <Refusable {...args} />
     </Column>
   ),
+};
+
+const pixelPlay: ExpenseLineView = {
+  id: "line-pixelplay",
+  day: "Oct 3",
+  label: "CARD PIXELPLAY STORE",
+  account: "Everyday account",
+  amount: eur(9000),
+};
+
+const backOf = (id: string, minor: number): ExpenseLineView => ({
+  ...pixelPlay,
+  id,
+  day: "Oct 4",
+  amount: eur(minor),
+});
+
+/**
+ * A purchase refunded in several lines (#207): the open line and the other refund proposed with it,
+ * both checked; leaving one out says what the purchase would then cost, and the button counts.
+ */
+export const SeveralRefunds: Story = {
+  args: {
+    lineId: "line-back-1",
+    expense: undefined,
+    onUnlink: undefined,
+    openLine: backOf("line-back-1", 3000),
+    proposals: [
+      {
+        ...pixelPlay,
+        category: "Shopping › Games",
+        net: eur(9000),
+        together: [backOf("line-back-2", 3000)],
+      },
+    ],
+    maybeRefund: true,
+    onConfirmRefund: () => wait(1000),
+  },
+  render: (args) => (
+    <Column>
+      <Refusable {...args} />
+    </Column>
+  ),
+};
+
+/** Three refunds of 40.00 against 90.00: two are proposed together, never the three. */
+export const SeveralRefundsWithinCost: Story = {
+  args: {
+    ...SeveralRefunds.args,
+    openLine: backOf("line-back-1", 4000),
+    proposals: [
+      {
+        ...pixelPlay,
+        category: "Shopping › Games",
+        net: eur(9000),
+        together: [backOf("line-back-2", 4000)],
+      },
+    ],
+  },
+  render: SeveralRefunds.render,
+};
+
+/** On a phone, the same card at the screen's width. */
+export const SeveralRefundsPhone: Story = {
+  ...SeveralRefunds,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
 export const MaybeRefundFrench: Story = {

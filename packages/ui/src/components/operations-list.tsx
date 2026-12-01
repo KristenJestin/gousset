@@ -52,6 +52,11 @@ export type OperationRow = {
    * label, and no category, which would read as an income of it.
    */
   maybeRefund?: boolean;
+  /**
+   * Among the lines to review, a maybe refund listed for its group (#207): how many other lines
+   * coming back are proposed with it as refunds of one purchase, said in place of the category.
+   */
+  refundsWith?: number;
 };
 
 export type OperationsListProps = {
@@ -492,6 +497,8 @@ function RowButton({
   register: (button: HTMLButtonElement | null) => void;
 }) {
   const messages = useUiMessages().operations;
+  // A maybe refund listed once for its group (#207): said at every width.
+  const refundsWith = row.maybeRefund === true ? messages.refundsWith(row.refundsWith ?? 0) : "";
 
   return (
     <button
@@ -522,7 +529,23 @@ function RowButton({
             )}
           </span>
         ) : null}
-        <span className="truncate">{row.label}</span>
+        {refundsWith === "" ? (
+          <span className="truncate">{row.label}</span>
+        ) : (
+          // Without the category column (a narrow list), the group's mention goes under the label.
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{row.label}</span>
+            <span
+              data-slot="refunds-with"
+              className={cn(
+                "truncate text-xs text-muted-foreground",
+                withCategory ? "@3xl:hidden" : undefined,
+              )}
+            >
+              {refundsWith}
+            </span>
+          </span>
+        )}
         {row.toReview === true ? (
           // The label gives way, never the chip: a narrow row truncates the label alone.
           <span className="flex shrink-0">
@@ -552,7 +575,7 @@ function RowButton({
               <Icon name={row.categoryIcon ?? "other"} size="sm" />
             </span>
           )}
-          <span className="truncate">{row.maybeRefund === true ? null : row.category}</span>
+          <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
         </span>
       ) : null}
       {withSubjects ? (

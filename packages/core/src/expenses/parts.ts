@@ -209,3 +209,66 @@ export function refundProposals(
     )
     .slice(0, PROPOSALS_SHOWN);
 }
+
+/** What weighing a refund among others reads of its line. */
+export type RefundLine = Pick<ProposalLine, "id" | "bookedOn" | "amountMinor">;
+
+/** A line coming back, the purchases it is proposed against (the likeliest first), its class. */
+export type BackLine<Line extends RefundLine> = {
+  readonly line: Line;
+  readonly purchases: ReadonlyArray<string>;
+  readonly classifiedBy: "default" | "rule" | "user";
+};
+
+/**
+ * The lines coming back that may go along with each purchase as its refunds (#207), by the
+ * purchase's line: each line under its likeliest purchase only, so that one linked along with
+ * another never leaves the purchase it refunds exactly unanswered; and only a line still
+ * classified by default (a maybe refund). A line a rule or the user classified keeps its proposals
+ * in its own detail, but is never linked along with another.
+ */
+export function refundsByPurchase<Line extends RefundLine>(
+  backs: ReadonlyArray<BackLine<Line>>,
+): ReadonlyMap<string, ReadonlyArray<Line>> {
+  const byPurchase = new Map<string, Array<Line>>();
+
+  for (const { line, purchases, classifiedBy } of backs) {
+    const [likeliest] = purchases;
+
+    if (likeliest !== undefined && classifiedBy === "default") {
+      byPurchase.set(likeliest, [...(byPurchase.get(likeliest) ?? []), line]);
+    }
+  }
+
+  return byPurchase;
+}
+
+/**
+ * The lines coming back proposed together as refunds of one purchase (#207): `line` first, then
+ * `others` oldest first, each kept while the refunds together stay within the purchase's net cost,
+ * `netMinor`, since an expense never costs less than nothing (#27). One that would pass it is left
+ * out, and the next ones are still weighed: three refunds of 40 against 90 are never all proposed.
+ */
+export function refundGroup<Line extends RefundLine>(
+  line: Line,
+  others: ReadonlyArray<Line>,
+  netMinor: number,
+): ReadonlyArray<Line> {
+  const group = [line];
+  let total = Math.abs(line.amountMinor);
+
+  const oldestFirst = others
+    .filter((other) => other.id !== line.id)
+    .toSorted((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
+
+  for (const other of oldestFirst) {
+    const amount = Math.abs(other.amountMinor);
+
+    if (total + amount <= netMinor) {
+      group.push(other);
+      total += amount;
+    }
+  }
+
+  return group;
+}

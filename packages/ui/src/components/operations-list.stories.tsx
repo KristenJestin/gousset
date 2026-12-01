@@ -279,6 +279,27 @@ export const MaybeRefundFrench: Story = {
   ),
 };
 
+/** The lines to review, two refunds of one purchase listed once (#207). */
+const REFUNDS_TOGETHER_ROWS = MAYBE_REFUND_ROWS.map((row) => ({
+  ...row,
+  toReview: true,
+  refundsWith: row.maybeRefund === true ? 1 : undefined,
+}));
+
+/**
+ * Refunds of one purchase proposed together (#207), among the lines to review: the row listed for
+ * them says the other goes with it, in place of the category, since accepting it links both.
+ */
+export const RefundsTogether: Story = {
+  args: { withCategory: true, rows: REFUNDS_TOGETHER_ROWS, total: REFUNDS_TOGETHER_ROWS.length },
+};
+
+/** The same on a phone, with no category column: the mention goes under the label. */
+export const RefundsTogetherPhone: Story = {
+  ...RefundsTogether,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** A line open: its row is marked and kept in the page wherever the list is scrolled. */
 export const LineOpen: Story = { args: { openId: "line-3" } };
 
