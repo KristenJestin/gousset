@@ -69,6 +69,7 @@ const record = (row: AccountRow): AccountRecord => ({
   balanceCategoryId: row.balanceCategoryId,
   topUpDays: row.topUpDays,
   topUpCapMinor: row.topUpCapMinor,
+  issuerAliases: row.issuerAliases,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
