@@ -81,17 +81,6 @@ describe("the budget", () => {
 
     // Each run says the figures, so that a pull request reads them before and after (#300).
     await annotate(`The listing: ${size} characters, subjects ${subjects}.`);
-    // Temporary (#328): each tool listed / description / schema, removed before the merge.
-    await annotate(
-      tools
-        .map(
-          (tool) =>
-            `${tool.name} ${JSON.stringify(tool).length} / ${JSON.stringify(tool.description).length} / ${JSON.stringify(tool.inputSchema).length}`,
-        )
-        .join("; "),
-    );
-    await annotate(JSON.stringify(tools.find((tool) => tool.name === "merchants")?.inputSchema));
-    await annotate(JSON.stringify(tools.find((tool) => tool.name === "data")?.inputSchema));
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
