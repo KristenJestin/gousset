@@ -26,7 +26,14 @@ values
   ('019a0000-0000-7000-8000-000000000104', :'camille', 'Titres-restaurant', 'benefit', null, 'Émetteur Exemple', 'EUR', 'lines', 0, null, null, null, null, null, 'expiring_first', '2026-10-01 08:03:00+00', '2026-10-01 08:03:00+00'),
   ('019a0000-0000-7000-8000-000000000105', :'camille', 'Compte à Tokyo', 'current', null, null, 'JPY', 'lines', 50000, null, '2026-06-30', null, null, null, 'oldest_first', '2026-10-01 08:04:00+00', '2026-10-01 08:04:00+00'),
   ('019a0000-0000-7000-8000-000000000106', :'camille', 'Livret Exemple', 'savings', null, 'Banque Exemple', 'EUR', 'lines', 0, '2020-03-01', null, null, null, null, 'oldest_first', '2026-10-01 08:06:00+00', '2026-10-01 08:06:00+00'),
-  ('019a0000-0000-7000-8000-000000000201', :'admin', 'Compte de l''administratrice', 'current', null, 'Autre Banque', 'EUR', 'lines', 0, null, null, 'DE39999999990012345678', null, null, 'oldest_first', '2026-10-01 08:05:00+00', '2026-10-01 08:05:00+00');
+  -- Banks typed as text, before they were the user's own (#209): two of Camille's accounts at
+  -- Northbank, one at NorthBank, spelled otherwise and closed, and the administrator's at Northbank.
+  -- The update makes one bank per user and exact text, and links each account to it.
+  ('019a0000-0000-7000-8000-000000000107', :'camille', 'Compte joint', 'current', null, 'Northbank', 'EUR', 'lines', 64000, '2021-05-03', null, null, null, null, 'oldest_first', '2026-10-01 08:07:00+00', '2026-10-01 08:07:00+00'),
+  ('019a0000-0000-7000-8000-000000000108', :'camille', 'Épargne vacances', 'savings', null, 'Northbank', 'EUR', 'lines', 0, null, null, null, null, null, 'oldest_first', '2026-10-01 08:08:00+00', '2026-10-01 08:08:00+00'),
+  ('019a0000-0000-7000-8000-000000000109', :'camille', 'Ancien livret', 'savings', null, 'NorthBank', 'EUR', 'lines', 0, '2012-09-14', '2025-12-31', null, null, null, 'oldest_first', '2026-10-01 08:09:00+00', '2026-10-01 08:09:00+00'),
+  ('019a0000-0000-7000-8000-000000000201', :'admin', 'Compte de l''administratrice', 'current', null, 'Autre Banque', 'EUR', 'lines', 0, null, null, 'DE39999999990012345678', null, null, 'oldest_first', '2026-10-01 08:05:00+00', '2026-10-01 08:05:00+00'),
+  ('019a0000-0000-7000-8000-000000000202', :'admin', 'Compte Northbank', 'current', null, 'Northbank', 'EUR', 'lines', 0, null, null, null, null, null, 'oldest_first', '2026-10-01 08:10:00+00', '2026-10-01 08:10:00+00');
 
 insert into import (id, user_id, account_id, file_name, file_sha256, format, profile_id, shipped_profile, status, period_from, period_to, lines_read, lines_added, lines_duplicate, lines_held, error_code, created_at, finished_at, undone_at)
 values

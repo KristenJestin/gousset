@@ -3,6 +3,8 @@ import {
   entry,
   entrySubject,
   instalmentPlan,
+  institution,
+  institutionLogo,
   lineAttachment,
   loanInstalment,
   merchant,
@@ -500,6 +502,38 @@ test("a user never attaches a row to another user's row", async () => {
       transaction
         .insert(loanInstalment)
         .values({ ...instalment, accountId: own.account, lineId: theirLine?.id ?? "" }),
+    ),
+  ).toBe("23503");
+
+  // An account of one's own at the other user's bank (#209), and a logo of one's own on one of
+  // their banks with no logo yet.
+  const samsBanks = await data.asUser(sam, (transaction) =>
+    transaction
+      .select({ id: institution.id, logo: institutionLogo.institutionId })
+      .from(institution)
+      .leftJoin(institutionLogo, eq(institutionLogo.institutionId, institution.id)),
+  );
+
+  const bareBank = samsBanks.find((each) => each.logo === null);
+
+  expect(bareBank).toBeDefined();
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .update(account)
+        .set({ institutionId: bareBank?.id ?? "" })
+        .where(eq(account.id, own.account)),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction.insert(institutionLogo).values({
+        institutionId: bareBank?.id ?? "",
+        userId: alex,
+        mediaType: "image/png",
+        content: Buffer.from(SEED_LOGO),
+        sha256: "0".repeat(64),
+      }),
     ),
   ).toBe("23503");
 
