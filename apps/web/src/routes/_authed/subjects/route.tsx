@@ -17,7 +17,7 @@ import { useState } from "react";
 
 import { PaybackWaitingLink, SubjectTreeLink } from "@/components/app-link";
 import { SubjectSheet } from "@/components/subject-sheet";
-import { dayRange, shortDay, shortMonth } from "@/lib/account-day";
+import { dayRange, shortDay, shortDays, shortMonth } from "@/lib/account-day";
 import { subjectQueries } from "@/queries/subjects";
 
 /**
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/_authed/subjects")({
  * What a subject's row says at its end: its cost per month this year, "in all" for a group (#300),
  * when its last expense was with none this year, or its dates.
  */
-function figureOf(subject: SubjectListed, locale: string): string {
+function figureOf(subject: SubjectListed, locale: string, currentMonth: string): string {
   const { headline } = subject;
 
   switch (headline.kind) {
@@ -63,7 +63,7 @@ function figureOf(subject: SubjectListed, locale: string): string {
 
     case "dated":
       return headline.endsOn === null
-        ? m.subjectsFromDay({ day: shortDay(headline.startsOn, locale) })
+        ? m.subjectsFromDay({ day: shortDay(headline.startsOn, locale, currentMonth) })
         : dayRange(headline.startsOn, headline.endsOn, locale);
   }
 }
@@ -71,8 +71,10 @@ function figureOf(subject: SubjectListed, locale: string): string {
 function Subjects() {
   const { data: list } = useSuspenseQuery(subjectQueries.list());
   const { data: waiting } = useSuspenseQuery(subjectQueries.waiting());
-  const { currency } = Route.useRouteContext().user;
+  const { user, currentMonth } = Route.useRouteContext();
+  const { currency } = user;
   const locale = usePageLanguage();
+  const day = shortDays(locale, currentMonth);
   const navigate = useNavigate();
   const matchRoute = useMatchRoute();
   // A new sheet each time it opens; the last one stays drawn while it closes.
@@ -135,7 +137,7 @@ function Subjects() {
                   params={{ subjectId: subject.id }}
                   name={subject.name}
                   depth={subject.depth}
-                  figure={figureOf(subject, locale)}
+                  figure={figureOf(subject, locale, currentMonth)}
                   archived={subject.archived}
                   group={
                     subject.within > 0 ? m.subjectsGroupOf({ count: subject.within }) : undefined
@@ -153,7 +155,7 @@ function Subjects() {
                     name={each.path}
                     payer={each.from}
                     standing={each.state}
-                    askedOn={each.askedOn === null ? undefined : shortDay(each.askedOn, locale)}
+                    askedOn={each.askedOn === null ? undefined : day(each.askedOn)}
                     waiting={each.waiting}
                     locale={locale}
                   />

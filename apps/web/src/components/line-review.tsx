@@ -47,6 +47,7 @@ function othersText(count: number, locale: string): string {
 export function proposalText(
   proposal: Proposal,
   locale: string,
+  currentMonth: string,
   nameOf: (account: LineAccount) => string,
 ): string {
   switch (proposal.kind) {
@@ -56,7 +57,7 @@ export function proposalText(
       return of === null
         ? m.reviewProposalDuplicateGone()
         : m.reviewProposalDuplicate({
-            day: shortDay(of.bookedOn, locale),
+            day: shortDay(of.bookedOn, locale, currentMonth),
             label: of.label,
             amount: formatMoney(of.amount, { locale }),
           });
@@ -66,7 +67,7 @@ export function proposalText(
       const { candidate } = proposal;
 
       return `${m.reviewProposalTransfer({
-        day: shortDay(candidate.bookedOn, locale),
+        day: shortDay(candidate.bookedOn, locale, currentMonth),
         account: nameOf(candidate.account),
         amount: formatMoney(candidate.amount, { locale }),
       })}${othersText(proposal.others, locale)}`;
@@ -76,7 +77,7 @@ export function proposalText(
       const { line, category, net } = proposal.expense;
 
       return `${m.reviewProposalRefund({
-        day: shortDay(line.bookedOn, locale),
+        day: shortDay(line.bookedOn, locale, currentMonth),
         label: line.label,
         category: categoryPath(category),
         amount: formatMoney(net, { locale }),
@@ -123,6 +124,8 @@ type LineReviewProps = {
   label: string;
   nameOf: (account: LineAccount) => string;
   locale: string;
+  /** The month the server's clock is in: a day of another year is written with its year. */
+  currentMonth: string;
   /** The line's review is done (accepted, or corrected into `category`): it leaves the list. */
   onReviewed: (lineId: string, category: LineCategory | null) => Promise<void>;
 };
@@ -141,6 +144,7 @@ export function LineReview({
   label,
   nameOf,
   locale,
+  currentMonth,
   onReviewed,
 }: LineReviewProps) {
   const queryClient = useQueryClient();
@@ -248,7 +252,7 @@ export function LineReview({
   return (
     <ReviewProposal
       kind={proposal.kind}
-      proposal={proposalText(proposal, locale, nameOf)}
+      proposal={proposalText(proposal, locale, currentMonth, nameOf)}
       label={label}
       acceptable={acceptable}
       onAccept={() => void accept()}

@@ -127,8 +127,14 @@ function NewSearch() {
  * subjects' chips with `withSubjects` (wider still, two and "+N", #37), its account (from a
  * tablet's width) and its amount, in tabular
  * figures. A row opens the line, by press, Enter or Space. Virtualised with ui-sdk: only the rows
- * in view are in the page, 48 px each, in a scroller of its own that fills the block the page
- * gives it; `onEnd` asks for the next page and `loadingMore` says it is coming.
+ * in view are in the page, 48 px each (80 px for one that starts a year), in a scroller of its own
+ * that fills the block the page gives it; `onEnd` asks for the next page and `loadingMore` says it
+ * is coming.
+ *
+ * Years (#288): a day of another year carries its year, in a 96 px day column, and a
+ * `YearSeparator` over the first row of each other year says which. Reviewed, a row that opened a
+ * year whose next row is of that year too goes at once, with no fold, and the next row takes the
+ * separator: a year is never said twice, no row covers another. Every other reviewed row folds.
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -278,6 +284,81 @@ export const MaybeRefundFrench: Story = {
     </InFrench>
   ),
 };
+
+/** A savings account's long label, as a bank writes it. */
+const MONTHLY_SAVINGS = "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK CURRENT ACCOUNT";
+
+/**
+ * An old savings account's lines, newest first, seen in November 2026 (#288): the days of other
+ * years carry their year, and a separator says where each year starts.
+ */
+const OVER_SEVERAL_YEARS: ReadonlyArray<OperationRow> = [
+  { day: "Nov 8", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "Jan 23", label: "SAVINGS DEPOSIT WINTER", minor: 5000 },
+  { day: "Dec 31, 2025", year: "2025", label: "SAVINGS INTEREST YEAR END", minor: 1234 },
+  { day: "Dec 3, 2025", year: "2025", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "May 31, 2025", year: "2025", label: "WITHDRAWAL TO CURRENT ACCOUNT", minor: -20_000 },
+  { day: "Jan 25, 2024", year: "2024", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "Jan 24, 2016", year: "2016", label: "SAVINGS BOOK OPENING DEPOSIT", minor: 15_000 },
+].map((row, index) => ({
+  id: `years-${String(index)}`,
+  day: row.day,
+  year: row.year,
+  label: row.label,
+  account: "Old savings book",
+  amount: { minor: row.minor, currency: "EUR" },
+}));
+
+/** Lines over several years (#288): a separator where each other year starts. */
+export const OverSeveralYears: Story = {
+  args: { rows: OVER_SEVERAL_YEARS, total: OVER_SEVERAL_YEARS.length },
+};
+
+/** The same on the narrowest phone: the day column keeps its 96 px, the label gives way. */
+export const OverSeveralYearsOnPhone: Story = {
+  ...OverSeveralYears,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** The first line of 2025 in `OVER_SEVERAL_YEARS`, whose next line is of 2025 too. */
+const FIRST_OF_2025 = "years-2";
+
+/** The second line of 2025, which opens no year. */
+const SECOND_OF_2025 = "years-3";
+
+/** Reviewing over several years: the line accepted leaves, as the page does. */
+function AcceptingOverYears() {
+  const [accepted, setAccepted] = useState<string>();
+  const rows = OVER_SEVERAL_YEARS.filter((row) => row.id !== accepted);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex gap-3">
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(FIRST_OF_2025)}>
+          Accept the first line of 2025
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(SECOND_OF_2025)}>
+          Accept the second line of 2025
+        </Button>
+      </div>
+      <Frame>
+        <OperationsList
+          rows={rows}
+          total={rows.length}
+          onOpen={() => undefined}
+          label="Operations"
+          foldingId={accepted}
+        />
+      </Frame>
+    </div>
+  );
+}
+
+/**
+ * Accepting the first line of a year when the next is of that year too (#288): it goes at once,
+ * and the next takes its separator. The second line of a year folds away, as any other.
+ */
+export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
 
 /** A line open: its row is marked and kept in the page wherever the list is scrolled. */
 export const LineOpen: Story = { args: { openId: "line-3" } };

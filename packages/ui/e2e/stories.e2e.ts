@@ -276,6 +276,13 @@ const SHOTS: ReadonlyArray<Shot> = [
     trigger: "Correct CB GREENMARKET 2110 RIVERTON",
     name: "operations-reviewproposal--correcting",
   },
+  // Lines over several years (#288): a separator where each other year starts, the days of other
+  // years with their year, on a desktop and on the narrowest phone.
+  { id: "data-yearseparator--default" },
+  { id: "operations-operationslist--over-several-years" },
+  { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
+  { id: "accounts-accountlines--over-several-years" },
+  { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

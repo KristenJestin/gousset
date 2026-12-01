@@ -33,17 +33,17 @@ export function benefitCreditsOf(
   return {
     order: creditOrderLabel(credits.order),
     expiring: credits.expiring.map((entry) => ({
-      day: shortDay(entry.day, locale),
+      day: shortDay(entry.day, locale, today),
       amount: entry.amount,
       expired: entry.day < today,
     })),
     credits: credits.open.map((credit) => ({
       id: credit.lineId ?? OPENING_CREDIT_ID,
-      day: credit.creditedOn === null ? null : shortDay(credit.creditedOn, locale),
+      day: credit.creditedOn === null ? null : shortDay(credit.creditedOn, locale, today),
       label: credit.lineId === null ? m.accountCreditsOpeningBalance() : (credit.label ?? ""),
       amount: credit.amount,
       left: credit.left,
-      expires: credit.expiresOn === null ? null : shortDay(credit.expiresOn, locale),
+      expires: credit.expiresOn === null ? null : shortDay(credit.expiresOn, locale, today),
       expired: credit.expiresOn !== null && credit.expiresOn < today,
     })),
     uncovered: credits.uncovered.minor > 0 ? credits.uncovered : undefined,
@@ -63,7 +63,7 @@ export function creditExpiryTag(
     return undefined;
   }
 
-  const day = shortDay(expiresOn, locale);
+  const day = shortDay(expiresOn, locale, today);
 
   return expiresOn < today
     ? m.uiAccountsCreditsExpiredOn({ day })

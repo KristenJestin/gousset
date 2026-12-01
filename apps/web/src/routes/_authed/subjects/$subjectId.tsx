@@ -137,13 +137,13 @@ function amountsOf(amounts: ReadonlyArray<Money>, locale: string): string {
 }
 
 /** Its dates, worded: "3–17 Jul. 2028", or "from 3 Jul." while it goes on. */
-function datesOf(subject: Pick<SubjectDetail, "startsOn" | "endsOn">, locale: string) {
+function datesOf(subject: Pick<SubjectDetail, "startsOn" | "endsOn" | "today">, locale: string) {
   if (subject.startsOn === null) {
     return null;
   }
 
   return subject.endsOn === null
-    ? m.subjectsFromDay({ day: shortDay(subject.startsOn, locale) })
+    ? m.subjectsFromDay({ day: shortDay(subject.startsOn, locale, subject.today) })
     : dayRange(subject.startsOn, subject.endsOn, locale);
 }
 
@@ -521,7 +521,7 @@ function Payback({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
   const [error, setError] = useState<string>();
 
   if (subject.payback === null) {
@@ -562,7 +562,7 @@ function Payback({ subjectId, period }: BlockProps) {
     <SubjectPayback
       from={payback.from}
       state={payback.state}
-      askedOn={payback.askedOn === null ? undefined : shortDay(payback.askedOn, locale)}
+      askedOn={payback.askedOn === null ? undefined : day(payback.askedOn)}
       spent={payback.spent}
       paidBack={payback.paidBack}
       difference={payback.difference}
@@ -588,7 +588,7 @@ function Proposals({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
 
   if (subject.proposals === null) {
     return null;
@@ -771,8 +771,9 @@ function Group({ subjectId, period }: BlockProps) {
  */
 function Receipts({ subjectId }: { subjectId: string }) {
   const { data } = useSuspenseQuery(receiptQueries.ofSubject(subjectId));
+  const { currentMonth } = Route.useRouteContext();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, currentMonth);
 
   return (
     <SubjectReceipts
@@ -791,7 +792,7 @@ function Receipts({ subjectId }: { subjectId: string }) {
 function Expenses({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
   const { from } = subject.period;
 
   return (
