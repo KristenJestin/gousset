@@ -392,7 +392,8 @@ Landed so far: proposals 1, 2, 3, 4 and 6, and `beta` waiting for `upgrade`.
   lifting reaches one pull request or a series the maintainer names, and the comment says which.
   #313 is the first case: merged past `upgrade` into `next/0.6`, his words quoted with the cause
   ("migrate applied 52 migrations, the tree has 39"), every other check passed, in a series he
-  named (the pull requests into `next/0.6` until it joins `dev`). **The setting**: the bypass of
+  named (the pull requests into `next/0.6` until it joins `dev`), which ended with v0.6's landing:
+  `upgrade` is required again everywhere (`releases.md`, "Landing `next/x.y`"). **The setting**: the bypass of
   `dev`'s ruleset, for the repository's administrator and for pull requests only, which shows the
   administrator a checkbox to merge without the checks and records each bypass in the ruleset's
   insights; where to click is in `releases.md` ("What the maintainer sets once"). It is the

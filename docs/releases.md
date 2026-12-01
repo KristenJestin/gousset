@@ -403,7 +403,10 @@ writing (`AGENTS.md`, "Git and pull requests": his words quoted on each pull req
 it, with the cause and the other checks passed), for the pull requests into `next/x.y` until the
 landing; for v0.6: « Je lève upgrade pour les PR vers next/0.6 jusqu'à la réunion avec dev »
 (#334). Such a lifting ends with the landing: its pull request into `dev` passes `upgrade`, as
-every pull request and push after it does.
+every pull request and push after it does. **v0.6's lifting ended with its landing** (2026-12-01):
+the pull request that lands it passes `upgrade`, 0.5.1 updated to its tree, and no lifting holds
+since. `upgrade` is required again everywhere it runs, on pull requests and pushes alike: a
+failure there is fixed, or merged past only on the maintainer's new written words.
 
 ## Betas
 
