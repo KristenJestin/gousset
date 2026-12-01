@@ -73,7 +73,12 @@ describe("the budget", () => {
   });
 
   test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async () => {
-    const size = JSON.stringify(await listing()).length;
+    const tools = await listing();
+    const size = JSON.stringify(tools).length;
+    const each = tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length}`).join(", ");
+
+    // Written in each run's log, so that a change of the tools says what it costs the listing.
+    process.stdout.write(`MCP listing: ${size} characters (${each})\n`);
 
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
