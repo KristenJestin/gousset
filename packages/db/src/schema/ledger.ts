@@ -177,6 +177,9 @@ export const account = pgTable.withRLS(
     // the rest of a purchase to a linked bank card, and the most the card pays a day, when known.
     topUpDays: integer("top_up_days").default(3).notNull(),
     topUpCapMinor: minor("top_up_cap_minor"),
+    // Read for a benefit account only (#215): the other names its issuer goes by on bank lines (a
+    // brand of it), each looked for as the institution is.
+    issuerAliases: text("issuer_aliases").array().default([]).notNull(),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),

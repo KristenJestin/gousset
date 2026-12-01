@@ -345,6 +345,7 @@ function AccountPage() {
           balanceCategoryId: account.balanceCategory?.id ?? null,
           topUpDays: account.topUpDays,
           topUpCapMinor: account.topUpCap?.minor ?? null,
+          issuerAliases: account.issuerAliases,
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}

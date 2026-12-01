@@ -1028,6 +1028,7 @@ describe("monthReview", () => {
       balanceCategoryId: null,
       topUpDays: 3,
       topUpCapMinor: null,
+      issuerAliases: [],
     };
 
     const other = {

@@ -1,6 +1,8 @@
 import { isKnownCurrency } from "@gousset/currency";
 import { Schema } from "effect";
 
+import { issuerKey } from "./expenses/top-up-match";
+
 // The accounts' values the interface sends and checks, without the logic: the browser may import
 // this file (`@gousset/core/account-values`) without bringing the database along.
 
@@ -187,6 +189,31 @@ export const TopUpCap = Schema.Int.check(
   Schema.isGreaterThan(0, { message: "A daily cap is more than nothing." }),
 );
 
+/** The most other names a benefit account's issuer takes (#215), and the longest of them. */
+export const MAX_ISSUER_ALIASES = 10;
+export const MAX_ISSUER_ALIAS = 100;
+
+/**
+ * Another name a benefit account's issuer goes by on bank lines (#215): long enough to name it
+ * surely, as the institution must be to be looked for. No comma: the account's form separates the
+ * names with commas.
+ */
+export const IssuerAlias = Schema.Trim.check(
+  Schema.makeFilter(
+    (alias: string) =>
+      alias.length <= MAX_ISSUER_ALIAS && !alias.includes(",") && issuerKey(alias) !== null,
+    {
+      message: `An issuer's other name has at least 3 letters or digits, no comma, and ${MAX_ISSUER_ALIAS} characters at most, as "MealPass"; give each name apart.`,
+    },
+  ),
+);
+
+export const IssuerAliases = Schema.Array(IssuerAlias).check(
+  Schema.makeFilter((aliases: ReadonlyArray<string>) => aliases.length <= MAX_ISSUER_ALIASES, {
+    message: `An issuer takes ${MAX_ISSUER_ALIASES} other names at most.`,
+  }),
+);
+
 /**
  * An account's settings, as the create and edit forms send them. `settlesIntoAccountId` is a card's
  * only, and a card needs it: the current account the card is debited from each month.
@@ -218,6 +245,11 @@ export const AccountInput = Schema.Struct({
    * unknown. Left out: none on create, unchanged on edit.
    */
   topUpCapMinor: Schema.optional(Schema.NullOr(TopUpCap)),
+  /**
+   * Read for a benefit account only (#215): the other names its issuer goes by on bank lines, each
+   * looked for as the institution is; `[]` for none. Left out: none on create, unchanged on edit.
+   */
+  issuerAliases: Schema.optional(IssuerAliases),
 });
 
 export type AccountInput = typeof AccountInput.Type;
