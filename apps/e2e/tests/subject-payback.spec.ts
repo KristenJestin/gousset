@@ -514,6 +514,8 @@ test("both nested cases give the figures the rule says, in the month's review, t
   const november = await run(monthBenchmarks(owner, "2026-11", "EUR"));
 
   expect(august.categories.find((each) => each.id === travel)?.spent).toEqual(eur(4500));
+  // Spread over the categories, the shares add up to the month's spent, to the minor unit.
+  expect(august.categories.reduce((sum, each) => sum + each.spent.minor, 0)).toBe(4500);
   expect(november.monthsAveraged).toBe(6);
   expect(november.categories.find((each) => each.id === travel)?.benchmark).toEqual({
     mode: "automatic",

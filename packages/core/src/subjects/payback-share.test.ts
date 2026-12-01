@@ -79,8 +79,20 @@ describe("an expense's share among the user's subjects", () => {
   ];
 
   const paidBack = [
-    { subjectId: "trip", currency: "EUR", spentMinor: 10_000, paidBackMinor: 2500 },
-    { subjectId: "holiday", currency: "EUR", spentMinor: 10_000, paidBackMinor: 5000 },
+    {
+      subjectId: "trip",
+      currency: "EUR",
+      spentMinor: 10_000,
+      paidBackMinor: 2500,
+      poolMinor: 10_000,
+    },
+    {
+      subjectId: "holiday",
+      currency: "EUR",
+      spentMinor: 10_000,
+      paidBackMinor: 5000,
+      poolMinor: 10_000,
+    },
   ];
 
   const subjectsOf = new Map([
@@ -199,37 +211,39 @@ describe("nested subjects both paid back (#346)", () => {
   });
 
   /** A subject of a forest: its parent among those before it, unless at the top. */
-  const shape = fc.record({ parent: fc.nat(), top: fc.boolean(), option: fc.boolean() });
+  const place = fc.record({ parent: fc.nat(), top: fc.boolean(), option: fc.boolean() });
 
   /** Up to 8 subjects, some with the option, expenses on one or two, and payback lines. */
-  const forest = fc.array(shape, { minLength: 1, maxLength: 8 }).chain((shapes) => {
-    const at = fc.nat({ max: shapes.length - 1 });
+  const forest = fc.array(place, { minLength: 1, maxLength: 8 }).chain((places) => {
+    const at = fc.nat({ max: places.length - 1 });
     const net = fc.integer({ min: 0, max: 1_000_000 });
     const subjects = fc.uniqueArray(at, { minLength: 1, maxLength: 2 });
+    const category = fc.constantFrom("travel", "meals", "lodging");
     const minor = fc.integer({ min: 1, max: 1_000_000 });
 
     return fc.record({
-      shapes: fc.constant(shapes),
-      expenses: fc.array(fc.record({ net, subjects }), { maxLength: 30 }),
+      places: fc.constant(places),
+      expenses: fc.array(fc.record({ net, subjects, category }), { maxLength: 30 }),
       paybacks: fc.array(fc.record({ subject: at, minor }), { maxLength: 10 }),
     });
   });
 
   test("whatever the tree and the paybacks, the month counts no more than the user bore", () => {
     fc.assert(
-      fc.property(forest, ({ shapes, expenses, paybacks }) => {
-        const tree = shapes.map((each, index) => ({
+      fc.property(forest, ({ places, expenses, paybacks }) => {
+        const tree = places.map((each, index) => ({
           id: `s${index}`,
           parentId: index === 0 || each.top ? null : `s${each.parent % index}`,
           name: `Subject ${index}`,
         }));
 
         const withOption = tree.flatMap((node, index) =>
-          shapes[index]?.option === true ? [node.id] : [],
+          places[index]?.option === true ? [node.id] : [],
         );
 
         const costs = expenses.map((each, index) => ({
           ...cost(`e${index}`, each.net, []),
+          categoryId: each.category,
           subjectIds: each.subjects.map((at) => `s${at}`),
         }));
 
@@ -253,8 +267,9 @@ describe("nested subjects both paid back (#346)", () => {
           return top;
         };
 
-        // What the user bore: each highest subject with the option, what its subtree cost less
-        // what came back to it, never below nothing; any other expense, in full.
+        // What the user bore, from the expenses and the lines alone, never from the figures under
+        // test: under each highest subject with the option, what its tree's expenses cost less what
+        // came back to its tree's subjects, never below nothing; any other expense, in full.
         const tops = new Set(
           costs.flatMap((each) => each.subjectIds.flatMap((id) => topOf(id) ?? [])),
         );
@@ -262,16 +277,55 @@ describe("nested subjects both paid back (#346)", () => {
         const inTree = (each: SubjectCost) => each.subjectIds.some((id) => topOf(id) !== null);
         const outside = costs.reduce((sum, one) => sum + (inTree(one) ? 0 : one.minor), 0);
 
-        const bore = [...tops].reduce((sum, top) => {
-          const own = figures.find((each) => each.subjectId === top);
-          const spent = own?.spentMinor ?? 0;
+        const costsUnder = (top: string) =>
+          costs.filter((one) => one.subjectIds.some((id) => topOf(id) === top));
 
-          return sum + spent - Math.min(own?.paidBackMinor ?? 0, spent);
+        const linesUnder = (top: string) => lines.filter((one) => topOf(one.subjectId) === top);
+
+        const bore = [...tops].reduce((sum, top) => {
+          const spent = costsUnder(top).reduce((all, one) => all + one.minor, 0);
+          const returned = linesUnder(top).reduce((all, one) => all + one.minor, 0);
+
+          return sum + Math.max(0, spent - returned);
         }, outside);
 
         // Each share is rounded to a minor unit, half away from zero.
         expect(counted).toBeLessThanOrEqual(bore + costs.length);
+
+        // The categories and the benchmarks, which read each expense's share, add up to the
+        // month's total to the minor unit.
+        const byCategory = new Map<string, number>();
+
+        for (const each of costs) {
+          const known = byCategory.get(each.categoryId) ?? 0;
+
+          byCategory.set(each.categoryId, known + left(each.entryId, "EUR", each.minor));
+        }
+
+        expect([...byCategory.values()].reduce((sum, each) => sum + each, 0)).toBe(counted);
       }),
+      {
+        // The issue's second case, always tried: Work 200.00 paid back 200.00 on it, its child
+        // Lyon 100.00 paid back 100.00 on it; the user bore nothing.
+        examples: [
+          [
+            {
+              places: [
+                { parent: 0, top: true, option: true },
+                { parent: 0, top: false, option: true },
+              ],
+              expenses: [
+                { net: 20_000, subjects: [0], category: "travel" },
+                { net: 10_000, subjects: [1], category: "lodging" },
+              ],
+              paybacks: [
+                { subject: 0, minor: 20_000 },
+                { subject: 1, minor: 10_000 },
+              ],
+            },
+          ],
+        ],
+      },
     );
   });
 });

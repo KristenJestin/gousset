@@ -825,9 +825,13 @@ test("both nested cases give the figures the rule says through MCP (subjects, mo
     paidBack("Example Client", "100.00"),
   );
 
-  expect(await subjects({ action: "show", subject: "Work", period: "all" })).toContain(
-    "spent 300.00 EUR, paid back 300.00 EUR, difference 0.00 EUR (paid back less spent). State: paid back.",
+  // Work's own page lists no line: what came back paid back Lyon.
+  const work = await subjects({ action: "show", subject: "Work", period: "all" });
+
+  expect(work).toContain(
+    "spent 300.00 EUR, paid back 300.00 EUR, difference 0.00 EUR (paid back less spent). State: paid back. Of what came back, 300.00 EUR pays back subjects within it",
   );
+  expect(work).toContain("No line pays it back yet.");
 
   // Nothing is waited for.
   expect(await subjects({ action: "list", waiting: true })).toContain(
