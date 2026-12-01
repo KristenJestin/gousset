@@ -254,7 +254,7 @@ test("an expense on several subjects counts whole in each, another currency apar
     name: "Van",
     valueMinor: 1_800_000,
     valueCurrency: "EUR",
-    loanAccountId: loan,
+    loanAccountIds: [loan],
   });
 
   const trip = await newSubject({ name: "Coast trip" });
@@ -270,9 +270,9 @@ test("an expense on several subjects counts whole in each, another currency apar
   expect(detail.total).toEqual(eur(36_000));
   expect(detail.elsewhere).toEqual([{ minor: 1200, currency: "USD" }]);
   expect(detail.value).toEqual(eur(1_800_000));
-  expect(detail.loan).toEqual(
+  expect(detail.loans).toEqual([
     expect.objectContaining({ id: loan, name: "Van loan", balance: eur(0) }),
-  );
+  ]);
   expect(detail.months.map((each) => each.month)).toEqual([
     "2026-07",
     "2026-08",
@@ -445,7 +445,7 @@ test("a move that would make a cycle is refused, and so are the other wrong subj
   expect(await refused({ name: "Pond", valueMinor: 50_000 })).toEqual(
     new SubjectRefused({ reason: "value" }),
   );
-  expect(await refused({ name: "Pond", loanAccountId: euros })).toEqual(
+  expect(await refused({ name: "Pond", loanAccountIds: [euros] })).toEqual(
     new SubjectRefused({ reason: "loan", accountId: euros }),
   );
   expect(await refused({ name: "Pond", accountIds: [nowhere] })).toEqual(

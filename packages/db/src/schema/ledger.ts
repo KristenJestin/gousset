@@ -778,10 +778,12 @@ export const subject = pgTable.withRLS(
     parentId: uuid("parent_id"),
     name: text("name").notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
-    // "Has a value": what it is worth, in minor units of its own currency, and the loan it is
-    // bought with (one of the user's `loan` accounts).
+    // "Has a value": what it is worth, in minor units of its own currency. Its loans are
+    // `subject_loan`'s since #295.
     estimatedValueMinor: minor("estimated_value_minor"),
     valueCurrency: text("value_currency"),
+    // Its one loan before #295, copied into `subject_loan` by `*_subject_loan_isolation`: no
+    // longer read nor written, dropped in the next release (a destructive change takes two).
     loanAccountId: uuid("loan_account_id"),
     // "Has dates": the expenses of the period are proposed, never attached unasked.
     startsOn: day("starts_on"),
@@ -866,6 +868,34 @@ export const subjectAccount = pgTable.withRLS(
       foreignColumns: [account.userId, account.id],
     }).onDelete("cascade"),
     ownRowsOnly("subject_account"),
+  ],
+);
+
+/**
+ * The loans a subject with a value is bought with (#295): a home loan and a zero-rate loan beside it,
+ * each one of the user's `loan` accounts (packages/core's check, not a key's). What is owed on the
+ * subject is their capital left together. No index on `account_id`: a user has 200 subjects at most.
+ */
+export const subjectLoan = pgTable.withRLS(
+  "subject_loan",
+  {
+    subjectId: uuid("subject_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    userId: owner(),
+  },
+  (table) => [
+    primaryKey({ name: "subject_loan_pkey", columns: [table.subjectId, table.accountId] }),
+    foreignKey({
+      name: "subject_loan_subject_fk",
+      columns: [table.userId, table.subjectId],
+      foreignColumns: [subject.userId, subject.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "subject_loan_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [account.userId, account.id],
+    }).onDelete("cascade"),
+    ownRowsOnly("subject_loan"),
   ],
 );
 

@@ -232,17 +232,31 @@ test.describe("SubjectTree", () => {
 });
 
 test.describe("SubjectFigures", () => {
-  test("value and loan appear only for a subject that has a value; other currencies apart", async ({
+  test("value, owed and owned appear only for a subject that has a value; other currencies apart", async ({
     page,
   }) => {
     await page.goto(story("subjectfigures", "with-loan"));
     await expect(page.locator('[data-slot="subject-value"]')).toContainText("€320,000");
-    await expect(page.locator('[data-slot="subject-loan"]')).toContainText("Harbor Savings loan");
+    await expect(page.locator('[data-slot="subject-owed"]')).toContainText("€184,500");
+    await expect(page.locator('[data-slot="subject-owed"]')).toContainText("Harbor Savings loan");
+    await expect(page.locator('[data-slot="subject-owned"]')).toContainText("€135,500");
+
+    // #295: a home loan and a zero-rate loan, owed together and counted.
+    await page.goto(story("subjectfigures", "with-loans"));
+    await expect(page.locator('[data-slot="subject-owed"]')).toContainText("€110,000");
+    await expect(page.locator('[data-slot="subject-owed"]')).toContainText("on its 2 loans");
+    await expect(page.locator('[data-slot="subject-owned"]')).toContainText("€40,000");
+
+    // A loan in another currency, said apart, never converted.
+    await page.goto(story("subjectfigures", "loan-elsewhere"));
+    await expect(page.locator('[data-slot="subject-owed"]')).toContainText(/and \$5,000\.00/);
+    await expect(page.locator('[data-slot="subject-owned"]')).toContainText(/and −\$5,000\.00/);
 
     await page.goto(story("subjectfigures", "dated"));
     await expect(page.locator('[data-slot="subject-cost"]')).toContainText("€1,240");
     await expect(page.locator('[data-slot="subject-value"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="subject-loan"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="subject-owed"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="subject-owned"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="subject-elsewhere"]')).toHaveText(
       /^Also CHF\s180\.00, not converted\.$/,
     );
@@ -460,6 +474,24 @@ test.describe("SubjectEditor", () => {
     }
 
     await expect(editor.getByText("Add a merchant to find its past expenses.")).toBeVisible();
+  });
+
+  // #295: the loans ticked are not offered among the linked accounts, and come back once unticked.
+  test("its loans are ticked apart, and left out of the linked accounts", async ({ page }) => {
+    await page.goto(story("subjecteditor", "with-loans"));
+
+    const editor = sheet(page, "Edit Flat");
+    const loans = editor.locator('[data-slot="subject-loans"]');
+    const linked = editor.locator('[data-slot="subject-accounts"]');
+
+    await expect(loans.getByRole("checkbox", { name: "Harbor Savings loan" })).toBeChecked();
+    await expect(loans.getByRole("checkbox", { name: "Zero-rate loan" })).toBeChecked();
+    await expect(linked.getByRole("checkbox")).toHaveCount(2);
+    await expect(linked.getByRole("checkbox", { name: "Zero-rate loan" })).toHaveCount(0);
+
+    await loans.getByRole("checkbox", { name: "Zero-rate loan" }).click();
+    await expect(linked.getByRole("checkbox", { name: "Zero-rate loan" })).not.toBeChecked();
+    await expect(linked.getByRole("checkbox", { name: "Harbor Savings loan" })).toHaveCount(0);
   });
 
   test("while it is sent it stays open, its button busy; then it closes", async ({ page }) => {
