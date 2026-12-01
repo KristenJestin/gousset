@@ -269,6 +269,12 @@ export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loans" | "payback"
   readonly otherRules: number;
 };
 
+/** What is owed on a subject's loans and what its owner owns in it, per currency (#295). */
+export type SubjectDebt = {
+  readonly owed: ReadonlyArray<Money>;
+  readonly owned: ReadonlyArray<Money>;
+};
+
 /** A new subject. Every field but the name may be left out. */
 export type SubjectInput = {
   readonly name: string;
@@ -1067,7 +1073,7 @@ async function showIn(
 export function debtOf(
   value: Money | null,
   loans: ReadonlyArray<{ readonly balance: Money }>,
-): { readonly owed: ReadonlyArray<Money>; readonly owned: ReadonlyArray<Money> } {
+): SubjectDebt {
   const owed = new Map<string, number>();
 
   for (const loan of loans) {

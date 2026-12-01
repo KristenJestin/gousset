@@ -174,6 +174,7 @@ export {
 export type {
   SubjectAccountBalance,
   SubjectAttachment,
+  SubjectDebt,
   SubjectDeleted,
   SubjectDeletion,
   SubjectDeletionRule,
