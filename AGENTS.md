@@ -259,7 +259,8 @@ From v0.2 on, installations hold real data: an update must never lose, duplicate
   commit whose push to `dev` did not pass it. A column or a table the new migrations add is
   expected by name (`ALTER TABLE "t" ADD COLUMN "c"`, `CREATE TABLE "t"`); a migration that must
   change rows declares each change in `tools/check-upgrade.changes.json` (which rows, the values
-  they take, why); any other difference fails it.
+  they take, why), and one that inserts rows into an existing table declares each row it inserts
+  (`inserted`: some of its values, why); any other difference fails it.
 
 ## How the work is organised
 

@@ -409,10 +409,13 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`ALTER TABLE "t" ADD COLUMN "c"`, `CREATE TABLE "t"`), and in the rows a new migration
    declares it changes. A migration that must change rows (#132 decodes labels and computes their
    keys again) declares each change in `tools/check-upgrade.changes.json`, under its own name: the
-   table, the values that find the rows (`where`), the values they take (`set`), and why. Each
-   declaration must find a row of the release once its statement was imported, the rows after the
-   update must be exactly the rows before with the declared changes, and no other row may change:
-   a declaration says what changes, it never lets a table or a column change freely;
+   table, the values that find the rows (`where`), the values they take (`set`), and why. One that
+   inserts rows into an existing table declares each row it inserts, by some of its values
+   (`inserted`, where `"$camille"` stands for the user's id), and why. Each `where` must find a row
+   of the release once its statement was imported, each `inserted` exactly one row that came, the
+   rows after the update must be exactly the rows before with the declared changes and the declared
+   rows (`tools/upgrade-rows.sh`), and no other row may change or come: a declaration says what
+   changes, it never lets a table or a column change freely;
 6. starts the app: `/health` answers 200; once the boot's merchants and balances jobs have
    completed, the user's merchants (#24) and her noted balance's movement line (#31) are there, the
    line once: the boot makes them from a release older than 0.3.0, and from 0.3.0 the release's

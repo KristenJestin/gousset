@@ -3,9 +3,10 @@
 # "Every release is an upgrade"): the release's image with its own docker-compose.yml, filled with
 # invented data, then the image under test in its place. Checks that `migrate` runs and ends, twice
 # with the same result; that no row of any table changed, went or came, but in the columns and
-# tables the new migrations add, which must be named in them, and as the changes they declare in
-# tools/check-upgrade.changes.json, each found in the release's rows; that the upgraded schema is
-# the one a fresh installation gets; that the app answers, that every user signs in with the same
+# tables the new migrations add, which must be named in them, as the changes they declare in
+# tools/check-upgrade.changes.json, each found in the release's rows, and as the rows they declare
+# there they insert, each come once (tools/upgrade-rows.sh); that the upgraded schema is the one a
+# fresh installation gets; that the app answers, that every user signs in with the same
 # password (a banned one still cannot), that a session made before still works, that a user's
 # export holds their rows as they were, and that a statement the release imported adds nothing
 # when imported again. Removes everything it started, whatever happened.
@@ -75,9 +76,10 @@ for folder in "$migrations"/*/; do
   fi
 done
 
-# The changes to existing rows the new migrations declare (tools/check-upgrade.changes.json, by
+# The changes to existing tables the new migrations declare (tools/check-upgrade.changes.json, by
 # migration): each finds rows of a table by some of their values (`where`) and gives the values they
-# take (`set`). No other row may change.
+# take (`set`), or gives some of the values of a row it inserts (`inserted`, "$camille" for her id).
+# No other row may change or come.
 jq -c --rawfile names "$work/new-migration-names" \
   '. as $declared | [$names | split("\n")[] | select(. != "") | ($declared[.] // [])[]]' \
   "$root/tools/check-upgrade.changes.json" > "$work/changes" ||
@@ -137,7 +139,8 @@ applied() { sql "select count(*) from drizzle.__drizzle_migrations"; }
 expect() { # <dump> <changes file> <out>
   jq -R -r --slurpfile changes "$2" '
     index("\t") as $at | .[:$at] as $table | (.[$at + 1:] | fromjson) as $row
-    | reduce ($changes[0][] | select(.table == $table and (.where | to_entries | all(.value == $row[.key]))))
+    | reduce ($changes[0][] | select(has("where"))
+        | select(.table == $table and (.where | to_entries | all(.value == $row[.key]))))
         as $change ($row; . + $change.set)
     | "\($table)\t\(tojson)"' "$1" | LC_ALL=C sort > "$3"
 }
@@ -289,12 +292,13 @@ done < "$work/added"
 cut -f 1 "$work/added" | uniq | grep -vxF -f "$work/tables-before" | sed 's/^/check-upgrade.sh:   a new table: /' || true
 
 # Every row, but in the columns added, as it was, or as the new migrations declare it changes; each
-# declared change found in the release's rows, once a statement came through its import route.
+# declared change found in the release's rows, once a statement came through its import route; and
+# every other row one they declare they insert, each declared once.
 if [ -n "$first_import" ]; then
   unmatched=$(jq -R -s -r --slurpfile changes "$work/changes" '
     [split("\n")[] | select(. != "") | index("\t") as $at
       | {table: .[:$at], row: (.[$at + 1:] | fromjson)}] as $rows
-    | $changes[0][] | . as $change
+    | $changes[0][] | select(has("where")) | . as $change
     | select(any($rows[]; .table == $change.table
         and (.row as $row | $change.where | to_entries | all(.value == $row[.key]))) | not)
     | .why' "$work/before")
@@ -305,13 +309,11 @@ expect "$work/before" "$work/no-changes" "$work/before-rows"
 expect "$work/before" "$work/changes" "$work/expected"
 dump "$work/columns-before" "$work/added" "$work/after"
 expect "$work/after" "$work/no-changes" "$work/after-rows"
-if ! diff "$work/expected" "$work/after-rows" > "$work/rows.diff"; then
-  echo "check-upgrade.sh: rows changed (< expected after the update, > after), the first lines:" >&2
-  head -n 20 "$work/rows.diff" | cut -c 1-300 >&2
+"$root/tools/upgrade-rows.sh" "$work/expected" "$work/after-rows" "$work/changes" "$camille" ||
   fail "the update changed, removed or added rows of existing tables, beyond what its migrations declare."
-fi
 say "migrate of $tag applied the $brought new migrations and ended; every row is as it was,"
-say "  but the $(LC_ALL=C comm -13 "$work/before-rows" "$work/expected" | wc -l) rows its migrations declare they change, changed as declared."
+say "  but the $(LC_ALL=C comm -13 "$work/before-rows" "$work/expected" | wc -l) rows its migrations declare they change, changed as declared,"
+say "  and the $(jq '[.[] | select(has("inserted"))] | length' "$work/changes") rows they declare they insert came as declared."
 
 # 7. Run again on a database that has them: nothing more applied, nothing changed.
 migrate "$work/migrate-2"
