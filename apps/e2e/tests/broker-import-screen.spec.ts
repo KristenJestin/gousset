@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { addUser } from "../src/auth";
-import { animationsDone, expect, test, visit } from "../src/test";
+import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #250, part 2, on the import screen. Gousset ships no broker's profile: a Fortuneo file is
@@ -300,6 +300,8 @@ test("map an unknown broker's CSV by hand as operations, save it as a profile, a
 
   const { owner, pea } = await importer(app, user, page, "by-hand");
 
+  // It measures the kind words' motion: the projects run under reduced motion.
+  await fullMotion(page);
   await visit(page, "/import");
   await dropInto(page, await unknownBroker(testInfo, "harbour.csv"), "harbour.csv", PEA);
   await preview(page, "harbour.csv");
@@ -391,6 +393,9 @@ test("a file mapped with each row's reference unique, imported again with a row 
   test.setTimeout(120_000);
 
   const { owner, pea } = await importer(app, user, page, "reference");
+
+  // It measures the checkbox's motion: the projects run under reduced motion.
+  await fullMotion(page);
 
   const first = [
     "01.12.2026;Cash in;TRANSFER;500.00;EUR;R-1",
