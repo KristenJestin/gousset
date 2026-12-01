@@ -312,7 +312,9 @@ describe("groupByInstitution (#209)", () => {
     const groups = groupByInstitution([savings, atBank(alike, "2", "Joint", "current", 200)]);
     const heading = groups.find((group) => group.institution?.id === "b3")?.institution;
 
-    expect(groups.map((group) => group.institution?.id).toSorted()).toEqual(["b3", "b4"]);
+    const ids = groups.map((group) => group.institution?.id ?? "");
+
+    expect(ids.toSorted((a, b) => a.localeCompare(b))).toEqual(["b3", "b4"]);
     expect(heading).toEqual({ id: "b3", name: "Northbank", look });
   });
 

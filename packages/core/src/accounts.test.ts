@@ -9,6 +9,7 @@ import type { MemoryRows } from "./account-store-memory";
 import type { AccountStore } from "./account-store";
 import { ACCOUNT_CHOICES, AccountInput, choiceOf, storedAs } from "./account-values";
 import type { AccountChoice } from "./account-values";
+import { InstitutionNameRefused } from "./institutions/errors";
 import {
   closeAccount,
   createAccount,
@@ -1081,8 +1082,10 @@ describe("banks (#209)", () => {
     expect(long).toHaveLength(120);
     expect(outcome.edited).toMatchObject({ name: "Everyday", institution: long });
     expect(outcome.made.institution).toBe(long);
-    expect(outcome.moved).toMatchObject({ _tag: "InstitutionNameRefused", reason: "too_long" });
-    expect(outcome.created).toMatchObject({ _tag: "InstitutionNameRefused", reason: "too_long" });
+    expect(outcome.moved).toBeInstanceOf(InstitutionNameRefused);
+    expect(outcome.moved).toMatchObject({ reason: "too_long" });
+    expect(outcome.created).toBeInstanceOf(InstitutionNameRefused);
+    expect(outcome.created).toMatchObject({ reason: "too_long" });
     // One bank still, the one the user had: nothing was made of the refused names.
     expect(banks).toEqual([long]);
   });

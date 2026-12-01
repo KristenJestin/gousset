@@ -1362,6 +1362,7 @@ describe("accounts institution_edit (#209)", () => {
 
   test("finds a bank in another case when only one is so named", async () => {
     const call = await connectBanks();
+
     const edited = await call({
       action: "institution_edit",
       institution: "lakeside bank",
@@ -1423,6 +1424,7 @@ describe("accounts institution_edit (#209)", () => {
 
   test("refuses an unknown bank, naming the user's banks, and a name two banks share but for its case", async () => {
     const call = await connectBanks();
+
     const unknown = await call({
       action: "institution_edit",
       institution: "Southbank",
@@ -1446,6 +1448,7 @@ describe("accounts institution_edit (#209)", () => {
 
   test("is refused to a connection allowed to read only", async () => {
     const call = await connectBanks(reader);
+
     const refused = await call({
       action: "institution_edit",
       institution: "Northbank",
@@ -1460,6 +1463,7 @@ describe("accounts institution_edit (#209)", () => {
 describe("accounts institution_merge (#209)", () => {
   test("moves the accounts of one spelling to the other, which keeps its look", async () => {
     const call = await connectBanks();
+
     const merged = await call({
       action: "institution_merge",
       institution: "NorthBank",
@@ -1491,6 +1495,7 @@ describe("accounts institution_merge (#209)", () => {
 
   test("refuses an unknown bank kept, with a valid call", async () => {
     const call = await connectBanks();
+
     const refused = await call({
       action: "institution_merge",
       institution: "NorthBank",
