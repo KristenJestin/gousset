@@ -392,12 +392,12 @@ Landed so far: proposals 1, 2, 3, 4 and 6, and `beta` waiting for `upgrade`.
   lifting reaches one pull request or a series the maintainer names, and the comment says which.
   #313 is the first case: merged past `upgrade` into `next/0.6`, his words quoted with the cause
   ("migrate applied 52 migrations, the tree has 39"), every other check passed, in a series he
-  named (the pull requests into `next/0.6` until it joins `dev`), which ended with v0.6's landing:
-  `upgrade` is required again everywhere (`releases.md`, "Landing `next/x.y`"). **The setting**: the bypass of
-  `dev`'s ruleset, for the repository's administrator and for pull requests only, which shows the
-  administrator a checkbox to merge without the checks and records each bypass in the ruleset's
-  insights; where to click is in `releases.md` ("What the maintainer sets once"). It is the
-  maintainer's to make: the pull request that wrote this rule changed nothing in GitHub, and until
-  he sets it a failing required check of `dev` cannot be merged past. **The risk**: the agents act
-  through the maintainer's own account, so the bypass is open to them too; the written words are
-  the only safeguard, and the insights show every use.
+  named (the pull requests into `next/0.6` until it joins `dev`), which ends with v0.6's landing
+  (#393): `upgrade` is required again everywhere after it (`releases.md`, "Landing `next/x.y`").
+  **The setting**: the bypass of `dev`'s ruleset, for the repository's administrator and for pull
+  requests only, which shows the administrator a checkbox to merge without the checks and records
+  each bypass in the ruleset's insights; where to click is in `releases.md` ("What the maintainer
+  sets once"). It is the maintainer's to make: the pull request that wrote this rule changed
+  nothing in GitHub, and until he sets it a failing required check of `dev` cannot be merged past.
+  **The risk**: the agents act through the maintainer's own account, so the bypass is open to them
+  too; the written words are the only safeguard, and the insights show every use.
