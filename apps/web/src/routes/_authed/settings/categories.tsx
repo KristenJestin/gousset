@@ -152,7 +152,10 @@ function CategoriesContent() {
     );
 
     if (!answer.ok) {
-      notify.failed({ description: categoryRefusalMessage(answer.code, answer.fallback) });
+      // The server named a fallback, or could not be reached.
+      const fallback = "fallback" in answer ? answer.fallback : null;
+
+      notify.failed({ description: categoryRefusalMessage(answer.code, fallback) });
 
       return;
     }

@@ -471,11 +471,11 @@ function changeRefusals(
 }
 
 /** What a mark of an operation makes a category take (#197), as a list and an edit say it. */
-const TAKES: { readonly [Mark in CategoryOperation]: string } = {
+const TAKES = {
   loan: "takes loan instalments",
   fee: "takes bank fees",
   interest: "takes interest",
-};
+} as const satisfies { readonly [Mark in CategoryOperation]: string };
 
 /** The operation a caller writes, any case: null for "none", undefined for none of the four. */
 function operationOf(written: string): CategoryOperation | null | undefined {

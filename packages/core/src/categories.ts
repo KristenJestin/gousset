@@ -126,6 +126,9 @@ export type CategoryEdit = {
   readonly position?: number;
 };
 
+/** What marking a category finds as it decides: the mark's former holder, the mark it replaced. */
+type MarkSeen = { from: CategoryRecord | null; replaced: CategoryOperation | null };
+
 /** What marking a category did (#197). */
 export type CategoryMarked = {
   /** The category, as the change left it. */
@@ -750,10 +753,9 @@ export const markCategory = (
 ) =>
   Effect.gen(function* () {
     const store = yield* CategoryStore;
-    const seen: { from: CategoryRecord | null; replaced: CategoryOperation | null } = {
-      from: null,
-      replaced: null,
-    };
+
+    // What the change found, read by its transaction's `decide`.
+    const seen: MarkSeen = { from: null, replaced: null };
 
     const change = yield* store.change(
       owner,

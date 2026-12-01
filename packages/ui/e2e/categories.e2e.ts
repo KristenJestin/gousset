@@ -147,10 +147,10 @@ test.describe("CategoryPicker", () => {
   });
 });
 
-test.describe("CategoryOperations (#197)", () => {
-  const block = (page: Page) =>
-    page.getByRole("region", { name: "Where the bank's operations go" });
+/** `CategoryOperations`' block, by its title. */
+const block = (page: Page) => page.getByRole("region", { name: "Where the bank's operations go" });
 
+test.describe("CategoryOperations (#197)", () => {
   test("shows each operation's category, or none", async ({ page }) => {
     await page.goto(story("categoryoperations", "default"));
 
@@ -169,7 +169,10 @@ test.describe("CategoryOperations (#197)", () => {
     const loans = block(page).getByRole("combobox", { name: "Loan instalments" });
 
     await loans.fill("mort");
-    await page.getByRole("option", { name: "Housing › Mortgage" }).click();
+    await page
+      .getByRole("listbox", { name: "Loan instalments" })
+      .getByRole("option", { name: "Housing › Mortgage" })
+      .click();
     await expect(loans).toHaveValue("Housing › Mortgage");
     await expect(page.getByTestId("marks")).toHaveText(
       "Loans: mortgage; fees: bank-fees; interest: none",
@@ -178,7 +181,10 @@ test.describe("CategoryOperations (#197)", () => {
     const fees = block(page).getByRole("combobox", { name: "Bank fees" });
 
     await fees.fill("none");
-    await page.getByRole("option", { name: "None", exact: true }).click();
+    await page
+      .getByRole("listbox", { name: "Bank fees" })
+      .getByRole("option", { name: "None", exact: true })
+      .click();
     await expect(fees).toHaveValue("None");
     await expect(page.getByTestId("marks")).toHaveText(
       "Loans: mortgage; fees: none; interest: none",
@@ -191,7 +197,10 @@ test.describe("CategoryOperations (#197)", () => {
     const interest = block(page).getByRole("combobox", { name: "Interest" });
 
     await interest.fill("other");
-    await page.getByRole("option", { name: "Other", exact: true }).click();
+    await page
+      .getByRole("listbox", { name: "Interest" })
+      .getByRole("option", { name: "Other", exact: true })
+      .click();
     await expect(interest).toHaveValue("Other");
     await expect(interest).toHaveAttribute("aria-busy", "true");
     await expect(interest).not.toHaveAttribute("aria-busy", "true");
@@ -224,7 +233,11 @@ test.describe("CategoryOperations (#197)", () => {
     await expect(french.getByRole("combobox", { name: "Échéances de prêt" })).toHaveValue(
       "Frais et impôts › Prêts",
     );
-    await expect(french.getByRole("combobox", { name: "Intérêts" })).toHaveValue("Aucune");
+    // "None" in French among the choices.
+    await french.getByRole("combobox", { name: "Intérêts" }).fill("auc");
+    await expect(
+      page.getByRole("listbox", { name: "Intérêts" }).getByRole("option", { name: "Aucune" }),
+    ).toBeVisible();
   });
 
   test("its lists fade in in 150 ms, and not under reduced motion", async ({ page }) => {

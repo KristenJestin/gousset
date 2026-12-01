@@ -118,7 +118,10 @@ test("marking a category sends the next imported loan line there, still to revie
   // A new user's set has Fees and taxes › Loans for them.
   await expect(loans).toHaveValue("Fees and taxes › Loans");
   await loans.fill("Mortgage");
-  await page.getByRole("option", { name: "Housing › Mortgage", exact: true }).click();
+  await page
+    .getByRole("listbox", { name: "Loan instalments" })
+    .getByRole("option", { name: "Housing › Mortgage", exact: true })
+    .click();
   await expect(
     page.getByText("Loan instalments now go to Housing › Mortgage.").first(),
   ).toBeVisible();
@@ -138,7 +141,10 @@ test("marking a category sends the next imported loan line there, still to revie
 
   // Unmarked: the next one goes to the fallback.
   await loans.fill("None");
-  await page.getByRole("option", { name: "None", exact: true }).click();
+  await page
+    .getByRole("listbox", { name: "Loan instalments" })
+    .getByRole("option", { name: "None", exact: true })
+    .click();
   await expect(
     page.getByText("Loan instalments no longer go to any category.").first(),
   ).toBeVisible();
