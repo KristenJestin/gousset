@@ -1355,6 +1355,7 @@ const create = (owner: string, input: AccountsInput) =>
           ),
         BalanceCategoryRefused: (refusal) =>
           categoryRefused(refusal.reason, { ...retry, category: input.category }),
+        InstitutionNameRefused: () => refuse("A bank's name is too long.", retry),
         QueryFailed: Effect.die,
       }),
     );
@@ -1478,6 +1479,7 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        InstitutionNameRefused: () => refuse("A bank's name is too long.", retry),
         MovementHoldsReceipts: (refusal) =>
           receiptsKept(
             refusal,

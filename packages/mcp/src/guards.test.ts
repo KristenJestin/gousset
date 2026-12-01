@@ -111,6 +111,13 @@ describe("the budget", () => {
   });
 });
 
+async function sizes(server: ServerDefinition<GoussetServices>) {
+  const tools = await listing(server);
+  const each = tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length}`);
+
+  return `${JSON.stringify(tools).length} (${each.join(", ")})`;
+}
+
 // Temporary (#209): the listing before and after on one base, dev's `accounts` and `data` copied
 // from origin/dev. Removed with the copies before the merge.
 test("prints the listing with dev's accounts and data, and with this branch's", async ({
@@ -126,12 +133,6 @@ test("prints the listing with dev's accounts and data, and with this branch's", 
     tools: goussetServer.tools.map((tool) => dev.get(tool) ?? tool),
   };
 
-  const sizes = async (server: ServerDefinition<GoussetServices>) => {
-    const tools = await listing(server);
-    const each = tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length}`);
-
-    return `${JSON.stringify(tools).length} (${each.join(", ")})`;
-  };
 
   await annotate(`Listing before: ${await sizes(before)}`);
   await annotate(`Listing after: ${await sizes(goussetServer)}`);
