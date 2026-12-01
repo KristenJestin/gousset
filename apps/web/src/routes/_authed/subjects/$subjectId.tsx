@@ -709,6 +709,7 @@ function Group({ subjectId, period }: BlockProps) {
   const locale = usePageLanguage();
   const { itself } = subject;
   const hasOwn = itself.total.minor !== 0 || itself.elsewhere.length > 0;
+
   const amounts = [
     ...subject.children.map((child) => child.total),
     ...(hasOwn ? [itself.total] : []),

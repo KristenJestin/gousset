@@ -45,7 +45,10 @@ function figureOf(subject: SubjectListed, locale: string): string {
 
   switch (headline.kind) {
     case "monthly": {
-      if (headline.perMonth === null) {
+      // Nothing this year: when its last expense was, never "€0/month".
+      const nothing = headline.total.minor === 0 && headline.elsewhere.length === 0;
+
+      if (headline.perMonth === null || nothing) {
         return subject.lastExpense === null
           ? m.subjectsNothingYet()
           : m.subjectsLastShort({ month: shortMonth(subject.lastExpense, locale) });
@@ -57,6 +60,7 @@ function figureOf(subject: SubjectListed, locale: string): string {
         ? m.subjectsPerMonthInAll({ amount })
         : m.subjectsPerMonth({ amount });
     }
+
     case "dated":
       return headline.endsOn === null
         ? m.subjectsFromDay({ day: shortDay(headline.startsOn, locale) })
