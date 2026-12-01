@@ -194,10 +194,11 @@ export function SubjectSheet({
   const preview = useQuery(subjectQueries.preview(adding ? merchantIds : [], subject?.id ?? null));
 
   const openAccounts = accounts?.groups.flatMap((group) => group.accounts) ?? [];
-  const linked = subject?.accounts ?? [];
+  // Its loans and linked accounts (#295): one closed since stays offered, to be unticked.
+  const linked = [...(subject?.loans ?? []), ...(subject?.accounts ?? [])];
   const stillOpen = new Set(openAccounts.map((account) => account.id));
 
-  // The accounts it may be linked to: the open ones, and those it is linked to already.
+  // The accounts it may be linked to: the open ones, and those it has already.
   const offered = [
     ...openAccounts.map((account) => ({ id: account.id, name: account.name, kind: account.kind })),
     ...linked.flatMap((account) =>
