@@ -136,15 +136,13 @@ export const getInvestments = createServerFn({ method: "GET" })
           total: accountTotal(account),
         }));
 
-        const overall = overview.overall.map(
-          (each): ShownOverall => ({
-            currency: each.currency,
-            contributed: each.contributed,
-            gain: each.gain,
-            annualised: each.annualised,
-            leftOut: each.leftOut.map((account) => account.name),
-          }),
-        );
+        const overall = overview.overall.map((each): ShownOverall => ({
+          currency: each.currency,
+          contributed: each.contributed,
+          gain: each.gain,
+          annualised: each.annualised,
+          leftOut: each.leftOut.map((account) => account.name),
+        }));
 
         return { day: overview.day, accounts: shown, overall };
       }),
