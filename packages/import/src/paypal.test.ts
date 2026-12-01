@@ -6,6 +6,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { csvFile, matchCsvHeader, readCsv, testReadCsv } from "./csv";
 import { MalformedFile } from "./errors";
 import { LIBRARY, libraryProfile } from "./library";
+import { readsOperations } from "./operations-profile";
 
 // PayPal's activity read as an account's statement (#201, docs/data-model.md, "PayPal's
 // activity"), on invented exports (`@gousset/fixture`): the rows that moved the balance in the
@@ -21,14 +22,15 @@ const HEADER_EN =
 const HEADER_FR =
   "Date,Heure,Fuseau horaire,Nom,Type,État,Devise,Brut,Frais,Net,De l'adresse email,À l'adresse email,Numéro de transaction,Numéro de transaction de référence,Numéro de reçu,Impact sur le solde";
 
+/** The library's PayPal profile, an account's statement's. */
 function paypal() {
   const found = libraryProfile("paypal-activity");
 
-  if (found === undefined) {
-    throw new Error("The library has no PayPal profile.");
+  if (found === undefined || readsOperations(found.profile)) {
+    throw new Error("The library has no PayPal profile for a statement.");
   }
 
-  return found;
+  return { ...found, profile: found.profile };
 }
 
 const read = (bytes: Uint8Array, currency = "EUR") =>
