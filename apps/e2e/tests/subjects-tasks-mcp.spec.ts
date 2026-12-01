@@ -55,9 +55,10 @@ type Arguments = { readonly [key: string]: Schema.Json };
 const idsAfter = (text: string, marker: string) =>
   [...text.matchAll(new RegExp(`; ${marker}: (\\S+)$`, "gm"))].map(([, id]) => id ?? "");
 
-/** The id a row of `label` writes after `marker`. */
+/** The id a row of `label` writes after `marker`; never the header, which may name it too. */
 function idOf(text: string, label: string, marker: string) {
-  const row = text.split("\n").find((each) => each.includes(`"${label}"`)) ?? "";
+  const row =
+    text.split("\n").find((each) => each.startsWith("- ") && each.includes(`"${label}"`)) ?? "";
   const [id = ""] = idsAfter(row, marker);
 
   expect(id, `${label} in ${text}`).not.toBe("");
