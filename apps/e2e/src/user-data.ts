@@ -314,6 +314,18 @@ export function openUserData(database: string) {
     },
 
     /**
+     * Marks `owner` as a user made before #196, whose untouched merchants of a well-known name the
+     * next boot's merchants job gives their default category, once
+     * (`auth_user.known_merchant_defaults_given`).
+     */
+    async madeBeforeKnownMerchants(owner: string): Promise<void> {
+      await db
+        .update(authUser)
+        .set({ knownMerchantDefaultsGiven: false })
+        .where(eq(authUser.id, owner));
+    },
+
+    /**
      * The made-up data of two months, and a CSV profile, as `owner`'s rows, with the merchants of its
      * lines recognised as the app does at boot (the seed writes lines, not merchants). A user who
      * already has accounts is left as they are, profile included.

@@ -214,6 +214,17 @@ export function createAuth(env: AuthConfig, database: Database) {
           input: false,
           returned: false,
         },
+        // Whether the merchants of a well-known name were given their default category (#196):
+        // true for a user made now, whose merchants get it as recognition makes them; the boot's
+        // merchants job gives it to those of a user made before, once (packages/core,
+        // merchants/known-merchants.ts).
+        knownMerchantDefaultsGiven: {
+          type: "boolean",
+          required: false,
+          defaultValue: true,
+          input: false,
+          returned: false,
+        },
       },
     },
     session: {

@@ -34,8 +34,35 @@ export type DefaultName = {
 /** The operations a category takes the lines of: the database's `category_operation`. */
 export type CategoryOperation = "loan" | "fee" | "interest";
 
-/** A child of the set: its names and its icon; its colour is its parent's. */
-export type DefaultChild = DefaultName & { readonly icon: CategoryIconKey };
+/**
+ * The children of the set the well-known merchants go in (#196, `merchants/known-merchants.ts`):
+ * the database's `category.preset`, which finds the category however the user renamed it.
+ */
+export type CategoryPreset =
+  | "supermarket"
+  | "energy"
+  | "fuel"
+  | "public-transport"
+  | "car-maintenance"
+  | "parking-tolls"
+  | "takeaway"
+  | "sport"
+  | "culture"
+  | "travel"
+  | "clothing"
+  | "electronics"
+  | "home-garden"
+  | "phone-internet"
+  | "streaming";
+
+/**
+ * A child of the set: its names and its icon; its colour is its parent's; `preset` when the
+ * well-known merchants of a kind go in it.
+ */
+export type DefaultChild = DefaultName & {
+  readonly icon: CategoryIconKey;
+  readonly preset?: CategoryPreset;
+};
 
 /** A top-level category of the set, with its icon, its colour and its children, in their order. */
 export type DefaultCategory = DefaultName & {
@@ -61,7 +88,7 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       color: "blue",
       children: [
         { en: "Rent", fr: "Loyer", icon: "rent" },
-        { en: "Energy", fr: "Énergie", icon: "energy" },
+        { en: "Energy", fr: "Énergie", icon: "energy", preset: "energy" },
         { en: "Home insurance", fr: "Assurance habitation", icon: "insurance" },
         { en: "Repairs", fr: "Travaux", icon: "repairs" },
       ],
@@ -72,7 +99,7 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       icon: "groceries",
       color: "green",
       children: [
-        { en: "Supermarket", fr: "Supermarché", icon: "supermarket" },
+        { en: "Supermarket", fr: "Supermarché", icon: "supermarket", preset: "supermarket" },
         { en: "Market", fr: "Marché", icon: "market" },
         { en: "Bakery", fr: "Boulangerie", icon: "bakery" },
       ],
@@ -83,10 +110,25 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       icon: "transport",
       color: "cyan",
       children: [
-        { en: "Fuel", fr: "Carburant", icon: "fuel" },
-        { en: "Public transport", fr: "Transports en commun", icon: "train" },
-        { en: "Car maintenance", fr: "Entretien du véhicule", icon: "car" },
-        { en: "Parking and tolls", fr: "Parking et péages", icon: "parking" },
+        { en: "Fuel", fr: "Carburant", icon: "fuel", preset: "fuel" },
+        {
+          en: "Public transport",
+          fr: "Transports en commun",
+          icon: "train",
+          preset: "public-transport",
+        },
+        {
+          en: "Car maintenance",
+          fr: "Entretien du véhicule",
+          icon: "car",
+          preset: "car-maintenance",
+        },
+        {
+          en: "Parking and tolls",
+          fr: "Parking et péages",
+          icon: "parking",
+          preset: "parking-tolls",
+        },
       ],
     },
     {
@@ -97,7 +139,7 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       children: [
         { en: "Restaurants", fr: "Restaurants", icon: "restaurants" },
         { en: "Cafés and bars", fr: "Cafés et bars", icon: "cafe" },
-        { en: "Takeaway", fr: "Plats à emporter", icon: "takeaway" },
+        { en: "Takeaway", fr: "Plats à emporter", icon: "takeaway", preset: "takeaway" },
       ],
     },
     {
@@ -117,9 +159,9 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       icon: "leisure",
       color: "violet",
       children: [
-        { en: "Sport", fr: "Sport", icon: "sport" },
-        { en: "Culture", fr: "Culture", icon: "culture" },
-        { en: "Travel", fr: "Voyages", icon: "travel" },
+        { en: "Sport", fr: "Sport", icon: "sport", preset: "sport" },
+        { en: "Culture", fr: "Culture", icon: "culture", preset: "culture" },
+        { en: "Travel", fr: "Voyages", icon: "travel", preset: "travel" },
         { en: "Hobbies", fr: "Passe-temps", icon: "hobbies" },
       ],
     },
@@ -129,9 +171,9 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       icon: "shopping",
       color: "pink",
       children: [
-        { en: "Clothing", fr: "Vêtements", icon: "clothes" },
-        { en: "Electronics", fr: "Électronique", icon: "electronics" },
-        { en: "Home and garden", fr: "Maison et jardin", icon: "garden" },
+        { en: "Clothing", fr: "Vêtements", icon: "clothes", preset: "clothing" },
+        { en: "Electronics", fr: "Électronique", icon: "electronics", preset: "electronics" },
+        { en: "Home and garden", fr: "Maison et jardin", icon: "garden", preset: "home-garden" },
       ],
     },
     {
@@ -140,8 +182,13 @@ export const DEFAULT_CATEGORIES: DefaultSet = {
       icon: "subscriptions",
       color: "indigo",
       children: [
-        { en: "Phone and internet", fr: "Téléphone et internet", icon: "phone" },
-        { en: "Streaming", fr: "Streaming", icon: "streaming" },
+        {
+          en: "Phone and internet",
+          fr: "Téléphone et internet",
+          icon: "phone",
+          preset: "phone-internet",
+        },
+        { en: "Streaming", fr: "Streaming", icon: "streaming", preset: "streaming" },
         { en: "Software", fr: "Logiciels", icon: "software" },
       ],
     },
@@ -260,11 +307,21 @@ export function defaultRows(language: SetLanguage): ReadonlyArray<DefaultRow> {
   );
 }
 
-/** The operation a child of the set, named in `language`, takes the lines of; null for none. */
-function operationOfChild(row: DefaultRow, language: SetLanguage): CategoryOperation | null {
+/** The child of the set a row, named in `language`, is. */
+function childOf(row: DefaultRow, language: SetLanguage): DefaultChild | undefined {
   const top = DEFAULT_CATEGORIES[row.kind].find((each) => each[language] === row.parent);
 
-  return top?.children.find((each) => each[language] === row.name)?.operation ?? null;
+  return top?.children.find((each) => each[language] === row.name);
+}
+
+/** The operation a child of the set, named in `language`, takes the lines of; null for none. */
+function operationOfChild(row: DefaultRow, language: SetLanguage): CategoryOperation | null {
+  return childOf(row, language)?.operation ?? null;
+}
+
+/** The well-known merchants a child of the set, named in `language`, takes; null for none. */
+function presetOfChild(row: DefaultRow, language: SetLanguage): CategoryPreset | null {
+  return childOf(row, language)?.preset ?? null;
 }
 
 /**
@@ -534,6 +591,7 @@ export async function insertDefaultSet(
             icon: row.icon,
             position: row.position,
             operation: operationOfChild(row, language),
+            preset: presetOfChild(row, language),
           },
         ];
   });

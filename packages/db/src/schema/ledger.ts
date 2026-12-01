@@ -612,6 +612,10 @@ export const category = pgTable.withRLS(
     // (packages/core, `category-looks.ts`), drawn by packages/ui. Null: its parent's, or none at
     // the top.
     color: text("color"),
+    // Added with the well-known merchants (#196), after the colour: the child of the default set it
+    // is (packages/core, `CategoryPreset`), whatever the user named it since; a well-known merchant
+    // gets it as its default category. Null for any other.
+    preset: text("preset"),
   },
   (table) => [
     unique("category_user_id_id_key").on(table.userId, table.id),
@@ -619,6 +623,10 @@ export const category = pgTable.withRLS(
     uniqueIndex("category_one_per_operation")
       .on(table.userId, table.kind, table.operation)
       .where(sql`${table.operation} is not null`),
+    // One category of each preset.
+    uniqueIndex("category_one_per_preset")
+      .on(table.userId, table.preset)
+      .where(sql`${table.preset} is not null`),
     // What the kept references point to: a child shares its parent's kind, an entry its category's.
     unique("category_user_id_id_kind_key").on(table.userId, table.id, table.kind),
     // Two top-level categories of a kind cannot share a name either.
