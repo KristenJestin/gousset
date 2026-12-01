@@ -28,6 +28,7 @@ import type { Look, LookColor } from "../look";
 import { moveMerchantConditionsIn } from "../rules/rules";
 import { classifyByMerchants } from "./default-classification";
 import { isKnownIntermediary } from "./intermediaries";
+import { giveKnownDefaultsIn } from "./known-merchants";
 import { assignLineMerchantIn, lineMerchantIn } from "./line-merchant";
 import type { LineMerchant, LineMerchantAssigned } from "./line-merchant";
 import type { Money } from "../month";
@@ -552,6 +553,9 @@ export async function recogniseIn(
     added += inserted.length;
   }
 
+  // A merchant just made of a well-known name gets the default set's category (#196), which its
+  // entries then go in.
+  await giveKnownDefaultsIn(transaction, shops, new Set(idOfName.values()));
   await classifyByMerchants(transaction, { every: true });
 
   return { merchants: made, aliases: added };

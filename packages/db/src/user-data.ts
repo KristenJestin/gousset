@@ -82,6 +82,15 @@ export class UserData extends Context.Service<
       owner: string,
       work: (transaction: UserTransaction) => Promise<A>,
     ) => Effect.Effect<Option.Option<A>, QueryFailed>;
+    /**
+     * The same, once per user, for the default categories of the merchants of a well-known name
+     * (#196): it marks `auth_user.known_merchant_defaults_given`, as the app's role, before acting
+     * as the user, and runs `work` only when the mark was not set yet; none otherwise.
+     */
+    readonly givingKnownMerchantDefaults: <A>(
+      owner: string,
+      work: (transaction: UserTransaction) => Promise<A>,
+    ) => Effect.Effect<Option.Option<A>, QueryFailed>;
   }
 >()("@gousset/db/UserData") {}
 
@@ -170,6 +179,24 @@ export function userDataLayer(db: Database): Layer.Layer<UserData> {
             .update(authUser)
             .set({ merchantCardLabelsReread: true })
             .where(and(eq(authUser.id, owner), eq(authUser.merchantCardLabelsReread, false)))
+            .returning({ id: authUser.id });
+
+          if (marked.length === 0) {
+            return Option.none();
+          }
+
+          await actAs(transaction, owner);
+
+          return Option.some(await work(transaction));
+        }),
+      ),
+    givingKnownMerchantDefaults: (owner, work) =>
+      attempt(() =>
+        db.transaction(async (transaction) => {
+          const marked = await transaction
+            .update(authUser)
+            .set({ knownMerchantDefaultsGiven: true })
+            .where(and(eq(authUser.id, owner), eq(authUser.knownMerchantDefaultsGiven, false)))
             .returning({ id: authUser.id });
 
           if (marked.length === 0) {

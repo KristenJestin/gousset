@@ -68,6 +68,20 @@ function looksRows() {
   }));
 }
 
+/** The children the update marks with their preset (#196), with their parents' names and theirs. */
+function presetMarks() {
+  const row = new RegExp(
+    String.raw`\(${QUOTED}, ARRAY\[${QUOTED}, ${QUOTED}\], ARRAY\[${QUOTED}, ${QUOTED}\]\)`,
+    "g",
+  );
+
+  return [...migration("_known_merchants_marks").matchAll(row)].map((match) => ({
+    preset: unquote(match[1]),
+    parents: [unquote(match[2]), unquote(match[3])],
+    names: [unquote(match[4]), unquote(match[5])],
+  }));
+}
+
 /** The default set as the migration that gave it to every existing user writes it, in English. */
 function migrationRows() {
   const text = migration("_categories_isolation");
@@ -113,6 +127,23 @@ describe("the default set", () => {
         })),
       ),
     );
+  });
+
+  test("the update marks the children of the code's presets, named in either language", () => {
+    const incomePresets = DEFAULT_CATEGORIES.income.flatMap((top) =>
+      top.children.filter((child) => child.preset !== undefined),
+    );
+
+    expect(presetMarks()).toEqual(
+      DEFAULT_CATEGORIES.expense.flatMap((top) =>
+        top.children.flatMap((child) =>
+          child.preset === undefined
+            ? []
+            : [{ preset: child.preset, parents: [top.en, top.fr], names: [child.en, child.fr] }],
+        ),
+      ),
+    );
+    expect(incomePresets).toEqual([]);
   });
 
   test("each category has an icon, each top-level one a colour its children take", () => {

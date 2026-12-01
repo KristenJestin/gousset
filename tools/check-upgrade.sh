@@ -316,6 +316,24 @@ if [ -n "$first_import" ]; then
       say "Camille imported $(basename "$cards"): $from named the shop of each English card label."
       ;;
   esac
+  # A release before #196 gave no merchant a default category: Carrefour, a well-known chain, is
+  # made with none, and its lines' entries stay in Other. Where the release has entries (from
+  # 0.3.0), Camille classifies the second one by hand, in Restaurants. The update gives Carrefour
+  # its category once, at boot, below, and leaves her entry as she classified it.
+  known=$root/tools/check-upgrade.known.ofx
+  ended=$(settled "$(upload camille "$known")")
+  [ "$ended" = "done 2 0" ] ||
+    fail "$from did not import $(basename "$known") whole: $ended, not \"done 2 0\"."
+  hand_known=
+  if [ "$(sql "select to_regclass('public.entry_part') is not null")" = t ]; then
+    sql "update entry set classified_by = 'user', category_id = (select c.id from category c
+        join category p on p.id = c.parent_id where c.user_id = '$camille' and c.kind = 'expense'
+        and c.name = 'Restaurants' and p.name = 'Eating out')
+      where id = (select p.entry_id from entry_part p join statement_line l on l.id = p.line_id
+        where l.user_id = '$camille' and l.label = 'CB CARREFOUR 1511 RIVERTON')" > /dev/null
+    hand_known=yes
+  fi
+  say "Camille imported $(basename "$known"): $from gave Carrefour no default category."
 else
   say "$from has no import route: $(basename "$statement") is not imported."
 fi
@@ -418,10 +436,17 @@ marked=$(sql "select string_agg(name || ':' || operation, ',' order by name) fro
   fail "Camille's categories marked with an operation are \"$marked\", not Bank fees and Interest."
 say "Camille's Bank fees and Interest take the fees and the interest."
 
+# The categories the well-known merchants go in (#196): Camille's untouched defaults, the fifteen
+# children of the set the list names, are marked with their preset by the update's migration.
+presets=$(sql "select count(*) from category where user_id = '$camille' and preset is not null")
+[ "$presets" = 15 ] ||
+  fail "Camille has $presets categories marked with a preset, not the 15 the well-known merchants go in."
+say "Camille's 15 default categories the well-known merchants go in are marked with their preset."
+
 # Two of Camille's old transfer lines, classified where the release could (from 0.3.0,
 # tools/check-upgrade.sql), one by hand, one by a rule of hers: their expenses before the app
 # starts, which the boot must leave as they are. Beside them she classified only the refund of
-# BRICOBOX by hand (#208, below).
+# BRICOBOX by hand (#208, below), and a payment to Carrefour (#196, below).
 line() { printf '019a0000-0000-7000-8000-000000000%s' "$1"; }
 decided() {
   sql "select coalesce(string_agg(to_jsonb(e)::text, ' ' order by p.line_id), '') from entry e
@@ -431,7 +456,9 @@ decided() {
 }
 hand=$(decided)
 [ -z "$hand" ] || [ "$(sql "select count(*) from entry e where e.classified_by <> 'default' and e.user_id = '$camille'
-  and not exists (select 1 from entry_part p where p.entry_id = e.id and p.line_id = '$(line 416)')")" = 2 ] ||
+  and not exists (select 1 from entry_part p where p.entry_id = e.id and p.line_id = '$(line 416)')
+  and not exists (select 1 from entry_part p join statement_line l on l.id = p.line_id
+    where p.entry_id = e.id and l.label = 'CB CARREFOUR 1511 RIVERTON')")" = 2 ] ||
   fail "Camille's two old transfer lines are not classified, one by hand and one by a rule, before the boot."
 
 # Camille's rows of the release (the dump of step 4) that a table names, kept by a jq filter.
@@ -596,6 +623,43 @@ if [ -n "$first_import" ]; then
       ;;
     *) say "each of Camille's English card labels names its shop after the boot." ;;
   esac
+
+  # The well-known merchants (#196): Carrefour, which the release made with no default category
+  # and Camille never touched, gets Groceries > Supermarket at boot, once; its entry still
+  # classified by default goes in it and stays so, to review, while the one she classified by hand
+  # stays in Restaurants. From a release before entries, both go in it.
+  known_now() {
+    sql "select coalesce((select coalesce(p.name || ' > ', '') || c.name from merchant m
+        join category c on c.id = m.default_category_id left join category p on p.id = c.parent_id
+        where m.user_id = '$camille' and m.name = 'Carrefour'), 'none') || ': ' || coalesce(
+      string_agg(coalesce(p.name || ' > ', '') || c.name || ' by ' || e.classified_by, ', '
+        order by l.label), '')
+      from statement_line l join entry_part ep on ep.line_id = l.id and ep.role = 'payment'
+      join entry e on e.id = ep.entry_id join category c on c.id = e.category_id
+      left join category p on p.id = c.parent_id
+      where l.user_id = '$camille' and l.label like 'CB CARREFOUR %'"
+  }
+  known_expected="Groceries > Supermarket: Groceries > Supermarket by default, "
+  if [ -n "$hand_known" ]; then
+    known_expected="${known_expected}Eating out > Restaurants by user"
+  else
+    known_expected="${known_expected}Groceries > Supermarket by default"
+  fi
+  for _ in $(seq 60); do
+    known_after=$(known_now)
+    [ "$known_after" != "$known_expected" ] || break
+    sleep 1
+  done
+  [ "$known_after" = "$known_expected" ] ||
+    fail "Camille's Carrefour and its entries are \"$known_after\" a minute after the app's start, not \"$known_expected\"."
+  [ "$(sql "select known_merchant_defaults_given from auth_user where id = '$camille'")" = t ] ||
+    fail "Camille is not marked as having had her well-known merchants given their default category."
+  if [ -n "$hand_known" ]; then
+    say "Carrefour, a well-known chain $from left with no default category, gets Groceries > Supermarket"
+    say "  at boot, once: its entry classified by default goes in it, the one Camille classified stays."
+  else
+    say "Carrefour, a well-known chain, gets Groceries > Supermarket at boot, and its entries go in it."
+  fi
 fi
 
 # The boot jobs of <n> starts of the app, for every user, ended: none waits or runs any more, and
