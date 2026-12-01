@@ -13,6 +13,7 @@ import { DatePicker } from "@gousset/ui/components/date-picker";
 import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
+import { LoanScheduleSkeleton } from "@gousset/ui/components/loan-schedule";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
@@ -24,6 +25,7 @@ import { useRef, useState } from "react";
 import { AccountForm, accountFormInput } from "@/components/account-form";
 import type { AccountFormResult, AccountFormValues } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
+import { LoanScheduleBlock } from "@/components/loan-schedule-block";
 import {
   closeAccount,
   deleteAccount,
@@ -299,6 +301,15 @@ function AccountPage() {
       >
         <Chart accountId={accountId} />
       </DataBlock>
+      {account.kind === "loan" ? (
+        <DataBlock
+          title={m.accountBlockSchedule()}
+          skeleton={<LoanScheduleSkeleton />}
+          resetKey={accountId}
+        >
+          <LoanScheduleBlock accountId={accountId} />
+        </DataBlock>
+      ) : null}
       <DataBlock
         title={m.accountBlockSettings()}
         skeleton={<AccountSettingsSkeleton />}

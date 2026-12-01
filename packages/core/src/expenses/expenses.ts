@@ -48,6 +48,7 @@ import {
 import { isId } from "../imports/rows";
 import { OLDEST_FIRST } from "../line-order";
 import type { LineAccount } from "../lines";
+import { releaseInstalmentLines } from "../loans/loans";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
 import { today } from "../today";
@@ -1342,19 +1343,25 @@ export async function linkIn(
     return linkRefused("exceeds", line.id);
   }
 
+  // A line that pays a loan's instalment (#286) is its expense's whole again, once nothing refuses
+  // the link: the user's link wins over the schedule.
+  if (by === "user") {
+    await releaseInstalmentLines(transaction, [line.id, target.id]);
+  }
+
   // The line's own entry goes, its part with it: the line is now the expense's. The transfers that
   // funded it fund that expense now (#29); an income is funded by none, and they fund nothing.
-  if (own.length > 0) {
-    const ownIds = own.map((each) => each.id);
+  const ownIds = await entryIdsOf(transaction, line.id);
 
+  if (ownIds.length > 0) {
     if (expense.kind === "expense") {
       await transaction
         .update(transfer)
         .set({ fundsEntryId: expense.id })
-        .where(inArray(transfer.fundsEntryId, ownIds));
+        .where(inArray(transfer.fundsEntryId, [...ownIds]));
     }
 
-    await transaction.delete(entry).where(inArray(entry.id, ownIds));
+    await transaction.delete(entry).where(inArray(entry.id, [...ownIds]));
   }
 
   await transaction.insert(entryPart).values({
@@ -1587,6 +1594,10 @@ async function splitIn(
     (first, each) => (each.happenedOn < first ? each.happenedOn : first),
     line.bookedOn,
   );
+
+  // A line that pays a loan's instalment (#286) leaves it, once nothing refuses the split: the
+  // user's shares are the whole line, the capital included, and none of it is set aside any more.
+  await releaseInstalmentLines(transaction, [line.id]);
 
   if (expenses.length > 0) {
     await transaction.delete(entry).where(

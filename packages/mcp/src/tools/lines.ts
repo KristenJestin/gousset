@@ -33,6 +33,7 @@ import type {
   FundedExpense,
   LineDetail,
   LineExpenses,
+  LineInstalment,
   LineMerchant,
   LineNotClassifiable,
   LinePage,
@@ -611,6 +612,15 @@ function receiptsText(
   return [listed.join("\n")];
 }
 
+/** What a line paying a loan's instalment is to it (#286): its schedule splits it; nothing else. */
+export function instalmentText(instalment: LineInstalment | null | undefined): Array<string> {
+  return instalment === null || instalment === undefined
+    ? []
+    : [
+        `Pays the instalment of ${named(instalment.loan)} due ${instalment.dueOn}: interest ${amount(instalment.interest)}, insurance ${amount(instalment.insurance)} (its expense), capital ${amount(instalment.capital)} (the debt going down, set aside).`,
+      ];
+}
+
 /**
  * One line, in Gousset's words: where and when, how much, what the bank said, where it came from;
  * `paidBack`, the path of the subject it pays back, if it does.
@@ -657,6 +667,7 @@ function showText(
       : [
           `Pays back the subject ${paidBack}, which classifies it: no income. If it does not: ${detachPaybackCall(paidBack, [detail.id])}`,
         ]),
+    ...instalmentText(detail.instalment),
     ...review,
     ...transferText(detail.id, transfer),
     ...expensesText(detail.id, Math.abs(detail.amount.minor), expenses),

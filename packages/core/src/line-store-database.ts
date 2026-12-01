@@ -3,13 +3,14 @@ import {
   entry,
   entryPart,
   entrySubject,
+  loanInstalment,
   statementImport,
   statementLine,
   subject,
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, exists, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
@@ -23,6 +24,7 @@ import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
+import { instalmentsOfLines } from "./loans/loans";
 import { paybackSubjectsOfLines } from "./subjects/payback";
 import type { SubjectName } from "./subjects/counting";
 import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
@@ -85,10 +87,16 @@ function amountCondition(
  * A line whose entry is still where the import put it, in its kind's fallback: to classify, by its
  * payment part. A refund part follows its expense's entry, reviewed through the expense's own line
  * (#35). A noted balance's movement in its account's own category is not (#31): the user chose that
- * category.
+ * category. Nor is a line paying a loan's instalment (#286): its day and amount are the schedule's,
+ * as sure as a rule; freed, it is to classify again.
  */
-const byDefault = exists(
-  sql`(select 1 from ${entryPart} inner join ${entry} on ${entry.id} = ${entryPart.entryId} where ${entryPart.lineId} = ${statementLine.id} and ${entryPart.role} = 'payment' and ${entry.classifiedBy} = 'default' and not (${statementLine.source} = 'balance' and coalesce(${entry.categoryId} = (select ${account.balanceCategoryId} from ${account} where ${account.id} = ${statementLine.accountId}), false)))`,
+const byDefault = and(
+  exists(
+    sql`(select 1 from ${entryPart} inner join ${entry} on ${entry.id} = ${entryPart.entryId} where ${entryPart.lineId} = ${statementLine.id} and ${entryPart.role} = 'payment' and ${entry.classifiedBy} = 'default' and not (${statementLine.source} = 'balance' and coalesce(${entry.categoryId} = (select ${account.balanceCategoryId} from ${account} where ${account.id} = ${statementLine.accountId}), false)))`,
+  ),
+  notExists(
+    sql`(select 1 from ${loanInstalment} where ${loanInstalment.lineId} = ${statementLine.id})`,
+  ),
 );
 
 function conditions(
@@ -384,6 +392,7 @@ async function show(
   const receipts = await receiptsOfLineIn(transaction, row.id);
   const merchants = await merchantsOfLines(transaction, [row]);
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
+  const instalments = await instalmentsOfLines(transaction, [row.id]);
 
   return {
     ...found(
@@ -394,6 +403,7 @@ async function show(
       subjects.get(row.id) ?? [],
       paybacks.get(row.id) ?? null,
     ),
+    instalment: instalments.get(row.id) ?? null,
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,

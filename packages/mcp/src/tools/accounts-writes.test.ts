@@ -3,10 +3,12 @@ import {
   Expenses,
   ImportProfiles,
   Imports,
+  MAX_SCHEDULE_TEXT,
   Merchants,
   MonthFacts,
   ReceiptStorage,
   RuleJobs,
+  ScheduleRefused,
   Subscriptions,
   Transfers,
   memoryAccountStore,
@@ -23,7 +25,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { goussetServer } from "../gousset";
 import { connectInProcess } from "../test-client";
 import type { Caller } from "../tool";
-import { accountsTool } from "./accounts";
+import { SCHEDULE_EXAMPLE, accountsTool, freedText, scheduleRefusedText } from "./accounts";
 
 // Issue #124: the accounts tool's writes through the official client, on an in-memory store of
 // made-up accounts that keeps what each call writes for the next one.
@@ -840,6 +842,7 @@ describe("the write scope", () => {
     { action: "reopen", name: "Savings" },
     { action: "note_balance", name: "Mortgage", day: TODAY, balance: "1" },
     { action: "set_expiry", line: credit.id, expires_on: "2027-01-31" },
+    { action: "schedule", name: "Mortgage", schedule: SCHEDULE_EXAMPLE },
     { action: "delete", name: "Savings" },
   ])("refuses $action to a token that only reads, saying how to get it", async (args) => {
     const call = await connect(ROWS, reader);
@@ -856,6 +859,171 @@ describe("the write scope", () => {
   });
 });
 
+/** A schedule call a refusal suggests, read back. */
+const SuggestedSchedule = Schema.Struct({
+  action: Schema.Literal("schedule"),
+  name: Schema.String,
+  institution: Schema.optional(Schema.String),
+  schedule: Schema.String,
+});
+
+const suggestedSchedule = (text: string) =>
+  Schema.decodeUnknownSync(SuggestedSchedule)(
+    JSON.parse(/A valid call: accounts (\{.*\})$/.exec(text)?.[1] ?? "{}"),
+  );
+
+// Issue #286: what is refused before the schedule is read. Setting one, its matching and its split
+// are tried end to end, on the built app and a real database (loan-schedule-mcp.spec).
+describe("accounts schedule", () => {
+  test("asks for the loan and its table, with a valid call holding a table of three rows", async () => {
+    const call = await connect();
+
+    const refused = await call({ action: "schedule", name: "Mortgage" });
+
+    expectRefusal(refused, "schedule needs the loan's name, as list writes it, and schedule");
+    expect(suggestedSchedule(refused.text)).toEqual({
+      action: "schedule",
+      name: "Mortgage",
+      schedule: SCHEDULE_EXAMPLE,
+    });
+
+    const noName = await call({ action: "schedule", schedule: SCHEDULE_EXAMPLE });
+
+    expectRefusal(noName, "schedule needs");
+    expect(suggestedSchedule(noName.text).name).toBe("Home loan");
+  });
+
+  test("refuses an unknown name with the user's accounts, never writing the table back", async () => {
+    const call = await connect();
+    const long = [SCHEDULE_EXAMPLE, ...Array.from({ length: 500 }, () => "2026-05-10;1;1;1;1;1")];
+
+    const refused = await call({ action: "schedule", name: "Nowhere", schedule: long.join("\n") });
+
+    expectRefusal(refused, 'No account of the user\'s is named "Nowhere"');
+    expect(refused.text).toContain("Mortgage (Riverside Bank)");
+    expect(suggestedSchedule(refused.text).schedule).toBe(SCHEDULE_EXAMPLE);
+  });
+
+  test("refuses a table past its characters before reading it, within an error's size", async () => {
+    const call = await connect();
+
+    const refused = await call({
+      action: "schedule",
+      name: "Mortgage",
+      schedule: "9".repeat(MAX_SCHEDULE_TEXT + 1),
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("The arguments of accounts are not valid");
+    expect(refused.text.length).toBeLessThanOrEqual(2000);
+  });
+});
+
+/** Each reason a schedule is refused for (`ScheduleRefused`), with what its refusal says. */
+const REASONS = [
+  { refused: new ScheduleRefused({ reason: "empty" }), said: "The schedule has no instalment" },
+  { refused: new ScheduleRefused({ reason: "too_many" }), said: "more than 600 instalments" },
+  {
+    refused: new ScheduleRefused({ reason: "columns", detail: "day, left" }),
+    said: "The schedule's header names no column for a day, capital left.",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "day", row: 2, detail: "31/02/2026" }),
+    said: 'Row 2 (row 1 is the first line after the header) has no day that can be read: "31/02/2026".',
+  },
+  {
+    refused: new ScheduleRefused({ reason: "amount", row: 3, detail: "interest: abc" }),
+    said: "Row 3 (row 1 is the first line after the header) has an amount (interest: abc) that cannot be read: write each amount in EUR",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "order", row: 2, detail: "2026-01-10" }),
+    said: "Row 2 (row 1 is the first line after the header) is due on 2026-01-10, not after the row before it",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "sum", row: 1 }),
+    said: "Row 1 (row 1 is the first line after the header): its instalment is not its interest, insurance and capital added up",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "capital_left", row: 2 }),
+    said: "Row 2 (row 1 is the first line after the header): its capital left is not the row before's less this row's capital",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "over_borrowed", row: 3 }),
+    said: "Row 3 (row 1 is the first line after the header): the capital repaid up to it passes what was borrowed",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "not_a_loan" }),
+    said: "Current account (Riverside Bank) is no loan: a schedule goes to an account of kind loan.",
+  },
+  {
+    refused: new ScheduleRefused({ reason: "changed" }),
+    said: "Current account (Riverside Bank) changed while its schedule was read (its kind or its currency): nothing was kept. Send the schedule again.",
+  },
+];
+
+/** Every reason `ScheduleRefused` has: a new one fails to compile here until it has its words. */
+const EVERY_REASON = {
+  empty: true,
+  too_many: true,
+  columns: true,
+  day: true,
+  amount: true,
+  order: true,
+  sum: true,
+  capital_left: true,
+  over_borrowed: true,
+  not_a_loan: true,
+  changed: true,
+} as const satisfies { readonly [Reason in ScheduleRefused["reason"]]: true };
+
+describe("a schedule's refusals, in words", () => {
+  test.each(REASONS)("says what is wrong: $refused.reason", ({ refused, said }) => {
+    const text = scheduleRefusedText(refused, current);
+
+    expect(text).toContain(said);
+    // With its example call, it stays within an error's size.
+    expect(text.length + JSON.stringify(SCHEDULE_EXAMPLE).length).toBeLessThan(1700);
+  });
+
+  test("has words for each of the 11 reasons", () => {
+    expect(REASONS.map(({ refused }) => refused.reason).toSorted()).toEqual(
+      Object.keys(EVERY_REASON).toSorted(),
+    );
+    expect(REASONS).toHaveLength(11);
+  });
+});
+
+describe("the lines a schedule set again freed, in words", () => {
+  test("names each freed line: its day, amount, label and handle, a whole expense again", () => {
+    const text = freedText([
+      {
+        id: "line-3",
+        bookedOn: "2026-03-10",
+        label: "ECH PRET 0001234",
+        amount: { minor: -64_000, currency: "EUR" },
+      },
+      {
+        id: "line-4",
+        bookedOn: "2026-04-10",
+        label: "",
+        amount: { minor: -64_000, currency: "EUR" },
+      },
+    ]).join("\n");
+
+    expect(text).toBe(
+      [
+        "Freed, each a whole expense again (no instalment of this schedule has its day and amount):",
+        '- 2026-03-10: -640.00 EUR, "ECH PRET 0001234"; line: line-3',
+        '- 2026-04-10: -640.00 EUR, ""; line: line-4',
+      ].join("\n"),
+    );
+  });
+
+  test("says nothing when every line kept its instalment", () => {
+    expect(freedText([])).toEqual([]);
+  });
+});
+
 describe("the accounts tool, writing", () => {
   test("says it writes, that a repeat is not harmless, and shows how to create", () => {
     expect(accountsTool.annotations).toEqual({
@@ -866,5 +1034,31 @@ describe("the accounts tool, writing", () => {
     });
     expect(accountsTool.description).toContain('{"action":"create",');
     expect(accountsTool.description.length).toBeLessThan(2048);
+  });
+
+  test("says the schedule action and its table where its arguments are: the description is at its cap", () => {
+    const schema = JSON.stringify(accountsTool.inputSchema);
+
+    expect(schema).toContain('"schedule"');
+    expect(schema).toContain(
+      "schedule (a write): a loan's amortization schedule, the bank's table",
+    );
+    expect(schema).toContain("capital left (capital restant dû)");
+    expect(schema).toContain("At most 600 rows.");
+  });
+
+  test("says in the schedule field what setting one does and what refuses it, and its size", () => {
+    const schema = JSON.stringify(accountsTool.inputSchema);
+
+    expect(schema).toContain("The text holds at most 200,000 characters.");
+    expect(schema).toContain(
+      "It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it.",
+    );
+    expect(schema).toContain(
+      "its interest and insurance stay its expense, its capital is the debt going down, set aside.",
+    );
+    expect(schema).toContain(
+      "Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile",
+    );
   });
 });

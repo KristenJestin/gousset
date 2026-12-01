@@ -6,6 +6,7 @@ import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
+import type { LineInstalment } from "./loans/loans";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import type { SubjectName } from "./subjects/counting";
 
@@ -92,6 +93,8 @@ export type FoundLine = {
 
 /** A line with all that its detail shows. */
 export type FoundLineDetail = FoundLine & {
+  /** The loan's instalment it pays (#286), which splits it; none when left out. */
+  readonly instalment?: LineInstalment | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly originalAmountMinor: number | null;
   readonly originalCurrency: string | null;
