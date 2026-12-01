@@ -18,6 +18,9 @@ declare global {
  * Before that, Playwright may read the page while Storybook still mounts the story; under Firefox
  * an accessible name read then threw from inside Playwright's own computation (#341). Ask for a
  * role or a name once the story rests.
+ *
+ * Before its render finishes, Storybook may wait for a story's running animations, up to 5 s at a
+ * time: the wait allows for more than one.
  */
 export async function storyAtRest(page: Page): Promise<void> {
   await expect
@@ -27,6 +30,7 @@ export async function storyAtRest(page: Page): Promise<void> {
           window.__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished" &&
           document.fonts.status === "loaded",
       ),
+      { timeout: 15_000 },
     )
     .toBe(true);
 }
