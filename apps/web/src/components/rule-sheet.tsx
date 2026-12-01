@@ -156,7 +156,9 @@ function RuleSheetEditor({
       merchantId: draft.merchantId,
       categoryId: draft.categoryId,
       subjectId: draft.subjectId,
-      transferAccountId: draft.transferAccountId,
+      // A transfer with no account chosen keeps the rule a transfer's, which the server refuses
+      // with its reason; null makes it no transfer.
+      transferAccountId: draft.transfer ? (draft.transferAccountId ?? undefined) : null,
     };
 
     const answer = await answerOf(

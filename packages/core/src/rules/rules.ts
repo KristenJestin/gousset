@@ -1289,6 +1289,10 @@ const KEEPS_NOTHING: Kept = {
   transferAccountId: null,
 };
 
+/** A field of a rule's change: as given, else as saved unless `cleared` (none then). */
+const keptUnless = <A>(value: A | undefined, saved: A | null, cleared: boolean) =>
+  value === undefined ? (cleared ? null : saved) : value;
+
 /**
  * What is wrong with a rule's conditions and effect, against the user's rows; null when nothing. A
  * category archived since it was chosen is kept when the rule keeps it (`kept`), and so is a subject
@@ -1588,9 +1592,6 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
         const toOther = [edit.merchantId, edit.categoryId, edit.subjectId].some(
           (each) => each !== undefined && each !== null,
         );
-
-        const keptUnless = <A>(value: A | undefined, saved: A | null, cleared: boolean) =>
-          value === undefined ? (cleared ? null : saved) : value;
 
         const effect = {
           merchantId: keptUnless(edit.merchantId, row.setMerchantId, toTransfer),

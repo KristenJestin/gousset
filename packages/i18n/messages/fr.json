@@ -1350,7 +1350,7 @@
   "ruleRefusalUnknownAccount": "La condition {index} nomme un compte que vous n’avez plus.",
   "ruleRefusalUnknownMerchant": "La condition {index} nomme un marchand que vous n’avez plus : choisissez-en un autre.",
   "ruleRefusalIncomplete": "Complétez ou retirez chaque condition.",
-  "ruleRefusalNothingSet": "Choisissez un marchand, une catégorie, ou les deux.",
+  "ruleRefusalNothingSet": "Choisissez un marchand, une catégorie, ou les deux ; ou, pour un virement, son compte.",
   "ruleRefusalCategoryArchived": "Cette catégorie est archivée : choisissez-en une autre.",
   "ruleRefusalCategoryNotFound": "Cette catégorie n’existe plus.",
   "ruleRefusalMerchantNotFound": "Ce marchand n’existe plus.",

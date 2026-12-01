@@ -1350,7 +1350,7 @@
   "ruleRefusalUnknownAccount": "Condition {index} names an account you no longer have.",
   "ruleRefusalUnknownMerchant": "Condition {index} names a merchant you no longer have: choose another.",
   "ruleRefusalIncomplete": "Complete or remove each condition.",
-  "ruleRefusalNothingSet": "Choose a merchant, a category, or both.",
+  "ruleRefusalNothingSet": "Choose a merchant, a category, or both; or, for a transfer, its account.",
   "ruleRefusalCategoryArchived": "This category is archived: choose another.",
   "ruleRefusalCategoryNotFound": "This category no longer exists.",
   "ruleRefusalMerchantNotFound": "This merchant no longer exists.",

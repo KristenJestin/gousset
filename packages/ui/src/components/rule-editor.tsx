@@ -60,7 +60,8 @@ export type RuleDraft = {
   categoryId: string | null;
   /** The subject it attaches to the expenses of the lines it applies to. */
   subjectId: string | null;
-  /** In place of the three above, the account its lines are transfers with. */
+  /** In place of the three above, a transfer ("Transfer" chosen), with its account once chosen. */
+  transfer: boolean;
   transferAccountId: string | null;
   enabled: boolean;
   /** Lines classified otherwise by hand are changed too when it is applied to the past. */
@@ -165,6 +166,7 @@ export function RuleEditor(props: RuleEditorProps) {
     merchantId: props.merchantId,
     categoryId: category?.id ?? null,
     subjectId: subject?.id ?? null,
+    transfer: transfer !== null,
     transferAccountId: transfer?.account?.id ?? null,
     enabled: props.enabled,
     includeByHand: false,
@@ -281,6 +283,7 @@ export function RuleEditor(props: RuleEditorProps) {
                   merchantId: null,
                   categoryId: null,
                   subjectId: null,
+                  transfer: true,
                   transferAccountId: transfer?.account?.id ?? null,
                 });
               } else if (kind === "transfer") {
@@ -288,6 +291,7 @@ export function RuleEditor(props: RuleEditorProps) {
                   merchantId: props.merchantId,
                   categoryId,
                   subjectId: subject?.id ?? null,
+                  transfer: false,
                   transferAccountId: null,
                 });
               } else {
@@ -478,6 +482,7 @@ function TransferAccount({
 }) {
   const messages = useUiMessages().rules;
   const saved = transfer?.account ?? null;
+
   const accounts =
     saved === null || transferAccounts.some((each) => each.id === saved.id)
       ? transferAccounts
