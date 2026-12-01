@@ -253,6 +253,7 @@ const ExplainRows = Schema.Struct({
 
 const decodeExplain = Schema.decodeUnknownSync(ExplainRows);
 const countedParts = alias(entryPart, "counted");
+
 const idsOf = (ids: ReadonlyArray<string>) =>
   sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
 
@@ -279,21 +280,20 @@ const deleteAfter = (transaction: UserTransaction, ids: ReadonlyArray<string>): 
       and(
         sql`${entryPart.entryId} = ${idsOf(ids)}`,
         eq(entryPart.role, "refund"),
-        inArray(
-          entryPart.entryId,
-          transaction
-            .select({ entryId: countedParts.entryId })
-            .from(countedParts)
-            .where(sql`${countedParts.entryId} = ${idsOf(ids)}`)
-            .groupBy(countedParts.entryId)
-            .having(
-              sql`sum(case when ${countedParts.role} = 'payment' then ${countedParts.amountMinor} else -${countedParts.amountMinor} end) < 0`,
-            ),
-        ),
+        sql`${entryPart.entryId} = any(array(${transaction
+          .select({ entryId: countedParts.entryId })
+          .from(countedParts)
+          .where(sql`${countedParts.entryId} = ${idsOf(ids)}`)
+          .groupBy(countedParts.entryId)
+          .having(
+            sql`sum(case when ${countedParts.role} = 'payment' then ${countedParts.amountMinor} else -${countedParts.amountMinor} end) < 0`,
+          )}))`,
       ),
     )
     .returning({ lineId: entryPart.lineId })
     .getSQL();
+
+const since = (started: number) => `${(performance.now() - started).toFixed(1)} ms`;
 
 async function measureSettling(database: string, owner: string): Promise<void> {
   const data = openUserData(database);
@@ -303,8 +303,6 @@ async function measureSettling(database: string, owner: string): Promise<void> {
     noted.push(text);
     process.stdout.write(`#368 ${text}\n`);
   };
-
-  const since = (started: number) => `${(performance.now() - started).toFixed(1)} ms`;
 
   try {
     for (const call of [1, 2, 3]) {
