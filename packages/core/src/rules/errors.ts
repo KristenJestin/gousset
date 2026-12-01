@@ -26,8 +26,10 @@ export class RuleConditionsRefused extends Schema.TaggedError<RuleConditionsRefu
 
 /**
  * What a rule sets was refused: nothing at all, a category that is archived (it classifies nothing
- * new), a merchant that is a payment intermediary (#30: never who was paid), or a subject that is
- * archived (it gets no expense).
+ * new), a merchant that is a payment intermediary (#30: never who was paid), a subject that is
+ * archived (it gets no expense); a transfer (#214) set beside a merchant, a category or a subject
+ * (a transfer has no expense), or with an account kept by its lines (its own statement has its
+ * side) or closed.
  */
 export class RuleEffectRefused extends Schema.TaggedError<RuleEffectRefused>()(
   "RuleEffectRefused",
@@ -37,6 +39,9 @@ export class RuleEffectRefused extends Schema.TaggedError<RuleEffectRefused>()(
       "category_archived",
       "merchant_intermediary",
       "subject_archived",
+      "transfer_with_other",
+      "transfer_kept_by_lines",
+      "transfer_closed",
     ]),
   },
 ) {}

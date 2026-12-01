@@ -21,12 +21,13 @@ import { Context, Effect, Option, Result, Schema } from "effect";
 import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
-import { CategoryNotFound } from "../errors";
+import { AccountNotFound, CategoryNotFound } from "../errors";
 import { isId } from "../imports/rows";
 import { MerchantNotFound } from "../merchants/errors";
 import { merchantKey } from "../merchants/labels";
 import { pathOf, treeOrder } from "../subjects/counting";
 import { SubjectNotFound } from "../subjects/errors";
+import { pairWithAccountsByRule } from "../transfers/transfers";
 import {
   Conditions,
   conditionRow,
@@ -38,8 +39,15 @@ import {
   readsMerchant,
 } from "./conditions";
 import type { ConditionRow } from "./conditions";
-import { changes, firstApplying, subjectPart, subjectsAttached, targetOf } from "./effect";
-import type { EffectFacts, RuleEntry, RuleSets, RuleTarget, SubjectTarget } from "./effect";
+import {
+  changes,
+  firstApplying,
+  isTransfer,
+  outcomeOf,
+  subjectPart,
+  subjectsAttached,
+} from "./effect";
+import type { RuleDoes, RuleEntry, RuleFacts, RuleLine, RuleTarget, SubjectTarget } from "./effect";
 import { conditionsSql, unitsSql } from "./sql";
 import { RuleConditionsRefused, RuleEffectRefused, RuleNotFound, TooManyRules } from "./errors";
 import type { RuleJobUnavailable } from "./errors";
@@ -60,6 +68,11 @@ import type { RuleJobUnavailable } from "./errors";
 // subject whose conditions a line meets attaches it to the line's expense, unless the user declined
 // that pair (`subject_entry_refused`) or the subject is archived. Attaching never detaches, and
 // changes neither the entry's classification nor the line's review.
+//
+// In place of a merchant, a category and a subject, a rule may make its lines transfers with an
+// account kept by its balance (#214): Gousset makes that account's side, as the user's pairing with
+// it does (`../transfers`, `paired_by = rule`), and the line loses its entry. It is tried in its
+// turn, as a category is, and makes none while that account is kept by its lines or closed.
 
 /** The most rules a user may have. */
 export const MAX_RULES = 200;
@@ -82,6 +95,18 @@ export type RuleSubject = {
 /** A merchant as a rule names it. */
 export type RuleMerchant = { readonly id: string; readonly name: string };
 
+/**
+ * The account kept by its balance a rule's lines are transfers with (#214), and why it makes none
+ * now: the account is kept by its lines, or closed, since it was chosen. It makes transfers again
+ * once the account is open and kept by its balance.
+ */
+export type RuleTransferAccount = {
+  readonly id: string;
+  readonly name: string;
+  readonly institution: string | null;
+  readonly stopped: "kept_by_lines" | "closed" | null;
+};
+
 /** One rule, as the list gives it. */
 export type RuleSummary = {
   readonly id: string;
@@ -92,7 +117,12 @@ export type RuleSummary = {
   readonly merchant: RuleMerchant | null;
   readonly category: RuleCategory | null;
   readonly subject: RuleSubject | null;
-  /** How many lines it changed, at import and applied to the past: classified, or attached. */
+  /** In place of the three above, the account its lines are transfers with. */
+  readonly transfer: RuleTransferAccount | null;
+  /**
+   * How many lines it changed, at import and applied to the past: classified, attached, or made
+   * transfers.
+   */
   readonly appliedCount: number;
   readonly createdFrom: RuleOrigin;
   readonly createdAt: string;
@@ -133,12 +163,17 @@ export type RuleReach = {
 /** One rule with what it would do to the lines already there. */
 export type RuleDetail = RuleSummary & RuleNames & { readonly reach: RuleReach };
 
-/** What a rule sets: a merchant, a category, a subject to attach; at least one. */
+/**
+ * What a rule sets: a merchant, a category, a subject to attach, at least one; or, in their place,
+ * the account kept by its balance its lines are transfers with.
+ */
 export type RuleEffect = {
   readonly merchantId: string | null;
   readonly categoryId: string | null;
   /** Left out: none. */
   readonly subjectId?: string | null;
+  /** Left out: none. */
+  readonly transferAccountId?: string | null;
 };
 
 /** A rule to make. Its conditions are decoded already (`Conditions`); the core checks them. */
@@ -148,12 +183,16 @@ export type RuleInput = RuleEffect & {
   readonly createdFrom: RuleOrigin;
 };
 
-/** A rule's change: each field left out stays as it is. */
+/**
+ * A rule's change: each field left out stays as it is, but that a transfer is in place of the
+ * merchant, the category and the subject: choosing one clears the others.
+ */
 export type RuleEdit = {
   readonly conditions?: Conditions;
   readonly merchantId?: string | null;
   readonly categoryId?: string | null;
   readonly subjectId?: string | null;
+  readonly transferAccountId?: string | null;
   readonly enabled?: boolean;
 };
 
@@ -204,6 +243,8 @@ const decodeConditions = Schema.decodeUnknownOption(Conditions);
 const conditionsOf = (row: Pick<RuleRow, "conditions">) => decodeConditions(row.conditions);
 
 const parent = alias(category, "parent");
+
+const transferAccount = alias(account, "transfer_account");
 
 /** The user's accounts, by name. */
 const accountsOf = (transaction: UserTransaction): Promise<ReadonlyArray<RuleAccount>> =>
@@ -273,11 +314,16 @@ async function summaries(
       categoryColor: category.color,
       parentName: parent.name,
       parentColor: parent.color,
+      transferName: transferAccount.name,
+      transferInstitution: transferAccount.institution,
+      transferMode: transferAccount.mode,
+      transferClosedOn: transferAccount.closedOn,
     })
     .from(rule)
     .leftJoin(merchant, eq(merchant.id, rule.setMerchantId))
     .leftJoin(category, eq(category.id, rule.setCategoryId))
     .leftJoin(parent, eq(parent.id, category.parentId))
+    .leftJoin(transferAccount, eq(transferAccount.id, rule.transferAccountId))
     .orderBy(asc(rule.position), asc(rule.id));
 
   const subjectOf = new Map(subjects.map((each) => [each.id, each]));
@@ -320,6 +366,20 @@ async function summaries(
           each.row.attachSubjectId === null
             ? null
             : (subjectOf.get(each.row.attachSubjectId) ?? null),
+        transfer:
+          each.row.transferAccountId === null || each.transferName === null
+            ? null
+            : {
+                id: each.row.transferAccountId,
+                name: each.transferName,
+                institution: each.transferInstitution,
+                stopped:
+                  each.transferClosedOn !== null
+                    ? "closed"
+                    : each.transferMode === "lines"
+                      ? "kept_by_lines"
+                      : null,
+              },
         appliedCount: each.row.appliedCount,
         createdFrom: each.row.createdFrom,
         createdAt: each.row.createdAt.toISOString(),
@@ -349,7 +409,7 @@ export async function listIn(transaction: UserTransaction): Promise<RuleList> {
   };
 }
 
-async function effectFacts(transaction: UserTransaction): Promise<EffectFacts> {
+async function effectFacts(transaction: UserTransaction): Promise<RuleFacts> {
   const categories = await transaction
     .select({ id: category.id, kind: category.kind, archivedAt: category.archivedAt })
     .from(category);
@@ -359,12 +419,20 @@ async function effectFacts(transaction: UserTransaction): Promise<EffectFacts> {
     .from(merchant)
     .where(isNotNull(merchant.defaultCategoryId));
 
+  const transferAccounts = await transaction
+    .select({ id: account.id, currency: account.currency })
+    .from(account)
+    .where(and(eq(account.mode, "balance"), isNull(account.closedOn)));
+
   return {
     categories: new Map(
       categories.map((each) => [each.id, { kind: each.kind, archived: each.archivedAt !== null }]),
     ),
     defaults: new Map(
       defaults.flatMap((each) => (each.categoryId === null ? [] : [[each.id, each.categoryId]])),
+    ),
+    transferAccounts: new Map(
+      transferAccounts.map((each) => [each.id, { currency: each.currency }]),
     ),
   };
 }
@@ -515,6 +583,7 @@ async function lineRows(transaction: UserTransaction): Promise<SQL> {
 
 const LineEntryRow = Schema.Struct({
   id: Schema.String,
+  line_id: Schema.String,
   kind: Schema.Literals(["expense", "income"]),
   category_id: Schema.String,
   merchant_id: Schema.NullOr(Schema.String),
@@ -536,8 +605,9 @@ const decodeLineEntryRows = Schema.decodeUnknownSync(
  * An entry a rule may change, with its line: what its merchant is read from, its amount, and what
  * the other conditions read in JavaScript (its account and its day, `YYYY-MM-DD`).
  */
-type LineEntry = RuleEntry &
+type LineEntry = RuleLine &
   MerchantFacts & {
+    readonly lineId: string;
     readonly amountMinor: number;
     readonly currency: string;
     readonly accountId: string;
@@ -555,7 +625,7 @@ async function wholeEntries(
   const rows = await lineRows(transaction);
 
   const found = await transaction.execute(sql`
-    select e.id, e.kind, e.category_id, e.merchant_id, e.classified_by, e.rule_id,
+    select e.id, r.id as line_id, e.kind, e.category_id, e.merchant_id, e.classified_by, e.rule_id,
       r.label, r.counterparty_name, r.amount_minor::float8 as amount_minor, r.currency,
       r."account" as account_id, to_char(r."date", 'YYYY-MM-DD') as booked_on
     from ${rows} as r
@@ -568,6 +638,7 @@ async function wholeEntries(
 
   return decodeLineEntryRows(found).rows.map((row) => ({
     id: row.id,
+    lineId: row.line_id,
     kind: row.kind,
     categoryId: row.category_id,
     merchantId: row.merchant_id,
@@ -626,7 +697,7 @@ async function merchantExpensesIn(
 }
 
 /** What a rule sets, its subject included. */
-type RuleEffectSets = RuleSets & { readonly attachSubjectId: string | null };
+type RuleEffectSets = RuleDoes & { readonly attachSubjectId: string | null };
 
 /**
  * A rule's effect on the entries `found`: those it applies to (it classifies them, or attaches its
@@ -637,12 +708,12 @@ function plan(
   ruleId: string,
   effect: RuleEffectSets,
   found: ReadonlyArray<LineEntry>,
-  facts: EffectFacts,
+  facts: RuleFacts,
   subjects: SubjectFacts,
   taken: ReadonlySet<string>,
 ) {
   return found.flatMap((each) => {
-    const wanted = taken.has(each.id) ? null : targetOf(effect, each, facts);
+    const wanted = taken.has(each.id) ? null : outcomeOf(effect, each, facts);
     const part = subjectPart(effect.attachSubjectId, subjectTarget(subjects, each), subjects.open);
 
     if (wanted === null && part === "none") {
@@ -670,7 +741,7 @@ async function takenBefore(
   transaction: UserTransaction,
   ruleId: string,
   found: ReadonlyArray<LineEntry>,
-  facts: EffectFacts,
+  facts: RuleFacts,
 ): Promise<ReadonlySet<string>> {
   const rows = await transaction.select().from(rule).orderBy(asc(rule.position), asc(rule.id));
   const at = rows.findIndex((each) => each.id === ruleId);
@@ -806,6 +877,56 @@ async function writeEntries(
   return written;
 }
 
+/** A line a rule makes a transfer with its account (#214), by its entry. */
+type TransferWrite = {
+  readonly entryId: string;
+  readonly lineId: string;
+  readonly accountId: string;
+};
+
+/**
+ * Makes each line of `writes` a transfer with its account, as the user's pairing does, when its
+ * entry is still classified as `from` allows: one the user classified by hand meanwhile keeps the
+ * user's choice. The ids of the entries whose lines it paired: those entries are gone.
+ */
+async function transferEntries(
+  transaction: UserTransaction,
+  owner: string,
+  writes: ReadonlyArray<TransferWrite>,
+  from: ReadonlyArray<RuleEntry["classifiedBy"]>,
+): Promise<ReadonlySet<string>> {
+  const still = new Set<string>();
+
+  for (let start = 0; start < writes.length; start += CHUNK) {
+    const rows = await transaction
+      .select({ id: entry.id })
+      .from(entry)
+      .where(
+        and(
+          inArray(
+            entry.id,
+            writes.slice(start, start + CHUNK).map((each) => each.entryId),
+          ),
+          inArray(entry.classifiedBy, [...from]),
+        ),
+      );
+
+    for (const row of rows) {
+      still.add(row.id);
+    }
+  }
+
+  const kept = writes.filter((each) => still.has(each.entryId));
+
+  const paired = await pairWithAccountsByRule(
+    transaction,
+    owner,
+    kept.map((each) => ({ lineId: each.lineId, accountId: each.accountId })),
+  );
+
+  return new Set(kept.flatMap((each) => (paired.has(each.lineId) ? [each.entryId] : [])));
+}
+
 const decodeAttached = Schema.decodeUnknownSync(
   Schema.Struct({ rows: Schema.Array(Schema.Struct({ entry_id: Schema.String })) }),
 );
@@ -888,11 +1009,12 @@ function addChanged(
  * Applies the user's rules to the entries of the lines an import added, in the import's
  * transaction: each entry still classified by default goes to the first enabled rule, in order,
  * whose conditions its line meets (evaluated here, in JavaScript) and which applies to it; and
- * every enabled rule its line meets attaches its subject to it, an expense. How many lines the
- * rules classified.
+ * every enabled rule its line meets attaches its subject to it, an expense; a rule's transfer makes
+ * the line a transfer with its account (#214). How many lines the rules classified or paired.
  */
 export async function applyRulesToImport(
   transaction: UserTransaction,
+  owner: string,
   importId: string,
 ): Promise<number> {
   const rules = await transaction
@@ -915,6 +1037,7 @@ export async function applyRulesToImport(
 
   const lines = await transaction
     .select({
+      lineId: statementLine.id,
       label: statementLine.label,
       counterpartyName: statementLine.counterpartyName,
       accountId: statementLine.accountId,
@@ -950,6 +1073,7 @@ export async function applyRulesToImport(
   );
 
   const byRule = new Map<string, Array<{ entry: RuleEntry; wanted: RuleTarget }>>();
+  const transfers = new Map<string, Array<TransferWrite>>();
 
   const attachments = new Map<
     string,
@@ -963,13 +1087,15 @@ export async function applyRulesToImport(
       continue;
     }
 
-    const target: RuleEntry = {
+    const target: RuleLine = {
       id: line.entryId,
       kind: line.kind,
       categoryId: line.categoryId,
       merchantId: line.merchantId,
       classifiedBy: line.classifiedBy,
       ruleId: line.ruleId,
+      accountId: line.accountId,
+      currency: line.currency,
     };
 
     // Each rule's conditions are read once per row: the two parts may ask the same rule.
@@ -992,8 +1118,27 @@ export async function applyRulesToImport(
       }),
     );
 
-    const chosen =
+    const first =
       line.classifiedBy === "default" ? firstApplying(tried, meets, target, facts) : null;
+
+    // A transfer's line loses its entry: nothing is attached to it.
+    if (first !== null && isTransfer(first.wanted)) {
+      const writes = transfers.get(first.rule.id) ?? [];
+
+      writes.push({
+        entryId: target.id,
+        lineId: line.lineId,
+        accountId: first.wanted.transferAccountId,
+      });
+      transfers.set(first.rule.id, writes);
+
+      continue;
+    }
+
+    const chosen =
+      first === null || isTransfer(first.wanted)
+        ? null
+        : { rule: first.rule, wanted: first.wanted };
 
     // The subject part reads the line as the chosen rule leaves it, as applying a rule to the past
     // reads it: with the merchant that rule set, unless an intermediary (`merchantReader`).
@@ -1034,6 +1179,13 @@ export async function applyRulesToImport(
 
     addChanged(changed, ruleId, written);
     classified += written.size;
+  }
+
+  for (const [ruleId, writes] of transfers) {
+    const paired = await transferEntries(transaction, owner, writes, ["default"]);
+
+    addChanged(changed, ruleId, paired);
+    classified += paired.size;
   }
 
   for (const [ruleId, group] of attachments) {
@@ -1082,6 +1234,7 @@ async function detailOf(
     setMerchantId: found.merchant?.id ?? null,
     setCategoryId: found.category?.id ?? null,
     attachSubjectId: found.subject?.id ?? null,
+    transferAccountId: found.transfer?.id ?? null,
   });
 
   return {
@@ -1095,22 +1248,34 @@ async function detailOf(
   };
 }
 
-type EffectProblem = CategoryNotFound | MerchantNotFound | SubjectNotFound | RuleEffectRefused;
+type EffectProblem =
+  | AccountNotFound
+  | CategoryNotFound
+  | MerchantNotFound
+  | SubjectNotFound
+  | RuleEffectRefused;
 
 /** What a saved rule keeps when it is changed, archived or marked since as it may be. */
 type Kept = {
   readonly categoryId: string | null;
   readonly merchantId: string | null;
   readonly subjectId: string | null;
+  readonly transferAccountId: string | null;
 };
 
-const KEEPS_NOTHING: Kept = { categoryId: null, merchantId: null, subjectId: null };
+const KEEPS_NOTHING: Kept = {
+  categoryId: null,
+  merchantId: null,
+  subjectId: null,
+  transferAccountId: null,
+};
 
 /**
  * What is wrong with a rule's conditions and effect, against the user's rows; null when nothing. A
  * category archived since it was chosen is kept when the rule keeps it (`kept`), and so is a subject
  * archived since, and a merchant marked an intermediary since, or merged into one: its lines ask
- * who was paid all the same (`../merchants/line-merchant`).
+ * who was paid all the same (`../merchants/line-merchant`); and a transfer's account kept by its
+ * lines or closed since.
  */
 async function problemOf(
   transaction: UserTransaction,
@@ -1135,9 +1300,40 @@ async function problemOf(
   }
 
   const subjectId = effect.subjectId ?? null;
+  const transferAccountId = effect.transferAccountId ?? null;
+  const others = effect.merchantId !== null || effect.categoryId !== null || subjectId !== null;
 
-  if (effect.merchantId === null && effect.categoryId === null && subjectId === null) {
+  if (!others && transferAccountId === null) {
     return new RuleEffectRefused({ reason: "nothing_set" });
+  }
+
+  if (transferAccountId !== null) {
+    // A transfer has no expense: nothing to give a merchant, a category or a subject.
+    if (others) {
+      return new RuleEffectRefused({ reason: "transfer_with_other" });
+    }
+
+    // Held until the transaction ends (`for share`): an account's deletion locks its row first,
+    // and then turns off the rules whose transfer it is (#287), this one among them.
+    const [found] = isId(transferAccountId)
+      ? await transaction
+          .select({ mode: account.mode, closedOn: account.closedOn })
+          .from(account)
+          .where(eq(account.id, transferAccountId))
+          .for("share")
+      : [];
+
+    if (found === undefined) {
+      return new AccountNotFound({ accountId: transferAccountId });
+    }
+
+    if (transferAccountId !== kept.transferAccountId && found.mode !== "balance") {
+      return new RuleEffectRefused({ reason: "transfer_kept_by_lines" });
+    }
+
+    if (transferAccountId !== kept.transferAccountId && found.closedOn !== null) {
+      return new RuleEffectRefused({ reason: "transfer_closed" });
+    }
   }
 
   if (effect.merchantId !== null) {
@@ -1236,6 +1432,7 @@ export const previewRule = (
                 merchantId: rule.setMerchantId,
                 categoryId: rule.setCategoryId,
                 subjectId: rule.attachSubjectId,
+                transferAccountId: rule.transferAccountId,
               })
               .from(rule)
               .where(eq(rule.id, ruleId))
@@ -1252,6 +1449,7 @@ export const previewRule = (
             setMerchantId: draft.merchantId,
             setCategoryId: draft.categoryId,
             attachSubjectId: draft.subjectId ?? null,
+            transferAccountId: draft.transferAccountId ?? null,
           }),
         );
       },
@@ -1280,8 +1478,9 @@ async function ruleCount(transaction: UserTransaction): Promise<number> {
  * Makes a rule, tried after the user's other rules. It applies to the lines imported from now on;
  * the lines already there wait for `startApplyToPast`. Refused: conditions none, too many or that
  * cannot be read, or naming an account or a merchant the user does not have
- * (`RuleConditionsRefused`), nothing set, an archived category or subject (`RuleEffectRefused`), a
- * merchant, a category or a subject the user does not have, `MAX_RULES` reached.
+ * (`RuleConditionsRefused`), nothing set, an archived category or subject, a transfer beside
+ * anything else or with an account kept by its lines or closed (`RuleEffectRefused`), a merchant,
+ * a category, a subject or an account the user does not have, `MAX_RULES` reached.
  */
 export const createRule = (owner: string, input: RuleInput) =>
   Effect.gen(function* () {
@@ -1314,6 +1513,7 @@ export const createRule = (owner: string, input: RuleInput) =>
             setMerchantId: input.merchantId,
             setCategoryId: input.categoryId,
             attachSubjectId: input.subjectId ?? null,
+            transferAccountId: input.transferAccountId ?? null,
             createdFrom: input.createdFrom,
           })
           .returning({ id: rule.id });
@@ -1360,19 +1560,33 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
           return Result.fail(new RuleConditionsRefused({ reason: "invalid", index: null }));
         }
 
+        // A transfer is in place of the rest: choosing one clears the others, and choosing any of
+        // the others clears it.
+        const toTransfer = edit.transferAccountId !== undefined && edit.transferAccountId !== null;
+
+        const toOther = [edit.merchantId, edit.categoryId, edit.subjectId].some(
+          (each) => each !== undefined && each !== null,
+        );
+
+        const keptUnless = <A>(value: A | undefined, saved: A | null, cleared: boolean) =>
+          value === undefined ? (cleared ? null : saved) : value;
+
         const effect = {
-          merchantId: edit.merchantId === undefined ? row.setMerchantId : edit.merchantId,
-          categoryId: edit.categoryId === undefined ? row.setCategoryId : edit.categoryId,
-          subjectId: edit.subjectId === undefined ? row.attachSubjectId : edit.subjectId,
+          merchantId: keptUnless(edit.merchantId, row.setMerchantId, toTransfer),
+          categoryId: keptUnless(edit.categoryId, row.setCategoryId, toTransfer),
+          subjectId: keptUnless(edit.subjectId, row.attachSubjectId, toTransfer),
+          transferAccountId: keptUnless(edit.transferAccountId, row.transferAccountId, toOther),
         };
 
         // A rule that keeps its category (turned off or on, say) is not refused for a category
         // archived since, nor for a merchant marked an intermediary since, nor for a subject
-        // archived since: it keeps what it had.
+        // archived since, nor for a transfer's account kept by its lines or closed since: it keeps
+        // what it had.
         const problem = await problemOf(transaction, conditions, effect, {
           categoryId: row.setCategoryId,
           merchantId: row.setMerchantId,
           subjectId: row.attachSubjectId,
+          transferAccountId: row.transferAccountId,
         });
 
         if (problem !== null) {
@@ -1386,6 +1600,7 @@ export const editRule = (owner: string, ruleId: string, edit: RuleEdit) =>
             setMerchantId: effect.merchantId,
             setCategoryId: effect.categoryId,
             attachSubjectId: effect.subjectId,
+            transferAccountId: effect.transferAccountId,
             enabled: edit.enabled ?? row.enabled,
           })
           .where(eq(rule.id, row.id));
@@ -1473,10 +1688,12 @@ export const moveRule = (owner: string, ruleId: string, place: number) =>
 /**
  * Applies a rule to the past in `owner`'s transaction, its category turn taken: each line it
  * applies to gets the merchant and the category it sets, classified by the rule, and its subject,
- * unless the user classified it by hand and `includeByHand` is false.
+ * or becomes a transfer with its account, unless the user classified it by hand and
+ * `includeByHand` is false.
  */
 async function applyToPastIn(
   transaction: UserTransaction,
+  owner: string,
   row: RuleRow,
   conditions: Conditions,
   includeByHand: boolean,
@@ -1494,7 +1711,26 @@ async function applyToPastIn(
     transaction,
     row.id,
     planned.flatMap((each) =>
-      each.changes && each.wanted !== null ? [{ entry: each.entry, wanted: each.wanted }] : [],
+      each.changes && each.wanted !== null && !isTransfer(each.wanted)
+        ? [{ entry: each.entry, wanted: each.wanted }]
+        : [],
+    ),
+    from,
+  );
+
+  const paired = await transferEntries(
+    transaction,
+    owner,
+    planned.flatMap((each) =>
+      each.wanted !== null && isTransfer(each.wanted)
+        ? [
+            {
+              entryId: each.entry.id,
+              lineId: each.entry.lineId,
+              accountId: each.wanted.transferAccountId,
+            },
+          ]
+        : [],
     ),
     from,
   );
@@ -1509,7 +1745,7 @@ async function applyToPastIn(
           from,
         );
 
-  const changed = new Set([...written, ...attached]);
+  const changed = new Set([...written, ...attached, ...paired]);
 
   await countApplied(transaction, row.id, changed.size);
 
@@ -1545,7 +1781,7 @@ export const applyRuleToPast = (owner: string, ruleId: string, includeByHand: bo
         }
 
         return Result.succeed(
-          await applyToPastIn(transaction, row, conditions.value, includeByHand),
+          await applyToPastIn(transaction, owner, row, conditions.value, includeByHand),
         );
       },
     );

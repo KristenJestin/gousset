@@ -41,6 +41,7 @@ import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./l
 import { subjectsOfLines } from "./line-store-database";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { afterAccountGone } from "./rules/conditions";
+import type { RuleAfterAccount } from "./rules/conditions";
 import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
@@ -362,7 +363,12 @@ async function deletionFacts(
   const { rules } = await rulesIn(transaction);
 
   const naming = rules.flatMap((rule) => {
-    const after = rule.enabled ? afterAccountGone(rule.conditions, found.id) : null;
+    // A rule whose lines are transfers with it (#214) would make none: it is turned off.
+    const after: RuleAfterAccount | null = !rule.enabled
+      ? null
+      : rule.transfer?.id === found.id
+        ? { fate: "turned_off", conditions: rule.conditions }
+        : afterAccountGone(rule.conditions, found.id);
 
     return after === null ? [] : [{ ...after, rule }];
   });

@@ -45,6 +45,10 @@ export type RuleRefusalCode =
   | "MERCHANT_INTERMEDIARY"
   | "SUBJECT_ARCHIVED"
   | "SUBJECT_NOT_FOUND"
+  | "TRANSFER_WITH_OTHER"
+  | "TRANSFER_KEPT_BY_LINES"
+  | "TRANSFER_CLOSED"
+  | "TRANSFER_ACCOUNT_NOT_FOUND"
   | "TOO_MANY_RULES"
   | "JOB_UNAVAILABLE"
   | "LINE_NOT_FOUND"
@@ -70,6 +74,9 @@ const EFFECT_CODES = {
   category_archived: "CATEGORY_ARCHIVED",
   merchant_intermediary: "MERCHANT_INTERMEDIARY",
   subject_archived: "SUBJECT_ARCHIVED",
+  transfer_with_other: "TRANSFER_WITH_OTHER",
+  transfer_kept_by_lines: "TRANSFER_KEPT_BY_LINES",
+  transfer_closed: "TRANSFER_CLOSED",
 } as const satisfies { [Reason in RuleEffectRefused["reason"]]: RuleRefusalCode };
 
 /** Every refusal a rule's conditions and effect may meet, as its code. */
@@ -84,6 +91,7 @@ const DRAFT_REFUSALS = {
   CategoryNotFound: () => refused("CATEGORY_NOT_FOUND"),
   MerchantNotFound: () => refused("MERCHANT_NOT_FOUND"),
   SubjectNotFound: () => refused("SUBJECT_NOT_FOUND"),
+  AccountNotFound: () => refused("TRANSFER_ACCOUNT_NOT_FOUND"),
 };
 
 /** A rule's id as the page gives it; one that names none is not found. */
@@ -95,14 +103,19 @@ const MerchantId = Schema.String.check(Schema.isMaxLength(100));
 /** A subject's id as the page gives it; one the user does not have is refused with a code. */
 const SubjectId = Schema.String.check(Schema.isMaxLength(100));
 
+/** An account's id as the page gives it; one the user does not have is refused with a code. */
+const AccountId = Schema.String.check(Schema.isMaxLength(100));
+
 /**
- * What a rule sets: a merchant, a category, a subject to attach (left out: none), any of them; the
+ * What a rule sets: a merchant, a category, a subject to attach (left out: none), any of them, or
+ * in their place the account kept by its balance its lines are transfers with (left out: none); the
  * core refuses none at all.
  */
 const Effects = {
   merchantId: Schema.NullOr(MerchantId),
   categoryId: Schema.NullOr(CategoryId),
   subjectId: Schema.optional(Schema.NullOr(SubjectId)),
+  transferAccountId: Schema.optional(Schema.NullOr(AccountId)),
 };
 
 /**
@@ -187,6 +200,7 @@ export const editRule = createServerFn({ method: "POST" })
         merchantId: Schema.optional(Effects.merchantId),
         categoryId: Schema.optional(Effects.categoryId),
         subjectId: Effects.subjectId,
+        transferAccountId: Effects.transferAccountId,
         enabled: Schema.optional(Schema.Boolean),
       }),
     ),

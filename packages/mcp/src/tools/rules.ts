@@ -21,6 +21,7 @@ import type {
   RuleMerchant,
   RuleReach,
   RuleSummary,
+  RuleTransferAccount,
 } from "@gousset/core";
 import {
   CONDITION_FIELDS,
@@ -202,9 +203,21 @@ function conditionText(
   }
 }
 
+/** Why a rule's transfer account makes none now, in words. */
+const STOPPED = {
+  kept_by_lines: "kept by its lines now: it makes no transfer until it is kept by its balance again",
+  closed: "closed now: it makes no transfer until it is reopened",
+} as const satisfies { readonly [Why in NonNullable<RuleTransferAccount["stopped"]>]: string };
+
 /** What a rule sets and attaches, in words. */
 function effectText(rule: RuleSummary): string {
-  const { category, subject } = rule;
+  const { category, subject, transfer } = rule;
+
+  if (transfer !== null) {
+    const stopped = transfer.stopped === null ? "" : `, ${STOPPED[transfer.stopped]}`;
+
+    return `transfer with ${named(transfer)}${stopped}`;
+  }
 
   const set = [
     ...(rule.merchant === null ? [] : [`merchant ${rule.merchant.name}`]),
@@ -542,13 +555,39 @@ function refusalsOf(input: RulesInput, encoded: Encoded, retry: Retry) {
         | "nothing_set"
         | "category_archived"
         | "merchant_intermediary"
-        | "subject_archived";
+        | "subject_archived"
+        | "transfer_with_other"
+        | "transfer_kept_by_lines"
+        | "transfer_closed";
     }) => {
       switch (refused.reason) {
         case "nothing_set": {
           return refuse(
-            "A rule sets a merchant, a category or a subject: give one of them (by name), and never clear them all.",
+            "A rule sets a merchant, a category or a subject: give one of them (by name), and never clear them all; or, in their place, a transfer.",
             { ...encoded, merchant: undefined, category: "Groceries" },
+          );
+        }
+
+        case "transfer_with_other": {
+          return refuse(
+            "A transfer has no expense: a rule with transfer sets no merchant, category nor subject. Leave them out.",
+            { ...encoded, merchant: undefined, category: undefined, subject: undefined },
+          );
+        }
+
+        case "transfer_kept_by_lines": {
+          return refuse(
+            "That account is kept by its lines: its own statement has its side of a transfer, which the import pairs. Name an account kept by its balance, or classify the lines instead.",
+            LIST_CALL,
+          );
+        }
+
+        case "transfer_closed": {
+          return Effect.fail(
+            new ToolRefusal({
+              message: "That account is closed: no transfer goes to it now. Reopen it, or name an account in use.",
+              example: `accounts ${JSON.stringify({ action: "list" })}`,
+            }),
           );
         }
 
@@ -597,6 +636,14 @@ function refusalsOf(input: RulesInput, encoded: Encoded, retry: Retry) {
         ...encoded,
         subject: undefined,
       }),
+    AccountNotFound: () =>
+      Effect.fail(
+        new ToolRefusal({
+          message:
+            "The transfer's account is gone: it was just deleted. List the accounts again, then call again with one of them.",
+          example: `accounts ${JSON.stringify({ action: "list" })}`,
+        }),
+      ),
   };
 }
 
@@ -606,7 +653,7 @@ function create(owner: string, input: RulesInput) {
 
   if (written === undefined) {
     return refuse(
-      "create needs conditions, every one a line must meet, and merchant, category or subject (one or more), by name.",
+      "create needs conditions, every one a line must meet, and merchant, category or subject (one or more), or transfer, by name.",
       CREATE_EXAMPLE,
     );
   }
@@ -657,7 +704,7 @@ function edit(owner: string, input: RulesInput) {
 
   if (!changes && input.place === undefined) {
     return refuse(
-      "edit needs what changes: conditions (replaced whole), merchant, category or subject (null clears), enabled, or place.",
+      "edit needs what changes: conditions (replaced whole), merchant, category, subject or transfer (null clears), enabled, or place.",
       { action: "edit", rule, place: 1 },
     );
   }
@@ -763,7 +810,14 @@ function appliedText(
   includeByHand: boolean,
   byHand: number,
 ): string {
-  const done = `Applied rule ${detail.place} to the lines already there: ${lines(changed)} changed, each now ${detail.subject === null ? "classified by the rule" : "classified by it or attached to its subject"}.`;
+  const now =
+    detail.transfer !== null
+      ? `a transfer with ${named(detail.transfer)}`
+      : detail.subject === null
+        ? "classified by the rule"
+        : "classified by it or attached to its subject";
+
+  const done = `Applied rule ${detail.place} to the lines already there: ${lines(changed)} changed, each now ${now}.`;
 
   if (byHand === 0) {
     return done;

@@ -1,14 +1,21 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { changes, firstApplying, subjectPart, subjectsAttached, targetOf } from "./effect";
-import type { EffectFacts, RuleEntry, RuleSets, SubjectTarget } from "./effect";
+import {
+  changes,
+  firstApplying,
+  outcomeOf,
+  subjectPart,
+  subjectsAttached,
+  targetOf,
+} from "./effect";
+import type { RuleDoes, RuleFacts, RuleLine, SubjectTarget } from "./effect";
 
 // What a rule makes of an entry (#25): the category and merchant it sets, when its category is of
 // the entry's kind and not archived; a merchant alone brings the merchant's default category. And
 // the subject it attaches (#37), by every rule a line meets rather than the first. Or, in place of
 // a category, a transfer with an account kept by its balance (#214).
 
-const FACTS: EffectFacts = {
+const FACTS: RuleFacts = {
   categories: new Map([
     ["groceries", { kind: "expense", archived: false }],
     ["old-groceries", { kind: "expense", archived: true }],
@@ -25,7 +32,7 @@ const FACTS: EffectFacts = {
   ]),
 };
 
-const entry = (change: Partial<RuleEntry> = {}): RuleEntry => ({
+const entry = (change: Partial<RuleLine> = {}): RuleLine => ({
   id: "entry",
   kind: "expense",
   categoryId: "other-expense",
@@ -37,7 +44,7 @@ const entry = (change: Partial<RuleEntry> = {}): RuleEntry => ({
   ...change,
 });
 
-const sets = (change: Partial<RuleSets>): RuleSets => ({
+const sets = (change: Partial<RuleDoes>): RuleDoes => ({
   setMerchantId: null,
   setCategoryId: null,
   transferAccountId: null,
@@ -85,22 +92,31 @@ describe("a rule's effect on an entry", () => {
   });
 
   test("makes the line a transfer with its account, money out or in", () => {
-    expect(targetOf(sets({ transferAccountId: "pea" }), entry(), FACTS)).toEqual({
+    expect(outcomeOf(sets({ transferAccountId: "pea" }), entry(), FACTS)).toEqual({
       transferAccountId: "pea",
     });
 
-    expect(targetOf(sets({ transferAccountId: "pea" }), entry({ kind: "income" }), FACTS)).toEqual({
+    const income = entry({ kind: "income" });
+
+    expect(outcomeOf(sets({ transferAccountId: "pea" }), income, FACTS)).toEqual({
       transferAccountId: "pea",
     });
   });
 
   test("makes no transfer with an account kept by its lines or closed, of another currency, or its own", () => {
     // Kept by its lines, closed or deleted: not among the accounts a transfer may be made with.
-    expect(targetOf(sets({ transferAccountId: "old-pea" }), entry(), FACTS)).toBeNull();
-    expect(targetOf(sets({ transferAccountId: "usd-brokerage" }), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(sets({ transferAccountId: "old-pea" }), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(sets({ transferAccountId: "usd-brokerage" }), entry(), FACTS)).toBeNull();
     expect(
-      targetOf(sets({ transferAccountId: "pea" }), entry({ accountId: "pea" }), FACTS),
+      outcomeOf(sets({ transferAccountId: "pea" }), entry({ accountId: "pea" }), FACTS),
     ).toBeNull();
+  });
+
+  test("of a rule without a transfer is what it sets", () => {
+    expect(outcomeOf(sets({ setCategoryId: "groceries" }), entry(), FACTS)).toEqual({
+      categoryId: "groceries",
+      merchantId: null,
+    });
   });
 
   test("of a transfer always changes the entry, the user's too", () => {

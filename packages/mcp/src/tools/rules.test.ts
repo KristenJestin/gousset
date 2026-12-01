@@ -322,6 +322,7 @@ describe("a rule in words", () => {
       archived: false,
     },
     subject: null,
+    transfer: null,
     appliedCount: 12,
     createdFrom: "user",
     createdAt: "2026-11-01T09:00:00.000Z",
@@ -386,6 +387,42 @@ describe("a rule in words", () => {
 
     expect(ruleText(van, accounts, [{ id: "fuelstop", name: "Fuelstop" }])).toBe(
       `3. If merchant is Fuelstop and merchant is a merchant deleted since, then attach subject House > Garden shed (archived: it gets nothing new). On. Changed 4 lines. Id: ${rule.id}`,
+    );
+  });
+
+  test("names the account its lines are transfers with, and when it makes none", () => {
+    const pea: RuleSummary = {
+      ...rule,
+      place: 4,
+      conditions: {
+        kind: "group",
+        combinator: "and",
+        children: [
+          {
+            kind: "rule",
+            field: "label",
+            operator: "contains",
+            value: "INSTANT TRANSFER TO NORTHBROKER",
+          },
+        ],
+      },
+      merchant: null,
+      category: null,
+      transfer: { id: "pea", name: "PEA", institution: "NorthBroker", stopped: null },
+      appliedCount: 2,
+    };
+
+    expect(ruleText(pea, accounts)).toBe(
+      `4. If label contains "INSTANT TRANSFER TO NORTHBROKER", then transfer with PEA (NorthBroker). On. Classified 2 lines. Id: ${rule.id}`,
+    );
+
+    const stopped: RuleSummary = {
+      ...pea,
+      transfer: { id: "pea", name: "PEA", institution: null, stopped: "kept_by_lines" },
+    };
+
+    expect(ruleText(stopped, accounts)).toContain(
+      "then transfer with PEA, kept by its lines now: it makes no transfer until it is kept by its balance again.",
     );
   });
 
