@@ -1144,11 +1144,7 @@ describe("banks (#209)", () => {
         ],
       ],
       // A loan's debt counts in its bank's total.
-      [
-        "Riverside Bank",
-        ["Current account", "Mortgage"],
-        [{ minor: -8_900_000, currency: "EUR" }],
-      ],
+      ["Riverside Bank", ["Current account", "Mortgage"], [{ minor: -8_900_000, currency: "EUR" }]],
       [null, ["Cash"], [{ minor: 4000, currency: "EUR" }]],
     ]);
     expect(list.byInstitution[0]?.institution).toEqual({

@@ -163,7 +163,10 @@ function Banks() {
   const [open, setOpen] = useState(false);
   const [errors, setErrors] = useState<BankSheetErrors>({});
 
-  const accounts = [...accountList.groups.flatMap((group) => group.accounts), ...accountList.closed];
+  const accounts = [
+    ...accountList.groups.flatMap((group) => group.accounts),
+    ...accountList.closed,
+  ];
 
   const banks: ReadonlyArray<BankSummary> = institutions.map((institution) => ({
     id: institution.id,

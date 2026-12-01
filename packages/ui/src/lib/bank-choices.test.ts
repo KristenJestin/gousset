@@ -25,7 +25,12 @@ describe("bankKey", () => {
 
 describe("bankChoices", () => {
   test("offers every bank, in their order, while nothing is typed", () => {
-    expect(shown("")).toEqual(["Northbank", "Riverside Bank", "Harbor Broker", "Société Générique"]);
+    expect(shown("")).toEqual([
+      "Northbank",
+      "Riverside Bank",
+      "Harbor Broker",
+      "Société Générique",
+    ]);
     expect(shown("   ")).toEqual(shown(""));
   });
 

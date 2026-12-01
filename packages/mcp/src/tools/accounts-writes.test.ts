@@ -1530,10 +1530,7 @@ describe("accounts institution_delete (#209)", () => {
     const call = await connectBanks();
     const refused = await call({ action: "institution_delete", institution: "Harbor Broker" });
 
-    expectRefusal(
-      refused,
-      "Harbor Broker cannot be deleted: 1 account, open or closed, is at it.",
-    );
+    expectRefusal(refused, "Harbor Broker cannot be deleted: 1 account, open or closed, is at it.");
     expect(refused.text).toContain('A valid call: accounts {"action":"institution_merge",');
   });
 });

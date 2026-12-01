@@ -269,13 +269,11 @@ export function groupByInstitution<Account extends AtInstitution>(
     }
   }
 
-  return [...groups.values()]
-    .sort(byInstitution)
-    .map((group) => ({
-      institution: group.institution,
-      accounts: group.accounts,
-      totals: totalsByCurrency(group.accounts.map((account) => account.balance)),
-    }));
+  return [...groups.values()].sort(byInstitution).map((group) => ({
+    institution: group.institution,
+    accounts: group.accounts,
+    totals: totalsByCurrency(group.accounts.map((account) => account.balance)),
+  }));
 }
 
 /**
