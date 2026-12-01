@@ -90,6 +90,7 @@ describe("the budget", () => {
         )
         .join("; "),
     );
+    await annotate(JSON.stringify(tools.find((tool) => tool.name === "rules")?.inputSchema));
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
