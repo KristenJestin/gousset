@@ -200,6 +200,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslayout--phone", width: 390 },
   { id: "categories-categorytree--default" },
   { id: "categories-categorypicker--chosen" },
+  // Where the bank's operations go (#197): beside their names, then above them on a phone.
+  { id: "categories-categoryoperations--default" },
+  { id: "categories-categoryoperations--phone", width: 390 },
   // One sheet to add or edit a category (#294): edited, new, a child in its parent's colour, a name
   // refused, being saved, and on a phone.
   { id: "categories-categorysheet--default" },

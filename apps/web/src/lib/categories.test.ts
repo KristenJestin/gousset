@@ -1,7 +1,7 @@
 import type { CategoryNode, CategoryTree } from "@gousset/core";
 import { describe, expect, test } from "vite-plus/test";
 
-import { categoryPath, choicesOf, parentsOf, rowsOf } from "./categories";
+import { categoryPath, choicesOf, marksOf, parentsOf, rowsOf } from "./categories";
 
 /** A made-up category; children are given their parent's id. */
 function node(
@@ -20,6 +20,7 @@ function node(
     parentId: null,
     archivedAt: null,
     fallback: false,
+    operation: null,
     benchmark: { mode: "automatic" },
     entries: 0,
     average: [],
@@ -56,6 +57,21 @@ describe("rowsOf", () => {
 
   test("the archived ones: a parent with its children, a child alone by its path", () => {
     expect(names(rowsOf(TREE, "archived"))).toEqual(["Housing › Old flat", "Hobbies", "  Kites"]);
+  });
+});
+
+describe("marksOf", () => {
+  test("each operation's category of a kind, in use; none where an archived one holds it", () => {
+    const tree: CategoryTree = {
+      ...TREE,
+      expense: [
+        node("Housing", { operation: "interest" }, [node("Loans", { operation: "loan" })]),
+        node("Old", { archivedAt: ARCHIVED, operation: "fee" }),
+      ],
+    };
+
+    expect(marksOf(tree, "expense")).toEqual({ loan: "Loans", fee: null, interest: "Housing" });
+    expect(marksOf(tree, "income")).toEqual({ loan: null, fee: null, interest: null });
   });
 });
 

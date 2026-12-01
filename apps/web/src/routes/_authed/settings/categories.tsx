@@ -1,7 +1,14 @@
-import type { Benchmark, CategoryNode, CategoryTree, EntryKind } from "@gousset/core";
+import type {
+  Benchmark,
+  CategoryNode,
+  CategoryOperation,
+  CategoryTree,
+  EntryKind,
+} from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { Block } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
+import { CategoryOperations } from "@gousset/ui/components/category-operations";
 import {
   CategoryTree as CategoryList,
   CategoryTreeSkeleton,
@@ -28,12 +35,14 @@ import {
   archiveCategory,
   createCategory,
   editCategory,
+  markCategory,
   mergeCategory,
   restoreCategory,
 } from "@/functions/categories";
 import { categoryRefusalMessage } from "@/i18n/messages";
 import type { CategoryView } from "@/lib/categories";
-import { choicesOf, lookOf, parentsOf, rowsOf } from "@/lib/categories";
+import { categoryPath, choicesOf, lookOf, marksOf, parentsOf, rowsOf } from "@/lib/categories";
+import { archivedMarkWords, followedWords, markWords } from "@/lib/mark-words";
 import { categoryQueries, invalidateCategories } from "@/queries/categories";
 
 /**
@@ -120,6 +129,46 @@ function CategoriesContent() {
 
   const benchmarkText = (node: CategoryNode) => benchmarkOf(node, currency, locale);
 
+  /**
+   * Gives an operation of `kind` to a category, or to none: the category that held it loses it. The
+   * toast says where its lines go now, and how many followed.
+   */
+  async function markOperation(
+    kind: EntryKind,
+    operation: CategoryOperation,
+    categoryId: string | null,
+  ) {
+    const holder = marksOf(tree, kind)[operation];
+    const target = categoryId ?? holder;
+
+    if (target === null) {
+      return;
+    }
+
+    const answer = await answerOf(() =>
+      markCategory({
+        data: { categoryId: target, operation: categoryId === null ? null : operation },
+      }),
+    );
+
+    if (!answer.ok) {
+      // The server named a fallback, or could not be reached.
+      const fallback = "fallback" in answer ? answer.fallback : null;
+
+      notify.failed({ description: categoryRefusalMessage(answer.code, fallback) });
+
+      return;
+    }
+
+    await invalidateCategories(queryClient);
+
+    const chosen = categoryId === null ? null : pathIn(tree, kind, categoryId);
+
+    notify.saved({
+      description: `${markWords(operation, chosen)} ${followedWords(answer.followed, locale)}`,
+    });
+  }
+
   const toRow = (row: ReturnType<typeof rowsOf>[number]): CategoryTreeRow => {
     const { node } = row;
     const archived = node.archivedAt !== null;
@@ -134,6 +183,7 @@ function CategoriesContent() {
       benchmark: benchmarkText(node),
       benchmarkSet: node.benchmark.mode === "fixed",
       entries: node.entries,
+      operation: node.operation,
       justCreated: node.id === justCreatedId,
       actions: archived ? (
         <MenuItem
@@ -193,18 +243,30 @@ function CategoriesContent() {
             {m.categoriesAdd()}
           </Button>
         </div>
-        {VIEWS.map((each) => (
-          <TabsPanel key={each.value} value={each.value}>
-            <CategoryList
-              label={each.list}
-              rows={rowsOf(tree, each.value).map(toRow)}
-              emptyText={
-                each.value === "archived" ? m.categoriesNoneArchived() : m.categoriesNoneOfKind()
-              }
-              locale={locale}
-            />
-          </TabsPanel>
-        ))}
+        {VIEWS.map((each) => {
+          // Where the bank's operations go, at the head of a kind's categories (#197).
+          const kind = each.value === "archived" ? null : each.value;
+
+          return (
+            <TabsPanel key={each.value} value={each.value}>
+              <div className="flex flex-col gap-4">
+                {kind === null ? null : (
+                  <CategoryOperations
+                    categories={choicesOf(tree, kind)}
+                    marks={marksOf(tree, kind)}
+                    onChange={(operation, categoryId) => markOperation(kind, operation, categoryId)}
+                  />
+                )}
+                <CategoryList
+                  label={each.list}
+                  rows={rowsOf(tree, each.value).map(toRow)}
+                  emptyText={kind === null ? m.categoriesNoneArchived() : m.categoriesNoneOfKind()}
+                  locale={locale}
+                />
+              </div>
+            </TabsPanel>
+          );
+        })}
       </Tabs>
       <CategoryForm
         key={createKey}
@@ -276,9 +338,39 @@ function benchmarkOf(node: CategoryNode, currency: string, locale: string): stri
   }
 }
 
+/** A category's path, "Housing › Rent", by its id among `kind`'s; its id when gone. */
+function pathIn(tree: CategoryTree, kind: EntryKind, id: string): string {
+  for (const top of tree[kind]) {
+    if (top.id === id) {
+      return top.name;
+    }
+
+    const child = top.children.find((each) => each.id === id);
+
+    if (child !== undefined) {
+      return categoryPath({ name: child.name, parentName: top.name });
+    }
+  }
+
+  return id;
+}
+
 /** The top-level categories in use of each kind, one may go under. */
 function parentsByKind(tree: CategoryTree) {
   return { expense: parentsOf(tree, "expense"), income: parentsOf(tree, "income") };
+}
+
+/** The name of `kind`'s fallback, where lines go until classified. */
+function fallbackOf(tree: CategoryTree, kind: EntryKind): string {
+  for (const top of tree[kind]) {
+    const fallback = [top, ...top.children].find((each) => each.fallback);
+
+    if (fallback !== undefined) {
+      return fallback.name;
+    }
+  }
+
+  return "";
 }
 
 /** What a row's menu opened: each sheet or dialog asks for what its change needs, then makes it. */
@@ -368,7 +460,11 @@ function ActionDialog({
           open={open}
           onOpenChange={onOpenChange}
           title={m.categoriesArchiveTitle({ name: node.name })}
-          description={m.categoriesArchiveDescription()}
+          description={
+            node.operation === null
+              ? m.categoriesArchiveDescription()
+              : `${m.categoriesArchiveDescription()} ${archivedMarkWords(node.operation, fallbackOf(tree, kind))}`
+          }
           confirmLabel={m.categoriesArchiveConfirm()}
           onConfirm={async () => {
             const answer = await change(() => archiveCategory({ data: { categoryId } }));

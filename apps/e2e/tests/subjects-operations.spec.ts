@@ -622,7 +622,7 @@ async function houseMonths(owner: string) {
   await attach(owner, shed, [planks, lines.of("CB PAINTSHOP 2009").entryId]);
   await attach(owner, house, [planks, lines.of("CB PAINTSHOP 1210").entryId]);
 
-  return { house, shed };
+  return { lines, house, shed };
 }
 
 const spending = (page: Page) => block(page, "Where the money goes");
@@ -773,22 +773,24 @@ const SHED_BAR = `() => {
   return fill === undefined ? "none" : fill.getAttribute("width") ?? "none";
 }`;
 
-/** The variant in full counts a third row in the Subjects tab now and then (#384). */
-const QUARANTINED = { tag: "@quarantine", annotation: { type: "issue", description: "#384" } };
-
 for (const reduced of [false, true]) {
   const how = reduced ? "cut under reduced motion" : "in full";
-  const title = `motion: a subject's chip fades in and out, the tab's bars move with the month; ${how}`;
 
-  test(title, reduced ? {} : QUARANTINED, async ({ page, app, user }) => {
+  test(`motion: a subject's chip fades in and out, the tab's bars move with the month; ${how}`, async ({
+    page,
+    app,
+    user,
+  }) => {
     test.setTimeout(60_000);
 
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
 
     const { person, owner } = await personFor(app, user, `subject-ops-motion-${String(reduced)}`);
 
-    await houseMonths(owner);
-    await subject(owner, { name: "Van" });
+    const { lines, house } = await houseMonths(owner);
+    const van = await subject(owner, { name: "Van" });
+    const paint = lines.of("CB PAINTSHOP 1210");
+    const written = async () => (await subjectsOfLine(owner, paint.lineId)).flat();
 
     // A line opened: a chip added fades in, removed fades out.
     await as(page, person, "/operations?q=paintshop%201210");
@@ -803,6 +805,8 @@ for (const reduced of [false, true]) {
     await expect(
       subjects.locator('[data-slot="subject-chip"]').filter({ hasText: "Van" }),
     ).toBeVisible();
+    // The chip shows before the server has the subject: written, so that the removal follows it.
+    await expect.poll(written).toContain(van);
     await animationsDone(page);
 
     const fadingIn = (await coming.stop()).filter(
@@ -815,6 +819,9 @@ for (const reduced of [false, true]) {
     await expect(
       subjects.locator('[data-slot="subject-chip"]').filter({ hasText: "Van" }),
     ).toHaveCount(0);
+    // Gone from the detail before the server has written it (#384): leaving the page then cut the
+    // removal short, and October still counted the Van.
+    await expect.poll(written).toEqual([house]);
     await animationsDone(page);
 
     const fadingOut = (await leaving.stop()).filter(
