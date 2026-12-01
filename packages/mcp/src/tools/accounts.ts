@@ -78,7 +78,7 @@ const AccountsInput = Schema.Struct({
     "delete",
   ]).annotate({
     description:
-      "list: every account by group, with totals per currency. show: one account, its lines and its check against the statement. The others write: create, edit, close, reopen, note_balance (a balance-mode account's balance), set_expiry (a benefit credit's expiry), delete. delete, only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history.",
+      "See the description. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history.",
   }),
   name: Schema.optional(
     Schema.String.annotate({

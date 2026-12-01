@@ -17,7 +17,7 @@ export const EXPORT_PAGE = "/settings/data";
 
 const DataInput = Schema.Struct({
   action: Schema.Literals(["export"]).annotate({
-    description: "export: what an export of all the user's data holds, and where they download it.",
+    description: "See the description.",
   }),
 });
 

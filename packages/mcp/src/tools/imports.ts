@@ -34,8 +34,7 @@ const ImportsInput = Schema.Struct({
     "undo",
     "profiles",
   ]).annotate({
-    description:
-      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the CSV import profiles, or those that read one import's file.",
+    description: "See the description.",
   }),
   file_name: Schema.optional(
     Schema.String.annotate({
