@@ -163,7 +163,20 @@ export default defineConfig({
   },
   fmt: {
     // The product documents and the brand files are written by hand and kept as they are.
-    ignorePatterns: [...GENERATED, ...VENDORED, ...AGENT_TOOLING, "docs/**", "brand/**"],
+    ignorePatterns: [
+      ...GENERATED,
+      ...VENDORED,
+      ...AGENT_TOOLING,
+      "docs/**",
+      "brand/**",
+      // Temporary (#209): tools/fmt-probe.test.ts prints the diff oxfmt would make to them.
+      "apps/web/src/components/account-form.tsx",
+      "apps/web/src/routes/_authed/settings/banks.tsx",
+      "packages/core/src/accounts.test.ts",
+      "packages/core/src/balances.ts",
+      "packages/mcp/src/tools/accounts-writes.test.ts",
+      "packages/ui/src/lib/bank-choices.test.ts",
+    ],
     singleQuote: false,
     semi: true,
     sortPackageJson: true,
