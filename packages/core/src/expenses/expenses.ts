@@ -874,9 +874,11 @@ async function proposalsOfLines(
 ): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
   const proposed = await proposedOfLines(transaction, lines);
 
-  const purchases = new Map(
-    [...proposed.values()].flat().map((each) => [each.line.lineId, each.line] as const),
-  );
+  const purchases = new Map<string, ExpensePart>();
+
+  for (const proposal of [...proposed.values()].flat()) {
+    purchases.set(proposal.line.lineId, proposal.line);
+  }
 
   const others = await mayRefund(
     transaction,
@@ -888,22 +890,20 @@ async function proposalsOfLines(
   const lineOf = new Map([...lines, ...others].map((line) => [line.id, line]));
   const classOf = await classesOf(transaction, [...lineOf.keys()]);
 
-  const backs = [...proposed, ...othersProposed].flatMap(
-    ([lineId, proposals]): ReadonlyArray<BackLine<ReadLine>> => {
-      const line = lineOf.get(lineId);
+  const backs: Array<BackLine<ReadLine>> = [];
 
-      return line === undefined
-        ? []
-        : [
-            {
-              line,
-              purchases: proposals.map((proposal) => proposal.line.lineId),
-              // A line of no single entry has no class to read: never linked along.
-              classifiedBy: classOf.get(lineId) ?? "user",
-            },
-          ];
-    },
-  );
+  for (const [lineId, proposals] of [...proposed, ...othersProposed]) {
+    const line = lineOf.get(lineId);
+
+    if (line !== undefined) {
+      backs.push({
+        line,
+        purchases: proposals.map((proposal) => proposal.line.lineId),
+        // A line of no single entry has no class to read: never linked along.
+        classifiedBy: classOf.get(lineId) ?? "user",
+      });
+    }
+  }
 
   const backOf = refundsByPurchase(backs);
 
