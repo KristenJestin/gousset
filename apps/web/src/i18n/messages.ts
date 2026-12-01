@@ -27,23 +27,30 @@ const lists = {
 /** A receipt a refusal names: its name, and its line's day. */
 type NamedReceipt = { readonly fileName: string; readonly bookedOn: string };
 
+/**
+ * The receipts a refusal names, and `today` on the server's clock, which gives a day of another
+ * year its year (#288).
+ */
+type RefusingReceipts = {
+  readonly receipts: ReadonlyArray<NamedReceipt>;
+  readonly today: string;
+};
+
 /** "statement.pdf (31 Oct.)", each receipt with its line's day, listed in the page's language. */
-function receiptsNamed(receipts: ReadonlyArray<NamedReceipt>): string {
+function receiptsNamed({ receipts, today }: RefusingReceipts): string {
   const locale = getLocale();
 
-  return lists[locale].format(
-    receipts.map((receipt) => `${receipt.fileName} (${shortDay(receipt.bookedOn, locale)})`),
-  );
+  const named = (receipt: NamedReceipt) =>
+    `${receipt.fileName} (${shortDay(receipt.bookedOn, locale, today)})`;
+
+  return lists[locale].format(receipts.map(named));
 }
 
 /**
- * An account write or read's refusal (`AccountRefusalCode`), by its code; `receipts`, those on the
- * balance movements the write would delete (`MOVEMENT_RECEIPTS`, #347).
+ * An account write or read's refusal (`AccountRefusalCode`), by its code; `refusing`, the receipts
+ * on the balance movements the write would delete (`MOVEMENT_RECEIPTS`, #347).
  */
-export function accountRefusalMessage(
-  code: string,
-  receipts: ReadonlyArray<NamedReceipt> = [],
-): string {
+export function accountRefusalMessage(code: string, refusing?: RefusingReceipts): string {
   switch (code) {
     case "ACCOUNT_NOT_FOUND":
       return m.accountRefusalNotFound();
@@ -76,7 +83,9 @@ export function accountRefusalMessage(
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
     case "MOVEMENT_RECEIPTS":
-      return m.accountRefusalMovementReceipts({ receipts: receiptsNamed(receipts) });
+      return m.accountRefusalMovementReceipts({
+        receipts: refusing === undefined ? "" : receiptsNamed(refusing),
+      });
     default:
       return m.errorUnknown();
   }
@@ -257,6 +266,16 @@ export function ruleRefusalMessage(
       return m.ruleRefusalSubjectArchived();
     case "SUBJECT_NOT_FOUND":
       return m.ruleRefusalSubjectNotFound();
+    case "TRANSFER_WITH_OTHER":
+      return m.ruleRefusalTransferWithOther();
+    case "TRANSFER_KEPT_BY_LINES":
+      return m.ruleRefusalTransferKeptByLines();
+    case "TRANSFER_CLOSED":
+      return m.ruleRefusalTransferClosed();
+    case "TRANSFER_ACCOUNT_MISSING":
+      return m.ruleRefusalTransferAccountMissing();
+    case "TRANSFER_ACCOUNT_NOT_FOUND":
+      return m.ruleRefusalTransferAccountNotFound();
     case "TOO_MANY_RULES":
       return m.ruleRefusalTooMany({ max: limit ?? 0 });
     case "JOB_UNAVAILABLE":

@@ -8,6 +8,8 @@ export type DeletionRule = {
   readonly id: string;
   /** Its merchant, its category and its subject, those it has, as the rules page says them. */
   readonly sets: ReadonlyArray<string>;
+  /** In their place, the account its lines are transfers with (#214), by name. */
+  readonly transfer: string | null;
   readonly fate: "turned_off" | "condition_dropped";
 };
 
@@ -97,7 +99,12 @@ export function accountHoldingsMessage(
 
 /** What the deletion does to a rule, named by what it sets, as the rules page's "then" says it. */
 function ruleText(rule: DeletionRule, name: string): string {
-  const sets = rule.sets.length === 0 ? m.accountDeleteRuleNothing() : rule.sets.join(" · ");
+  const sets =
+    rule.transfer !== null
+      ? m.accountDeleteRuleTransfer({ name: rule.transfer })
+      : rule.sets.length === 0
+        ? m.accountDeleteRuleNothing()
+        : rule.sets.join(" · ");
 
   return rule.fate === "turned_off"
     ? m.accountDeleteRuleTurnedOff({ rule: sets })
