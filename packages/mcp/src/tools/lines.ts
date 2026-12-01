@@ -1602,6 +1602,62 @@ export const linesTool = defineTool<
     refuse_refund: "write",
     delete_receipt: "write",
   },
+  help: {
+    actions: {
+      search: {
+        line: "finds lines by text, account, subject, period, amount, or the lines to review; newest first, each with its handle (reads).",
+        example: { action: "search", amount_min: "40", amount_max: "45.50" },
+      },
+      show: {
+        line: "one line by its handle: account, days, amount, label, category, transfer, expense, receipts, the import it came from (reads).",
+        example: { action: "show", line: "<a handle search gave>" },
+      },
+      pair: {
+        line: "pairs line and other as one transfer, never spending; with account, an account kept by its balance (writes).",
+        example: { action: "pair", line: "<a handle search gave>", account: "Gift card" },
+      },
+      classify: {
+        line: "says what a line is, by kind (transfer, expense or income), in a category (writes).",
+        example: {
+          action: "classify",
+          line: "<a handle search gave>",
+          kind: "expense",
+          category: "Groceries > Bakery",
+        },
+      },
+      unpair: {
+        line: "undoes a transfer's pairing (writes).",
+        example: { action: "unpair", line: "<a handle search gave>" },
+      },
+      link: {
+        line: "adds a line to into's expense, as a payment or a refund, or funds it from a benefit account (writes).",
+        example: { action: "link", line: "<a handle search gave>", into: "<another handle>" },
+      },
+      unlink: {
+        line: "a line leaves its expense, or unfunds (writes).",
+        example: { action: "unlink", line: "<a handle search gave>" },
+      },
+      split: {
+        line: "spreads a line over categories, in shares (writes).",
+        example: {
+          action: "split",
+          line: "<a handle search gave>",
+          shares: [
+            { category: "Groceries", amount: "30" },
+            { category: "Home", amount: "45" },
+          ],
+        },
+      },
+      refuse_refund: {
+        line: "a line show proposes as a refund is none: an ordinary income, never proposed again (writes).",
+        example: { action: "refuse_refund", line: "<a handle search gave>" },
+      },
+      delete_receipt: {
+        line: "deletes one of a line's receipts and its file, for good, only on the user's word (writes).",
+        example: { action: "delete_receipt", receipt: "<a handle show gave>" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "search": {

@@ -241,6 +241,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   // A paid-back subject (#217): its figures, its state and its payback lines.
   { id: "subjects-subjectpayback--default" },
   { id: "subjects-subjectpayback--phone", width: 390 },
+  // What came back through its subjects, a row each, then its own lines (#357).
+  { id: "subjects-subjectpayback--through-its-subjects" },
+  { id: "subjects-subjectpayback--through-its-subjects-on-phone", width: 390 },
   // What the user still waits to be paid back for, under the tree (#217).
   { id: "subjects-paybackwaiting--default" },
   { id: "subjects-paybackwaiting--phone", width: 390 },
@@ -301,6 +304,15 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
   { id: "accounts-accountlines--over-several-years" },
   { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
+  // The month's subscriptions and instalment plans, each row's menu of answers (#324).
+  { id: "money-recurring-list--default" },
+  {
+    id: "money-recurring-list--default",
+    open: "click",
+    trigger: "Actions for Corner Bakery",
+    name: "money-recurring-list--menu",
+  },
+  { id: "money-recurring-list--phone", width: 390, fullPage: true },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

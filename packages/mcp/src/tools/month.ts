@@ -757,6 +757,30 @@ export const monthTool = defineTool<
     subscriptions: "read",
     benchmarks: "read",
   },
+  help: {
+    actions: {
+      summary: {
+        line: "how the month went: received, spent, set aside, left, lines to review, imports, flags.",
+        example: { action: "summary" },
+      },
+      spending: {
+        line: "where the money went, by category (default), merchant or subject, each row against its average and the previous month.",
+        example: { action: "spending", by: "merchant", month: "2026-10" },
+      },
+      days: {
+        line: "one row of spending, by and name, as a running total by day against the previous month.",
+        example: { action: "days", name: "Groceries > Bakery" },
+      },
+      subscriptions: {
+        line: "the payments that recur, those that stopped, the prices that rose, and the purchases paid in instalments.",
+        example: { action: "subscriptions" },
+      },
+      benchmarks: {
+        line: "every expense category's spending against its benchmark, those that drift above it first.",
+        example: { action: "benchmarks" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "summary": {
