@@ -31,8 +31,9 @@ function declaredSize(headers: Headers): number | null {
  * `name` its name. The body is written to the receipts' directory as it arrives, never held whole,
  * and cut at the installation's limit; its kind is read from its first bytes. Answers the receipt,
  * or a refusal's code (`SIGN_IN_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `UPLOAD_FAILED`,
- * `LINE_NOT_FOUND`, `RECEIPT_EMPTY`, `RECEIPT_TOO_LARGE` with `bytes` and `limit`, `RECEIPT_TYPE`
- * with `allowed`, `RECEIPT_UNAVAILABLE`).
+ * `LINE_NOT_FOUND`, `LINE_FROM_BALANCE` (a noted balance's movement takes none, #347),
+ * `RECEIPT_EMPTY`, `RECEIPT_TOO_LARGE` with `bytes` and `limit`, `RECEIPT_TYPE` with `allowed`,
+ * `RECEIPT_UNAVAILABLE`).
  */
 export const Route = createFileRoute("/api/lines/$lineId/receipts")({
   server: {
@@ -68,6 +69,8 @@ export const Route = createFileRoute("/api/lines/$lineId/receipts")({
             Effect.map((receipt) => json({ receipt })),
             Effect.catchTags({
               LineNotFound: () => Effect.succeed(refused({ refused: "LINE_NOT_FOUND" }, 404)),
+              ReceiptOnMovement: () =>
+                Effect.succeed(refused({ refused: "LINE_FROM_BALANCE" }, 422)),
               ReceiptEmpty: () => Effect.succeed(refused({ refused: "RECEIPT_EMPTY" }, 422)),
               ReceiptTooLarge: (tooLarge) =>
                 Effect.succeed(

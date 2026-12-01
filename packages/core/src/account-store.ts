@@ -3,6 +3,7 @@ import { Context } from "effect";
 import type { Effect, Result } from "effect";
 
 import type { AccountEnvelope, AccountKind, AccountMode, CreditOrder } from "./account-values";
+import type { MovementHoldsReceipts, MovementReceipt } from "./attachments/errors";
 import type { DayBalance } from "./balances";
 import type { CountedLine } from "./credits";
 import type { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
@@ -154,6 +155,8 @@ export type EditFacts = {
   readonly hasEntries: boolean;
   /** Every category of the user's. */
   readonly categories: ReadonlyArray<ChoosableCategory>;
+  /** The receipts on its noted balances' movement lines, which keeping it by its lines deletes. */
+  readonly movementReceipts: ReadonlyArray<MovementReceipt>;
 };
 
 /**
@@ -272,13 +275,17 @@ export class AccountStore extends Context.Service<
     ) => Effect.Effect<NotedBalance, E | AccountNotFound | QueryFailed>;
     /**
      * Removes the balance noted on the day `decide` gives, in one transaction, with its movement
-     * line; the movements are made again (#274). Gives the balance removed.
+     * line; the movements are made again (#274). Gives the balance removed. Refused while the
+     * movement holds a receipt, which would go with it (#347).
      */
     readonly removeBalance: <E>(
       owner: string,
       accountId: string,
       decide: (account: AccountRecord) => Result.Result<string, E>,
-    ) => Effect.Effect<DayBalance, E | AccountNotFound | BalanceNotNoted | QueryFailed>;
+    ) => Effect.Effect<
+      DayBalance,
+      E | AccountNotFound | BalanceNotNoted | MovementHoldsReceipts | QueryFailed
+    >;
     /** What an account holds and the rules that name it, as its page asks before deleting it. */
     readonly deletion: (
       owner: string,

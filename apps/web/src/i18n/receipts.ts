@@ -82,6 +82,8 @@ export function receiptRefusalMessage(refusal: ReceiptRefusal): string {
       return m.receiptRefusalEmpty();
     case "LINE_NOT_FOUND":
       return m.receiptRefusalLineNotFound();
+    case "LINE_FROM_BALANCE":
+      return m.receiptRefusalFromBalance();
     case "SUBJECT_NOT_FOUND":
       return m.receiptRefusalSubjectNotFound();
     case "RECEIPT_NOT_FOUND":

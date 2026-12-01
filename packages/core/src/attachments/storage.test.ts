@@ -116,6 +116,32 @@ describe("the receipts' directory", () => {
     expect(await readdir(directory)).toEqual([]);
     expect(await failure((files) => files.read("user-1", name))).toMatchObject({ code: "ENOENT" });
   });
+
+  // #347: the hourly sweep removes an empty folder (`removeFolder`) while an upload may be between
+  // making it and opening its file there.
+  test("an upload whose folder is removed between mkdir and open still writes its file", async () => {
+    const name = newStoredName();
+    let removed = 0;
+
+    const sweptOnce = receiptStorageLayer(directory, async (folder) => {
+      if (removed === 0) {
+        removed += 1;
+        await rm(folder, { recursive: true });
+      }
+    });
+
+    const written = await Effect.runPromise(
+      Effect.gen(function* () {
+        const files = yield* ReceiptStorage;
+
+        return yield* files.write("user-1", name, body("%PDF-", "1.7 made up"), 1000);
+      }).pipe(Effect.provide(sweptOnce)),
+    );
+
+    expect(removed).toBe(1);
+    expect(written.bytes).toBe(16);
+    expect(text(await run((files) => files.read("user-1", name)))).toBe("%PDF-1.7 made up");
+  });
 });
 
 describe("the names inside a subject's zip", () => {

@@ -29,6 +29,8 @@ import type {
   NotedBalance,
   StatementBalanceAt,
 } from "./account-store";
+import { movementReceiptsIn } from "./attachments/attachments";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
@@ -46,6 +48,9 @@ import { listIn as rulesIn } from "./rules/rules";
 // own rows. Sums are made by Postgres, cast to `bigint` (exact) and read as numbers.
 
 type AccountRow = typeof account.$inferSelect;
+
+/** Why a noted balance stays, besides what its caller decides. */
+type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
 
 const record = (row: AccountRow): AccountRecord => ({
   id: row.id,
@@ -561,6 +566,7 @@ export const DatabaseAccountStore = Layer.effect(
                 accounts: accounts.map(record),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
+                movementReceipts: await movementReceiptsIn(transaction, accountId),
               });
 
               if (Result.isFailure(decided)) {
@@ -656,9 +662,7 @@ export const DatabaseAccountStore = Layer.effect(
         userData
           .transaction(
             owner,
-            async (
-              transaction,
-            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceNotNoted>> => {
+            async (transaction): Promise<Result.Result<DayBalance, E | BalanceKept>> => {
               await takeCategoryTurn(transaction, owner);
 
               const found = await findAccount(transaction, accountId);
@@ -678,6 +682,14 @@ export const DatabaseAccountStore = Layer.effect(
 
               if (taken === undefined) {
                 return Result.fail(new BalanceNotNoted({ accountId, day }));
+              }
+
+              // A receipt goes with its line: one on the movement is deleted by the user first,
+              // never unsaid (#347). None is attached to a movement any more.
+              const receipts = await movementReceiptsIn(transaction, accountId, taken.id);
+
+              if (receipts.length > 0) {
+                return Result.fail(new MovementHoldsReceipts({ accountId, receipts }));
               }
 
               // Its movement line goes with it (`on delete cascade`), and the line's parts; the
