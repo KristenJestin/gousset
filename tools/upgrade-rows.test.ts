@@ -112,6 +112,7 @@ describe("tools/upgrade-rows.sh", () => {
 
   it("passes over a declared change, which the rows expected already hold", () => {
     const renamed: Row = { ...ACCOUNT, columns: { ...ACCOUNT.columns, name: "Joint" } };
+
     const change: Declaration = {
       why: "an invented rename",
       table: "account",
@@ -185,6 +186,7 @@ describe("tools/upgrade-rows.sh", () => {
 
   it("fails when an existing row changed, though a declared insert names its new values", () => {
     const renamed: Row = { ...ACCOUNT, columns: { ...ACCOUNT.columns, name: "Joint" } };
+
     const declared: Declaration = {
       why: "an invented account",
       table: "account",

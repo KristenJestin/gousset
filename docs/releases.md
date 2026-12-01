@@ -379,7 +379,7 @@ The `upgrade` job of `ci.yml` runs on every push to `dev` and `next/**`, and on 
 (`packages/db`, `packages/auth`, the `Dockerfile`, the compose files, `tools/docker-entrypoint.sh`),
 what reads again the statement the release imported (the readers of `packages/import`, the import
 of `packages/core/src/imports`, the app's jobs and its import route, #132) or the jobs themselves
-(`tools/check-image.sh`, `tools/check-upgrade.*`, the workflow): it takes the commit's image from
+(`tools/check-image.sh`, `tools/check-upgrade.*`, `tools/upgrade-rows.sh`, the workflow): it takes the commit's image from
 the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh project and volume:
 
 1. installs **the last release** (the highest tag `vX.Y.Z`, `--from` to choose another) with that
@@ -395,7 +395,9 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    consent and tokens are written as the app would write them;
    and, where the release has its import route (from 0.2.0), a user uploads an invented statement
    (`tools/check-upgrade.ofx`, whose bank encodes entities twice, #132), read as that release
-   reads it;
+   reads it, then an invented French export and an invented export of PayPal's activity into her
+   current account, each read with the profile the release ships for its style (#258: the update
+   gives her a copy of each as her own);
 3. stops the app, as an update does, and reads every row of every table of the `public` schema;
    from a release that has entries, every counted line with an amount must already have its one
    entry: invented data the release could not hold fails here, not as the update's fault;
@@ -434,7 +436,12 @@ the `image` job and runs `tools/check-upgrade.sh` on it, which, on a fresh proje
    (`source = balance`) that the release did not hold, which the boot made, left out of the
    export's side;
 8. uploads the statement of step 2 again, through the updated app: **it adds nothing**, every line
-   found as a duplicate under the key the update gave it (`done 0 8`: nothing added, 8 found);
+   found as a duplicate under the key the update gave it (`done 0 8`: nothing added, 8 found); and,
+   when the release read her French and PayPal files with its shipped profiles (#258), **she has a
+   copy of each as her own, at the library's version 1**, and **her next files of those styles are
+   read with them**; her French copy, marked as taken from a version 0 and never changed, is
+   brought up to date by that upload and says from which version, while her PayPal one, marked so
+   too but changed, is left as she made it (what a later update bringing a newer version does);
 9. migrates an empty database beside it with the same image: **the updated schema is a fresh
    installation's**, to the column order and the grant.
 
