@@ -90,7 +90,8 @@ describe("the budget", () => {
         )
         .join("; "),
     );
-    await annotate(JSON.stringify(tools.find((tool) => tool.name === "rules")?.inputSchema));
+    await annotate(JSON.stringify(tools.find((tool) => tool.name === "merchants")?.inputSchema));
+    await annotate(JSON.stringify(tools.find((tool) => tool.name === "data")?.inputSchema));
     expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
   });
 
