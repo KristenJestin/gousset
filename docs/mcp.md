@@ -272,5 +272,21 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
 
    `cursor` went from 98 characters to 17 in each tool (810 in all); `action`, from 4,732 to 3,262 (1,470). Moving what stayed in `action` waits for `help` (issue 3).
 3. **`feat(mcp)`: a `help` action in every family tool.** In `defineTool`: a help text per action, answered by the framework, read-only; the errors of wrong arguments point to it; the rule of [The budget](#the-budget) becomes "moved, never lost"; end-to-end tests through a real client. No tool's text moves yet.
+
+   **Done (#328).** Each tool's minimal help is one line per action, written from its description (copied, not moved: no description, no field description changed). `about` is listed with no description, like `cursor`; the instructions' last paragraph says `help` once (2,751 characters before, 2,897 after). Every tool lists 33 characters more: `"help"` among its actions (7, with its comma) and `"about":{"type":"string"}` (26, with its comma); `data`, whose one action Effect lists as a choice of one value, takes `help` in that choice's values. Measured in CI by a temporary line of `guards.test.ts`, removed before the merge: before on `dev` at `270b50e5`, and #374 adding 152 to `merchants` since (not measured again: its own figure); after on the branch merged with `d22acba6`:
+
+   | Tool | Listed before | Listed after |
+   |---|---:|---:|
+   | `month` | 4,703 | 4,736 |
+   | `imports` | 5,156 | 5,189 |
+   | `accounts` | 9,000 | 9,033 |
+   | `data` | 1,300 | 1,333 |
+   | `lines` | 9,100 | 9,133 |
+   | `merchants` | 7,950 | 7,983 |
+   | `categories` | 5,096 | 5,129 |
+   | `rules` | 4,435 | 4,468 |
+   | `review` | 2,442 | 2,475 |
+   | `subjects` | 8,592 | 8,625 |
+   | **All** | **57,785** | **58,115** |
 4. **One issue per family, the largest first** (`lines`, `subjects`, `merchants`, `accounts`, `imports`, `categories`, then the rest, `investments` among them): its examples, edge cases and fields' details move to its `help`; its description keeps what, when, one line per action, its refusals and one valid call; measured with the tasks of §5 before and after.
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
