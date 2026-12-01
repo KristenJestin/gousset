@@ -7,6 +7,16 @@
   "footprints": [
     {
       "statementType": "add_column",
+      "statementTarget": ["column", "public", "rule", "set_transfer"],
+      "writes": [
+        "s|col|public.rule.set_transfer",
+        "n|col|public.rule.set_transfer",
+        "e|col|public.rule.set_transfer"
+      ],
+      "reads": ["n|tbl|public.rule", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
       "statementTarget": ["column", "public", "rule", "transfer_account_id"],
       "writes": [
         "s|col|public.rule.transfer_account_id",
@@ -28,6 +38,22 @@
     }
   ],
   "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rule",
+        "name": "set_transfer",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
     {
       "op": "create",
       "row": {

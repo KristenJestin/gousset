@@ -727,10 +727,12 @@ export const rule = pgTable.withRLS(
     // expenses to. Its key (`on delete set null (attach_subject_id)`, which Drizzle cannot write) is
     // in the custom migration `*_subjects_isolation`.
     attachSubjectId: uuid("attach_subject_id"),
-    // Added with #214, after the others: in place of a merchant, a category and a subject, the
-    // account kept by its balance its lines are transfers with. Its key (`on delete set null
-    // (transfer_account_id)`, which Drizzle cannot write) is in the custom migration
-    // `*_rule_transfer_isolation`.
+    // Added with #214, after the others: in place of a merchant, a category and a subject, the rule
+    // makes its lines transfers with an account kept by its balance. The account is cleared when
+    // it is deleted (`on delete set null (transfer_account_id)`, which Drizzle cannot write, in the
+    // custom migration `*_rule_transfer_isolation`), and `set_transfer` says the rule still makes
+    // transfers, with no account until the user gives one.
+    setTransfer: boolean("set_transfer").default(false).notNull(),
     transferAccountId: uuid("transfer_account_id"),
   },
   (table) => [
