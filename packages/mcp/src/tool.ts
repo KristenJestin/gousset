@@ -92,9 +92,7 @@ export type ToolSpec<Input extends { readonly action: string }, Encoded, R> = {
 };
 
 /** A field of a tool's arguments but `action`, in any of its shapes when they are a union. */
-type FieldOf<Encoded> = Encoded extends Encoded
-  ? Exclude<keyof Encoded & string, "action">
-  : never;
+type FieldOf<Encoded> = Encoded extends Encoded ? Exclude<keyof Encoded & string, "action"> : never;
 
 /** One action's help, as a tool writes it. */
 export type ActionHelpSpec<Encoded> = {

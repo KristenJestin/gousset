@@ -10,10 +10,24 @@ import { connectMcp, expect, test } from "../src/test";
 
 const allowReadOnly = (page: Page) => page.getByRole("button", { name: "Allow read only" }).click();
 
+/** One value of `action`, when the schema lists its values as choices. */
+const Choice = Schema.Struct({
+  const: Schema.optional(Schema.String),
+  enum: Schema.optional(Schema.Array(Schema.String)),
+});
+
+/** The actions a choice lists. */
+const valuesOf = (choice: typeof Choice.Type) =>
+  choice.enum ?? (choice.const === undefined ? [] : [choice.const]);
+
 /** What these tests read of a listed tool's schema: its actions, and the `about` help reads. */
 const HelpSchema = Schema.Struct({
   properties: Schema.Struct({
-    action: Schema.Struct({ enum: Schema.Array(Schema.String) }),
+    action: Schema.Struct({
+      enum: Schema.optional(Schema.Array(Schema.String)),
+      anyOf: Schema.optional(Schema.Array(Choice)),
+      oneOf: Schema.optional(Schema.Array(Choice)),
+    }),
     about: Schema.Struct({ type: Schema.Literal("string") }),
   }),
 });
@@ -26,14 +40,20 @@ async function callText(client: Client, name: string, args: { [key: string]: str
   return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
 }
 
-/** Every listed tool, with its actions but help, read from its listed schema. */
+/** Every listed tool, with its actions as listed, help among them, and its actions but help. */
 async function toolsAndActions(client: Client) {
   const { tools } = await client.listTools();
 
   return tools.map((tool) => {
-    const actions = Schema.decodeUnknownSync(HelpSchema)(tool.inputSchema).properties.action.enum;
+    const { action } = Schema.decodeUnknownSync(HelpSchema)(tool.inputSchema).properties;
 
-    return { name: tool.name, actions: actions.filter((action) => action !== "help") };
+    const listed = action.enum ?? (action.anyOf ?? action.oneOf ?? []).flatMap(valuesOf);
+
+    return {
+      name: tool.name,
+      listed,
+      actions: listed.filter((each) => each !== "help"),
+    };
   });
 }
 
@@ -160,13 +180,10 @@ test("the listing grows only by help among the actions and the about field", asy
   mcpClientId,
 }) => {
   const client = await readOnlyClient(userPage, baseURL, mcpClientId);
-  const { tools } = await client.listTools();
 
-  for (const tool of tools) {
-    const listed = Schema.decodeUnknownSync(HelpSchema)(tool.inputSchema);
-
-    expect(listed.properties.action.enum.at(-1), tool.name).toBe("help");
-    expect(tool.inputSchema.properties?.["about"], tool.name).toEqual({ type: "string" });
+  for (const { name, listed } of await toolsAndActions(client)) {
+    expect(listed.at(-1), name).toBe("help");
+    expect(listed.filter((each) => each === "help"), name).toHaveLength(1);
   }
 
   expect(client.getInstructions()).toContain('Every tool answers {"action":"help"}');

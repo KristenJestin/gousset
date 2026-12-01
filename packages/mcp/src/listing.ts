@@ -86,7 +86,25 @@ const CURSOR_PROPERTY = { type: "string" };
  */
 const ABOUT_PROPERTY = { type: "string" };
 
-/** The `action` field as listed, with `help`, which every tool answers, among its values. */
+/** `help` as one more choice of a list of choices, in the form of the first: its type and value. */
+function helpChoice(first: Schema.Json): Schema.Json | undefined {
+  if (!isJsonObject(first)) {
+    return undefined;
+  }
+
+  const type = first["type"] ?? "string";
+
+  if (first["const"] !== undefined) {
+    return { type, const: HELP_ACTION };
+  }
+
+  return first["enum"] === undefined ? undefined : { type, enum: [HELP_ACTION] };
+}
+
+/**
+ * The `action` field as listed, with `help`, which every tool answers, among its values, in the
+ * form its values already take: an `enum`, a `const`, or choices.
+ */
 function withHelp(action: Schema.Json): Schema.Json {
   if (!isJsonObject(action)) {
     return action;
@@ -96,6 +114,16 @@ function withHelp(action: Schema.Json): Schema.Json {
 
   if (values !== undefined && isJsonArray(values)) {
     return { ...action, enum: [...values, HELP_ACTION] };
+  }
+
+  for (const key of ["anyOf", "oneOf"]) {
+    const choices = action[key];
+
+    if (choices !== undefined && isJsonArray(choices)) {
+      const added = choices[0] === undefined ? undefined : helpChoice(choices[0]);
+
+      return added === undefined ? action : { ...action, [key]: [...choices, added] };
+    }
   }
 
   const single = action["const"];
