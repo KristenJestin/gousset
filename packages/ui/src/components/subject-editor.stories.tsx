@@ -232,6 +232,12 @@ export const WithLoans: Story = {
   },
 };
 
+/** The flat's loans on a phone: the sheet rises from the bottom. */
+export const WithLoansOnPhone: Story = {
+  args: WithLoans.args,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 export const French: Story = {
   render: (args) => (
     <InFrench>

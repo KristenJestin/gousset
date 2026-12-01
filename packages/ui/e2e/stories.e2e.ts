@@ -238,6 +238,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "subjects-subjectfigures--with-loans" },
   { id: "subjects-subjectfigures--phone", width: 390 },
   { id: "subjects-subjecteditor--with-loans" },
+  { id: "subjects-subjecteditor--with-loans-on-phone", width: 390 },
   { id: "data-block--groups" },
   { id: "subjects-subjectproposals--default" },
   { id: "subjects-subjectmerchants--with-other-rules" },
