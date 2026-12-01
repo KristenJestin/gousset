@@ -1,5 +1,5 @@
-import { subtreeOf } from "./counting";
-import type { SubjectNode } from "./counting";
+import { countedIn, subtreeOf } from "./counting";
+import type { SubjectCost, SubjectNode } from "./counting";
 
 // A subject paid back by someone else (#217; docs/data-model.md, v0.5, "Paid back"): the pure rule
 // of what each of its expenses is still the user's cost, which the month, the benchmarks and the
@@ -21,6 +21,47 @@ export type PaidBackSubject = {
   /** The sum of its payback lines. */
   readonly paidBackMinor: number;
 };
+
+/** A payback line as the figures read it: the subject it pays back, its account's currency. */
+export type PaybackAmount = {
+  readonly subjectId: string;
+  readonly currency: string;
+  /** Positive. */
+  readonly minor: number;
+};
+
+/**
+ * The subjects with the option (`withOption`), each per currency its expenses or its payback lines
+ * hold: what its subtree cost (`costs`, read for every subject with the option, by the counting
+ * rule) and what came back (`paybacks`).
+ */
+export function paidBackSubjectsOf(
+  nodes: ReadonlyArray<SubjectNode>,
+  withOption: ReadonlyArray<string>,
+  costs: ReadonlyArray<SubjectCost>,
+  paybacks: ReadonlyArray<PaybackAmount>,
+): ReadonlyArray<PaidBackSubject> {
+  return withOption.flatMap((id) => {
+    const sums = new Map<string, { spentMinor: number; paidBackMinor: number }>();
+    const sumOf = (currency: string) => sums.get(currency) ?? { spentMinor: 0, paidBackMinor: 0 };
+
+    for (const cost of countedIn(costs, subtreeOf(nodes, id))) {
+      const known = sumOf(cost.currency);
+
+      sums.set(cost.currency, { ...known, spentMinor: known.spentMinor + cost.minor });
+    }
+
+    for (const line of paybacks) {
+      if (line.subjectId === id) {
+        const known = sumOf(line.currency);
+
+        sums.set(line.currency, { ...known, paidBackMinor: known.paidBackMinor + line.minor });
+      }
+    }
+
+    return [...sums].map(([currency, sum]) => ({ subjectId: id, currency, ...sum }));
+  });
+}
 
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
