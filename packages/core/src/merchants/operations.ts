@@ -1,6 +1,7 @@
 // What a bank says a line is, in the words it starts the label with (#194): a card payment, its
 // cancellation, a transfer, a loan's instalment, a fee… Recognition reads them as the operation, never
 // as part of the merchant (docs/data-model.md, v0.3, "Operation prefixes"). Pure: no I/O.
+// Proof for #219: a change here alone runs image and upgrade. Never merged.
 
 /** What a label's operation prefix says the line is. */
 export type Operation =
