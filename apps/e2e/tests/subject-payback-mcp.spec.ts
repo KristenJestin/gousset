@@ -777,7 +777,7 @@ test("both nested cases give the figures the rule says through MCP (subjects, mo
 }) => {
   // Issue #346: a child and its parent both paid back. A parent's paid back counts its subtree's
   // payback lines, as its spent counts its subtree's expenses, and each euro counts once.
-  const { answer, subjects, handleOf } = await paybackUser(page, app, user, mcpClientId, "sidonie", [
+  const { answer, subjects, handleOf } = await paybackUser(page, app, user, mcpClientId, "solene", [
     [`${TWO_MONTHS_AGO}-06`, -30_000, "CB LYON HOTEL"],
     [`${TWO_MONTHS_AGO}-08`, -20_000, "CB RAILWAYS"],
     [`${TWO_MONTHS_AGO}-09`, -10_000, "CB RIVERTON INN"],
