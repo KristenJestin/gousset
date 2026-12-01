@@ -86,6 +86,13 @@ const CURSOR_PROPERTY = { type: "string" };
  */
 const ABOUT_PROPERTY = { type: "string" };
 
+/** A schema with one of its keys given another value, in its place. */
+function withEntry(value: JsonObject, key: string, entry: Schema.Json): JsonObject {
+  return Object.fromEntries(
+    Object.entries(value).map(([name, kept]) => [name, name === key ? entry : kept]),
+  );
+}
+
 /** `help` as one more choice of a list of choices, in the form of the first: its type and value. */
 function helpChoice(first: Schema.Json): Schema.Json | undefined {
   if (!isJsonObject(first)) {
@@ -113,7 +120,7 @@ function withHelp(action: Schema.Json): Schema.Json {
   const values = action["enum"];
 
   if (values !== undefined && isJsonArray(values)) {
-    return { ...action, enum: [...values, HELP_ACTION] };
+    return withEntry(action, "enum", [...values, HELP_ACTION]);
   }
 
   for (const key of ["anyOf", "oneOf"]) {
@@ -122,7 +129,7 @@ function withHelp(action: Schema.Json): Schema.Json {
     if (choices !== undefined && isJsonArray(choices)) {
       const added = choices[0] === undefined ? undefined : helpChoice(choices[0]);
 
-      return added === undefined ? action : { ...action, [key]: [...choices, added] };
+      return added === undefined ? action : withEntry(action, key, [...choices, added]);
     }
   }
 
