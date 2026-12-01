@@ -78,10 +78,6 @@ describe("the budget", () => {
     const tools = await listing();
     const size = JSON.stringify(tools).length;
     const subjects = JSON.stringify(tools.find((tool) => tool.name === "subjects")).length;
-    const each = tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length}`).join(", ");
-
-    // Written in each run's log, so that a change of the tools says what it costs the listing.
-    process.stdout.write(`MCP listing: ${size} characters (${each})\n`);
 
     // Each run says the figures, so that a pull request reads them before and after (#300).
     await annotate(`The listing: ${size} characters, subjects ${subjects}.`);
