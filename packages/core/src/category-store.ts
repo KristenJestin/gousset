@@ -4,6 +4,7 @@ import type { Effect, Result } from "effect";
 
 import { shownColor, shownIcon } from "./category-looks";
 import type { CategoryColorKey, CategoryIconKey } from "./category-looks";
+import type { CategoryOperation } from "./default-categories";
 import type { CategoryNotFound, LineNotFound } from "./errors";
 import type { MerchantNotFound } from "./merchants/errors";
 
@@ -34,6 +35,11 @@ export type CategoryRecord = {
   readonly benchmark: Benchmark;
   /** Its kind's fallback, "Other": where an entry goes until it is classified. */
   readonly fallback: boolean;
+  /**
+   * The operation whose lines of its kind it takes (#194, #197): a loan's instalments, the bank's
+   * fees, interest; null for none. One category per kind and operation.
+   */
+  readonly operation: CategoryOperation | null;
 };
 
 /** A new category: every setting but its id, made by the database. */
@@ -43,7 +49,7 @@ export type NewCategory = Omit<CategoryRecord, "id" | "archivedAt">;
 export type CategoryPatch = Partial<
   Pick<
     CategoryRecord,
-    "name" | "parentId" | "icon" | "color" | "position" | "archivedAt" | "benchmark"
+    "name" | "parentId" | "icon" | "color" | "position" | "archivedAt" | "benchmark" | "operation"
   >
 >;
 
@@ -51,19 +57,38 @@ export type CategoryPatch = Partial<
  * One step of a change to the categories, applied in order in one transaction: a category made, a
  * category's columns set, every entry of one category moved to another, every merchant's default
  * category moved from one to another, a category deleted (once no entry uses it: the database
- * refuses it otherwise, at commit; a merchant's default on it is cleared, as its key does).
+ * refuses it otherwise, at commit; a merchant's default on it is cleared, as its key does), the
+ * entries of an operation following its mark (`MarkFollowed`).
  */
 export type CategoryStep =
   | { readonly step: "insert"; readonly category: NewCategory }
   | { readonly step: "update"; readonly id: string; readonly patch: CategoryPatch }
   | { readonly step: "move_entries"; readonly from: string; readonly into: string }
   | { readonly step: "move_defaults"; readonly from: string; readonly into: string }
-  | { readonly step: "delete"; readonly id: string };
+  | { readonly step: "delete"; readonly id: string }
+  | { readonly step: "follow_mark"; readonly mark: MarkFollowed };
 
-/** The categories as a change left them, and the ids of those it made, in its steps' order. */
+/**
+ * The entries a mark moved or cleared takes with it (#197): those of `kind` still classified by
+ * default whose line is of `operation` (its label's prefix, and for a loan, a line that pays an
+ * instalment of a schedule, #286) go to `into`; all of them when `from` is null (a mark set or
+ * moved), only those in `from` otherwise (a mark cleared, `into` then the kind's fallback).
+ */
+export type MarkFollowed = {
+  readonly kind: EntryKind;
+  readonly operation: CategoryOperation;
+  readonly from: string | null;
+  readonly into: string;
+};
+
+/**
+ * The categories as a change left them, the ids of those it made, in its steps' order, and how
+ * many entries followed a mark.
+ */
 export type CategoryChange = {
   readonly categories: ReadonlyArray<CategoryRecord>;
   readonly inserted: ReadonlyArray<string>;
+  readonly followed: number;
 };
 
 /** How much a category is used: its entries, and their net amount per currency over days. */

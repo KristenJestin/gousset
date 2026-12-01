@@ -29,7 +29,7 @@ import { takeCategoryTurn } from "./category-turn";
 import { categoryParent, shownCategoryColumns } from "./shown-category";
 import { CategoryNotFound, LineNotFound } from "./errors";
 import { maybeRefundsAmong } from "./expenses/expenses";
-import { classifyByMerchants } from "./merchants/default-classification";
+import { classifyByMerchants, followMark } from "./merchants/default-classification";
 import { MerchantNotFound } from "./merchants/errors";
 import { leftToUserIn } from "./subjects/payback";
 import { notAValueEntry, notAValueLine } from "./value-entries";
@@ -69,6 +69,7 @@ function record(row: CategoryRow): CategoryRecord {
     archivedAt: row.archivedAt === null ? null : row.archivedAt.toISOString(),
     benchmark: benchmarkOf(row),
     fallback: row.isFallback,
+    operation: row.operation,
   };
 }
 
@@ -107,8 +108,9 @@ async function apply(
   transaction: UserTransaction,
   owner: string,
   steps: ReadonlyArray<CategoryStep>,
-): Promise<ReadonlyArray<string>> {
+): Promise<{ readonly inserted: ReadonlyArray<string>; readonly followed: number }> {
   const inserted: Array<string> = [];
+  let followed = 0;
 
   for (const step of steps) {
     switch (step.step) {
@@ -170,10 +172,15 @@ async function apply(
         await transaction.delete(category).where(eq(category.id, step.id));
         break;
       }
+
+      case "follow_mark": {
+        followed += await followMark(transaction, step.mark);
+        break;
+      }
     }
   }
 
-  return inserted;
+  return { inserted, followed };
 }
 
 /** A category with its parent's name, as a line's or a merchant's default shows it. */
@@ -345,9 +352,9 @@ export const DatabaseCategoryStore = Layer.effect(
               return Result.fail(decided.failure);
             }
 
-            const inserted = await apply(transaction, owner, decided.success);
+            const { inserted, followed } = await apply(transaction, owner, decided.success);
 
-            return Result.succeed({ categories: await readAll(transaction), inserted });
+            return Result.succeed({ categories: await readAll(transaction), inserted, followed });
           })
           .pipe(Effect.flatMap(Effect.fromResult)),
 

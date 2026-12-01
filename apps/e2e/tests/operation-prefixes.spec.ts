@@ -196,7 +196,7 @@ test("an MCP client reads the cancellation as a refund at the shop, and no merch
   expect(shown).toContain("costing 30.00 EUR");
 });
 
-test("a fee and interest go to the categories of their operation, still to review; a loan stays in Other", async ({
+test("a fee, interest and a loan go to the categories of their operation, still to review", async ({
   app,
   user,
 }) => {
@@ -226,7 +226,7 @@ test("a fee and interest go to the categories of their operation, still to revie
   ).toEqual([
     `${CANCELLATION}:  > Other, default`,
     `${PAYMENT}:  > Other, default`,
-    "ECH PRET 0000001:  > Other, default",
+    "ECH PRET 0000001: Fees and taxes > Loans, default",
     "F COTISATION CARTE: Fees and taxes > Bank fees, default",
     "FRAIS TENUE DE COMPTE: Fees and taxes > Bank fees, default",
     "INTERETS: Investment income > Interest, default",

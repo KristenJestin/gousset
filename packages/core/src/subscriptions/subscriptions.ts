@@ -14,7 +14,7 @@ import { today } from "../today";
 import { addMonths } from "../values";
 import { chargesIn } from "./charges";
 import { calendarDays, subscriptionsOfMonth } from "./detection";
-import type { CalendarItem, MonthSubscriptions } from "./detection";
+import type { CalendarItem, Subscription } from "./detection";
 import { instalmentsOfMonth, recurringOf, seriesPaidOn } from "./instalments";
 import type { InstalmentCharge, InstalmentPlan, Recurring } from "./instalments";
 
@@ -81,12 +81,24 @@ export const subscriptionsLayer = Layer.effect(
 );
 
 /**
+ * A subscription as a month reads it, and whether the user said its series is no instalment plan
+ * (#269): their answer, which they may take back (#324).
+ */
+export type MonthSubscription = Subscription & { readonly refusedPlan: boolean };
+
+/**
  * A month's subscriptions as of `asOf`: the month's last day, or today in the current month; and
  * the instalment plans that run in it (#269), apart.
  */
-export type MonthSubscriptionsRead = MonthSubscriptions & {
+export type MonthSubscriptionsRead = {
   readonly month: string;
   readonly asOf: string;
+  /** Those that go on. */
+  readonly recurring: ReadonlyArray<MonthSubscription>;
+  /** Those seen stopping in the month. */
+  readonly stopped: ReadonlyArray<MonthSubscription>;
+  /** Those whose price rose. */
+  readonly rises: ReadonlyArray<MonthSubscription>;
   readonly instalments: ReadonlyArray<InstalmentPlan>;
 };
 
@@ -165,11 +177,20 @@ export const monthSubscriptions = (owner: string, month: string) =>
     const day = yield* checkedToday(month);
     const asOf = earlier(lastDayOf(month), day);
     const detected = yield* detectedAsOf(owner, asOf);
+    const { recurring, stopped, rises } = subscriptionsOfMonth(detected.subscriptions, month, asOf);
+
+    // A subscription the user answered on is one they said is no plan: a plan marked is a plan.
+    const withAnswer = (each: Subscription): MonthSubscription => ({
+      ...each,
+      refusedPlan: detected.answered.has(each.charges[0]?.id ?? ""),
+    });
 
     const read: MonthSubscriptionsRead = {
       month,
       asOf,
-      ...subscriptionsOfMonth(detected.subscriptions, month, asOf),
+      recurring: recurring.map(withAnswer),
+      stopped: stopped.map(withAnswer),
+      rises: rises.map(withAnswer),
       instalments: instalmentsOfMonth(detected.instalments, month),
     };
 
