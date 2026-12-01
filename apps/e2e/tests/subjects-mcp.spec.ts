@@ -276,7 +276,9 @@ test("create a subject inside another, with merchants and attach_past", async ({
   const listed = await subjects({ action: "list" });
 
   expect(listed).toContain("2 subject(s), in EUR");
-  expect(listed).toMatch(/\n- Vehicles: [\d.]+ EUR in \d{4}/);
+  expect(listed).toMatch(
+    /\n- Vehicles \(a group of 1 subject, its figure counting theirs\): [\d.]+ EUR in \d{4}/,
+  );
   expect(listed).toMatch(
     /\n- Vehicles > Van: [\d.]+ EUR in \d{4}.*; worth 12,000\.00 EUR; bought with the loan Van loan\n/,
   );
