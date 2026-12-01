@@ -6,7 +6,8 @@ says what each asks of the user, what leaves the server, what it costs, how reli
 the bank credentials live and what it would take to build, then recommends one and sketches its
 design. **Nothing here is built**: each step it proposes is a ticket of its own once the
 maintainer has decided ([Questions for the maintainer](#7-questions-for-the-maintainer)). Until
-then [`vision.md`](vision.md) stands: data enters through files, and no bank credential is kept.
+then [`vision.md`](vision.md) stands: "Nobody's bank credentials are handed to anyone", and data
+enters "through files, never through bank credentials".
 Written on 2026-12-01; every source was read that day ([Sources](#9-sources)). Every example is
 invented, and nothing here is legal advice.
 
@@ -25,7 +26,8 @@ What a fetch would reuse, unchanged:
 - **Deduplication** (`data-model.md`, "Imports and deduplication"): a `bank:` key when the source
   gives an id unique within the account, a `content:` key otherwise. Fetching the last few weeks
   again each time, as Kresus does (it reads up to a month back,
-  [Kresus FAQ](https://kresus.org/faq.html)), is then harmless.
+  [Kresus FAQ](https://kresus.org/faq.html)), is then harmless for lines read the same way; days
+  already brought by a file of another kind need care ([Data model](#data-model)).
 - **The period an import covers**, undo, the file kept in `import_file` so that it can be read
   again once a reader is fixed.
 - **The MCP door's upload** (`imports` `create_upload`, #129): an agent on the user's own machine
@@ -33,7 +35,7 @@ What a fetch would reuse, unchanged:
 
 What a fetch would change: [`vision.md`](vision.md#nothing-leaves-the-server) says "Data enters
 through files, never through bank credentials", and lists "optional bank sync, as a connector" as
-later. Any way below but the last two either keeps a credential on the server or sends data
+later. Every way below but 2.4 and 2.5 either has a credential reach the server or sends data
 through a third party: that is a decision of the maintainer's, not of this study.
 
 ## 2. The ways
@@ -73,7 +75,7 @@ on it ([kresus.org](https://kresus.org/)).
   passe bancaire" ([Kresus FAQ](https://kresus.org/faq.html)). Section 3 says how Gousset would do
   better. Module code downloaded at run time would run with that credential in memory.
 - **Effort for Gousset**: the largest of the ways: a fetcher container in Python, a protocol
-  between it and the job, credentials and their encryption, the second factor in the interface,
+  between it and the server, credentials and their encryption, the second factor in the interface,
   failures, a connection's screens and its MCP actions ([Design](#6-a-design-to-confirm)).
 
 ### 2.2 A PSD2 aggregator: a licensed third party reads the bank's API
@@ -138,7 +140,8 @@ one installing Gousset at home has either. **Ruled out.**
 Some institutions send a monthly statement by e-mail or into a document space. When it is a PDF,
 Gousset reads none of it; scheduled machine-readable exports (OFX, CAMT.053) were **not found**
 for consumer accounts in what was read, and were not searched bank by bank. Gousset cannot count
-on it; where an institution offers one, a mailbox or folder that Gousset reads (2.5) would take it.
+on it; where an institution offers one, the user's machine can pass the file on as in 2.5. A
+mailbox that Gousset itself reads would put that mailbox's password on the server: not proposed.
 
 ### 2.5 The download automated on the user's side
 
@@ -177,7 +180,7 @@ app is open ([Actual](https://actualbudget.org/docs/advanced/bank-sync/)).
 | Banks | many French banks | 2,700+ European banks | any with an export |
 | Benefit platforms | some, unverified | mostly not, unverified | any with an export |
 | Reliability | breaks when a site changes | official APIs; consent renewals, 4 fetches a day | the user's script breaks |
-| Credential | full banking credential on the server | an API key on the server; no bank credential | stays with the user |
+| Credential | full banking credential through the server | the application's private key on the server, which reads every consent of that application; no bank credential | stays with the user |
 | Effort for Gousset | large | medium | small |
 
 ## 3. Security: where credentials live
@@ -192,13 +195,22 @@ Three choices, from the safest:
 1. **Not kept.** The user types the password when they fetch, once a month at the review, answers
    the second factor at the same moment, and nothing remains once the fetch ends. No background
    fetch; nothing for anyone to steal at rest. It fits the monthly ritual of
-   [`vision.md`](vision.md#what-gousset-is-for).
+   [`vision.md`](vision.md#what-gousset-is-for). It holds only if the typed password goes from
+   the browser's request straight to the fetcher, in memory, and **never into a pg-boss job's
+   input**: pg-boss keeps a job's input in Postgres (`apps/web/src/jobs/define.ts`), so in the WAL
+   and in every dump, which is worse than choice 2. Nor into any row or log. In this mode nothing
+   retries by itself: a fetch that fails asks the user again ([Design](#architecture)).
 2. **Kept, encrypted with a key of the installation**, for fetching in the background:
    - AES-256-GCM, a random nonce per secret, the user's id and the connection's id as associated
      data, so that a ciphertext copied to another row does not decrypt;
-   - the key in a file or a variable outside the database (say `GOUSSET_CREDENTIALS_KEY`), so that
-     a dump of the database or its backups alone reveals nothing;
-   - a key id stored beside each ciphertext, so that the key can be rotated.
+   - the key in a file of its own, outside the database (say `GOUSSET_CREDENTIALS_KEY`), so that
+     a dump of the database alone reveals nothing. [`releases.md`](releases.md) asks to keep
+     `secrets/` with every backup: this key must **not** follow that rule, or a backup holds both
+     the ciphertext and its key. Losing it costs only typing each password again;
+   - a key id stored beside each ciphertext. Rotating re-encrypts every secret under the new key,
+     then destroys the old one; until then, older backups and the old key still decrypt what
+     they hold, a deleted connection's secret included. Keeping the key out of backups is what
+     closes that.
 3. **Kept, encrypted with a key derived from the user's own password**: no one but the user can
    decrypt it, but nothing can run in the background without them, and a temporary password given
    by the administrator (#70) loses it. It adds complexity for little more than choice 1.
@@ -216,10 +228,17 @@ fetcher's disk (`architecture.md`, "Telemetry": only identifiers and counts).
 ### The fetcher, apart
 
 Woob runs Python modules that hold the password in memory. They run in **a container of their
-own** (`fetcher`), started by the job for one fetch:
+own** (`fetcher`), a service of the compose file, never started by the app (which would need
+Docker's socket, root on the host):
 
-- it has no database access and no Gousset secret; it receives one connection's credentials on its
-  standard input, answers lines and questions as JSON, and keeps nothing;
+- it sits on a network of its own shared with the app alone, not with Postgres, and holds no
+  Gousset secret; its filesystem is read-only, with a temporary one in memory;
+- **each fetch runs in a Python process of its own**, started for it and ended with it: one
+  user's fetch never shares a process with another's. The process receives one connection's
+  credentials, answers lines and questions as JSON, and writes nothing to disk;
+- while a second factor is awaited, that process stays alive, holding woob's session (its
+  cookies) in memory, until the answer comes or the question expires (woob gives `expires_at`
+  when the site does; a few minutes otherwise), then ends: the session lives nowhere else;
 - woob and its modules are **fixed in the image** of the release, not updated at run time: a
   module fixed upstream reaches the user with the next Gousset release (or a beta), not sooner.
   An opt-in to update modules at run time would trade that delay for running code no one in the
@@ -231,10 +250,13 @@ own** (`fetcher`), started by the job for one fetch:
 - **Woob**: when a site asks for a second factor, the module raises a question (`OTPQuestion`,
   `SentOTPQuestion`, `DecoupledValidation`, `AppValidation`,
   [exceptions](https://woob.dev/api/exceptions/)). In the browser, the fetch waits for the answer
-  (a code field, or "validate in your bank's app"). **In the background, a question stops the
-  fetch**: the connection waits for the user, who is told at the next visit; it never asks again by
-  itself, so that the user does not get a code by SMS at night. How often each bank's website asks
-  was not measured.
+  (a code field, or "validate in your bank's app"), the fetcher's process holding the session
+  meanwhile, as above. **In the background, a question stops the fetch**: the process ends, the
+  connection waits for the user, who is told at the next visit and fetches in the browser; it never
+  asks again by itself. The first code is already sent when woob raises the question
+  (`SentOTPQuestion`: "the site has sent an SMS"), so stopping spares the user the next ones, not
+  that one: background fetches run at an hour the user chooses, never at night by default. How
+  often each bank's website asks was not measured.
 - **Aggregator**: the consent's end is known in advance; the connection says when it expires and
   asks for a new consent before it does.
 
@@ -243,10 +265,16 @@ own** (`fetcher`), started by the job for one fetch:
 | What woob says | What the fetch does |
 | --- | --- |
 | `BrowserIncorrectPassword`, `BrowserUserBanned` | stops the connection at once, without retry, and asks the user for the password: retrying a wrong password could lock the user's online banking (the number of tries each bank allows was not checked) |
-| `BrowserUnavailable` | retries later, a few times, as pg-boss does |
+| `BrowserUnavailable` | in the background, retries later, a few times; typed, asks the user to try later |
 | `ScrapingBlocked` | stops and tells the user; no retry |
 | a question (second factor) | waits for the user, as above |
-| anything else | fails the fetch with its code; the next one tries again |
+| anything else | fails the fetch with its code |
+
+A module may report a wrong password as another error. So, whatever the error, **after three
+failed fetches in a row the connection stops** until the user starts it again from the browser;
+one fetch at most runs per connection, and a connection is fetched at most a few times a day
+(four, the background limit many banks set through aggregators), whoever asks, an MCP agent
+included.
 
 Only the error's code is kept (`import.error_code`, telemetry), never the site's message, which
 may hold a name or an account number.
@@ -275,7 +303,9 @@ may hold a name or an account number.
 3. **An aggregator (Enable Banking) only if woob falls short** for banks the users have, as a
    second connector on the same design, each user bringing their own application.
 
-**Why woob before an aggregator**: it keeps "nothing leaves the server"; it reads some sites no
+**Why woob before an aggregator**: nothing is sent to a third party, the data going no further than
+the institution's own site (it still changes the vision: a bank credential reaches the server, see
+[Risks](#risks)); it reads some sites no
 PSD2 API reaches; it costs nothing and depends on no company's free tier, which GoCardless showed
 can close. **Why typed rather than kept**: Gousset is opened about once a month, so background
 fetching saves little, while a kept full banking credential is the worst thing the server could
@@ -313,17 +343,27 @@ reaching the feature.
 - **`packages/fetch`**: the connection's logic (start a fetch, its states, failures), with no
   Python; it calls the fetcher through an Effect service, so that tests run against a fake fetcher
   layer, never a mocked module.
-- **`fetcher`**: a container built from the same release, Python and woob fixed, reached by the
-  app on the compose network only, one request per fetch, nothing kept. Missing or turned off,
-  fetching is off.
-- **A pg-boss job `fetch-connection`**: opens `UserData`, decrypts the secret if one is kept, asks
-  the fetcher, writes what it answers as an import's file, then hands it to the import job as a
-  file dropped. A question for the user puts the connection in `waiting` and ends the job.
+- **`fetcher`**: a compose service built from the same release, Python and woob fixed, on a
+  network shared with the app alone, one process per fetch, nothing written
+  ([The fetcher, apart](#the-fetcher-apart)). Missing or turned off, fetching is off.
+- **A typed fetch (step 2) is no job**: the browser sends the password to a server function,
+  which passes it to a fetcher process and follows that process over a live channel (Server-Sent
+  Events, as jobs' progress does); a question goes back to the browser, its answer to the same
+  process, through a random handle only that request knows. The password never touches a job's
+  input, a row or a log, and nothing retries by itself.
+- **A background fetch (choice 2, later) is a pg-boss job `fetch-connection`** whose input is the
+  connection's id alone: it opens `UserData`, decrypts the secret in memory and asks the fetcher.
+  A question ends the process and puts the connection in `waiting`; the user goes on in the
+  browser, as a typed fetch.
+- **Either way, what comes back makes one import per Gousset account fed** (`import.account_id`
+  is one account): each account's lines are written as that import's file, and the import job
+  takes them as a file dropped, its input holding the import's id only.
 - **The browser**: a connection's sheet on the accounts page (institution, which remote account
   goes to which Gousset account, last fetch, its state), and the fetch at the review with the
   password and second-factor fields.
-- **MCP**: an agent can list connections, read their state and start a fetch of a connection whose
-  secret is kept; **typing a password or answering a second factor stays in the browser**: an
+- **MCP**: an agent can list connections, read their state and, with the write scope
+  ([`mcp.md`](mcp.md)), start a fetch of a connection whose secret is kept, within the limits of
+  [When a sign-in fails](#when-a-sign-in-fails); **typing a password or answering a second factor stays in the browser**: an
   agent never sees a banking credential. That is a third exception to "a feature ships with its
   tool" in `AGENTS.md`, for the maintainer to accept.
 
@@ -335,13 +375,25 @@ reaching the feature.
   `secret_key_id`, `consent_expires_on` (aggregator), `last_fetched_at`, `last_error_code`,
   `created_at`, `updated_at`. Row-level security as every user's table.
 - **`bank_connection_account`**: which remote account (its id, or a hash of it) feeds which
-  Gousset account; `(user_id, account_id) → account on delete cascade`.
+  Gousset account; `(user_id, connection_id) → bank_connection on delete cascade` and
+  `(user_id, account_id) → account on delete cascade`, unique `(connection_id, remote account)`.
 - **`import`**: two values added to `import_format` (`woob`, `enable_banking`) and a nullable
   `connection_id` (`on delete set null (connection_id)`); the answer is kept in `import_file` as
   the JSON received, so that undo, reading again and export work as for a file.
-- **Deduplication**: Enable Banking's `entry_reference` as a `bank:` key; woob's transaction ids
-  were not checked for stability, so its lines take the `content:` key unless a module proves
-  otherwise. Only booked lines are imported, never pending ones.
+- **Deduplication**: woob's transaction ids were not checked for stability, so its lines take the
+  `content:` key unless a module proves otherwise. Enable Banking's `entry_reference` is stable,
+  but a `bank:` key made of it would differ from the `FITID` of an OFX of the same account, and
+  [`data-model.md`](data-model.md#imports-and-deduplication) says two different `bank:` keys are
+  never near duplicates: an account imported in OFX up to October, then fetched with 90 days of
+  history, would count August to October twice. So:
+  - a fetched key names its source (`bank:enable_banking:<entry_reference>`), and the rule "two
+    different `bank:` keys are two lines" holds only between keys of the same source: across
+    sources, the near-duplicate search runs and holds the line for review, as a CSV after an OFX
+    is today. That changes a rule of `data-model.md`, in the ticket that brings the aggregator;
+  - the first fetch of an account starts the day after its statements reach (the latest
+    `period_to` of its imports), so that it re-reads nothing a file brought.
+
+  Only booked lines are imported, never pending ones.
 
 ## 7. Questions for the maintainer
 
