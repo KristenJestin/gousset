@@ -341,6 +341,22 @@ export const reviewTool = defineTool<
   input: ReviewInput,
   example: { action: "list" },
   access: { list: "read", accept: "write", correct: "write" },
+  help: {
+    actions: {
+      list: {
+        line: "a page of the lines to review, newest first, each with its proposal and their handles (reads).",
+        example: { action: "list" },
+      },
+      accept: {
+        line: "does a line's proposal (writes).",
+        example: { action: "accept", line: "<handle>", proposal: "<its proposal's handle>" },
+      },
+      correct: {
+        line: "puts the line in category instead (writes).",
+        example: { action: "correct", line: "<handle>", category: "Groceries > Bakery" },
+      },
+    },
+  },
   run: (input, caller) => {
     switch (input.action) {
       case "list": {

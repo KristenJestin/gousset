@@ -24,5 +24,6 @@ export const e2eProbeTool = defineTool({
   input: ProbeInput,
   example: { action: "write" },
   access: { write: "write" },
+  help: { actions: { write: { line: "changes nothing (writes)." } } },
   run: () => Effect.succeed("The write was allowed; nothing was changed."),
 });

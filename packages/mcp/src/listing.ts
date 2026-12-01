@@ -1,5 +1,7 @@
 import { Predicate, Schema } from "effect";
 
+import { HELP_ACTION } from "./help";
+
 type JsonObject = { readonly [key: string]: Schema.Json };
 
 /** The keywords a listed input schema keeps: what the model needs to write a valid call. */
@@ -79,9 +81,38 @@ function compactSchema(value: Schema.Json): Schema.Json {
 const CURSOR_PROPERTY = { type: "string" };
 
 /**
+ * What `help` reads about (tool.ts): an action or a field. Described once, in the server
+ * instructions, like `cursor`, rather than in every tool's schema (#328).
+ */
+const ABOUT_PROPERTY = { type: "string" };
+
+/** The `action` field as listed, with `help`, which every tool answers, among its values. */
+function withHelp(action: Schema.Json): Schema.Json {
+  if (!isJsonObject(action)) {
+    return action;
+  }
+
+  const values = action["enum"];
+
+  if (values !== undefined && isJsonArray(values)) {
+    return { ...action, enum: [...values, HELP_ACTION] };
+  }
+
+  const single = action["const"];
+
+  if (single === undefined) {
+    return action;
+  }
+
+  const others = Object.entries(action).filter(([key]) => key !== "const");
+
+  return Object.fromEntries([...others, ["enum", [single, HELP_ACTION]]]);
+}
+
+/**
  * A tool's input schema as `tools/list` shows it: the Effect schema's JSON Schema, compacted,
- * with the parts it names (an `identifier` annotation) written once under `$defs`, and the
- * `cursor` that pages long results.
+ * with the parts it names (an `identifier` annotation) written once under `$defs`, `help` among
+ * the actions with the `about` it reads, and the `cursor` that pages long results.
  */
 export function listedInputSchema(input: Schema.Top): JsonObject {
   const document = Schema.toJsonSchemaDocument(input);
@@ -104,7 +135,11 @@ export function listedInputSchema(input: Schema.Top): JsonObject {
   const listed: { [key: string]: Schema.Json } = Object.fromEntries(Object.entries(root));
 
   listed["properties"] = Object.fromEntries([
-    ...Object.entries(properties),
+    ...Object.entries(properties).map(([name, property]): [string, Schema.Json] => [
+      name,
+      name === "action" ? withHelp(property) : property,
+    ]),
+    ["about", ABOUT_PROPERTY],
     ["cursor", CURSOR_PROPERTY],
   ]);
 

@@ -1664,6 +1664,38 @@ export const subjectsTool = defineTool<
     attach_payback: "write",
     delete: "write",
   },
+  help: {
+    actions: {
+      list: {
+        line: "the tree, each subject by its path with its options and its figure; waiting true, what the user waits to be paid back for (reads).",
+        example: { action: "list" },
+      },
+      show: {
+        line: "one subject for a period: its costs, accounts, value, children, expenses, receipts, proposals and payback (reads).",
+        example: { action: "show", subject: "House > Garden shed", period: "all" },
+      },
+      create: {
+        line: "makes a subject, with its parent, value, loan, dates, accounts, merchants, payback (writes).",
+        example: CREATE_EXAMPLE,
+      },
+      edit: {
+        line: "changes one subject: only what it is given, null clears, archived archives or restores (writes).",
+        example: { action: "edit", subject: "Garden shed", parent: null },
+      },
+      attach: {
+        line: "attaches expenses or lines to a subject, takes them off, or declines its proposals (writes).",
+        example: { action: "attach", subject: "Alps 2026", expenses: ["<an id show gave>"] },
+      },
+      attach_payback: {
+        line: "attaches the lines coming in that pay a subject back, or detaches them (writes).",
+        example: PAYBACK_EXAMPLE,
+      },
+      delete: {
+        line: "deletes a subject with none within, for good, only on the user's word (writes).",
+        example: { action: "delete", subject: "Alps 2026" },
+      },
+    },
+  },
   run: (input, caller) => {
     const owner = caller.userId;
 

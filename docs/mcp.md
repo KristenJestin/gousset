@@ -116,6 +116,8 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 9. **The tool list comes in a fixed order**, the same for both revisions.
 10. **No deprecated feature**: no roots, sampling, logging or elicitation. A tool never asks for input mid-call.
 
+**Every family tool answers `help`** (#328, [§6](#6-a-surface-that-grows-without-raising-its-caps), lead 2): `{"action":"help"}` lists its actions, one line each; `{"action":"help","about":"<action or field>"}` answers that action's or field's examples, edge cases and details, with the call to make. A tool declares the texts in `defineTool` (`help`: a line per action, its detail and a valid call, and a text per field where it has one); the framework answers them, with no logic of its own. `help` is a read whatever the tool's other actions: a token with the read scope calls it, and the tool's annotations, which are per tool, do not change. It answers as any result (rule 13: under 20,000 characters, paged, the next call written); an unknown `about` is refused with the names it takes and a valid call (rule 14). The error of a wrong argument names the `help` call of the action it names, or the tool's when it names none of its actions. Telemetry records `help` as an action like any other (rule 16). The listing grows only by `help` among each tool's actions and an `about` field listed without a description, like `cursor`: the instructions say it once, in their last paragraph.
+
 ### The budget
 
 These guards, held by tests, say when the list grows too big to be read well:
@@ -126,6 +128,8 @@ These guards, held by tests, say when the list grows too big to be read well:
 - the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
+
+**Moved, never lost** (Kris, 2026-11-30, decision 2 of [§6](#decisions-kris-2026-11-30)): a text of a description may move to the tool's `help` or to the instructions, never be dropped. The pull request that moves one lists each text moved and where it is now, and an end-to-end test reads it there.
 
 How the surface should grow without raising them again: [§6](#6-a-surface-that-grows-without-raising-its-caps). Until its issues land, these guards hold as they are.
 
@@ -138,7 +142,7 @@ How the surface should grow without raising them again: [§6](#6-a-surface-that-
 
 ### Server instructions
 
-15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description: a text moves between the two, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
+15. **An index, under 3,500 characters (Kris, 2026-11-30)**: what Gousset is, its words (expense, payment, refund, transfer, benefit account, subject, benchmark: see [`vision.md`](vision.md#words)), one line per tool of about a dozen words (the concept and the question it answers), and how results, `help`, errors and writes work. What a tool does beyond its line, its actions and its advice, is in its description or its `help`: a text moves between them, never lost. Claude Code keeps the first 4,096 characters (§2), so the guard counts characters, as the cut does, and leaves room for a line per tool up to 15. A test checks that every tool they name exists, and that every tool is named.
 
 ### Telemetry
 
