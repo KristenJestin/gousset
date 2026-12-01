@@ -211,6 +211,31 @@ test('"Vehicles" is shown as a group with Van and Old hatchback and their costs;
   await expect(block(page, "Figures")).not.toContainText("last expense");
 });
 
+test("the group's page and its tree, at 1440 px and at 390 px, light", async ({
+  page,
+  app,
+  user,
+}, testInfo) => {
+  const { person, owner } = await personFor(app, user, "subject-group-screens");
+  const { group } = await vehicles(owner);
+
+  for (const size of [
+    { name: "desktop", width: 1440, height: 900 },
+    { name: "phone", width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.emulateMedia({ colorScheme: "light" });
+    await as(page, person, `/subjects/${group}`);
+    await expect(groupRow(block(page, "In this group"), "Van")).toContainText("€816");
+
+    // Kept as CI artifacts (`screens`), the pull request's pictures.
+    await page.screenshot({
+      path: testInfo.outputPath("screens", `subject-group-${size.name}-light.png`),
+      fullPage: true,
+    });
+  }
+});
+
 /** The width of Old hatchback's bar in its group's block, as drawn; "none" without one. */
 const HATCHBACK_BAR = `() => {
   const row = [...document.querySelectorAll('[data-slot="subject-group-row"]')].find((each) =>
