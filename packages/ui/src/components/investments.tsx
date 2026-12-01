@@ -65,7 +65,7 @@ export type InvestmentFiguresProps = {
    */
   value?: { withCash: Money } | { missing: string };
   /** Its net contributions (#252): over all time, and by calendar year, oldest first. */
-  contributed?: { total: Money; byYear: ReadonlyArray<{ year: string; amount: Money }> };
+  contributed?: ContributionsFigure;
   /** Its gain (#252); or, already worded, why it is not told. */
   gain?: GainFigure | { missing: string };
   /** Its annualised return (#252); or, already worded, why it is not told. */
@@ -79,6 +79,12 @@ export type GainFigure = {
   percent: number | null;
   realised: Money;
   latent: Money;
+};
+
+/** Net contributions: over all time, and by calendar year, oldest first. */
+export type ContributionsFigure = {
+  total: Money;
+  byYear: ReadonlyArray<{ year: string; amount: Money }>;
 };
 
 /** A yearly rate, as a fraction (0.064 is 6.4 % a year), since a day already worded. */
@@ -99,6 +105,78 @@ function NotTold({ why }: { why: string }) {
 /** A rate as a block's headline figure, as tall as an `Amount` of size `lg`. */
 function RateText({ children }: { children: string }) {
   return <span className="text-3xl font-semibold tracking-tight tabular-nums">{children}</span>;
+}
+
+/** The net contributions' box: over all time, each year's under them. */
+function ContributedBox({ contributed }: { contributed: ContributionsFigure }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  const years = contributed.byYear.map((each) =>
+    messages.contributedYear(each.year, formatMoney(each.amount, { locale })),
+  );
+
+  return (
+    <FigureBox label={messages.contributed}>
+      <Amount value={contributed.total} size="lg" locale={locale} />
+      {years.length === 0 ? null : (
+        <span className="text-xs text-muted-foreground">{years.join(" · ")}</span>
+      )}
+    </FigureBox>
+  );
+}
+
+/** The gain's box: its amount and share, its realised and latent parts under it; or why not. */
+function GainBox({ gain }: { gain: GainFigure | { missing: string } }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  if ("missing" in gain) {
+    return (
+      <FigureBox label={messages.gain}>
+        <NotTold why={gain.missing} />
+      </FigureBox>
+    );
+  }
+
+  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
+
+  return (
+    <FigureBox label={messages.gain}>
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <Amount value={gain.total} size="lg" sign="always" locale={locale} />
+        {gain.percent === null ? null : (
+          <span className="text-sm font-medium text-muted-foreground tabular-nums">
+            {formatRate(gain.percent, { locale, sign: "always" })}
+          </span>
+        )}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        {messages.gainParts(signed(gain.realised), signed(gain.latent))}
+      </span>
+    </FigureBox>
+  );
+}
+
+/** The annualised return's box: the rate, since when; or why not. */
+function AnnualisedBox({ annualised }: { annualised: RateFigure | { missing: string } }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  return (
+    <FigureBox label={messages.annualised}>
+      {"missing" in annualised ? (
+        <NotTold why={annualised.missing} />
+      ) : (
+        <>
+          <RateText>{formatRate(annualised.rate, { locale, sign: "always" })}</RateText>
+          <span className="text-xs text-muted-foreground">
+            {messages.rateSince(annualised.since)}
+          </span>
+        </>
+      )}
+    </FigureBox>
+  );
 }
 
 /**
@@ -127,11 +205,6 @@ export function InvestmentFigures({
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
   const hasChips = institution !== undefined || envelope !== undefined || closed !== undefined;
-  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
-
-  const years = (contributed?.byYear ?? []).map((each) =>
-    messages.contributedYear(each.year, formatMoney(each.amount, { locale })),
-  );
 
   return (
     <div data-slot="investment-figures" className="flex flex-col gap-3">
@@ -155,49 +228,9 @@ export function InvestmentFigures({
             )}
           </FigureBox>
         )}
-        {contributed === undefined ? null : (
-          <FigureBox label={messages.contributed}>
-            <Amount value={contributed.total} size="lg" locale={locale} />
-            {years.length === 0 ? null : (
-              <span className="text-xs text-muted-foreground">{years.join(" · ")}</span>
-            )}
-          </FigureBox>
-        )}
-        {gain === undefined ? null : (
-          <FigureBox label={messages.gain}>
-            {"missing" in gain ? (
-              <NotTold why={gain.missing} />
-            ) : (
-              <>
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <Amount value={gain.total} size="lg" sign="always" locale={locale} />
-                  {gain.percent === null ? null : (
-                    <span className="text-sm font-medium text-muted-foreground tabular-nums">
-                      {formatRate(gain.percent, { locale, sign: "always" })}
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {messages.gainParts(signed(gain.realised), signed(gain.latent))}
-                </span>
-              </>
-            )}
-          </FigureBox>
-        )}
-        {annualised === undefined ? null : (
-          <FigureBox label={messages.annualised}>
-            {"missing" in annualised ? (
-              <NotTold why={annualised.missing} />
-            ) : (
-              <>
-                <RateText>{formatRate(annualised.rate, { locale, sign: "always" })}</RateText>
-                <span className="text-xs text-muted-foreground">
-                  {messages.rateSince(annualised.since)}
-                </span>
-              </>
-            )}
-          </FigureBox>
-        )}
+        {contributed === undefined ? null : <ContributedBox contributed={contributed} />}
+        {gain === undefined ? null : <GainBox gain={gain} />}
+        {annualised === undefined ? null : <AnnualisedBox annualised={annualised} />}
         <FigureBox label={messages.totalAtCost}>
           <Amount
             value={{ ...cash, minor: cash.minor + positionsCost.minor }}
