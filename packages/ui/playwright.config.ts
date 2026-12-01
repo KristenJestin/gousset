@@ -29,19 +29,6 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: "**/lint.e2e.ts" },
     { name: "firefox", use: { ...devices["Desktop Firefox"] }, testIgnore: "**/lint.e2e.ts" },
     { name: "phone", use: { ...devices["Pixel 7"] }, testIgnore: "**/lint.e2e.ts" },
-    // Temporary (#382): the summary's jump of counts 15 times in a row in each browser; removed
-    // before merging.
-    ...[
-      { name: "chromium-repeat", device: devices["Desktop Chrome"] },
-      { name: "firefox-repeat", device: devices["Desktop Firefox"] },
-      { name: "phone-repeat", device: devices["Pixel 7"] },
-    ].map(({ name, device }) => ({
-      name,
-      use: { ...device },
-      testMatch: "**/import.e2e.ts",
-      grep: /its counts jump under reduced motion|probe #382/,
-      repeatEach: 15,
-    })),
     // `vp lint` on a page: no browser, run once.
     { name: "lint", testMatch: "**/lint.e2e.ts" },
   ],

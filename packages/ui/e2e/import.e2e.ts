@@ -572,28 +572,6 @@ test.describe("ImportSummary", () => {
     }
   });
 
-  // Temporary probe (#382), removed before merging: under reduced motion the press's render holds
-  // each changed column's leaving digit, and one frame of the page's clock removes it.
-  test("probe #382: the leaving digit lasts one frame", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.clock.setFixedTime(NOON);
-    await openStory(page, "import-import-summary--rolling");
-
-    const rolling = page.locator('[data-slot="rolling-digit"] > :nth-child(2)');
-
-    await page.clock.pauseAt(NOON);
-
-    try {
-      await page.getByRole("button", { name: "Add the second file" }).click();
-      await expect(page.locator('[data-figure="read"] .sr-only')).toHaveText("1,315");
-      expect(await rolling.count()).toBeGreaterThan(0);
-      await page.clock.runFor(FRAME_MS);
-      await expect(rolling).toHaveCount(0);
-    } finally {
-      await page.clock.resume();
-    }
-  });
-
   test("it unfolds when it first appears", async ({ page }) => {
     await page.goto(story("import-summary", "unfolding"));
     expect(
