@@ -40,7 +40,7 @@ export {
   TransferRefused,
 } from "./errors";
 
-export { loanSchedule, setLoanSchedule } from "./loans/loans";
+export { READ_ROWS_SHOWN, loanSchedule, readLoanSchedule, setLoanSchedule } from "./loans/loans";
 
 export type {
   FreedLine,
@@ -48,6 +48,8 @@ export type {
   LineInstalment,
   LoanSchedule,
   PaidSoFar,
+  ReadInstalment,
+  ScheduleRead,
   ScheduleSet,
   ScheduledInstalment,
 } from "./loans/loans";

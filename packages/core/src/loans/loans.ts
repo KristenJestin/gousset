@@ -92,6 +92,31 @@ export type ScheduleSet = {
   readonly freed: ReadonlyArray<FreedLine>;
 };
 
+/** A row of a table read and checked, not kept yet, in the loan's currency. */
+export type ReadInstalment = {
+  readonly dueOn: string;
+  readonly interest: Money;
+  readonly insurance: Money;
+  readonly capital: Money;
+  readonly capitalLeft: Money;
+};
+
+/** What a pasted table gives before it is kept (`readLoanSchedule`): its span, totals, first rows. */
+export type ScheduleRead = {
+  readonly count: number;
+  readonly firstDueOn: string;
+  readonly lastDueOn: string;
+  readonly borrowed: Money;
+  /** Over every instalment of the table. */
+  readonly interest: Money;
+  readonly insurance: Money;
+  /** Its first rows (`READ_ROWS_SHOWN`), as the table gives them. */
+  readonly rows: ReadonlyArray<ReadInstalment>;
+};
+
+/** How many of a table's rows its reading shows before it is kept. */
+export const READ_ROWS_SHOWN = 3;
+
 /** What a line that pays an instalment is to it (#286), as a line's detail says. */
 export type LineInstalment = {
   /** The loan account. */
@@ -723,4 +748,47 @@ export const setLoanSchedule = (owner: string, accountId: string, text: string) 
     return yield* userData
       .transaction(owner, (transaction) => setScheduleIn(transaction, owner, loan, rows, day))
       .pipe(Effect.flatMap(Effect.fromResult));
+  });
+
+/**
+ * Reads and checks the bank's table for a loan as `setLoanSchedule` would (`scheduleOf`), and keeps
+ * nothing: the loan's page shows what was read before the user saves it. Refused as
+ * `setLoanSchedule` is, but for a loan changed meanwhile, which only a write can meet.
+ */
+export const readLoanSchedule = (owner: string, accountId: string, text: string) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+
+    const loan = yield* userData.transaction(owner, (transaction) =>
+      accountIn(transaction, accountId),
+    );
+
+    if (loan === undefined) {
+      return yield* new AccountNotFound({ accountId });
+    }
+
+    if (loan.kind !== "loan") {
+      return yield* new ScheduleRefused({ reason: "not_a_loan" });
+    }
+
+    const rows = yield* scheduleOf(text, loan.currency);
+    const money = (minor: number): Money => ({ minor, currency: loan.currency });
+
+    const read: ScheduleRead = {
+      count: rows.length,
+      firstDueOn: rows.at(0)?.dueOn ?? "",
+      lastDueOn: rows.at(-1)?.dueOn ?? "",
+      borrowed: money(borrowedOf(rows)),
+      interest: money(sumOf(rows.map((row) => row.interestMinor))),
+      insurance: money(sumOf(rows.map((row) => row.insuranceMinor))),
+      rows: rows.slice(0, READ_ROWS_SHOWN).map((row) => ({
+        dueOn: row.dueOn,
+        interest: money(row.interestMinor),
+        insurance: money(row.insuranceMinor),
+        capital: money(row.capitalMinor),
+        capitalLeft: money(row.capitalLeftMinor),
+      })),
+    };
+
+    return read;
   });
