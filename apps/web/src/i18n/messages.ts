@@ -1,5 +1,8 @@
 import { PASSWORD_LENGTH } from "@gousset/auth/password";
 import { m } from "@gousset/i18n/messages";
+import { getLocale } from "@gousset/i18n/runtime";
+
+import { shortDay } from "../lib/account-day";
 
 /** What a failed job says, by its failure's code (`JobFailed`, `FAILURES`): what to do. */
 export function jobFailureMessage(code: string | null): string {
@@ -15,8 +18,26 @@ export function jobFailureMessage(code: string | null): string {
   }
 }
 
-/** An account write or read's refusal (`AccountRefusalCode`), by its code. */
-export function accountRefusalMessage(code: string): string {
+/** A receipt a refusal names: its name, and its line's day. */
+type NamedReceipt = { readonly fileName: string; readonly bookedOn: string };
+
+/** "statement.pdf (31 Oct.)", each receipt with its line's day, listed in the page's language. */
+function receiptsNamed(receipts: ReadonlyArray<NamedReceipt>): string {
+  const locale = getLocale();
+
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(
+    receipts.map((receipt) => `${receipt.fileName} (${shortDay(receipt.bookedOn, locale)})`),
+  );
+}
+
+/**
+ * An account write or read's refusal (`AccountRefusalCode`), by its code; `receipts`, those on the
+ * balance movements the write would delete (`MOVEMENT_RECEIPTS`, #347).
+ */
+export function accountRefusalMessage(
+  code: string,
+  receipts: ReadonlyArray<NamedReceipt> = [],
+): string {
   switch (code) {
     case "ACCOUNT_NOT_FOUND":
       return m.accountRefusalNotFound();
@@ -48,6 +69,8 @@ export function accountRefusalMessage(code: string): string {
       return m.accountRefusalBalanceCategoryUnknown();
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
+    case "MOVEMENT_RECEIPTS":
+      return m.accountRefusalMovementReceipts({ receipts: receiptsNamed(receipts) });
     default:
       return m.errorUnknown();
   }

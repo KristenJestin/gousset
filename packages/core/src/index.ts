@@ -692,12 +692,16 @@ export type {
 } from "./attachments/attachments";
 
 export {
+  MovementHoldsReceipts,
   ReceiptEmpty,
   ReceiptNotFound,
+  ReceiptOnMovement,
   ReceiptStorageFailed,
   ReceiptTooLarge,
   ReceiptTypeRefused,
   ZipTooLarge,
 } from "./attachments/errors";
+
+export type { MovementReceipt } from "./attachments/errors";
 
 export { ReceiptStorage, receiptStorageLayer } from "./attachments/storage";

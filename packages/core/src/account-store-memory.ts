@@ -304,7 +304,14 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
             own.balances.some((balance) => balance.accountId === accountId);
 
           const change = yield* Effect.fromResult(
-            decide({ account, accounts: own.accounts, hasEntries, categories: [] }),
+            // No receipt is kept here: none is on a movement.
+            decide({
+              account,
+              accounts: own.accounts,
+              hasEntries,
+              categories: [],
+              movementReceipts: [],
+            }),
           );
 
           const changed = { ...account, ...change };

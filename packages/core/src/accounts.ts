@@ -32,6 +32,7 @@ import type {
   AccountMode,
   CreditOrder,
 } from "./account-values";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import {
   addDays,
   balanceAt,
@@ -623,7 +624,8 @@ function decideNew(
  * Changes an account's settings, all at once, as the edit form sends them; a credit order left
  * out stays as it is. Fails with
  * `AccountNotFound`, `CurrencyLocked` (a new currency once the account has a line or a balance),
- * `SettlementRefused` or `BalanceCategoryRefused`. An account kept by its balance has its movement
+ * `SettlementRefused`, `BalanceCategoryRefused`, or `MovementHoldsReceipts` (kept by its lines, its
+ * movements would go with their receipts, #347). An account kept by its balance has its movement
  * lines made again in the same transaction: its opening balance, mode and category shape them.
  */
 export const editAccount = (owner: string, accountId: string, input: AccountInput) =>
@@ -636,11 +638,21 @@ export const editAccount = (owner: string, accountId: string, input: AccountInpu
 function decideEdit(
   input: AccountInput,
   facts: EditFacts,
-): Result.Result<AccountChange, CurrencyLocked | SettlementRefused | BalanceCategoryRefused> {
-  const { account, accounts, hasEntries, categories } = facts;
+): Result.Result<
+  AccountChange,
+  CurrencyLocked | SettlementRefused | BalanceCategoryRefused | MovementHoldsReceipts
+> {
+  const { account, accounts, hasEntries, categories, movementReceipts } = facts;
 
   if (hasEntries && input.currency !== account.currency) {
     return Result.fail(new CurrencyLocked({ accountId: account.id }));
+  }
+
+  // Kept by its lines, the account loses its movements, and their receipts with them.
+  if (input.mode === "lines" && movementReceipts.length > 0) {
+    return Result.fail(
+      new MovementHoldsReceipts({ accountId: account.id, receipts: movementReceipts }),
+    );
   }
 
   const settlesInto = settlement(input, accounts, account.id);
@@ -808,8 +820,9 @@ export const noteBalance = (owner: string, accountId: string, day: string, balan
 /**
  * Removes the balance noted on a day on an account kept by its balance (#274), with its movement;
  * the movement of the next noted balance then counts from the one before, or from the opening
- * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines` or
- * `BalanceNotNoted`.
+ * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines`,
+ * `BalanceNotNoted`, or `MovementHoldsReceipts` while its movement holds a receipt, which would go
+ * with it (#347).
  */
 export const removeBalance = (owner: string, accountId: string, day: string) =>
   Effect.gen(function* () {

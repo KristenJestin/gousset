@@ -1694,7 +1694,12 @@ function OpenLine({
           onOpen={onOpen}
         />
       }
-      receipts={<LineReceiptsOf key={line.id} lineId={line.id} receipts={line.receipts} />}
+      receipts={
+        // A balance's movement takes no receipt (#347): one attached before stays shown, to delete.
+        line.fromBalance && line.receipts.length === 0 ? undefined : (
+          <LineReceiptsOf key={line.id} lineId={line.id} receipts={line.receipts} />
+        )
+      }
       onClose={onClose}
       locale={locale}
     />
