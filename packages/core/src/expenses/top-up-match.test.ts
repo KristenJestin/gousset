@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { drainingLines, issuerKey, namesIssuer, topUpPairs } from "./top-up-match";
+import { drainingLines, issuerKey, namesIssuer, topUpPairs, unsureLines } from "./top-up-match";
 import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 
 // Every issuer, label, amount and day here is invented.
@@ -73,6 +73,33 @@ describe("a card line that paid all the card could", () => {
     const lines = [{ id: "lunch", bookedOn: "2026-10-02", amountMinor: -1200 }];
 
     expect(drainingLines(5000, lines, 2500).size).toBe(0);
+  });
+
+  test("one that reached the cap on a day of several debits is unsure: no time says it came last (#215)", () => {
+    // The ticket's card: the bakery's 3.80, then Greenmarket's 16.20, a cap of 20.00, no time.
+    const lines = [
+      { id: "credit", bookedOn: "2026-03-01", amountMinor: 10_000 },
+      { id: "bakery", bookedOn: "2026-03-04", amountMinor: -380 },
+      { id: "greenmarket", bookedOn: "2026-03-04", amountMinor: -1620 },
+      { id: "dinner", bookedOn: "2026-03-05", amountMinor: -2000 },
+    ];
+
+    const drained = drainingLines(0, lines, 2000);
+
+    expect([...drained]).toEqual(["greenmarket", "dinner"]);
+    expect([...unsureLines(lines, drained)]).toEqual(["greenmarket"]);
+  });
+
+  test("a day's credit is no debit: its one purchase stays sure", () => {
+    const lines = [
+      { id: "credit", bookedOn: "2026-03-04", amountMinor: 1800 },
+      { id: "lunch", bookedOn: "2026-03-04", amountMinor: -1800 },
+    ];
+
+    const drained = drainingLines(0, lines, null);
+
+    expect([...drained]).toEqual(["lunch"]);
+    expect(unsureLines(lines, drained).size).toBe(0);
   });
 
   test("a credit never drains the card", () => {

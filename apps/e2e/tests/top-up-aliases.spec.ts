@@ -16,31 +16,26 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { addUser } from "../src/auth";
+import { detailAtRest, lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { connectMcp, expect, test, visit } from "../src/test";
+import { connectMcp, expect, fixDay, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
-// Issue #215, "How to verify": a benefit card whose issuer the bank names by a brand of it. Its
-// top-up is matched once the account takes that other name, set in the account's form and through
-// `accounts edit`, on accounts of a user of this file's own. The card's two lines of the day sum up
-// to its daily cap; the file lists the morning's first and gives no time. Statements are imported as
-// the import job runs them, through `@gousset/core`. Every issuer, amount and label is invented.
+// Issue #215, "How to verify", as the maintainer adapted it: a benefit card whose issuer the bank
+// names by a brand of it, MealPass for Voucherly, a name the account takes in its form or through
+// `accounts edit`. On the ticket's day the card's two purchases sum up to its daily cap and the
+// file gives no time: which one the issuer topped up is not known, so nothing is matched, and the
+// user links the 52.10 to the 16.20 by hand, an expense of 68.30 EUR. A day of one purchase at the
+// cap is matched by the alias alone. Each test has a user of its own; statements are imported as the
+// import job runs them, through `@gousset/core`. Every issuer, amount and label is invented.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
 let owner = "";
-let person: Awaited<ReturnType<typeof addUser>>;
 
-test.beforeAll(async ({ app, user }) => {
-  person = await addUser(app.baseURL, user, {
-    name: "Noa Example",
-    email: `noa.top-up-aliases.worker${app.slot}.${crypto.randomUUID().slice(0, 8)}@example.com`,
-    password: `e2e-noa-password-${app.slot}`,
-  });
-
+test.beforeAll(({ app }) => {
   data = openUserData(app.database);
   imports = importsOn(data);
-  owner = await data.ownerOf(person.email);
 });
 
 test.afterAll(async () => {
@@ -49,6 +44,9 @@ test.afterAll(async () => {
 
 /** Every line of these tests is booked before this day, which the logic reads as today. */
 const TODAY = "2026-11-30";
+
+/** The bank line of the ticket: the issuer named by its brand alone. */
+const REST_LABEL = "CARD 05/03 MEALPASS CARD PARIS";
 
 type Services = Expenses | CategoryStore | AccountStore | UserData;
 
@@ -67,7 +65,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
 async function newAccount(
   name: string,
   kind: "current" | "benefit",
-  institution: string,
+  aliases: Array<string> = [],
 ): Promise<string> {
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
@@ -76,9 +74,10 @@ async function newAccount(
         userId: owner,
         name,
         kind,
-        institution,
+        institution: kind === "benefit" ? "Voucherly" : "Riverside Bank",
         currency: "EUR",
         topUpCapMinor: kind === "benefit" ? 2000 : null,
+        issuerAliases: aliases,
       })
       .returning({ id: account.id }),
   );
@@ -142,38 +141,43 @@ async function oneExpense(first: string, second: string): Promise<boolean> {
 }
 
 /**
- * The ticket's card, "MealCard" by its issuer "Voucherly", capped at 20.00 EUR a day: on `day`, the
- * bakery's 3.80 in the morning, then Greenmarket's 16.20 in the evening, which reaches the cap. And
- * the bank line of `bankDay` that names the issuer by its brand, MealPass, alone: 52.10.
+ * The ticket's card, "MealCard" by its issuer "Voucherly", capped at 20.00 EUR a day: on 4 March,
+ * the bakery's 3.80 in the morning, then Greenmarket's 16.20 in the evening, which reaches the cap;
+ * the file lists them so and gives no time. And the bank line of 5 March that names the issuer by
+ * its brand alone: 52.10.
  */
-async function ticketLines(name: string, day: string, bankDay: string, label: string) {
-  const card = await newAccount(name, "benefit", "Voucherly");
-  const current = await newAccount(`${name} current`, "current", "Riverside Bank");
+async function ticketLines() {
+  const card = await newAccount("MealCard", "benefit");
+  const current = await newAccount("Everyday account", "current");
 
-  await importInto(card, `${name}-card`, [
+  await importInto(card, "mealcard", [
     { bookedOn: "2026-03-01", amountMinor: 10_000, label: "VOUCHERLY CREDIT" },
-    { bookedOn: day, amountMinor: -380, label: "BAKERY" },
-    { bookedOn: day, amountMinor: -1620, label: "GREENMARKET" },
+    { bookedOn: "2026-03-04", amountMinor: -380, label: "BAKERY" },
+    { bookedOn: "2026-03-04", amountMinor: -1620, label: "GREENMARKET" },
   ]);
 
-  await importInto(current, `${name}-current`, [{ bookedOn: bankDay, amountMinor: -5210, label }]);
+  await importInto(current, "everyday", [
+    { bookedOn: "2026-03-05", amountMinor: -5210, label: REST_LABEL },
+  ]);
 
-  const lines = {
+  return {
     card,
     bakery: await lineOf(card, -380),
     greenmarket: await lineOf(card, -1620),
     rest: await lineOf(current, -5210),
   };
-
-  // The bank line names MealPass, not Voucherly: nothing is matched yet.
-  expect(await oneExpense(lines.greenmarket, lines.rest)).toBe(false);
-  expect(await oneExpense(lines.bakery, lines.rest)).toBe(false);
-
-  return lines;
 }
 
-/** The rest joins Greenmarket's purchase, which costs 68.30 EUR; the bakery's stays its own. */
-async function expectMatched(lines: Awaited<ReturnType<typeof ticketLines>>) {
+type TicketLines = Awaited<ReturnType<typeof ticketLines>>;
+
+/** Nothing matched: each of the three lines is an expense of its own. */
+async function expectNoneMatched(lines: TicketLines) {
+  expect(await oneExpense(lines.greenmarket, lines.rest)).toBe(false);
+  expect(await oneExpense(lines.bakery, lines.rest)).toBe(false);
+}
+
+/** The rest joined Greenmarket's purchase, which costs 68.30 EUR; the bakery's is its own. */
+async function expectLinked(lines: TicketLines) {
   expect(await oneExpense(lines.greenmarket, lines.rest)).toBe(true);
   expect(await oneExpense(lines.bakery, lines.rest)).toBe(false);
 
@@ -181,10 +185,9 @@ async function expectMatched(lines: Awaited<ReturnType<typeof ticketLines>>) {
 
   expect(read.expenses).toHaveLength(1);
   expect(read.expenses[0]?.net).toEqual({ minor: 6830, currency: "EUR" });
-  expect(read.expenses[0]?.payments.map((part) => part.lineId)).toEqual([
-    lines.greenmarket,
-    lines.rest,
-  ]);
+  expect(new Set(read.expenses[0]?.payments.map((part) => part.lineId))).toEqual(
+    new Set([lines.greenmarket, lines.rest]),
+  );
 }
 
 const allowReadAndWrite = (page: Page) =>
@@ -203,40 +206,85 @@ async function callTool(
 
 test("with the alias MealPass the 52.10 joins the 16.20 and the expense costs 68.30 EUR", async ({
   page,
+  app,
+  user,
 }) => {
-  const lines = await ticketLines(
-    "MealCard",
-    "2026-03-04",
-    "2026-03-05",
-    "CARD 05/03 MEALPASS CARD PARIS",
-  );
+  const person = await addUser(app.baseURL, user, {
+    name: "Noa Example",
+    email: `noa.top-up-aliases.worker${app.slot}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+    password: `e2e-noa-password-${app.slot}`,
+  });
+
+  owner = await data.ownerOf(person.email);
+
+  const lines = await ticketLines();
+
+  // The bank line names MealPass, not Voucherly: no candidate yet.
+  await expectNoneMatched(lines);
 
   await page.context().addCookies([...person.cookies]);
+  await fixDay(page, TODAY);
   await visit(page, `/accounts/${lines.card}`);
 
   // Exact: a line's own buttons may hold "edit" in their names.
   await page.getByRole("button", { name: "Edit", exact: true }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Edit the account" });
+  const form = page.getByRole("dialog", { name: "Edit the account" });
 
-  await dialog.getByRole("textbox", { name: "Other names of the issuer" }).fill("MealPass");
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toBeHidden();
+  await form.getByRole("textbox", { name: "Other names of the issuer" }).fill("MealPass");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
 
-  await expectMatched(lines);
+  // A candidate now, but the day's two purchases reach the cap together, with no time: which one
+  // the issuer topped up is the user's to say.
+  await expectNoneMatched(lines);
+
+  await visit(page, "/operations?q=mealpass");
+  // Once hydrated, the list places its rows itself, from script: the browser runs the page.
+  await expect(page.locator('[data-slot="operation-row"][style*="top"]').first()).toBeAttached();
+
+  await page
+    .getByRole("list", { name: "Operations" })
+    .getByRole("listitem")
+    .filter({ hasText: REST_LABEL })
+    .getByRole("button")
+    .click();
+
+  const detail = lineDetail(page, REST_LABEL);
+
+  await expect(detail).toBeVisible();
+  await detailAtRest(detail);
+  await detail.getByRole("button", { name: "Link to an expense" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Link to an expense" });
+
+  await dialog.getByRole("searchbox", { name: "Search a line" }).fill("greenmarket");
+  await dialog.getByRole("radio").first().check();
+  await dialog.getByRole("button", { name: "Link", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const linked = detail.getByRole("region", { name: "One expense, counted once" });
+
+  await expect(linked.locator('[data-slot="expense-net"]')).toContainText("€68.30");
+  await expectLinked(lines);
 });
 
-test("with the alias MealPass set through accounts edit, lines show the expense at 68.30 EUR", async ({
+test("with the alias MealPass set through accounts edit, lines link gives the expense of 68.30 EUR", async ({
   page,
+  app,
+  user,
   baseURL,
   mcpClientId,
 }) => {
-  const lines = await ticketLines(
-    "Lunch card",
-    "2026-04-08",
-    "2026-04-09",
-    "CARD 09/04 MEALPASS CARD PARIS",
-  );
+  const person = await addUser(app.baseURL, user, {
+    name: "Ari Example",
+    email: `ari.top-up-aliases.worker${app.slot}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+    password: `e2e-ari-password-${app.slot}`,
+  });
+
+  owner = await data.ownerOf(person.email);
+
+  const lines = await ticketLines();
 
   await page.context().addCookies([...person.cookies]);
 
@@ -250,20 +298,61 @@ test("with the alias MealPass set through accounts edit, lines show the expense 
 
   const edited = await callTool(client, "accounts", {
     action: "edit",
-    name: "Lunch card",
+    name: "MealCard",
     issuer_aliases: ["MealPass"],
   });
 
   expect(edited.isError, edited.text).toBe(false);
   expect(edited.text).toContain('Its issuer also goes by: "MealPass".');
+  await expectNoneMatched(lines);
 
-  await expectMatched(lines);
+  const linked = await callTool(client, "lines", {
+    action: "link",
+    line: lines.rest,
+    into: lines.greenmarket,
+  });
+
+  expect(linked.isError, linked.text).toBe(false);
+  await expectLinked(lines);
 
   const shown = await callTool(client, "lines", { action: "show", line: lines.rest });
 
-  expect(shown.isError, shown.text).toBe(false);
   expect(shown.text).toContain("counted once at its net cost of 68.30 EUR.");
-  expect(shown.text).toContain("- paid 16.20 EUR on 2026-04-08");
-  expect(shown.text).toContain("- paid 52.10 EUR on 2026-04-09");
+  expect(shown.text).toContain("- paid 16.20 EUR on 2026-03-04");
+  expect(shown.text).toContain("- paid 52.10 EUR on 2026-03-05");
   expect(shown.text).not.toContain("BAKERY");
+});
+
+test("a day of one purchase at the cap is matched by the issuer's alias alone", async ({
+  app,
+  user,
+}) => {
+  const person = await addUser(app.baseURL, user, {
+    name: "Eli Example",
+    email: `eli.top-up-aliases.worker${app.slot}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+    password: `e2e-eli-password-${app.slot}`,
+  });
+
+  owner = await data.ownerOf(person.email);
+
+  const card = await newAccount("MealCard", "benefit", ["MealPass"]);
+  const current = await newAccount("Everyday account", "current");
+
+  await importInto(card, "mealcard", [
+    { bookedOn: "2026-03-01", amountMinor: 10_000, label: "VOUCHERLY CREDIT" },
+    { bookedOn: "2026-03-04", amountMinor: -2000, label: "GREENMARKET" },
+  ]);
+
+  await importInto(current, "everyday", [
+    { bookedOn: "2026-03-05", amountMinor: -4830, label: REST_LABEL },
+  ]);
+
+  const purchase = await lineOf(card, -2000);
+  const rest = await lineOf(current, -4830);
+
+  expect(await oneExpense(purchase, rest)).toBe(true);
+
+  const read = await run(lineExpensesOf(owner, rest));
+
+  expect(read.expenses[0]?.net).toEqual({ minor: 6830, currency: "EUR" });
 });
