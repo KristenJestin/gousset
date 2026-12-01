@@ -1,7 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { drainingLines, issuerKey, namesIssuer, topUpPairs, unsureLines } from "./top-up-match";
+import {
+  drainingLines,
+  issuerKey,
+  issuerKeys,
+  namesIssuer,
+  topUpPairs,
+  unsureLines,
+} from "./top-up-match";
 import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 
 // Every issuer, label, amount and day here is invented.
@@ -27,6 +34,12 @@ describe("the issuer a bank line names", () => {
   test("its words run together make its key", () => {
     expect(issuerKey("Meal Pass")).toBe("MEALPASS");
     expect(issuerKey("Mëal-pass")).toBe("MEALPASS");
+  });
+
+  test("an issuer is looked for by its institution and each alias, once (#215)", () => {
+    expect(issuerKeys("Voucherly", ["MealPass", "Meal Pass"])).toEqual(["VOUCHERLY", "MEALPASS"]);
+    expect(issuerKeys(null, ["MealPass"])).toEqual(["MEALPASS"]);
+    expect(issuerKeys(null, [])).toEqual([]);
   });
 
   test("no issuer, or one too short, names nothing", () => {

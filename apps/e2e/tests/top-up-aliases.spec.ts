@@ -3,12 +3,14 @@ import {
   DatabaseAccountStore,
   DatabaseCategoryStore,
   Today,
+  createCategory,
+  editAccount,
   expensesLayer,
   lineExpensesOf,
 } from "@gousset/core";
 import type { AccountStore, CategoryStore, Expenses } from "@gousset/core";
 import type { UserData } from "@gousset/db/user-data";
-import { account, entryPart, statementLine } from "@gousset/db/schema/ledger";
+import { account, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { exampleStatement } from "@gousset/fixture";
 import type { Statement, StatementLine } from "@gousset/fixture";
 import type { Client } from "@modelcontextprotocol/client";
@@ -355,4 +357,73 @@ test("a day of one purchase at the cap is matched by the issuer's alias alone", 
   const read = await run(lineExpensesOf(owner, rest));
 
   expect(read.expenses[0]?.net).toEqual({ minor: 6830, currency: "EUR" });
+});
+
+/** The category of the line's one entry. */
+async function categoryOf(lineId: string) {
+  const [part] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ categoryId: entry.categoryId })
+      .from(entryPart)
+      .innerJoin(entry, eq(entry.id, entryPart.entryId))
+      .where(eq(entryPart.lineId, lineId)),
+  );
+
+  return part?.categoryId;
+}
+
+test("a card kept by its balance files in its category the top-up named by its issuer's alias", async ({
+  app,
+  user,
+}) => {
+  const person = await addUser(app.baseURL, user, {
+    name: "Rui Example",
+    email: `rui.top-up-aliases.worker${app.slot}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+    password: `e2e-rui-password-${app.slot}`,
+  });
+
+  owner = await data.ownerOf(person.email);
+
+  const meals = (await run(createCategory(owner, { kind: "expense", name: "Voucherly meals" }))).id;
+
+  const [card] = await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(account)
+      .values({
+        userId: owner,
+        name: "MealCard",
+        kind: "benefit",
+        institution: "Voucherly",
+        currency: "EUR",
+        mode: "balance",
+        balanceCategoryId: meals,
+        issuerAliases: ["MealPass"],
+      })
+      .returning({ id: account.id }),
+  );
+
+  const current = await newAccount("Everyday account", "current");
+
+  await importInto(current, "everyday", [
+    { bookedOn: "2026-03-05", amountMinor: -5210, label: REST_LABEL },
+  ]);
+
+  const rest = await lineOf(current, -5210);
+
+  expect(await categoryOf(rest)).toBe(meals);
+
+  // The alias taken away, the card no longer names it: back to the fallback.
+  await run(
+    editAccount(owner, card?.id ?? "", {
+      name: "MealCard",
+      choice: "benefit",
+      institution: "Voucherly",
+      currency: "EUR",
+      mode: "balance",
+      openingBalanceMinor: 0,
+      issuerAliases: [],
+    }),
+  );
+
+  expect(await categoryOf(rest)).not.toBe(meals);
 });
