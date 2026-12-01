@@ -25,22 +25,23 @@ function namesAccountOf(line: WeighedLine, other: WeighedLine): boolean {
 
 /**
  * Whether the automatic pairing may make a transfer of two lines that are each the other's only
- * candidate. Never with a card payment (a label read as one: `CB`, `CARTE`, `CARD PAYMENT`…), but a
- * deferred card's monthly debit, whose other side is on a card account. Never with money out of a
- * benefit account, a purchase as a rule, unless one of the two lines names the other's account or
- * its issuer (a works council refund, "VIR PERKSHUB REFUND"). The user may still pair them by hand.
+ * candidate. Not with a card payment (a label read as one: `CB`, `CARTE`, `CARD PAYMENT`…), but a
+ * deferred card's monthly debit, whose other side is on a card account. Not with money out of a
+ * benefit account, a purchase as a rule. Either is one when one of the two lines names the other's
+ * account or its issuer: a card paying the user's PayPal account ("CB PAYPAL *SHOP"), a works
+ * council refund ("VIR PERKSHUB REFUND"). The user may still pair them by hand.
  */
 export function pairsByItself(a: WeighedLine, b: WeighedLine): boolean {
   const [out, into] = a.amountMinor < 0 ? [a, b] : [b, a];
 
+  if (namesAccountOf(out, into) || namesAccountOf(into, out)) {
+    return true;
+  }
+
   const card = (line: WeighedLine, other: WeighedLine) =>
     isCardPayment(line.label) && other.accountKind !== "card";
 
-  if (card(out, into) || card(into, out)) {
-    return false;
-  }
-
-  return out.accountKind !== "benefit" || namesAccountOf(out, into) || namesAccountOf(into, out);
+  return !card(out, into) && !card(into, out) && out.accountKind !== "benefit";
 }
 
 /**

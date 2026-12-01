@@ -50,6 +50,12 @@ const card = {
   institution: "Riverside Bank",
 } satisfies Partial<WeighedLine>;
 
+const paypal = {
+  accountKind: "current",
+  accountName: "PayPal",
+  institution: "PayPal",
+} satisfies Partial<WeighedLine>;
+
 const toSavings = line("out", -25_000, "SEPA TRF TO MY SAVINGS");
 const intoSavings = line("in", 25_000, "SEPA TRF FROM MY CURRENT", savings);
 const fromJane = line("jane", 3000, "INSTANT TRANSFER FROM JANE DOE");
@@ -69,6 +75,13 @@ describe("what the automatic pairing makes by itself", () => {
 
     expect(pairsByItself(paid, back)).toBe(false);
     expect(pairsByItself(paid, cardIn)).toBe(false);
+  });
+
+  test("a card payment that names the other account, the user's PayPal account", () => {
+    const paid = line("paid", -2760, "CB PAYPAL *EXAMPLETRAVEL 05/10");
+    const funding = line("funding", 2760, "General Card Deposit", paypal);
+
+    expect(pairsByItself(paid, funding)).toBe(true);
   });
 
   test("a purchase on the card account itself, with a third person's transfer", () => {
