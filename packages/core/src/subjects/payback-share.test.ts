@@ -119,10 +119,24 @@ describe("an expense's share among the user's subjects", () => {
 });
 
 type Costs = ReadonlyArray<SubjectCost>;
+
 type Paybacks = ReadonlyArray<PaybackAmount>;
 
 /** Each expense's subjects, by entry. */
 const subjectsOf = (costs: Costs) => new Map(costs.map((each) => [each.entryId, each.subjectIds]));
+
+/** An expense of July, in euros. */
+const cost = (entryId: string, minor: number, subjectIds: ReadonlyArray<string>) => ({
+  entryId,
+  happenedOn: "2026-07-06",
+  categoryId: "travel",
+  currency: "EUR",
+  minor,
+  subjectIds,
+});
+
+/** A payback line in euros. */
+const back = (subjectId: string, minor: number) => ({ subjectId, currency: "EUR", minor });
 
 describe("nested subjects both paid back (#346)", () => {
   // Work and its child Lyon both have the option: Work's spent counts Lyon's expenses, so its paid
@@ -131,17 +145,6 @@ describe("nested subjects both paid back (#346)", () => {
     { id: "work", parentId: null, name: "Work" },
     { id: "lyon", parentId: "work", name: "Lyon" },
   ];
-
-  const cost = (entryId: string, minor: number, subjectIds: ReadonlyArray<string>) => ({
-    entryId,
-    happenedOn: "2026-07-06",
-    categoryId: "travel",
-    currency: "EUR",
-    minor,
-    subjectIds,
-  });
-
-  const back = (subjectId: string, minor: number) => ({ subjectId, currency: "EUR", minor });
 
   const figuresOf = (costs: Costs, paybacks: Paybacks) =>
     paidBackSubjectsOf(nodes, ["work", "lyon"], costs, paybacks);

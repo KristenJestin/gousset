@@ -769,6 +769,10 @@ test("attach_payback refused to a read-only token", async ({ page, app, user, mc
   expect((await call("subjects", { action: "list", waiting: true })).isError).toBe(false);
 });
 
+/** A subject's figures as the list writes them once paid back in full. */
+const paidBack = (from: string, spent: string) =>
+  `paid back by ${from}: paid back, spent ${spent} EUR, paid back ${spent} EUR, difference 0.00 EUR`;
+
 test("both nested cases give the figures the rule says through MCP (subjects, month)", async ({
   page,
   app,
@@ -813,9 +817,6 @@ test("both nested cases give the figures the rule says through MCP (subjects, mo
 
   const list = await subjects({ action: "list" });
   const rowOf = (path: string) => list.split("\n").find((row) => row.startsWith(`- ${path}: `));
-
-  const paidBack = (from: string, spent: string) =>
-    `paid back by ${from}: paid back, spent ${spent} EUR, paid back ${spent} EUR, difference 0.00 EUR`;
 
   expect(rowOf("Work"), list).toContain(paidBack("Example Corp", "300.00"));
   expect(rowOf("Work > Lyon"), list).toContain(paidBack("Example Corp", "300.00"));
