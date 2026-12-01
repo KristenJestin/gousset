@@ -1372,6 +1372,9 @@ export async function linkIn(
     : Result.succeed({ role, expense: linked });
 }
 
+/** What undid a savepoint of `linkAllIn`: the refusal of a line, kept to be answered once undone. */
+type LinkAllRefusal = { failure: LineNotFound | LinkRefused | null };
+
 /**
  * Links each of `lineIds` into the expense of `toLineId` in `transaction`, in their order, as the
  * user's links (`Expenses.linkAll`): in a savepoint, undone whole when one of them is refused, the
@@ -1392,7 +1395,7 @@ async function linkAllIn(
   // Every line in one order first, as two changes of the same lines must take turns.
   await lockLines(transaction, [...lineIds, toLineId]);
 
-  const refusal: { failure: LineNotFound | LinkRefused | null } = { failure: null };
+  const refusal: LinkAllRefusal = { failure: null };
 
   try {
     return await transaction.transaction(async (savepoint) => {
