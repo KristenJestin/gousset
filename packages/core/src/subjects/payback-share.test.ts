@@ -1,7 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { leftToUserOf, paybackStateOf, shareLeft } from "./payback-share";
+import type { SubjectCost } from "./counting";
+import { leftToUserOf, paidBackSubjectsOf, paybackStateOf, shareLeft } from "./payback-share";
+import type { PaybackAmount } from "./payback-share";
 
 // A subject paid back by someone else (#217): what of each expense is still the user's cost, and
 // where the subject stands. Every subject, amount and day here is invented.
@@ -101,6 +103,176 @@ describe("an expense's share among the user's subjects", () => {
     expect(leftOf("fuel", "EUR", 4000)).toBe(4000);
     expect(leftOf("night", "USD", 4000)).toBe(4000);
     expect(leftOf("unknown", "EUR", 4000)).toBe(4000);
+  });
+});
+
+type Costs = ReadonlyArray<SubjectCost>;
+type Paybacks = ReadonlyArray<PaybackAmount>;
+
+/** Each expense's subjects, by entry. */
+const subjectsOf = (costs: Costs) => new Map(costs.map((each) => [each.entryId, each.subjectIds]));
+
+describe("nested subjects both paid back (#346)", () => {
+  // Work and its child Lyon both have the option: Work's spent counts Lyon's expenses, so its paid
+  // back counts Lyon's payback lines, and each euro counts once in the month.
+  const nodes = [
+    { id: "work", parentId: null, name: "Work" },
+    { id: "lyon", parentId: "work", name: "Lyon" },
+  ];
+
+  const cost = (entryId: string, minor: number, subjectIds: ReadonlyArray<string>) => ({
+    entryId,
+    happenedOn: "2026-07-06",
+    categoryId: "travel",
+    currency: "EUR",
+    minor,
+    subjectIds,
+  });
+
+  const back = (subjectId: string, minor: number) => ({ subjectId, currency: "EUR", minor });
+
+  const figuresOf = (costs: Costs, paybacks: Paybacks) =>
+    paidBackSubjectsOf(nodes, ["work", "lyon"], costs, paybacks);
+
+  /** Each expense's share left to the user, in their order. */
+  const leftOf = (costs: Costs, paybacks: Paybacks) => {
+    const left = leftToUserOf(nodes, figuresOf(costs, paybacks), subjectsOf(costs));
+
+    return costs.map((each) => left(each.entryId, each.currency, each.minor));
+  };
+
+  /** Each subject's spent and paid back. */
+  const spentAndBack = (costs: Costs, paybacks: Paybacks) =>
+    figuresOf(costs, paybacks).map((one) => [one.subjectId, one.spentMinor, one.paidBackMinor]);
+
+  test("a child paid back in full is paid back in its parent too", () => {
+    const costs = [cost("hotel", 30_000, ["lyon"])];
+    const paybacks = [back("lyon", 30_000)];
+
+    expect(spentAndBack(costs, paybacks)).toEqual([
+      ["work", 30_000, 30_000],
+      ["lyon", 30_000, 30_000],
+    ]);
+    expect(leftOf(costs, paybacks)).toEqual([0]);
+  });
+
+  test("each paid back on its own subject leaves the user nothing", () => {
+    const costs = [cost("train", 20_000, ["work"]), cost("hotel", 10_000, ["lyon"])];
+    const paybacks = [back("work", 20_000), back("lyon", 10_000)];
+
+    expect(spentAndBack(costs, paybacks)).toEqual([
+      ["work", 30_000, 30_000],
+      ["lyon", 10_000, 10_000],
+    ]);
+    expect(leftOf(costs, paybacks)).toEqual([0, 0]);
+  });
+
+  test("a child's payback lowers its own expenses, never its parent's other ones", () => {
+    // Lyon is paid back in full; Work's own 200.00 is still all the user's: 200.00 waits.
+    const costs = [cost("train", 20_000, ["work"]), cost("hotel", 10_000, ["lyon"])];
+    const paybacks = [back("lyon", 10_000)];
+
+    expect(leftOf(costs, paybacks)).toEqual([20_000, 0]);
+  });
+
+  test("what came back to a child beyond its cost lowers its parent's other expenses", () => {
+    // Lyon cost 100.00 and got 150.00 back: Work spent 300.00, got 150.00, 150.00 is the user's.
+    const costs = [cost("train", 20_000, ["work"]), cost("hotel", 10_000, ["lyon"])];
+    const paybacks = [back("lyon", 15_000)];
+
+    expect(spentAndBack(costs, paybacks)).toEqual([
+      ["work", 30_000, 15_000],
+      ["lyon", 10_000, 15_000],
+    ]);
+    expect(leftOf(costs, paybacks)).toEqual([15_000, 0]);
+  });
+
+  test("an expense on a child and on its parent counts once, the child's share first", () => {
+    const costs = [cost("hotel", 10_000, ["lyon", "work"]), cost("train", 20_000, ["work"])];
+    const paybacks = [back("lyon", 10_000), back("work", 5000)];
+
+    expect(spentAndBack(costs, paybacks)).toEqual([
+      ["work", 30_000, 15_000],
+      ["lyon", 10_000, 10_000],
+    ]);
+    expect(leftOf(costs, paybacks)).toEqual([0, 15_000]);
+  });
+
+  /** A subject of a forest: its parent among those before it, unless at the top. */
+  const shape = fc.record({ parent: fc.nat(), top: fc.boolean(), option: fc.boolean() });
+
+  /** Up to 8 subjects, some with the option, expenses on one or two, and payback lines. */
+  const forest = fc.array(shape, { minLength: 1, maxLength: 8 }).chain((shapes) => {
+    const at = fc.nat({ max: shapes.length - 1 });
+    const net = fc.integer({ min: 0, max: 1_000_000 });
+    const subjects = fc.uniqueArray(at, { minLength: 1, maxLength: 2 });
+    const minor = fc.integer({ min: 1, max: 1_000_000 });
+
+    return fc.record({
+      shapes: fc.constant(shapes),
+      expenses: fc.array(fc.record({ net, subjects }), { maxLength: 30 }),
+      paybacks: fc.array(fc.record({ subject: at, minor }), { maxLength: 10 }),
+    });
+  });
+
+  test("whatever the tree and the paybacks, the month counts no more than the user bore", () => {
+    fc.assert(
+      fc.property(forest, ({ shapes, expenses, paybacks }) => {
+        const tree = shapes.map((each, index) => ({
+          id: `s${index}`,
+          parentId: index === 0 || each.top ? null : `s${each.parent % index}`,
+          name: `Subject ${index}`,
+        }));
+
+        const withOption = tree.flatMap((node, index) =>
+          shapes[index]?.option === true ? [node.id] : [],
+        );
+
+        const costs = expenses.map((each, index) => ({
+          ...cost(`e${index}`, each.net, []),
+          subjectIds: each.subjects.map((at) => `s${at}`),
+        }));
+
+        const lines = paybacks.flatMap((each) =>
+          withOption.includes(`s${each.subject}`) ? [back(`s${each.subject}`, each.minor)] : [],
+        );
+
+        const figures = paidBackSubjectsOf(tree, withOption, costs, lines);
+        const left = leftToUserOf(tree, figures, subjectsOf(costs));
+        const counted = costs.reduce((sum, one) => sum + left(one.entryId, "EUR", one.minor), 0);
+        const parentOf = new Map(tree.map((node) => [node.id, node.parentId]));
+
+        /** The highest subject with the option among `id` and its ancestors, null for none. */
+        const topOf = (id: string) => {
+          let top: string | null = null;
+
+          for (let at: string | null = id; at !== null; at = parentOf.get(at) ?? null) {
+            top = withOption.includes(at) ? at : top;
+          }
+
+          return top;
+        };
+
+        // What the user bore: each highest subject with the option, what its subtree cost less
+        // what came back to it, never below nothing; any other expense, in full.
+        const tops = new Set(
+          costs.flatMap((each) => each.subjectIds.flatMap((id) => topOf(id) ?? [])),
+        );
+
+        const inTree = (each: SubjectCost) => each.subjectIds.some((id) => topOf(id) !== null);
+        const outside = costs.reduce((sum, one) => sum + (inTree(one) ? 0 : one.minor), 0);
+
+        const bore = [...tops].reduce((sum, top) => {
+          const own = figures.find((each) => each.subjectId === top);
+          const spent = own?.spentMinor ?? 0;
+
+          return sum + spent - Math.min(own?.paidBackMinor ?? 0, spent);
+        }, outside);
+
+        // Each share is rounded to a minor unit, half away from zero.
+        expect(counted).toBeLessThanOrEqual(bore + costs.length);
+      }),
+    );
   });
 });
 
