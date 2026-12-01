@@ -31,8 +31,9 @@ import { openUserData } from "../src/user-data";
 // Issue #347: a noted balance's movement line, which Gousset makes again or deletes with its
 // balance, takes no receipt, and the receipts already on one (attached before #347) are never
 // deleted unsaid: removing the balance, or keeping the account by its lines, is refused until they
-// are deleted, in the browser and through the official MCP client; correcting the balance keeps
-// them, since the line stays. Each test has a user of its own, with a securities account kept by
+// are deleted (removing it in the browser and through the official MCP client, the switch through
+// MCP); correcting the balance keeps them, since the line stays, even when its movement falls to
+// zero or a balance before it changes it. Each test has a user of its own, with a securities account kept by
 // its balance, opened on 2026-03-02 with 1,000.00 on it. Every amount and name is invented.
 
 const TODAY = "2026-11-15";
@@ -294,6 +295,30 @@ test("through MCP, a balance whose movement holds a receipt is neither removed n
   expect(correcting.isError, correcting.text).toBe(false);
   expect(correcting.text).toContain("Corrected:");
   expect(await receiptsOf(owner, lineId)).toEqual([EARLIER]);
+
+  // Back to the opening balance, the movement is nothing: still a line, its receipt on it.
+  const nothing = await callTool(client, "accounts", {
+    action: "note_balance",
+    name: ACCOUNT,
+    day: OCTOBER_END,
+    balance: "1,000.00",
+  });
+
+  expect(nothing.isError, nothing.text).toBe(false);
+  expect(await receiptsOf(owner, lineId)).toEqual([EARLIER]);
+
+  // A balance noted before it, then corrected, changes its movement again: the same line.
+  for (const balance of ["1,050.00", "1,020.00"]) {
+    const before = await callTool(client, "accounts", {
+      action: "note_balance",
+      name: ACCOUNT,
+      day: "2026-09-30",
+      balance,
+    });
+
+    expect(before.isError, before.text).toBe(false);
+    expect(await receiptsOf(owner, lineId)).toEqual([EARLIER]);
+  }
 
   // Once the receipt is deleted, on the user's word, the balance goes.
   const deleted = await callTool(client, "lines", { action: "delete_receipt", receipt });
