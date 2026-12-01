@@ -446,7 +446,7 @@ say "Camille's 15 default categories the well-known merchants go in are marked w
 # Two of Camille's old transfer lines, classified where the release could (from 0.3.0,
 # tools/check-upgrade.sql), one by hand, one by a rule of hers: their expenses before the app
 # starts, which the boot must leave as they are. Beside them she classified only the refund of
-# BRICOBOX by hand (#208, below).
+# BRICOBOX by hand (#208, below), and a payment to Carrefour (#196, below).
 line() { printf '019a0000-0000-7000-8000-000000000%s' "$1"; }
 decided() {
   sql "select coalesce(string_agg(to_jsonb(e)::text, ' ' order by p.line_id), '') from entry e
@@ -456,7 +456,9 @@ decided() {
 }
 hand=$(decided)
 [ -z "$hand" ] || [ "$(sql "select count(*) from entry e where e.classified_by <> 'default' and e.user_id = '$camille'
-  and not exists (select 1 from entry_part p where p.entry_id = e.id and p.line_id = '$(line 416)')")" = 2 ] ||
+  and not exists (select 1 from entry_part p where p.entry_id = e.id and p.line_id = '$(line 416)')
+  and not exists (select 1 from entry_part p join statement_line l on l.id = p.line_id
+    where p.entry_id = e.id and l.label = 'CB CARREFOUR 1511 RIVERTON')")" = 2 ] ||
   fail "Camille's two old transfer lines are not classified, one by hand and one by a rule, before the boot."
 
 # Camille's rows of the release (the dump of step 4) that a table names, kept by a jq filter.
