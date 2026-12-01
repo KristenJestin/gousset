@@ -161,6 +161,24 @@ const setDefault = (owner: string, merchantId: string, defaultCategoryId: string
     }),
   );
 
+/** A block of the merchant's page, by its heading. */
+const block = (page: Page, title: string) =>
+  page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: title }) });
+
+/** The merchant's page, from the settings' Merchants section. */
+async function openMerchant(page: Page, name: string) {
+  await visit(page, "/settings");
+  await page
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("link", { name: "Merchants" })
+    .click();
+  await page
+    .getByRole("list", { name: "Merchants" })
+    .getByRole("link", { name: new RegExp(`^${name} \\d+ labels?`) })
+    .click();
+  await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+}
+
 test("an invented label of a listed merchant gets its category", async ({ page, app, user }) => {
   const { person, owner } = await withStatement(app.baseURL, user, "abe.known");
 
@@ -318,21 +336,3 @@ test("the boot gives a listed merchant its category once; an entry classified by
   expect(await defaultsOf(owner)).toContain("Netflix: none");
   expect(await entryOf(owner, NETFLIX)).toBe("Other, by default");
 });
-
-/** A block of the merchant's page, by its heading. */
-const block = (page: Page, title: string) =>
-  page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: title }) });
-
-/** The merchant's page, from the settings' Merchants section. */
-async function openMerchant(page: Page, name: string) {
-  await visit(page, "/settings");
-  await page
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Merchants" })
-    .click();
-  await page
-    .getByRole("list", { name: "Merchants" })
-    .getByRole("link", { name: new RegExp(`^${name} \\d+ labels?`) })
-    .click();
-  await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
-}
