@@ -125,7 +125,7 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
-- the tool listing stays under 60,000 characters (Kris, 2026-11-30), so that v0.6 joins `dev`, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, and from 56,000);
+- the tool listing stays under 66,000 characters (Kris, 2026-12-01), so that v0.6 joins `dev`, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, from 56,000, and from 60,000, [below](#decision-kris-2026-12-01));
 - every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong;
 - the server instructions under **3,500 characters** (rule 15), within the same cut.
 
@@ -253,6 +253,10 @@ Keep one family per concept, and make what a client reads on connecting small an
 
 The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters Claude Code keeps whatever the listing's guard says. Issue 1 below lands on `dev` before `next/0.6` joins it.
 
+### Decision (Kris, 2026-12-01)
+
+**The listing's guard goes to 66,000 characters**, so that v0.6 joins `dev` now: « Oui, j'arrête et on relève à 66 000 », his answer to the lead, who proposed to stop the three sessions moving `accounts`', `subjects`' and `merchants`' texts to their `help` (#387, #388, #389), which cost much and changed nothing in the app, and to raise the guard instead. No description was shortened; each stays under 4,000 characters. Measured in CI by `guards.test.ts` on the landing's branch (#393), `dev` at `20019b25` merged with `next/0.6`: the listing 63,644 characters, the instructions 3,268, 11 tools; the descriptions `merchants` 3,994, `imports` 3,989, `subjects` 3,892, `month` 3,807, `investments` 3,245, `categories` 2,474, `rules` 2,044, `accounts` 2,034, `review` 1,563, `lines` 1,532, `data` 953. The reforms of issue 4 below go on afterwards, one family at a time.
+
 ### The guards that follow
 
 - **At most 15 tools**, as today: the comfortable ceiling for one agent (§3).
@@ -260,7 +264,7 @@ The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters
 - **Each description under 2,000 characters**: the cut of Claude Code's older versions (2,048, §2), so that every version reads it whole.
 - **The instructions under 3,500 characters**, in place of 750 words: under Claude Code's cut of 4,096 characters, with room for a line per tool up to 15. In characters, because the cut is.
 - **`help` answers as any result**: under 20,000 characters, paged (rule 13).
-- The listing's 60,000 holds until every tool meets its budget, then goes: the two guards above bound it.
+- The listing's 66,000 (2026-12-01, above) holds until every tool meets its budget, then goes: the two guards above bound it.
 
 ### The issues, in order
 
