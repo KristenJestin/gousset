@@ -50,9 +50,10 @@ import {
   paybackCandidatesIn,
   paybackLinesIn,
   paybackSettingsOf,
+  paybackThroughIn,
   subjectPaybacksIn,
 } from "./payback";
-import type { PaybackLine, PaybackSettings, SubjectPayback } from "./payback";
+import type { PaybackLine, PaybackSettings, PaybackThrough, SubjectPayback } from "./payback";
 import { takeSubjectTurn } from "./turn";
 import { countedIn, makesCycle, monthsOf, pathOf, subtreeOf, sumsOf, treeOrder } from "./counting";
 import type { SubjectCost } from "./counting";
@@ -191,12 +192,14 @@ export type SubjectAccountBalance = LineAccount & {
 export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loan" | "payback"> & {
   /**
    * "Paid back" (#217): its figures all time (its spent at full net cost), the lines that pay it
-   * back, oldest first, and the candidates (`PAYBACK_CANDIDATES_SHOWN` at most, the payer's words
-   * first, then the newest), attached only on the user's yes; null without the option.
+   * back, oldest first, what came back through the subjects within it (#357), and the candidates
+   * (`PAYBACK_CANDIDATES_SHOWN` at most, the payer's words first, then the newest), attached only on
+   * the user's yes; null without the option.
    */
   readonly payback:
     | (SubjectPayback & {
         readonly lines: ReadonlyArray<PaybackLine>;
+        readonly through: ReadonlyArray<PaybackThrough>;
         readonly candidates: ReadonlyArray<PaybackLine>;
       })
     | null;
@@ -975,6 +978,7 @@ async function showIn(
       : {
           ...figures,
           lines: await paybackLinesIn(transaction, row.id),
+          through: await paybackThroughIn(transaction, nodes, row.id, currency),
           candidates: await paybackCandidatesIn(
             transaction,
             figures.from,

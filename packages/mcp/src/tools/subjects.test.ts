@@ -532,6 +532,7 @@ describe("a subject's page in words", () => {
           difference: EUR(66_265),
           state: "paid_back",
           lines: [line("l-1", "2026-08-10", 91_450, "VIR EXAMPLE CORP")],
+          through: [],
           candidates: [line("l-2", "2026-08-12", 2500, "VIR EXAMPLE CORP MILEAGE")],
         },
       },
@@ -565,6 +566,7 @@ describe("a subject's page in words", () => {
           difference: EUR(-46_000),
           state: "paid_back",
           lines: [],
+          through: [],
           candidates: [],
         },
       },
@@ -576,6 +578,41 @@ describe("a subject's page in words", () => {
     );
     expect(text).toContain("No line pays it back yet.");
     expect(text).toContain("No line coming in may pay it back");
+    expect(text).not.toContain("subjects within it");
+  });
+
+  // #357: what came back through the subjects within it, named each with its own lines' sum.
+  test("names the subjects within it that what came back went through, by their own lines", () => {
+    const text = showText(
+      {
+        ...detail,
+        payback: {
+          from: "Example Insurer",
+          askedOn: null,
+          settledOn: null,
+          spent: EUR(86_000),
+          paidBack: EUR(74_000),
+          difference: EUR(-12_000),
+          state: "partly",
+          lines: [],
+          through: [
+            { subjectId: "roof", names: ["Repairs", "Roof"], paidBack: EUR(70_000), lines: 2 },
+            {
+              subjectId: "gutter",
+              names: ["Repairs", "Roof", "Gutter"],
+              paidBack: EUR(4000),
+              lines: 1,
+            },
+          ],
+          candidates: [],
+        },
+      },
+      "Home",
+    );
+
+    expect(text).toContain(
+      "State: partly paid back. Of what came back, 740.00 EUR pays back subjects within it, by lines of their own: Home > Repairs > Roof 700.00 EUR (2 lines); Home > Repairs > Roof > Gutter 40.00 EUR (1 line). Show one to read its lines.",
+    );
   });
 
   // #300: a group's page leads with its subjects within, before its months and its categories.

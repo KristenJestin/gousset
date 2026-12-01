@@ -441,7 +441,12 @@ test("what came back through the subjects within a subject is named by each, its
     paybackFrom: "Example Insurer",
   });
 
-  const gutter = await newSubject({ name: "Gutter", parentId: roof, paybackFrom: "Example Insurer" });
+  const gutter = await newSubject({
+    name: "Gutter",
+    parentId: roof,
+    paybackFrom: "Example Insurer",
+  });
+
   const tiles = await line(euros, "2026-01-05", -80_000, "CB ROOFER 0501");
   const pipe = await line(euros, "2026-01-06", -6000, "CB GUTTER SHOP 0601");
   const roofBack = await line(euros, "2026-01-20", 50_000, "VIR EXAMPLE INSURER ROOF");
@@ -546,8 +551,7 @@ test("both nested cases give the figures the rule says, in the month's review, t
 
   // What came back through the subjects within it, by subject (#357): Lyon's line for Work, the
   // visit's for Client work beside its own; nothing for a subject with none within it.
-  const throughOf = async (id: string) =>
-    (await run(showSubject(owner, id, "EUR", "all"))).payback;
+  const throughOf = async (id: string) => (await run(showSubject(owner, id, "EUR", "all"))).payback;
 
   expect(await throughOf(work)).toEqual(
     expect.objectContaining({
