@@ -123,13 +123,13 @@ function Overview() {
     setFormOpen(true);
   }
 
-  function chooseGrouping(next: AccountsGrouping) {
+  const chooseGrouping = (next: AccountsGrouping) => {
     void navigate({
       search: { grouping: next === "use" ? undefined : next },
       replace: true,
       resetScroll: false,
     });
-  }
+  };
 
   async function handleCreate(values: AccountFormValues): Promise<AccountFormResult> {
     try {
