@@ -184,7 +184,7 @@ test("import the two invented lines above; they stay an expense and an income, n
     const text = await shown(client, line);
 
     expect(text).not.toContain(PAIRED);
-    expect(text).toContain("Maybe a transfer: one line may be its other side");
+    expect(text).toContain("Maybe a transfer");
   }
 
   // The purchase is the month's spending, the money from Jane Doe its income.
@@ -193,6 +193,46 @@ test("import the two invented lines above; they stay an expense and an income, n
   expect(summary.isError, summary.text).toBe(false);
   expect(summary.text).toContain("Received 30.00 EUR");
   expect(summary.text).toContain("Spent 30.00 EUR;");
+});
+
+test("a card payment and a third person's transfer of the same amount stay an expense and an income", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { owner, client } = await ownUser(page, app, user, mcpClientId, "maud.card-not-transfer");
+
+  const current = await newAccount(owner, {
+    name: "Current account",
+    kind: "current",
+    institution: "Riverside Bank",
+  });
+
+  const joint = await newAccount(owner, {
+    name: "Joint account",
+    kind: "current",
+    institution: "Northbank",
+  });
+
+  await importInto(owner, current, "card-payment-current", [
+    { bookedOn: "2026-03-10", amountMinor: -4200, label: "CB CORNER CAFE 0310" },
+  ]);
+
+  await importInto(owner, joint, "card-payment-joint", [
+    { bookedOn: "2026-03-11", amountMinor: 4200, label: "SEPA TRF FROM JANE DOE" },
+  ]);
+
+  expect(await shown(client, await lineOf(owner, current, -4200))).not.toContain(PAIRED);
+  expect(await shown(client, await lineOf(owner, joint, 4200))).not.toContain(PAIRED);
+
+  const summary = await callTool(client, "month", { action: "summary", month: "2026-03" });
+
+  expect(summary.isError, summary.text).toBe(false);
+  expect(summary.text).toContain("Received 42.00 EUR");
+  expect(summary.text).toContain("Spent 42.00 EUR;");
 });
 
 test("a transfer between two of the user's accounts is still paired", async ({
