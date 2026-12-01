@@ -547,6 +547,23 @@ function uiMessages(locale: Locale) {
       actionsOf: (name: string) => m.uiCategoriesActionsOf({ name }, options),
       /** In place of the average of a category with no line in six months. */
       noAverage: m.uiCategoriesNoAverage({}, options),
+      /** The tag of a category that takes an operation's lines (#197). */
+      marks: {
+        loan: m.uiCategoriesMarkLoan({}, options),
+        fee: m.uiCategoriesMarkFee({}, options),
+        interest: m.uiCategoriesMarkInterest({}, options),
+      },
+    },
+    /** `CategoryOperations`: where the bank's operations go (#197). */
+    categoryOperations: {
+      title: m.uiCategoryOperationsTitle({}, options),
+      description: m.uiCategoryOperationsDescription({}, options),
+      operations: {
+        loan: m.uiCategoryOperationsLoan({}, options),
+        fee: m.uiCategoryOperationsFee({}, options),
+        interest: m.uiCategoryOperationsInterest({}, options),
+      },
+      none: m.uiCategoryOperationsNone({}, options),
     },
     /** `CategorySheet`: a category added or edited, its name, colour and icon together (#294). */
     categorySheet: {

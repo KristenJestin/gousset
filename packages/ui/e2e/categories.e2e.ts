@@ -22,8 +22,8 @@ test.describe("CategoryTree", () => {
 
     const rows = page.locator('[data-slot="category-row"]');
 
-    await expect(rows).toHaveCount(7);
-    await expect(page.locator('[data-slot="category-row"][data-child]')).toHaveCount(3);
+    await expect(rows).toHaveCount(9);
+    await expect(page.locator('[data-slot="category-row"][data-child]')).toHaveCount(4);
     await expect(rows.filter({ hasText: "Rent" })).toHaveAttribute("data-child", "");
     await expect(rows.filter({ hasText: "Housing" })).toContainText("automatic · €690");
     await expect(rows.filter({ hasText: "Housing" })).toContainText("24");
@@ -36,6 +36,23 @@ test.describe("CategoryTree", () => {
     await page.getByRole("button", { name: "Actions on Groceries" }).click();
     await expect(page.getByRole("menuitem", { name: "Merge with…" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Archive" })).toBeVisible();
+  });
+
+  test("tags the category that takes an operation's lines, fading in in 150 ms", async ({
+    page,
+  }) => {
+    await page.goto(story("categorytree", "default"));
+
+    const marks = page.locator('[data-slot="category-mark"]');
+
+    await expect(marks).toHaveCount(1);
+    await expect(page.locator('[data-slot="category-row"]', { has: marks })).toContainText(
+      "Bank fees",
+    );
+    await expect(marks).toHaveText("Fees");
+    await expect(marks).toHaveCSS("animation-duration", "0.15s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(marks).toHaveCSS("animation-duration", "0s");
   });
 
   test("says the page's words when there is no row", async ({ page }) => {
@@ -121,6 +138,98 @@ test.describe("CategoryPicker", () => {
   test("its list fades in in 150 ms, and not under reduced motion", async ({ page }) => {
     await page.goto(story("categorypicker", "default"));
     await page.getByRole("combobox", { name: "Category" }).pressSequentially("h");
+
+    const popup = page.locator('[data-slot="combobox-content"]');
+
+    await expect(popup).toHaveCSS("transition-duration", "0.15s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(popup).toHaveCSS("transition-duration", "0s");
+  });
+});
+
+test.describe("CategoryOperations (#197)", () => {
+  const block = (page: Page) =>
+    page.getByRole("region", { name: "Where the bank's operations go" });
+
+  test("shows each operation's category, or none", async ({ page }) => {
+    await page.goto(story("categoryoperations", "default"));
+
+    await expect(block(page).getByRole("combobox", { name: "Loan instalments" })).toHaveValue(
+      "Fees and taxes › Loans",
+    );
+    await expect(block(page).getByRole("combobox", { name: "Bank fees" })).toHaveValue(
+      "Fees and taxes › Bank fees",
+    );
+    await expect(block(page).getByRole("combobox", { name: "Interest" })).toHaveValue("None");
+  });
+
+  test("chooses a category for an operation, and none", async ({ page }) => {
+    await page.goto(story("categoryoperations", "default"));
+
+    const loans = block(page).getByRole("combobox", { name: "Loan instalments" });
+
+    await loans.fill("mort");
+    await page.getByRole("option", { name: "Housing › Mortgage" }).click();
+    await expect(loans).toHaveValue("Housing › Mortgage");
+    await expect(page.getByTestId("marks")).toHaveText(
+      "Loans: mortgage; fees: bank-fees; interest: none",
+    );
+
+    const fees = block(page).getByRole("combobox", { name: "Bank fees" });
+
+    await fees.fill("none");
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await expect(fees).toHaveValue("None");
+    await expect(page.getByTestId("marks")).toHaveText(
+      "Loans: mortgage; fees: none; interest: none",
+    );
+  });
+
+  test("says a choice is being saved, the other pickers waiting", async ({ page }) => {
+    await page.goto(story("categoryoperations", "saving"));
+
+    const interest = block(page).getByRole("combobox", { name: "Interest" });
+
+    await interest.fill("other");
+    await page.getByRole("option", { name: "Other", exact: true }).click();
+    await expect(interest).toHaveValue("Other");
+    await expect(interest).toHaveAttribute("aria-busy", "true");
+    await expect(interest).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByTestId("marks")).toHaveText(
+      "Loans: loans; fees: bank-fees; interest: other",
+    );
+  });
+
+  test("puts each operation's name beside its picker, above it on a phone", async ({ page }) => {
+    const besides = async () => {
+      const row = page.locator('[data-slot="category-operation"]').first();
+      const name = await row.locator('[data-slot="category-operation-name"]').boundingBox();
+      const picker = await row.getByRole("combobox").boundingBox();
+
+      return (name?.x ?? 0) + (name?.width ?? 0) <= (picker?.x ?? 0);
+    };
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(story("categoryoperations", "default"));
+    expect(await besides()).toBe(true);
+    await page.setViewportSize({ width: 375, height: 700 });
+    expect(await besides()).toBe(false);
+  });
+
+  test("writes French", async ({ page }) => {
+    await page.goto(story("categoryoperations", "french"));
+
+    const french = page.getByRole("region", { name: "Où vont les opérations de la banque" });
+
+    await expect(french.getByRole("combobox", { name: "Échéances de prêt" })).toHaveValue(
+      "Frais et impôts › Prêts",
+    );
+    await expect(french.getByRole("combobox", { name: "Intérêts" })).toHaveValue("Aucune");
+  });
+
+  test("its lists fade in in 150 ms, and not under reduced motion", async ({ page }) => {
+    await page.goto(story("categoryoperations", "default"));
+    await block(page).getByRole("combobox", { name: "Interest" }).pressSequentially("h");
 
     const popup = page.locator('[data-slot="combobox-content"]');
 
