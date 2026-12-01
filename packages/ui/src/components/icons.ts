@@ -45,6 +45,7 @@ import {
   IconDots,
   IconFileImport,
   IconFileInvoice,
+  IconFolder,
   IconGasStation,
   IconGift,
   IconHammer,
@@ -154,6 +155,8 @@ export const interfaceIcons = {
   accounts: IconBuildingBank,
   investments: IconChartLine,
   subjects: IconTags,
+  // A subject that groups others (#300), in the subjects' tree.
+  group: IconFolder,
   settings: IconSettings,
   rules: IconSitemap,
   // The user's menu.

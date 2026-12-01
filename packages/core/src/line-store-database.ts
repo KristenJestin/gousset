@@ -20,7 +20,7 @@ import { categoriesOfLines } from "./category-store-database";
 import { merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
-import { maybeRefundsAmong } from "./expenses/expenses";
+import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { subtreeOf } from "./subjects/counting";
@@ -201,6 +201,7 @@ function found(
   maybeRefund: boolean,
   subjects: ReadonlyArray<SubjectName>,
   payback: SubjectName | null,
+  refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
     id: row.id,
@@ -223,6 +224,7 @@ function found(
     subjects,
     payback,
     maybeRefund,
+    refundsWith,
   };
 }
 
@@ -303,6 +305,12 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     rows.flatMap((row) => (row.amountMinor > 0 && row.state === "counted" ? [row.id] : [])),
   );
 
+  // The lines to review list the refunds of one purchase proposed together once (#207).
+  const refundsWith =
+    query.state === "held"
+      ? await refundsWithAmong(transaction, [...maybeRefunds])
+      : new Map<string, ReadonlyArray<string>>();
+
   // Every line's account is the user's (a composite foreign key) and so among those just read.
   const lines = rows.flatMap((row) => {
     const owned = accountOf.get(row.accountId);
@@ -322,6 +330,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
             maybeRefunds.has(row.id),
             subjects.get(row.id) ?? [],
             paybacks.get(row.id) ?? null,
+            refundsWith.get(row.id) ?? [],
           ),
         ];
   });

@@ -210,6 +210,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "categories-categorysheet--phone", width: 320 },
   { id: "operations-linedetail--with-category" },
   { id: "operations-lineexpense--linked" },
+  // Refunds of one purchase proposed together (#207), on a desktop and a phone, and their group
+  // listed once among the lines to review, its mention said at every width.
+  { id: "operations-lineexpense--several-refunds" },
+  { id: "operations-lineexpense--several-refunds-phone", width: 390 },
+  { id: "operations-operationslist--refunds-together" },
+  { id: "operations-operationslist--refunds-together-phone", width: 390 },
+  { id: "money-review-lines--refunds-together" },
+  { id: "money-review-lines--refunds-together-phone", width: 390 },
   // A works council refund and the expense it funds, each on its side's detail (#29).
   { id: "operations-linefunding--funds" },
   { id: "operations-linefunding--funded-by" },
@@ -219,6 +227,11 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "subjects-subjecttree--phone", width: 390 },
   // Long names beside dated figures: the column widens on a desktop, the tree whole on a phone (#298).
   { id: "subjects-subjecttree--long-names" },
+  // A group (#300): its folder, bold name and line; its subjects at the head of its page.
+  { id: "subjects-subjecttree--groups" },
+  { id: "subjects-subjecttree--groups-on-phone", width: 390 },
+  { id: "subjects-subjectgroup--with-itself" },
+  { id: "subjects-subjectgroup--phone", width: 390 },
   { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
   { id: "subjects-subjectproposals--default" },
@@ -281,6 +294,13 @@ const SHOTS: ReadonlyArray<Shot> = [
     trigger: "Correct CB GREENMARKET 2110 RIVERTON",
     name: "operations-reviewproposal--correcting",
   },
+  // Lines over several years (#288): a separator where each other year starts, the days of other
+  // years with their year, on a desktop and on the narrowest phone.
+  { id: "data-yearseparator--default" },
+  { id: "operations-operationslist--over-several-years" },
+  { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
+  { id: "accounts-accountlines--over-several-years" },
+  { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

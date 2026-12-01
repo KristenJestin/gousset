@@ -24,6 +24,11 @@ export type ReviewLine = {
    * title, on a phone too. Its title is then no category, which would read as an income of it.
    */
   maybeRefund?: boolean;
+  /**
+   * A maybe refund listed once for its group (#207): how many other refunds of one purchase go with
+   * it, said under its title at every width.
+   */
+  refundsWith?: number;
 };
 
 export type ReviewLinesProps = {
@@ -133,6 +138,9 @@ export function ReviewLines({
                       </span>
                     ))}
                   </span>
+                  {line.refundsWith === undefined || line.refundsWith === 0 ? null : (
+                    <RefundsWith count={line.refundsWith} />
+                  )}
                 </div>
                 <Amount value={line.amount} size="sm" roll={false} locale={locale} />
                 {onApprove === undefined ||
@@ -169,6 +177,20 @@ function MaybeRefundChip() {
   return (
     <span data-slot="maybe-refund" className="flex shrink-0">
       <Chip>{messages.maybeRefund}</Chip>
+    </span>
+  );
+}
+
+/**
+ * "with 1 other refund of this purchase", under a line listed once for its group (#207), at every
+ * width: accepting the line links them all.
+ */
+function RefundsWith({ count }: { count: number }) {
+  const messages = useUiMessages().operations;
+
+  return (
+    <span data-slot="refunds-with" className="truncate text-xs text-muted-foreground">
+      {messages.refundsWith(count)}
     </span>
   );
 }

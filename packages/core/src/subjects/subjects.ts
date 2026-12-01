@@ -145,7 +145,14 @@ export type SubjectHeadline =
 export type SubjectListed = Omit<SubjectRecord, "payback"> & {
   /** 0 at the top. */
   readonly depth: number;
+  /** How many subjects are directly within it, archived ones included: one or more makes a group. */
+  readonly within: number;
   readonly headline: SubjectHeadline;
+  /**
+   * The month (`YYYY-MM`) of the last expense it counts, its descendants' included, up to today;
+   * null with none. A subject with nothing this year says when its last expense was (#300).
+   */
+  readonly lastExpense: string | null;
   /** "Paid back" (#217), with what it cost and got back all time, and where it stands. */
   readonly payback: SubjectPayback | null;
 };
@@ -218,14 +225,25 @@ export type SubjectDetail = Omit<SubjectRecord, "accounts" | "loan" | "payback">
    * null without a value, or with a loan in another currency than the value's.
    */
   readonly equity: Money | null;
-  /** Its direct children, by name, each with what it cost in the period. */
+  /**
+   * Its direct children, by name, each with what it cost in the period and the month (`YYYY-MM`) of
+   * its last expense up to today, its own descendants' included (null with none).
+   */
   readonly children: ReadonlyArray<{
     readonly id: string;
     readonly name: string;
     readonly archived: boolean;
     readonly total: Money;
     readonly elsewhere: ReadonlyArray<Money>;
+    readonly lastExpense: string | null;
   }>;
+  /**
+   * What the expenses of the period attached to it and to none of its descendants cost: a group's
+   * own part, beside its subjects within (#300).
+   */
+  readonly itself: { readonly total: Money; readonly elsewhere: ReadonlyArray<Money> };
+  /** The month (`YYYY-MM`) of its last expense up to today, whatever the period; null with none. */
+  readonly lastExpense: string | null;
   /** Its latest expenses of the period, the newest first, and how many it has in the period. */
   readonly expenses: { readonly latest: ReadonlyArray<SubjectExpense>; readonly count: number };
   /**
@@ -474,6 +492,15 @@ const firstMonthOf = (costs: ReadonlyArray<SubjectCost>) =>
     )
     ?.slice(0, 7) ?? null;
 
+/** The month `YYYY-MM` of the latest of `costs`; null with none. */
+const lastMonthOf = (costs: ReadonlyArray<Pick<SubjectCost, "happenedOn">>) =>
+  costs
+    .reduce<string | null>(
+      (last, cost) => (last === null || cost.happenedOn > last ? cost.happenedOn : last),
+      null,
+    )
+    ?.slice(0, 7) ?? null;
+
 const earlier = (a: string, b: string) => (a < b ? a : b);
 
 /** A subject's figure in the list, as of `day`. */
@@ -543,7 +570,9 @@ async function listIn(
         {
           ...recordOf(row, rows, accounts, links),
           depth: node.depth,
+          within: rows.filter((each) => each.parentId === row.id).length,
           headline: headlineOf(row, counted, currency, day),
+          lastExpense: lastMonthOf(counted),
           payback: paybacks.get(row.id) ?? null,
         },
       ];
@@ -906,7 +935,8 @@ async function showIn(
       return [];
     }
 
-    const childSums = sumsOf(countedIn(inPeriod, subtreeOf(nodes, child.id)), currency);
+    const childSubtree = subtreeOf(nodes, child.id);
+    const childSums = sumsOf(countedIn(inPeriod, childSubtree), currency);
 
     return [
       {
@@ -915,9 +945,17 @@ async function showIn(
         archived: child.archivedAt !== null,
         total: money(childSums.own, currency),
         elsewhere: moneyElsewhere(childSums.elsewhere),
+        lastExpense: lastMonthOf(countedIn(counted, childSubtree)),
       },
     ];
   });
+
+  // Attached to the subject itself and to none of its descendants: an expense on the group and on
+  // one of its subjects is that subject's, which the group counts once.
+  const itselfOnly = sumsOf(
+    inPeriod.filter((cost) => cost.subjectIds.every((id) => id === row.id || !subtree.has(id))),
+    currency,
+  );
 
   const linked = record.accounts.flatMap((each) => {
     const found = accounts.get(each.id);
@@ -973,6 +1011,11 @@ async function showIn(
     loan: balances.find((each) => each.id === loanRow?.id) ?? null,
     equity: equityOf(record.value, balances.find((each) => each.id === loanRow?.id) ?? null),
     children,
+    itself: {
+      total: money(itselfOnly.own, currency),
+      elsewhere: moneyElsewhere(itselfOnly.elsewhere),
+    },
+    lastExpense: lastMonthOf(counted),
     expenses: { latest, count: newestFirst.length },
     proposals:
       row.startsOn === null

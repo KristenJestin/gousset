@@ -64,7 +64,7 @@ test("import the invented CSV; no line shows a negative balance after it", async
 
   // Newest first: the debit last counted, after the credit that funded it.
   const lines = page.locator('[data-slot="account-lines"] li');
-  const balances = lines.locator(":scope > span:last-child");
+  const balances = lines.locator(":scope > div > span:last-child");
 
   await expect(lines).toHaveCount(2);
   await expect(lines.nth(0)).toContainText("PLAN TRANSFER");
@@ -216,10 +216,10 @@ test("a day split between two pages of the account's lines: each line once, its 
   await expect(lines).toHaveCount(50);
   await page.getByRole("button", { name: "Show older lines" }).click();
   await expect(lines).toHaveCount(SPLIT_LINES.length);
-  await expect(lines.locator(":scope > span:nth-child(2)")).toHaveText(
+  await expect(lines.locator(":scope > div > span:nth-child(2)")).toHaveText(
     SPLIT_SHOWN.map((line) => line.label),
   );
-  await expect(lines.locator(":scope > span:last-child")).toHaveText(
+  await expect(lines.locator(":scope > div > span:last-child")).toHaveText(
     SPLIT_SHOWN.map((line) => `€${decimal(line.afterMinor)}`),
   );
 });

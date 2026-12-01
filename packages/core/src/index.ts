@@ -73,6 +73,7 @@ export {
   fundExpense,
   lineExpensesOf,
   linkLine,
+  linkLines,
   refuseRefund,
   splitLine,
   unfundExpense,

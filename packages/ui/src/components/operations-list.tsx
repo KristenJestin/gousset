@@ -1,6 +1,6 @@
 import { createVirtualizer } from "@ui-sdk/core";
 import type { VirtualItem } from "@ui-sdk/core";
-import { AnimatePresence, domMax, LazyMotion, m } from "motion/react";
+import { AnimatePresence, domMax, LazyMotion, m, useIsPresent } from "motion/react";
 import type { Variants } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -25,11 +25,17 @@ import { Loader } from "./loader";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
+import { YearSeparator } from "./year-separator";
 
 export type OperationRow = {
   id: string;
-  /** Already worded ("21 Oct."). */
+  /** Already worded ("Oct 21", or "Oct 21, 2024" in another year than the current one). */
   day: string;
+  /**
+   * Its year when it is not the current one ("2024", #288): where the rows cross into another
+   * year, a `YearSeparator` says it over the first of them.
+   */
+  year?: string;
   /** The statement line's raw label, as imported. */
   label: string;
   /** The account's name, already worded. */
@@ -52,6 +58,11 @@ export type OperationRow = {
    * label, and no category, which would read as an income of it.
    */
   maybeRefund?: boolean;
+  /**
+   * Among the lines to review, a maybe refund listed for its group (#207): how many other lines
+   * coming back are proposed with it as refunds of one purchase, said in place of the category.
+   */
+  refundsWith?: number;
 };
 
 export type OperationsListProps = {
@@ -91,6 +102,16 @@ export type OperationsListProps = {
 /** Every row's height, in pixels: `h-12`. The virtualiser places rows by it. */
 const ROW_HEIGHT = 48;
 
+/** The height a `YearSeparator` adds over the first row of a year, in pixels: `h-8`. */
+const YEAR_HEIGHT = 32;
+
+/** The year a row starts, when it is the first of a year other than the current one. */
+function yearStartedBy(rows: ReadonlyArray<OperationRow>, index: number): string | undefined {
+  const year = rows[index]?.year;
+
+  return year === rows[index - 1]?.year ? undefined : year;
+}
+
 /** How many subject chips a row draws before "+N": its column is 160 px wide. */
 const ROW_SUBJECTS = 2;
 
@@ -101,7 +122,22 @@ const ROW_SUBJECTS = 2;
 const FIRST_PAINT_ROWS = 24;
 
 /** How a row leaves: with a change of the rows or not, and the row reviewed, which folds. */
-type Leaving = { fading: boolean; foldingId: string | undefined };
+type Leaving = { fading: boolean; foldingId: string | undefined; instant: boolean };
+
+/**
+ * Whether the row reviewed (`foldingId`) opened a year whose next row is of that year too: that row
+ * takes the year's separator over, and grows by it. Folding the first while the second grows would
+ * have them cover each other, or animate a height; in that rare case the change is drawn at once.
+ */
+function handsYearOver(
+  before: ReadonlyArray<OperationRow>,
+  foldingId: string | undefined,
+): boolean {
+  const index = before.findIndex((row) => row.id === foldingId);
+  const year = yearStartedBy(before, index);
+
+  return index >= 0 && year !== undefined && before[index + 1]?.year === year;
+}
 
 // A row that comes with a change of the rows fades in, one that goes fades out; a row that enters
 // or leaves the window by scrolling comes and goes at once (`custom` says which). The row just
@@ -110,9 +146,11 @@ const rowMotion = (id: string) =>
   ({
     hidden: { opacity: 0 },
     shown: { opacity: 1 },
-    gone: ({ fading, foldingId }: Leaving) =>
+    gone: ({ fading, foldingId, instant }: Leaving) =>
       foldingId === id
-        ? { height: 0, opacity: 0, transition: transition.base }
+        ? instant
+          ? { opacity: 0, transition: { duration: 0 } }
+          : { height: 0, opacity: 0, transition: transition.base }
         : fading
           ? { opacity: 0 }
           : { opacity: 0, transition: { duration: 0 } },
@@ -141,10 +179,17 @@ function rowWindow(first: Followed) {
   // Not the virtualiser's `onEnd`, which asks once per row count for good: the list's rows are
   // replaced, not only lengthened, and a new search with as many rows must ask again
   // (`asksNextPage`). The list stays mounted across searches so that its rows slide.
+  // A row that starts a year is taller by its separator; its key says so, so that a row that gains
+  // or loses one (another page, another search) is sized again.
   const virtual = createVirtualizer({
     count: () => props.rows.length,
-    estimate: () => ROW_HEIGHT,
-    key: (index) => props.rows[index]?.id ?? String(index),
+    estimate: (index) =>
+      yearStartedBy(props.rows, index) === undefined ? ROW_HEIGHT : ROW_HEIGHT + YEAR_HEIGHT,
+    key: (index) => {
+      const id = props.rows[index]?.id ?? String(index);
+
+      return yearStartedBy(props.rows, index) === undefined ? id : `${id}:year`;
+    },
     keep: kept,
   });
 
@@ -187,7 +232,8 @@ function rowWindow(first: Followed) {
 }
 
 const COLUMN = {
-  day: "w-16 shrink-0",
+  // Wide enough for a day of another year, "Sep 30, 2024" or "30 sept. 2024" (#288).
+  day: "w-24 shrink-0",
   line: "flex min-w-0 flex-1 items-center gap-2",
   // Shown while the list has room for them: a narrow list (a phone, a small window) gives them up,
   // the subjects first, then the category, never the amounts.
@@ -203,7 +249,8 @@ const COLUMN = {
  * line that may be a refund, whose category it leaves out), its category
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
  * colour with a minus. A row opens the line (`onOpen`), by press or keyboard. Virtualised with ui-sdk's
- * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px, in a
+ * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px (80 px
+ * for one that starts a year), in a
  * scroller of its own that fills its parent's height; `onEnd` asks for the next page.
  *
  * Server rendering: the first paint carries its data, and the Content Security Policy forbids
@@ -227,6 +274,15 @@ const COLUMN = {
  * (container queries): a narrower list gives them up, never the amounts. A row's subjects are
  * chips, two at most and "+N" for the others. An open line's detail is a sheet over the list
  * (#182), which keeps its width.
+ *
+ * Years (#288): a line of another year than the current one says its year in its day ("Jan 23,
+ * 2024"), the day column 96 px wide to hold it. Where the rows cross into another year, a
+ * `YearSeparator` over the first of them says which (that row 80 px tall): drawn by the server,
+ * never focused, out of the rows' count (`aria-setsize`), and with no motion of its own: it comes
+ * and goes with its row. When the row reviewed opened a year and the next row is of that year too,
+ * that next row takes the separator over and grows by it: the reviewed row then goes at once, and
+ * the rows under it move at once, as under reduced motion (rare: the first line of a year in the
+ * review). A year is never said twice and no row covers another. Every other reviewed row folds.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -263,14 +319,20 @@ export function OperationsList({
   const [change, setChange] = useState<{
     rows: ReadonlyArray<OperationRow>;
     before: ReadonlySet<string> | null;
-  }>({ rows, before: null });
+    /** The change hands a year's separator over (`handsYearOver`): drawn at once. */
+    instant: boolean;
+  }>({ rows, before: null, instant: false });
 
   if (change.rows !== rows) {
-    setChange({ rows, before: new Set(change.rows.map((row) => row.id)) });
+    setChange({
+      rows,
+      before: new Set(change.rows.map((row) => row.id)),
+      instant: handsYearOver(change.rows, foldingId),
+    });
   }
 
   const fading = change.before !== null;
-  const leaving: Leaving = { fading, foldingId };
+  const leaving: Leaving = { fading, foldingId, instant: change.instant };
 
   useLayoutEffect(() => {
     shown.follow({ rows, total, openId, onEnd });
@@ -331,7 +393,7 @@ export function OperationsList({
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
           onScroll={() => {
             if (change.before !== null) {
-              setChange({ rows, before: null });
+              setChange({ rows, before: null, instant: false });
             }
           }}
         >
@@ -347,6 +409,7 @@ export function OperationsList({
                       <PlacedRow
                         key={row.id}
                         id={row.id}
+                        year={yearStartedBy(rows, item.index)}
                         start={item.start}
                         leaving={leaving}
                         fadesIn={change.before !== null && !change.before.has(row.id)}
@@ -364,8 +427,12 @@ export function OperationsList({
                       aria-setsize={total}
                       aria-posinset={index + 1}
                       data-slot="operation-row"
-                      className="h-12 border-b bg-card"
+                      className={cn(
+                        "flex flex-col border-b bg-card",
+                        yearStartedBy(rows, index) === undefined ? "h-12" : "h-20",
+                      )}
                     >
+                      <RowYear year={yearStartedBy(rows, index)} />
                       {rowButton(row)}
                     </li>
                   ))}
@@ -400,6 +467,7 @@ export function OperationsList({
  */
 function PlacedRow({
   id,
+  year,
   start,
   leaving,
   fadesIn,
@@ -408,7 +476,10 @@ function PlacedRow({
   children,
 }: {
   id: string;
+  /** The year the row starts, drawn over it: the row is taller by its separator. */
+  year: string | undefined;
   start: number;
+  /** How rows leave; when the change hands a year's separator over, every row moves at once. */
   leaving: Leaving;
   /** Came with a change of the rows, not by scrolling. */
   fadesIn: boolean;
@@ -417,6 +488,7 @@ function PlacedRow({
   children: ReactNode;
 }) {
   const element = useRef<HTMLLIElement>(null);
+  const present = useIsPresent();
 
   useLayoutEffect(() => {
     if (element.current !== null) {
@@ -433,15 +505,33 @@ function PlacedRow({
       initial={fadesIn ? "hidden" : false}
       animate="shown"
       exit="gone"
-      transition={transition.base}
+      transition={leaving.instant ? { duration: 0 } : transition.base}
       aria-setsize={total}
       aria-posinset={position}
       data-slot="operation-row"
       // Hidden overflow: a row folding away takes its content with it.
-      className="absolute inset-x-0 h-12 overflow-hidden border-b bg-card"
+      className={cn(
+        "absolute inset-x-0 flex flex-col overflow-hidden border-b bg-card",
+        year === undefined ? "h-12" : "h-20",
+      )}
     >
+      {/* Leaving, its separator keeps its room but is no longer drawn: the next row, of the same
+          year, has it now, and a year is never said twice. */}
+      <RowYear year={year} shown={present} />
       {children}
     </m.li>
+  );
+}
+
+/**
+ * The year a row starts, over it; nothing for a row of the year above. Not `shown` (its row
+ * leaves), it keeps its room, undrawn.
+ */
+function RowYear({ year, shown = true }: { year: string | undefined; shown?: boolean }) {
+  return year === undefined ? null : (
+    <div className={cn("flex shrink-0 flex-col", !shown && "invisible")}>
+      <YearSeparator year={year} inset />
+    </div>
   );
 }
 
@@ -492,6 +582,25 @@ function RowButton({
   register: (button: HTMLButtonElement | null) => void;
 }) {
   const messages = useUiMessages().operations;
+  // A maybe refund listed once for its group (#207): said at every width.
+  const refundsWith = row.maybeRefund === true ? messages.refundsWith(row.refundsWith ?? 0) : "";
+
+  const labelled = (
+    <>
+      <span className="truncate">{row.label}</span>
+      {row.toReview === true ? (
+        // The label gives way, never the chip: a narrow row truncates the label alone.
+        <span className="flex shrink-0">
+          <Chip>{messages.toReview}</Chip>
+        </span>
+      ) : null}
+      {row.maybeRefund === true ? (
+        <span data-slot="maybe-refund" className="flex shrink-0">
+          <Chip>{messages.maybeRefund}</Chip>
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <button
@@ -500,7 +609,7 @@ function RowButton({
       aria-current={open ? "true" : undefined}
       data-open={open ? "" : undefined}
       className={cn(
-        "relative flex h-full w-full cursor-pointer items-center gap-3 px-3 text-left text-sm outline-none",
+        "relative flex min-h-0 w-full flex-1 cursor-pointer items-center gap-3 px-3 text-left text-sm outline-none",
         "transition-colors duration-150 ease-out hover:bg-muted data-open:bg-muted",
         "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
       )}
@@ -508,7 +617,12 @@ function RowButton({
       onFocus={() => onFocusChange(true)}
       onBlur={() => onFocusChange(false)}
     >
-      <span className={cn(COLUMN.day, "text-muted-foreground tabular-nums")}>{row.day}</span>
+      <span
+        data-slot="operation-day"
+        className={cn(COLUMN.day, "text-muted-foreground tabular-nums")}
+      >
+        {row.day}
+      </span>
       <span className={COLUMN.line}>
         {withAvatars ? (
           <span className="flex size-6 shrink-0" data-slot="operation-avatar">
@@ -522,18 +636,24 @@ function RowButton({
             )}
           </span>
         ) : null}
-        <span className="truncate">{row.label}</span>
-        {row.toReview === true ? (
-          // The label gives way, never the chip: a narrow row truncates the label alone.
-          <span className="flex shrink-0">
-            <Chip>{messages.toReview}</Chip>
+        {refundsWith === "" ? (
+          labelled
+        ) : (
+          // Without the category column (a narrow list), the group's mention takes a line of its
+          // own under the label and its chips, the column's whole width: the chips never give way.
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">{labelled}</span>
+            <span
+              data-slot="refunds-with"
+              className={cn(
+                "truncate text-xs text-muted-foreground",
+                withCategory ? "@3xl:hidden" : undefined,
+              )}
+            >
+              {refundsWith}
+            </span>
           </span>
-        ) : null}
-        {row.maybeRefund === true ? (
-          <span data-slot="maybe-refund" className="flex shrink-0">
-            <Chip>{messages.maybeRefund}</Chip>
-          </span>
-        ) : null}
+        )}
       </span>
       {withCategory ? (
         <span className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}>
@@ -552,7 +672,7 @@ function RowButton({
               <Icon name={row.categoryIcon ?? "other"} size="sm" />
             </span>
           )}
-          <span className="truncate">{row.maybeRefund === true ? null : row.category}</span>
+          <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
         </span>
       ) : null}
       {withSubjects ? (

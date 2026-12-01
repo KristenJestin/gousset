@@ -189,6 +189,16 @@ describe("the subjects tool", () => {
 
 const EUR = (minor: number) => ({ minor, currency: "EUR" });
 
+/** A figure of the list without dates: `minor` a month over 11 months of 2026. */
+const monthly = (minor: number) => ({
+  kind: "monthly" as const,
+  year: 2026,
+  months: 11,
+  total: EUR(minor * 11),
+  perMonth: EUR(minor),
+  elsewhere: [],
+});
+
 const fuel: LineCategory = {
   id: "fuel",
   name: "Fuel",
@@ -258,6 +268,8 @@ describe("the list in words", () => {
       endsOn: null,
       accounts: [],
       payback: null,
+      within: 0,
+      lastExpense: null,
     };
 
     const list: SubjectList = {
@@ -288,6 +300,8 @@ describe("the list in words", () => {
           parentId: null,
           parentName: null,
           depth: 0,
+          within: 1,
+          lastExpense: "2026-11",
           value: EUR(30_000_000),
           loan: { id: "mortgage", name: "Mortgage", institution: "Northbank" },
           headline: {
@@ -329,7 +343,7 @@ describe("the list in words", () => {
       "\n- Alps 2026: from 2026-07-01 to 2026-07-14: 980.00 EUR, and 120.00 CHF in another currency, not converted in all\n",
     );
     expect(text).toContain(
-      "\n- House: 1,100.00 EUR in 2026, 100.00 EUR a month over 11 month(s); worth 300,000.00 EUR; bought with the loan Mortgage (Northbank)\n",
+      "\n- House (a group of 1 subject, its figure counting theirs): 1,100.00 EUR in 2026, 100.00 EUR a month over 11 month(s); worth 300,000.00 EUR; bought with the loan Mortgage (Northbank)\n",
     );
     expect(text).toContain(
       "\n- House > Garden shed (archived): 0.00 EUR in 2026; linked to Joint account\n",
@@ -362,6 +376,57 @@ describe("the list in words", () => {
       `One subject's costs, month by month and by category: subjects {"action":"show","subject":"Alps 2026","period":"all"}`,
     );
   });
+
+  // #300: a group reads as one, and a subject with nothing this year says when it last cost.
+  test("marks a group, and gives a subject with nothing this year its last expense's month", () => {
+    const record = {
+      archived: false,
+      value: null,
+      loan: null,
+      startsOn: null,
+      endsOn: null,
+      accounts: [],
+      payback: null,
+      depth: 1,
+      within: 0,
+      parentId: "vehicles",
+      parentName: "Vehicles",
+    };
+
+    const text = listText({
+      currency: "EUR",
+      today: TODAY,
+      subjects: [
+        {
+          ...record,
+          id: "vehicles",
+          name: "Vehicles",
+          parentId: null,
+          parentName: null,
+          depth: 0,
+          within: 2,
+          headline: monthly(6800),
+          lastExpense: "2026-11",
+        },
+        {
+          ...record,
+          id: "hatchback",
+          name: "Old hatchback",
+          headline: monthly(0),
+          lastExpense: "2022-06",
+        },
+        { ...record, id: "van", name: "Van", headline: monthly(6800), lastExpense: "2026-11" },
+      ],
+    });
+
+    expect(text).toContain(
+      "\n- Vehicles (a group of 2 subjects, its figure counting theirs): 748.00 EUR in 2026, 68.00 EUR a month over 11 month(s)\n",
+    );
+    expect(text).toContain("\n- Vehicles > Old hatchback: nothing in 2026, last expense 2022-06\n");
+    expect(text).toContain(
+      "\n- Vehicles > Van: 748.00 EUR in 2026, 68.00 EUR a month over 11 month(s)\n",
+    );
+  });
 });
 
 const expense = (id: string, happenedOn: string, minor: number): SubjectExpense => ({
@@ -392,7 +457,18 @@ const detail: SubjectDetail = {
   accounts: [],
   loan: null,
   equity: null,
-  children: [{ id: "hut", name: "Mountain hut", archived: false, total: EUR(4500), elsewhere: [] }],
+  children: [
+    {
+      id: "hut",
+      name: "Mountain hut",
+      archived: false,
+      total: EUR(4500),
+      elsewhere: [],
+      lastExpense: "2026-07",
+    },
+  ],
+  itself: { total: EUR(5200), elsewhere: [] },
+  lastExpense: "2026-07",
   expenses: {
     latest: [expense("e-2", "2026-07-09", 5200), expense("e-1", "2026-07-02", 4500)],
     count: 2,
@@ -530,6 +606,74 @@ describe("a subject's page in words", () => {
 
     expect(text).toContain("Value: 300,000.00 EUR.");
     expect(text).not.toContain("Equity");
+  });
+
+  // #300: a group's page leads with its subjects within, before its months and its categories.
+  test("leads a group's page with each subject within and what it cost, its own part apart", () => {
+    const text = showText(
+      {
+        ...detail,
+        name: "Vehicles",
+        startsOn: null,
+        endsOn: null,
+        proposals: null,
+        period: { kind: "year", year: 2026, from: "2026-01-01", to: TODAY },
+        total: EUR(82_800),
+        children: [
+          {
+            id: "hatchback",
+            name: "Old hatchback",
+            archived: false,
+            total: EUR(0),
+            elsewhere: [],
+            lastExpense: "2022-06",
+          },
+          {
+            id: "van",
+            name: "Van",
+            archived: false,
+            total: EUR(74_800),
+            elsewhere: [],
+            lastExpense: "2026-11",
+          },
+        ],
+        itself: { total: EUR(8000), elsewhere: [] },
+        lastExpense: "2026-11",
+      },
+      "Vehicles",
+    );
+
+    expect(text).toContain(
+      "A group of 2 subjects. What each cost in 2026, an expense on several of them counted once in Vehicles:\n- Vehicles > Old hatchback: 0.00 EUR; nothing in 2026, last expense 2022-06\n- Vehicles > Van: 748.00 EUR\n- Vehicles itself, its expenses on none of them: 80.00 EUR",
+    );
+    expect(text.indexOf("A group of 2 subjects")).toBeLessThan(text.indexOf("By month:"));
+    expect(text.indexOf("By month:")).toBeLessThan(text.indexOf("By category"));
+  });
+
+  test("says when a subject with nothing in the period last cost, with the call that shows it", () => {
+    const text = showText(
+      {
+        ...detail,
+        name: "Old hatchback",
+        startsOn: null,
+        endsOn: null,
+        proposals: null,
+        period: { kind: "year", year: 2026, from: "2026-01-01", to: TODAY },
+        total: EUR(0),
+        months: [],
+        categories: [],
+        children: [],
+        itself: { total: EUR(0), elsewhere: [] },
+        expenses: { latest: [], count: 0 },
+        lastExpense: "2022-06",
+      },
+      "Vehicles > Old hatchback",
+    );
+
+    expect(text).toContain(
+      'Nothing in 2026; its last expense was in 2022-06: subjects {"action":"show","subject":"Vehicles > Old hatchback","period":2022}',
+    );
+    expect(text).not.toContain("A group of");
   });
 
   test("gives no proposal for a subject without dates", () => {

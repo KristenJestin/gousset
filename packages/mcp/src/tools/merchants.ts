@@ -61,7 +61,7 @@ const MerchantsInput = Schema.Struct({
     "delete",
   ]).annotate({
     description:
-      "list: every merchant by name. search: those whose name or a cleaned label contains text. show: one merchant, its default category, cleaned labels and latest lines. create: make one by hand. edit: rename one, move one of its cleaned labels to another merchant, or set its default category, colour, labels or logo. merge: fold one merchant into another. assign: who was paid on an intermediary's line. delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes a merchant of its labels again (create, with labels, makes one by hand); refused while a rule names it, with those rules to change or delete first.",
+      "See the description. show: one merchant, its default category, cleaned labels and latest lines. delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes a merchant of its labels again (create, with labels, makes one by hand); refused while a rule names it, with those rules to change or delete first.",
   }),
   text: Schema.optional(
     Schema.String.annotate({

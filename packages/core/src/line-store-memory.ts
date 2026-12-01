@@ -37,6 +37,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly maybeRefund?: boolean;
   /** It pays a loan's instalment (#286): its entry is split by the schedule, not to review. */
   readonly paysInstalment?: boolean;
+  /** The lines proposed with it as refunds of one expense (#207), as the database reads them. */
+  readonly refundsWith?: ReadonlyArray<string>;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -129,6 +131,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     // The memory store keeps no subject's payback lines (#217).
     payback: null,
     maybeRefund: line.maybeRefund ?? false,
+    refundsWith: line.refundsWith,
   };
 }
 

@@ -84,6 +84,11 @@ export type FoundLine = {
    * default, that the user has not answered; no income until answered (`maybeRefundsAmong`).
    */
   readonly maybeRefund: boolean;
+  /**
+   * A maybe refund proposed with other lines coming back as refunds of its likeliest expense
+   * (#207): those lines. Read for the lines to review only (`state: held`), and none otherwise.
+   */
+  readonly refundsWith?: ReadonlyArray<string>;
 };
 
 /** A line with all that its detail shows. */

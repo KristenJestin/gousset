@@ -13,7 +13,21 @@ import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import { minorDigits } from "@gousset/import";
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Result } from "effect";
 
@@ -53,12 +67,14 @@ import {
   REFUND_DAYS,
   comesFromOwnAccount,
   netOf,
+  refundGroup,
   refundProposals,
+  refundsByPurchase,
   roleOf,
   sameMerchant,
   sharesOf,
 } from "./parts";
-import type { EntryKind, OtherSide, PartRole, ProposalLine } from "./parts";
+import type { BackLine, EntryKind, OtherSide, PartRole, ProposalLine } from "./parts";
 
 // Expenses paid in several parts, and refunds (#27; docs/vision.md, "An expense is not a bank
 // line"), as the operations page and the MCP door both read and change them: a line's expense with
@@ -151,7 +167,15 @@ export type RefundProposal = {
   readonly line: ExpensePart;
   readonly category: LineCategory;
   readonly net: Money;
+  /**
+   * The other lines coming back that may refund that same expense, proposed with this one (#207),
+   * oldest first: together with it they never pass `net` (`refundGroup`). None when it is alone.
+   */
+  readonly together: ReadonlyArray<ExpensePart>;
 };
+
+/** An expense a line coming back may cancel, before the other refunds proposed with it are read. */
+type Proposed = Omit<RefundProposal, "together">;
 
 /** What a line is to the expenses. */
 export type LineExpenses = {
@@ -212,6 +236,19 @@ export class Expenses extends Context.Service<
       owner: string,
       lineId: string,
       toLineId: string,
+    ) => Effect.Effect<Linked, LineNotFound | LinkRefused | Failure>;
+    /**
+     * Links each of `lineIds` into the expense `toLineId` is part of, in their order, as `link` does
+     * one: all of them, or none when one is refused (#207, several refunds of one purchase confirmed
+     * at once). The refusal names the line refused; refunds that together would pass what the
+     * expense costs are refused (`exceeds`) on the first that passes it. With `reviewed`, each line's
+     * review is done in the same transaction (#35: a group of refunds accepted at once).
+     */
+    readonly linkAll: (
+      owner: string,
+      lineIds: readonly [string, ...ReadonlyArray<string>],
+      toLineId: string,
+      reviewed: boolean,
     ) => Effect.Effect<Linked, LineNotFound | LinkRefused | Failure>;
     /**
      * Takes a line out of an expense made of several lines: it is an expense or an income of its
@@ -599,10 +636,10 @@ async function merchantsOf(
  * category, in one pass for them all: each line's purchases are those of its own days (up to
  * `REFUND_DAYS` before it), currency and amount, and only those of its merchant are read further.
  */
-async function proposalsOfLines(
+async function proposedOfLines(
   transaction: UserTransaction,
   lines: ReadonlyArray<ReadLine>,
-): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
+): Promise<ReadonlyMap<string, ReadonlyArray<Proposed>>> {
   const back = lines.filter((line) => line.amountMinor > 0);
 
   if (back.length === 0) {
@@ -741,7 +778,7 @@ async function proposalsOfLines(
 
   const lineOf = new Map(named.map((each) => [each.id, each]));
 
-  const proposalOf = (proposed: ProposalLine): ReadonlyArray<RefundProposal> => {
+  const proposalOf = (proposed: ProposalLine): ReadonlyArray<Proposed> => {
     const paid = lineOf.get(proposed.id);
     const expense = expenseOf.get(entryOf.get(proposed.id) ?? "");
 
@@ -769,6 +806,171 @@ async function proposalsOfLines(
   return new Map(
     coming.map((line) => [line.id, refundProposals(line, candidates).flatMap(proposalOf)]),
   );
+}
+
+/** Who classified the one entry of each of the lines `lineIds`. */
+async function classesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, "default" | "rule" | "user">> {
+  if (lineIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .selectDistinct({ lineId: entryPart.lineId, classifiedBy: entry.classifiedBy })
+    .from(entryPart)
+    .innerJoin(entry, eq(entry.id, entryPart.entryId))
+    .where(inArray(entryPart.lineId, [...lineIds]));
+
+  return new Map(rows.map((row) => [row.lineId, row.classifiedBy]));
+}
+
+/** A line as a part of an expense: all of it, positive. */
+const partOfLine = (line: ReadLine): ExpensePart => ({
+  lineId: line.id,
+  bookedOn: line.bookedOn,
+  label: line.label,
+  account: { id: line.accountId, name: line.accountName, institution: line.institution },
+  amount: { minor: Math.abs(line.amountMinor), currency: line.currency },
+});
+
+/**
+ * The other lines coming back that may refund the purchases `paid` (#207): of their currency,
+ * booked from each purchase's day to `REFUND_DAYS` after it, and each a maybe refund: counted, made
+ * from no balance, on its own in its entry, still classified by default, not refused as a refund.
+ * Whether each proposes that purchase first is read after.
+ */
+async function mayRefund(
+  transaction: UserTransaction,
+  paid: ReadonlyArray<ExpensePart>,
+  besides: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ReadLine>> {
+  if (paid.length === 0) {
+    return [];
+  }
+
+  const windows = paid.map((purchase) =>
+    and(
+      eq(account.currency, purchase.amount.currency),
+      gte(statementLine.bookedOn, purchase.bookedOn),
+      lte(statementLine.bookedOn, shiftDay(purchase.bookedOn, REFUND_DAYS)),
+    ),
+  );
+
+  return transaction
+    .select(lineColumns)
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        eq(statementLine.state, "counted"),
+        ne(statementLine.source, "balance"),
+        gt(statementLine.amountMinor, 0),
+        eq(statementLine.refundRefused, false),
+        besides.length === 0 ? undefined : notInArray(statementLine.id, [...besides]),
+        or(...windows),
+        // One part, in an entry still classified by default that has no other line: a maybe
+        // refund, never a line a rule or the user classified, which no group links unasked.
+        sql`(select count(*) from entry_part p where p.line_id = ${statementLine.id}) = 1`,
+        sql`exists (select 1 from entry_part p join entry e on e.id = p.entry_id where p.line_id = ${statementLine.id} and e.classified_by = 'default' and not exists (select 1 from entry_part q where q.entry_id = e.id and q.line_id <> p.line_id))`,
+      ),
+    );
+}
+
+/**
+ * `proposedOfLines`, each proposal with the other lines coming back proposed with it as refunds of
+ * the same expense (#207): those whose likeliest proposal it is, oldest first, kept while together
+ * they do not pass what it costs (`refundGroup`).
+ */
+async function proposalsOfLines(
+  transaction: UserTransaction,
+  lines: ReadonlyArray<ReadLine>,
+): Promise<ReadonlyMap<string, ReadonlyArray<RefundProposal>>> {
+  const proposed = await proposedOfLines(transaction, lines);
+
+  const purchases = new Map<string, ExpensePart>();
+
+  for (const proposal of [...proposed.values()].flat()) {
+    purchases.set(proposal.line.lineId, proposal.line);
+  }
+
+  const others = await mayRefund(
+    transaction,
+    [...purchases.values()],
+    lines.map((line) => line.id),
+  );
+
+  const othersProposed = await proposedOfLines(transaction, others);
+  const lineOf = new Map([...lines, ...others].map((line) => [line.id, line]));
+  const classOf = await classesOf(transaction, [...lineOf.keys()]);
+
+  const backs: Array<BackLine<ReadLine>> = [];
+
+  for (const [lineId, proposals] of [...proposed, ...othersProposed]) {
+    const line = lineOf.get(lineId);
+
+    if (line !== undefined) {
+      backs.push({
+        line,
+        purchases: proposals.map((proposal) => proposal.line.lineId),
+        // A line of no single entry has no class to read: never linked along.
+        classifiedBy: classOf.get(lineId) ?? "user",
+      });
+    }
+  }
+
+  const backOf = refundsByPurchase(backs);
+
+  const withOthers = new Map<string, ReadonlyArray<RefundProposal>>();
+
+  for (const [lineId, proposals] of proposed) {
+    const line = lineOf.get(lineId);
+
+    if (line !== undefined) {
+      withOthers.set(
+        lineId,
+        proposals.map((proposal) => {
+          const back = backOf.get(proposal.line.lineId) ?? [];
+          const group = refundGroup(line, back, proposal.net.minor);
+
+          return { ...proposal, together: group.slice(1).map(partOfLine) };
+        }),
+      );
+    }
+  }
+
+  return withOthers;
+}
+
+/**
+ * Among the lines `lineIds` that may be refunds (`maybeRefundsAmong`), the other lines proposed with
+ * each as refunds of its likeliest expense (#207), as its detail proposes them; a line proposed alone
+ * is left out. What the lines to review read to list such a group once.
+ */
+export async function refundsWithAmong(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
+  const ids = [...new Set(lineIds.filter(isId))];
+
+  if (ids.length === 0) {
+    return new Map();
+  }
+
+  const proposals = await proposalsOfLines(transaction, await linesOf(transaction, ids));
+  const withOthers = new Map<string, ReadonlyArray<string>>();
+
+  for (const [lineId, [first]] of proposals) {
+    if (first !== undefined && first.together.length > 0) {
+      withOthers.set(
+        lineId,
+        first.together.map((part) => part.lineId),
+      );
+    }
+  }
+
+  return withOthers;
 }
 
 /**
@@ -805,7 +1007,7 @@ export async function maybeRefundsAmong(
       ),
     );
 
-  const proposals = await proposalsOfLines(transaction, lines);
+  const proposals = await proposedOfLines(transaction, lines);
 
   return new Set(
     lines.flatMap((line) => ((proposals.get(line.id)?.length ?? 0) > 0 ? [line.id] : [])),
@@ -1189,6 +1391,65 @@ export async function linkIn(
   return linked === undefined
     ? Result.fail(new LineNotFound({ lineId: toLineId }))
     : Result.succeed({ role, expense: linked });
+}
+
+/** What undid a savepoint of `linkAllIn`: the refusal of a line, kept to be answered once undone. */
+type LinkAllRefusal = { failure: LineNotFound | LinkRefused | null };
+
+/**
+ * Links each of `lineIds` into the expense of `toLineId` in `transaction`, in their order, as the
+ * user's links (`Expenses.linkAll`): in a savepoint, undone whole when one of them is refused, the
+ * refusal then answered as `linkIn` gives it. A line named twice is linked once. `reviewed`: each
+ * line's review is done too (`review_state`), in that same savepoint.
+ */
+async function linkAllIn(
+  transaction: UserTransaction,
+  owner: string,
+  lineIds: readonly [string, ...ReadonlyArray<string>],
+  toLineId: string,
+  day: string,
+  reviewed: boolean,
+): Promise<Result.Result<Linked, LineNotFound | LinkRefused>> {
+  const [first] = lineIds;
+  const rest = [...new Set(lineIds)].filter((lineId) => lineId !== first);
+
+  // Every line in one order first, as two changes of the same lines must take turns.
+  await lockLines(transaction, [...lineIds, toLineId]);
+
+  const refusal: LinkAllRefusal = { failure: null };
+
+  try {
+    return await transaction.transaction(async (savepoint) => {
+      let linked = await linkIn(savepoint, owner, first, toLineId, day, "user");
+
+      for (const lineId of rest) {
+        if (Result.isSuccess(linked)) {
+          linked = await linkIn(savepoint, owner, lineId, toLineId, day, "user");
+        }
+      }
+
+      if (Result.isFailure(linked)) {
+        refusal.failure = linked.failure;
+        savepoint.rollback();
+      }
+
+      if (reviewed) {
+        await savepoint
+          .update(statementLine)
+          .set({ reviewState: "done" })
+          .where(inArray(statementLine.id, [first, ...rest]));
+      }
+
+      return linked;
+    });
+  } catch (error) {
+    // The savepoint undone for a refusal: answered as that refusal; any other failure goes on.
+    if (refusal.failure !== null) {
+      return Result.fail(refusal.failure);
+    }
+
+    throw error;
+  }
 }
 
 async function unlinkIn(
@@ -1616,6 +1877,19 @@ export const linkLine = (owner: string, lineId: string, toLineId: string) =>
     return yield* expenses.link(owner, lineId, toLineId);
   });
 
+/** Links several lines into another line's expense, all or none (`Expenses.linkAll`). */
+export const linkLines = (
+  owner: string,
+  lineIds: readonly [string, ...ReadonlyArray<string>],
+  toLineId: string,
+  reviewed = false,
+) =>
+  Effect.gen(function* () {
+    const expenses = yield* Expenses;
+
+    return yield* expenses.linkAll(owner, lineIds, toLineId, reviewed);
+  });
+
 /** Takes a line out of its expense of several lines (`Expenses.unlink`). */
 export const unlinkLine = (owner: string, lineId: string) =>
   Effect.gen(function* () {
@@ -1683,6 +1957,17 @@ export const expensesLayer = Layer.effect(
           return yield* userData
             .transaction(owner, (transaction) =>
               linkIn(transaction, owner, lineId, toLineId, day, "user"),
+            )
+            .pipe(Effect.flatMap(Effect.fromResult));
+        }),
+
+      linkAll: (owner, lineIds, toLineId, reviewed) =>
+        Effect.gen(function* () {
+          const day = yield* today;
+
+          return yield* userData
+            .transaction(owner, (transaction) =>
+              linkAllIn(transaction, owner, lineIds, toLineId, day, reviewed),
             )
             .pipe(Effect.flatMap(Effect.fromResult));
         }),

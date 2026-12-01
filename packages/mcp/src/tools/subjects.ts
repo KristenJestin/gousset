@@ -38,6 +38,7 @@ import type {
   SubjectExpense,
   SubjectHeadline,
   SubjectList,
+  SubjectListed,
   SubjectName,
   SubjectNotDeletable,
   SubjectPayback,
@@ -76,7 +77,7 @@ const SubjectsInput = Schema.Struct({
     "delete",
   ]).annotate({
     description:
-      "delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
+      "See the description. delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
   }),
   subject: Schema.optional(
     Schema.String.annotate({
@@ -319,6 +320,28 @@ function optionsOf(
 
 const archivedText = (archived: boolean) => (archived ? " (archived)" : "");
 
+const subjectsCount = (count: number) => (count === 1 ? "1 subject" : `${count} subjects`);
+
+/** A group (#300): a subject with subjects within, whose figure counts theirs with its own. */
+const groupText = (within: number) =>
+  within === 0 ? "" : ` (a group of ${subjectsCount(within)}, its figure counting theirs)`;
+
+/** A month `YYYY-MM` before `year`'s first: a subject that cost nothing that year, and did before. */
+const before = (month: string | null, year: number): month is string =>
+  month !== null && month < `${year}-01`;
+
+/**
+ * A subject's figure in the list: with nothing this year but expenses before, when it last cost
+ * (#300), never a mere zero; otherwise its headline.
+ */
+function figureText(subject: Pick<SubjectListed, "headline" | "lastExpense">): string {
+  const { headline, lastExpense } = subject;
+
+  return headline.kind === "monthly" && before(lastExpense, headline.year)
+    ? `nothing in ${headline.year}, last expense ${lastExpense}`
+    : headlineText(headline);
+}
+
 /** Who pays a subject back, and the days the user asked and settled it. */
 const settingsText = (settings: PaybackSettings) =>
   `paid back by ${settings.from}${settings.askedOn === null ? "" : `, asked on ${settings.askedOn}`}${settings.settledOn === null ? "" : `, settled by hand on ${settings.settledOn}`}`;
@@ -390,7 +413,7 @@ export function listText(list: SubjectList): string {
           ]),
     ];
 
-    return `- ${pathOf(list.subjects, subject.id)}${archivedText(subject.archived)}: ${headlineText(subject.headline)}${options.length === 0 ? "" : `; ${options.join("; ")}`}`;
+    return `- ${pathOf(list.subjects, subject.id)}${archivedText(subject.archived)}${groupText(subject.within)}: ${figureText(subject)}${options.length === 0 ? "" : `; ${options.join("; ")}`}`;
   });
 
   return [
@@ -597,18 +620,51 @@ export function showText(
           ].join("\n"),
         ];
 
+  const year = detail.period.kind === "year" ? detail.period.year : null;
+
+  /** Nothing in the period: since when, or that it never cost (#300); nothing otherwise. */
+  const lastText = (spent: Pick<SubjectDetail, "total" | "elsewhere" | "lastExpense">) => {
+    if (spent.total.minor !== 0 || spent.elsewhere.length > 0) {
+      return "";
+    }
+
+    if (spent.lastExpense === null) {
+      return "; no expense yet";
+    }
+
+    return year !== null && before(spent.lastExpense, year)
+      ? `; nothing in ${year}, last expense ${spent.lastExpense}`
+      : "";
+  };
+
+  const { itself } = detail;
+
+  // A group (#300) leads with its subjects within, each with its cost in the period, then its own
+  // part: what lets the user read its figure as theirs.
   const children =
     detail.children.length === 0
       ? []
       : [
           [
-            "Its subjects within, each with what it cost in the period:",
+            `A group of ${subjectsCount(detail.children.length)}. What each cost ${year === null ? "all time" : `in ${year}`}, an expense on several of them counted once in ${detail.name}:`,
             ...detail.children.map(
               (child) =>
-                `- ${path} > ${child.name}${archivedText(child.archived)}: ${amount(child.total)}${elsewhereText(child.elsewhere)}`,
+                `- ${path} > ${child.name}${archivedText(child.archived)}: ${amount(child.total)}${elsewhereText(child.elsewhere)}${lastText(child)}`,
             ),
+            ...(itself.total.minor === 0 && itself.elsewhere.length === 0
+              ? []
+              : [
+                  `- ${path} itself, its expenses on none of them: ${amount(itself.total)}${elsewhereText(itself.elsewhere)}`,
+                ]),
           ].join("\n"),
         ];
+
+  const last =
+    year !== null && detail.total.minor === 0 && before(detail.lastExpense, year)
+      ? [
+          `Nothing in ${year}; its last expense was in ${detail.lastExpense}: ${call({ action: "show", subject: path, period: Number(detail.lastExpense.slice(0, 4)) })}`,
+        ]
+      : [];
 
   const { latest, count } = detail.expenses;
 
@@ -626,12 +682,13 @@ export function showText(
     [
       `Subject: ${path}${archivedText(detail.archived)}. Period: ${periodText(detail)}, in ${detail.currency}.`,
       `Cost: ${amount(detail.total)}${elsewhereText(detail.elsewhere)}, its subjects within counted with it, each expense once.`,
+      ...last,
       ...options,
     ].join("\n"),
+    ...children,
     ...paybackText(detail, path),
     ...months,
     ...categories,
-    ...children,
     ...expenses,
     ...receiptsText(receipts, 0, { id: detail.id, path }, origin),
     ...proposalsText(detail, path),

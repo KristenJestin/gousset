@@ -8,6 +8,7 @@ import {
   lineMerchant,
   lineTransferOf,
   linkLine,
+  linkLines,
   pairEveryLine,
   pairLineWithAccount,
   pairLines,
@@ -44,6 +45,7 @@ import type {
   PairingSummary,
   Receipt,
   ReceiptStorage,
+  RefundProposal,
   SplitRefused,
   SubjectName,
   TransferRefused,
@@ -79,7 +81,7 @@ const LinesInput = Schema.Struct({
     "delete_receipt",
   ]).annotate({
     description:
-      "search: the lines that match, across accounts, newest first. show: one line, all that is known of it. pair: two lines as one transfer (writes). classify: what one line is (writes). unpair: undoes a line's transfer (writes). link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes). unlink: a line leaves its expense, or unfunds (writes). split: a line across categories (writes). refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes). delete_receipt: deletes one of a line's receipts and its file, for good, only on the user's word; show lists them with their handles. Attaching one is the browser's: MCP carries no file (writes).",
+      "See the description. link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes). unlink: a line leaves its expense, or unfunds (writes). refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes). delete_receipt: deletes one of a line's receipts and its file, for good, only on the user's word; show lists them with their handles. Attaching one is the browser's: MCP carries no file (writes).",
   }),
   text: Schema.optional(
     Schema.String.annotate({
@@ -159,6 +161,12 @@ const LinesInput = Schema.Struct({
     Schema.String.annotate({
       description:
         "link: the handle of a line of the expense that line joins or funds: one of its payments or refunds.",
+    }),
+  ),
+  lines: Schema.optional(
+    Schema.NonEmptyArray(Schema.String).annotate({
+      description:
+        'link: in place of line, several handles that join into\'s expense in one call, all or none: the refunds of one purchase show proposes together; leave one out to keep it apart. ["<a refund\'s handle>","<another\'s>"].',
     }),
   ),
   shares: Schema.optional(
@@ -507,8 +515,29 @@ function fundingText(lineId: string, funding: LineExpenses["funding"]): Array<st
   ];
 }
 
+/**
+ * The other lines coming back proposed with the line `lineId`, of `backMinor`, as refunds of one
+ * expense (#207), and the call that links them all at once; nothing when it is proposed alone.
+ */
+function togetherText(lineId: string, backMinor: number, proposal: RefundProposal): Array<string> {
+  const { together, net } = proposal;
+
+  if (together.length === 0) {
+    return [];
+  }
+
+  const left = together.reduce((sum, part) => sum - part.amount.minor, net.minor - backMinor);
+  const others = together.map((part) => part.lineId);
+
+  return [
+    `  With this line, ${together.length} other line(s) coming back may refund it too, proposed together; all linked, it would cost ${amount({ minor: left, currency: net.currency })}:`,
+    ...together.map((part) => `  - ${partText(part)}`),
+    `  Link them all at once (leave one out of lines to keep it apart): ${call({ action: "link", lines: [lineId, ...others], into: proposal.line.lineId })}`,
+  ];
+}
+
 /** A line's expense: split, made of several lines, or proposed as a refund; nothing when alone. */
-function expensesText(lineId: string, found: LineExpenses): Array<string> {
+function expensesText(lineId: string, backMinor: number, found: LineExpenses): Array<string> {
   const { expenses, role, proposals } = found;
   const [only] = expenses;
 
@@ -549,10 +578,10 @@ function expensesText(lineId: string, found: LineExpenses): Array<string> {
   return [
     [
       `Maybe a refund: this line may cancel all or part of an expense (a purchase cancelled, an order returned). Never applied unasked: the user confirms or refuses.${counted}`,
-      ...proposals.map(
-        (proposal) =>
-          `- ${partText(proposal.line)}, in ${pathText(proposal.category)}, costing ${amount(proposal.net)}`,
-      ),
+      ...proposals.flatMap((proposal) => [
+        `- ${partText(proposal.line)}, in ${pathText(proposal.category)}, costing ${amount(proposal.net)}`,
+        ...togetherText(lineId, backMinor, proposal),
+      ]),
       `Confirm one with: ${call({ action: "link", line: lineId, into: first.line.lineId })}`,
       `If it is no refund: ${call({ action: "refuse_refund", line: lineId })}`,
     ].join("\n"),
@@ -641,7 +670,7 @@ function showText(
     ...instalmentText(detail.instalment),
     ...review,
     ...transferText(detail.id, transfer),
-    ...expensesText(detail.id, expenses),
+    ...expensesText(detail.id, Math.abs(detail.amount.minor), expenses),
     ...receiptsText(detail.receipts, origin),
     originText(detail),
   ].join("\n");
@@ -967,15 +996,55 @@ const helpingCall = (reason: string, line: string, otherwise: string) =>
     Match.orElse(() => otherwise),
   );
 
+/**
+ * `link` with `lines` (#207): several lines join the expense of `into` in one call, all or none, as
+ * the refunds of one purchase `show` proposes together.
+ */
+function linkAllRun(
+  owner: string,
+  lineIds: readonly [string, ...ReadonlyArray<string>],
+  into: string,
+) {
+  return linkLines(owner, lineIds, into).pipe(
+    Effect.map(
+      ({ expense }) =>
+        `Linked ${lineIds.length} lines at once.\n${expenseText(expense)}\nTo take one out: ${call({ action: "unlink", line: lineIds[0] })}`,
+    ),
+    Effect.catchTags({
+      LineNotFound: (missing) => lineRefused(missing.lineId, NOT_FOUND),
+      LinkRefused: (refused) =>
+        Effect.fail(
+          new ToolRefusal({
+            message: `Nothing was linked. ${LINK_REFUSALS[refused.reason].replace("{line}", refused.lineId)}`,
+            example: helpingCall(
+              refused.reason,
+              refused.lineId,
+              call({ action: "show", line: refused.lineId }),
+            ),
+          }),
+        ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 function linkRun(input: LinesInput, owner: string, currency: string) {
-  const line = input.line?.trim() ?? "";
+  // `lines` names several lines at once (#207), `line` one.
+  const named = [input.line, ...(input.lines ?? [])].flatMap((each) => {
+    const handle = each?.trim() ?? "";
+
+    return handle === "" ? [] : [handle];
+  });
+
+  const [line = "", ...more] = [...new Set(named)];
+
   const into = input.into?.trim() ?? "";
 
   if (line === "" || into === "") {
     return Effect.fail(
       new ToolRefusal({
         message:
-          "link needs line, the handle of the line that joins an expense, and into, the handle of a line of that expense, both as search gives them.",
+          "link needs line (or lines, several handles), the handle of the line that joins an expense, and into, the handle of a line of that expense, both as search gives them.",
         example: call({
           action: "link",
           line: line || "<a refund's handle>",
@@ -983,6 +1052,10 @@ function linkRun(input: LinesInput, owner: string, currency: string) {
         }),
       }),
     );
+  }
+
+  if (more.length > 0) {
+    return linkAllRun(owner, [line, ...more], into);
   }
 
   return linkLine(owner, line, into).pipe(

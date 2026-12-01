@@ -16,6 +16,11 @@ import { EmptyState } from "@gousset/ui/components/empty-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { Select } from "@gousset/ui/components/select";
 import { SubjectFigures, SubjectFiguresSkeleton } from "@gousset/ui/components/subject-figures";
+import {
+  SubjectGroup,
+  SubjectGroupOwn,
+  SubjectGroupSkeleton,
+} from "@gousset/ui/components/subject-group";
 import { SubjectMerchants } from "@gousset/ui/components/subject-merchants";
 import {
   PaybackCandidates,
@@ -31,7 +36,7 @@ import {
 import { SubjectHeading } from "@gousset/ui/components/subject-tree";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
-import { formatMoney } from "@gousset/ui/lib/money";
+import { breakdownBars, formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { conditionsSentence } from "@gousset/ui/lib/rule-sentence";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -39,7 +44,7 @@ import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useDeferredValue, useState } from "react";
 
-import { AppLink } from "@/components/app-link";
+import { AppLink, SubjectGroupLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { SubjectSheet } from "@/components/subject-sheet";
 import {
@@ -52,7 +57,7 @@ import {
 } from "@/functions/subjects";
 import { paybackRefusalMessage, subjectRefusalMessage } from "@/i18n/messages";
 import { subjectDeletionDescription, subjectNotDeletableMessage } from "@/i18n/subject-deletion";
-import { dayRange, shortDay, shortDays } from "@/lib/account-day";
+import { dayRange, shortDay, shortDays, shortMonth } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { receiptPath, subjectReceiptsPath } from "@/lib/receipts";
 import { drawnConditions } from "@/lib/rule-conditions";
@@ -132,14 +137,28 @@ function amountsOf(amounts: ReadonlyArray<Money>, locale: string): string {
 }
 
 /** Its dates, worded: "3–17 Jul. 2028", or "from 3 Jul." while it goes on. */
-function datesOf(subject: Pick<SubjectDetail, "startsOn" | "endsOn">, locale: string) {
+function datesOf(subject: Pick<SubjectDetail, "startsOn" | "endsOn" | "today">, locale: string) {
   if (subject.startsOn === null) {
     return null;
   }
 
   return subject.endsOn === null
-    ? m.subjectsFromDay({ day: shortDay(subject.startsOn, locale) })
+    ? m.subjectsFromDay({ day: shortDay(subject.startsOn, locale, subject.today) })
     : dayRange(subject.startsOn, subject.endsOn, locale);
+}
+
+/**
+ * What a period without an expense says (#300): when the last one was, "nothing in 2026 · last
+ * expense Jun 2022"; nothing for all time, or without any expense.
+ */
+function nothingIn(
+  period: number | "all",
+  lastExpense: string | null,
+  locale: string,
+): string | undefined {
+  return period === "all" || lastExpense === null
+    ? undefined
+    : m.subjectsNothingIn({ year: String(period), month: shortMonth(lastExpense, locale) });
 }
 
 /**
@@ -167,10 +186,10 @@ function yearsOf(
 }
 
 /**
- * A subject's page (#37; docs/wireframes, screen 5): its figures for a year or all time, the
- * expenses its period proposes for a dated one (never attached unasked), its cost by category, the
- * merchants that attach it, its accounts, what is inside it, and its latest expenses, leading to
- * the operations. "Edit" opens its sheet. Changing the period keeps the page on screen until the
+ * A subject's page (#37; docs/wireframes, screen 5): its figures for a year or all time, for a group
+ * its subjects with what each cost (#300), the expenses its period proposes for a dated one (never
+ * attached unasked), its cost by category, the merchants that attach it, its accounts, and its
+ * latest expenses, leading to the operations. "Edit" opens its sheet. Changing the period keeps the page on screen until the
  * next one has its data; then the bars and amounts move to their new values.
  *
  * "Delete" (#301) reads first what keeps it (the subjects within it, the lines paying it back),
@@ -202,6 +221,9 @@ function SubjectPage() {
   const dates = datesOf(subject, locale);
 
   const tags = [
+    ...(subject.children.length === 0
+      ? []
+      : [m.subjectsGroupOf({ count: subject.children.length })]),
     ...(hasValue ? [m.subjectsHasValue()] : []),
     ...(dates === null ? [] : [dates]),
     ...(subject.payback === null ? [] : [m.subjectsPaidBack()]),
@@ -343,6 +365,15 @@ function SubjectPage() {
       >
         <Figures subjectId={subjectId} period={period} />
       </DataBlock>
+      {subject.children.length === 0 ? null : (
+        <DataBlock
+          title={m.subjectsBlockGroup()}
+          skeleton={<SubjectGroupSkeleton rows={subject.children.length} />}
+          resetKey={resetKey}
+        >
+          <Group subjectId={subjectId} period={period} />
+        </DataBlock>
+      )}
       {subject.payback === null ? null : (
         <DataBlock
           title={m.subjectsBlockPayback()}
@@ -382,15 +413,6 @@ function SubjectPage() {
       >
         <Accounts subjectId={subjectId} period={period} />
       </DataBlock>
-      {subject.children.length === 0 ? null : (
-        <DataBlock
-          title={m.subjectsBlockChildren()}
-          skeleton={<FigureListSkeleton rows={subject.children.length} />}
-          resetKey={resetKey}
-        >
-          <Children subjectId={subjectId} period={period} />
-        </DataBlock>
-      )}
       <DataBlock
         title={m.subjectsBlockExpenses()}
         aside={(isOne(subject.expenses.count) ? m.subjectsExpensesOne : m.subjectsExpensesOther)({
@@ -436,6 +458,13 @@ function Figures({ subjectId, period }: BlockProps) {
   const locale = usePageLanguage();
   const months = subject.months.length;
   const hasValue = subject.value !== null || subject.loan !== null;
+  const within = subject.children.length;
+
+  // With nothing in the period, when the last expense was; else, for a group, what its cost counts.
+  const nothing =
+    subject.expenses.count === 0 ? nothingIn(period, subject.lastExpense, locale) : undefined;
+
+  const together = isOne(within) ? m.subjectsGroupTogetherOne : m.subjectsGroupTogetherOther;
 
   return (
     <SubjectFigures
@@ -444,6 +473,7 @@ function Figures({ subjectId, period }: BlockProps) {
       }
       cost={subject.total}
       elsewhere={subject.elsewhere}
+      note={nothing ?? (within === 0 ? undefined : together({ count: within }))}
       perMonth={
         months === 0
           ? null
@@ -491,7 +521,7 @@ function Payback({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
   const [error, setError] = useState<string>();
 
   if (subject.payback === null) {
@@ -532,7 +562,7 @@ function Payback({ subjectId, period }: BlockProps) {
     <SubjectPayback
       from={payback.from}
       state={payback.state}
-      askedOn={payback.askedOn === null ? undefined : shortDay(payback.askedOn, locale)}
+      askedOn={payback.askedOn === null ? undefined : day(payback.askedOn)}
       spent={payback.spent}
       paidBack={payback.paidBack}
       difference={payback.difference}
@@ -558,7 +588,7 @@ function Proposals({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
 
   if (subject.proposals === null) {
     return null;
@@ -669,28 +699,69 @@ function Accounts({ subjectId, period }: BlockProps) {
   );
 }
 
-function Children({ subjectId, period }: BlockProps) {
+/**
+ * A group's subjects (#300): each with what it cost in the period, leading to its page, then what
+ * the expenses on the group alone cost, when it has any. A footnote says why their sum is not the
+ * group's when an expense on several of them counts once in it.
+ */
+function Group({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const locale = usePageLanguage();
+  const { itself } = subject;
+  const hasOwn = itself.total.minor !== 0 || itself.elsewhere.length > 0;
+
+  const amounts = [
+    ...subject.children.map((child) => child.total),
+    ...(hasOwn ? [itself.total] : []),
+  ];
+
+  const bars = breakdownBars(amounts.map((amount) => ({ amount })));
+  const summed = amounts.reduce((sum, amount) => sum + amount.minor, 0);
 
   return (
-    <FigureList label={m.subjectsBlockChildren()}>
-      {subject.children.map((child) => {
+    <SubjectGroup
+      label={m.subjectsBlockGroup()}
+      footnote={
+        summed === subject.total.minor
+          ? undefined
+          : m.subjectsGroupCountedOnce({ name: subject.name })
+      }
+    >
+      {subject.children.map((child, index) => {
+        const nothing =
+          child.total.minor === 0 && child.elsewhere.length === 0
+            ? nothingIn(period, child.lastExpense, locale)
+            : undefined;
+
         const detail = [
           ...(child.archived ? [m.uiSubjectsArchived()] : []),
           ...(child.elsewhere.length === 0 ? [] : [amountsOf(child.elsewhere, locale)]),
+          ...(nothing === undefined ? [] : [nothing]),
         ].join(" · ");
 
         return (
-          <FigureRow
+          <SubjectGroupLink
             key={child.id}
-            label={child.name}
+            to="/subjects/$subjectId"
+            params={{ subjectId: child.id }}
+            name={child.name}
             detail={detail === "" ? undefined : detail}
-            figure={<Amount value={child.total} size="sm" whole locale={locale} />}
+            amount={child.total}
+            share={bars[index]?.width ?? 0}
+            locale={locale}
           />
         );
       })}
-    </FigureList>
+      {hasOwn ? (
+        <SubjectGroupOwn
+          name={m.subjectsGroupItself({ name: subject.name })}
+          detail={itself.elsewhere.length === 0 ? undefined : amountsOf(itself.elsewhere, locale)}
+          amount={itself.total}
+          share={bars.at(-1)?.width ?? 0}
+          locale={locale}
+        />
+      ) : null}
+    </SubjectGroup>
   );
 }
 
@@ -700,8 +771,9 @@ function Children({ subjectId, period }: BlockProps) {
  */
 function Receipts({ subjectId }: { subjectId: string }) {
   const { data } = useSuspenseQuery(receiptQueries.ofSubject(subjectId));
+  const { currentMonth } = Route.useRouteContext();
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, currentMonth);
 
   return (
     <SubjectReceipts
@@ -720,7 +792,7 @@ function Receipts({ subjectId }: { subjectId: string }) {
 function Expenses({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const locale = usePageLanguage();
-  const day = shortDays(locale);
+  const day = shortDays(locale, subject.today);
   const { from } = subject.period;
 
   return (

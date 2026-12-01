@@ -11,6 +11,7 @@ import { cn } from "../lib/utils";
 import { Amount } from "./amount";
 import { Button } from "./button";
 import { CategoryPicker } from "./category-picker";
+import { Checkbox } from "./checkbox";
 import type { CategoryChoice } from "./category-picker";
 import { AlertDialog, Dialog } from "./dialog";
 import { FormMessage } from "./form-message";
@@ -41,6 +42,11 @@ export type RefundProposalView = ExpenseLineView & {
   category: string;
   /** What the expense costs now. */
   net: Money;
+  /**
+   * The other lines coming back proposed with the open line as refunds of it (#207), oldest
+   * first: together they never pass `net`. None when the open line is proposed alone.
+   */
+  together?: ReadonlyArray<ExpenseLineView>;
 };
 
 /**
@@ -71,6 +77,8 @@ export type LineExpenseProps = {
   shares?: ReadonlyArray<ExpenseShareView>;
   /** The expenses this line coming back may cancel, the likeliest first; none by default. */
   proposals?: ReadonlyArray<RefundProposalView>;
+  /** The open line itself, which a proposal with other refunds lists first (#207). */
+  openLine?: ExpenseLineView;
   /**
    * Maybe a refund (#208): the line, with `proposals`, counts as no income until the user answers;
    * the section says so. False for a line a rule classified, which keeps its proposals.
@@ -80,8 +88,11 @@ export type LineExpenseProps = {
   onOpenLine: (id: string) => void;
   /** Takes this line out of its expense, once asked; given with `expense`. */
   onUnlink?: () => Promise<void>;
-  /** Links this line as a refund of the expense the line `id` paid, once asked. */
-  onConfirmRefund?: (id: string) => Promise<void>;
+  /**
+   * Links this line as a refund of the expense the line `id` paid, once asked, with `together`,
+   * the other refunds proposed with it that the user kept checked (#207); none for this line alone.
+   */
+  onConfirmRefund?: (id: string, together: ReadonlyArray<string>) => Promise<void>;
   /**
    * "Not a refund", under the proposals: the line is an ordinary income, never proposed again.
    * Asks nothing: the money stays an income, and linking the line by hand still makes it a refund.
@@ -147,6 +158,128 @@ function Part({
 }
 
 /**
+ * An expense the open line may cancel, in "Maybe a refund": the line that paid it, its category and
+ * cost. With other lines coming back proposed with the open one (#207), "Refunds of this purchase"
+ * lists them all, the open line first and always in, each other one checked and free to leave out,
+ * with what the purchase would then cost; "Link 2 refunds" asks, then links the lines checked.
+ * Alone, "Link as a refund" asks, then links the open line.
+ */
+function RefundProposalCard({
+  proposal,
+  openLine,
+  onConfirm,
+  locale,
+}: {
+  proposal: RefundProposalView;
+  openLine: ExpenseLineView | undefined;
+  onConfirm: ((id: string, together: ReadonlyArray<string>) => Promise<void>) | undefined;
+  locale: string;
+}) {
+  const words = useUiMessages().operations;
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const others = openLine === undefined ? [] : (proposal.together ?? []);
+  const kept = others.filter((each) => !left.has(each.id));
+  const count = 1 + kept.length;
+  const { currency } = proposal.net;
+
+  const backMinor = kept.reduce(
+    (sum, each) => sum + each.amount.minor,
+    openLine?.amount.minor ?? 0,
+  );
+
+  const cost = formatMoney({ minor: proposal.net.minor - backMinor, currency }, { locale });
+
+  const leave = (id: string, checked: boolean) => {
+    setLeft((before) => {
+      const after = new Set(before);
+
+      if (checked) {
+        after.delete(id);
+      } else {
+        after.add(id);
+      }
+
+      return after;
+    });
+  };
+
+  return (
+    <li data-slot="refund-proposal" className="flex flex-col gap-2 rounded-md border px-3 py-2">
+      <Side side={proposal} locale={locale} />
+      <p className="text-xs text-muted-foreground">
+        {words.proposalCosts(proposal.category, formatMoney(proposal.net, { locale }))}
+      </p>
+      {openLine === undefined || others.length === 0 ? null : (
+        <div className="flex flex-col gap-2">
+          <p className={subheadingClasses}>{words.refundsOfPurchase}</p>
+          <ul aria-label={words.refundsOfPurchase} className="flex flex-col gap-2">
+            <li
+              data-slot="refund-group-line"
+              data-current=""
+              className="flex items-center gap-3 rounded-md border border-primary/40 bg-muted px-3 py-2"
+            >
+              <Checkbox label={words.thisRefund} hideLabel checked disabled />
+              <Side side={openLine} locale={locale} />
+            </li>
+            {others.map((each) => (
+              <li
+                key={each.id}
+                data-slot="refund-group-line"
+                className="flex items-center gap-3 rounded-md border bg-card px-3 py-2"
+              >
+                <Checkbox
+                  label={words.refundLine(
+                    each.day,
+                    each.label,
+                    formatMoney(each.amount, { locale }),
+                  )}
+                  hideLabel
+                  checked={!left.has(each.id)}
+                  onCheckedChange={(checked) => leave(each.id, checked)}
+                />
+                <Side side={each} locale={locale} />
+              </li>
+            ))}
+          </ul>
+          <p data-slot="refund-group-cost" className="border-t pt-2 text-sm text-foreground">
+            {words.wouldCost(cost)}
+          </p>
+        </div>
+      )}
+      {onConfirm === undefined ? null : (
+        <div className="flex">
+          <AlertDialog
+            trigger={
+              <Button variant="secondary" size="sm">
+                {count > 1 ? words.linkRefunds(count) : words.linkAsRefund}
+              </Button>
+            }
+            title={count > 1 ? words.linkRefundsTitle(count) : words.linkAsRefundTitle}
+            description={
+              count > 1
+                ? words.linkRefundsDescription(
+                    count,
+                    formatMoney({ minor: backMinor, currency }, { locale }),
+                    proposal.label,
+                    cost,
+                  )
+                : words.linkAsRefundDescription(proposal.label)
+            }
+            confirmLabel={words.link}
+            onConfirm={() =>
+              onConfirm(
+                proposal.id,
+                kept.map((each) => each.id),
+              )
+            }
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
  * A line's expense, in its detail (`LineDetail`'s `expense`), as docs/wireframes' screen 2 draws it:
  * an expense made of several lines shows its payments and its refunds, each one click from its
  * line, and its net cost, counted once; "Separate this line" asks, then takes the line out. A line
@@ -160,12 +293,15 @@ function Part({
  * split's sheet slides in as `Sheet` does (about 300 ms), going to another line is the detail's own
  * close and open, a part's hover colour moves in 150 ms; all cut under reduced motion. Answered,
  * "Maybe a refund" goes at once, with no fade: the page reads the line again and draws it without.
+ * A refund left out of a group (#207) only ticks its box as `Checkbox` does (150 ms); what the
+ * purchase would then cost changes at once, nothing else moves.
  */
 export function LineExpense({
   lineId,
   expense,
   shares,
   proposals = [],
+  openLine,
   maybeRefund = false,
   onOpenLine,
   onUnlink,
@@ -283,34 +419,13 @@ export function LineExpense({
           </p>
           <ul className="mt-3 flex flex-col gap-3">
             {proposals.map((proposal) => (
-              <li
+              <RefundProposalCard
                 key={proposal.id}
-                data-slot="refund-proposal"
-                className="flex flex-col gap-2 rounded-md border px-3 py-2"
-              >
-                <Side side={proposal} locale={writtenIn} />
-                <p className="text-xs text-muted-foreground">
-                  {words.proposalCosts(
-                    proposal.category,
-                    formatMoney(proposal.net, { locale: writtenIn }),
-                  )}
-                </p>
-                {onConfirmRefund === undefined ? null : (
-                  <div className="flex">
-                    <AlertDialog
-                      trigger={
-                        <Button variant="secondary" size="sm">
-                          {words.linkAsRefund}
-                        </Button>
-                      }
-                      title={words.linkAsRefundTitle}
-                      description={words.linkAsRefundDescription(proposal.label)}
-                      confirmLabel={words.link}
-                      onConfirm={() => onConfirmRefund(proposal.id)}
-                    />
-                  </div>
-                )}
-              </li>
+                proposal={proposal}
+                openLine={openLine}
+                onConfirm={onConfirmRefund}
+                locale={writtenIn}
+              />
             ))}
           </ul>
           {onRefuseRefund === undefined ? null : (

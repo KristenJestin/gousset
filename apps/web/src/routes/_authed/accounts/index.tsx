@@ -63,7 +63,7 @@ function AccountsPage() {
 
 function Overview() {
   const { data } = useSuspenseQuery(accountQueries.list());
-  const { user } = Route.useRouteContext();
+  const { user, currentMonth } = Route.useRouteContext();
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
   const [formOpen, setFormOpen] = useState(false);
@@ -106,6 +106,7 @@ function Overview() {
       submitLabel={m.accountFormCreateSubmit()}
       initial={{ ...NEW_ACCOUNT, currency: user.currency }}
       settlesIntoChoices={openCurrentAccounts}
+      today={currentMonth}
       onSubmit={handleCreate}
       onSaved={setJustCreatedId}
     />
@@ -166,7 +167,7 @@ function Overview() {
                 through={
                   account.statementsUntil === null
                     ? null
-                    : shortDay(account.statementsUntil.day, locale)
+                    : shortDay(account.statementsUntil.day, locale, currentMonth)
                 }
                 balance={account.balance}
                 restricted={group.group === "restricted"}
@@ -190,7 +191,7 @@ function Overview() {
               through={
                 account.statementsUntil === null
                   ? null
-                  : shortDay(account.statementsUntil.day, locale)
+                  : shortDay(account.statementsUntil.day, locale, currentMonth)
               }
               balance={account.balance}
               closed

@@ -100,6 +100,11 @@ export type LineRow = {
    * is linked as a refund; refused, it is an ordinary income.
    */
   readonly maybeRefund: boolean;
+  /**
+   * Among the lines to review, how many other lines coming back are proposed with it as refunds of
+   * one purchase (#207), listed once with it; left out when the store did not read it.
+   */
+  readonly refundsWith?: number;
 };
 
 export type LinePage = {
@@ -325,6 +330,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     subjects: line.subjects,
     payback: line.payback,
     maybeRefund: line.maybeRefund,
+    refundsWith: line.refundsWith?.length,
   };
 }
 
@@ -343,6 +349,25 @@ export const searchLines = (owner: string, search: LineSearch = {}) =>
 
     return page;
   });
+
+/**
+ * The lines to review with each group of refunds of one purchase proposed together listed once
+ * (#207): a line is left out when a line listed after it on the page (older) is proposed with it,
+ * and it with that one, whose review links them all. The page's cursor stays its last line's.
+ */
+export function onceEachGroup(lines: ReadonlyArray<FoundLine>): ReadonlyArray<FoundLine> {
+  const at = new Map(lines.map((line, index) => [line.id, index]));
+  const withOf = new Map(lines.map((line) => [line.id, line.refundsWith ?? []]));
+  const listedLater = (lineId: string, index: number) => (at.get(lineId) ?? -1) > index;
+
+  return lines.filter((line, index) => {
+    const group = line.refundsWith ?? [];
+
+    return !group.some(
+      (other) => listedLater(other, index) && (withOf.get(other) ?? []).includes(line.id),
+    );
+  });
+}
 
 /**
  * A page of `searchLines`, its lines as the store found them, with those among them that wait for
@@ -370,7 +395,7 @@ export const findLines = (owner: string, search: LineSearch = {}) =>
     const last = lines.at(-1);
 
     return {
-      lines,
+      lines: reviewing ? onceEachGroup(lines) : lines,
       next: found.lines.length > query.limit && last !== undefined ? cursorOf(last) : null,
       total: found.total,
       toChoose: new Set(toChoose),

@@ -32,10 +32,18 @@ afterEach(() => {
 describe("account-day", () => {
   test("names a bank day by itself, never the day before, in a zone west of UTC", () => {
     inWesternZone(() => {
-      expect(shortDay("2026-11-01", "en")).toBe("Nov 1");
+      expect(shortDay("2026-11-01", "en", "2026-11")).toBe("Nov 1");
       expect(longDay("2026-11-01", "en")).toBe("November 1, 2026");
       expect(monthLabel("2026-11-01", "en")).toBe("November");
     });
+  });
+
+  // On a list over several years, "Jan 24" and "Jan 25" may be ten years apart (#288).
+  test("writes a day's year only when it is not the current month's", () => {
+    expect(shortDay("2026-01-23", "en", "2026-11")).toBe("Jan 23");
+    expect(shortDay("2024-01-23", "en", "2026-11")).toBe("Jan 23, 2024");
+    expect(shortDay("2026-01-23", "fr", "2026-11")).toBe("23 janv.");
+    expect(shortDay("2024-01-23", "fr", "2026-11")).toBe("23 janv. 2024");
   });
 
   // The server and the browser format a range with their own ICU: Node puts thin spaces around

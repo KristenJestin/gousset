@@ -470,6 +470,8 @@ export type LineToReview = {
   readonly amount: Money;
   /** Maybe a refund (#208): no income until the user answers. */
   readonly maybeRefund: boolean;
+  /** How many other refunds of one purchase are listed once with it (#207); none: left out. */
+  readonly refundsWith?: number;
 };
 
 /** The lines to review (#35's queue), booked in the month. */
@@ -1633,6 +1635,7 @@ export const monthLinesToReview = (owner: string, month: string) =>
         account: line.account,
         amount: line.amount,
         maybeRefund: line.maybeRefund,
+        refundsWith: line.refundsWith,
       })),
     };
 

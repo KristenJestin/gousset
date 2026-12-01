@@ -536,8 +536,11 @@ test("a parent counts an expense of its child once", async ({ page, app, user })
 
   await expect(block(page, "Figures").locator('[data-slot="subject-cost"]')).toContainText("€215");
   await expect(block(page, "Expenses")).toContainText("1 expense");
-  await expect(block(page, "Inside it")).toContainText("Garden shed");
-  await expect(block(page, "Inside it")).toContainText("€215");
+  await expect(block(page, "In this group")).toContainText("Garden shed");
+  await expect(block(page, "In this group")).toContainText("€215");
+  // On the shed, so not the house's own: no "House itself", and the rows' sum is the house's.
+  await expect(block(page, "In this group")).not.toContainText("House itself");
+  await expect(block(page, "In this group")).not.toContainText("counts once");
 });
 
 test("the period choice", async ({ page, app, user }) => {
@@ -622,7 +625,7 @@ test("the accessibility check: a subject's page with every block, then its sheet
 
   // Every block of a subject with a value, a loan, an account and a child: `visit` checks it.
   await as(page, person, `/subjects/${house}`);
-  await expect(block(page, "Inside it")).toContainText("Garden shed");
+  await expect(block(page, "In this group")).toContainText("Garden shed");
   await expect(block(page, "Linked accounts")).toContainText("Harbor Savings loan");
 
   // Its sheet open, every option shown.
