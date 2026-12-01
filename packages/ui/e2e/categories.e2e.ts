@@ -233,11 +233,10 @@ test.describe("CategoryOperations (#197)", () => {
     await expect(french.getByRole("combobox", { name: "Échéances de prêt" })).toHaveValue(
       "Frais et impôts › Prêts",
     );
-    // "None" in French among the choices.
-    await french.getByRole("combobox", { name: "Intérêts" }).fill("auc");
-    await expect(
-      page.getByRole("listbox", { name: "Intérêts" }).getByRole("option", { name: "Aucune" }),
-    ).toBeVisible();
+    // The story turns the page French after its first paint: the chosen "None" follows it, its
+    // list staying closed.
+    await expect(french.getByRole("combobox", { name: "Intérêts" })).toHaveValue("Aucune");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
   });
 
   test("its lists fade in in 150 ms, and not under reduced motion", async ({ page }) => {

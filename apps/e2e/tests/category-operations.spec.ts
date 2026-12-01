@@ -1,3 +1,4 @@
+import { LANGUAGE_COOKIE } from "@gousset/core";
 import type { Client } from "@modelcontextprotocol/client";
 import type { Page } from "@playwright/test";
 import { category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
@@ -153,6 +154,20 @@ test("marking a category sends the next imported loan line there, still to revie
 
   await importInstalment(owner, accountId, "2026-11-05");
   expect(await instalmentOf(owner, "2026-11-05")).toBe("Other, default, to_review");
+});
+
+test("in French, an operation no category takes reads Aucune", async ({ page, app, user }) => {
+  await withAccount(page, app.baseURL, user, "lea.loans");
+  await page.context().addCookies([{ name: LANGUAGE_COOKIE, value: "fr", url: app.baseURL }]);
+  await fixDay(page, TODAY);
+  await visit(page, "/settings/categories");
+
+  const block = page.getByRole("region", { name: "Où vont les opérations de la banque" });
+
+  await expect(block.getByRole("combobox", { name: "Intérêts" })).toHaveValue("Aucune");
+  await expect(block.getByRole("combobox", { name: "Échéances de prêt" })).toHaveValue(
+    "Frais et impôts › Prêts",
+  );
 });
 
 type Arguments = { readonly [key: string]: string | number | boolean };
