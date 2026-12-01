@@ -397,7 +397,12 @@ function LoansField({
   };
 
   return (
-    <div role="group" aria-labelledby={id} data-slot="subject-loans" className="flex flex-col gap-2">
+    <div
+      role="group"
+      aria-labelledby={id}
+      data-slot="subject-loans"
+      className="flex flex-col gap-2"
+    >
       <span id={id} className="text-sm font-medium text-foreground">
         {messages.loansField}
       </span>
