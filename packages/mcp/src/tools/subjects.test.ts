@@ -189,6 +189,16 @@ describe("the subjects tool", () => {
 
 const EUR = (minor: number) => ({ minor, currency: "EUR" });
 
+/** A figure of the list without dates: `minor` a month over 11 months of 2026. */
+const monthly = (minor: number) => ({
+  kind: "monthly" as const,
+  year: 2026,
+  months: 11,
+  total: EUR(minor * 11),
+  perMonth: EUR(minor),
+  elsewhere: [],
+});
+
 const fuel: LineCategory = {
   id: "fuel",
   name: "Fuel",
@@ -382,15 +392,6 @@ describe("the list in words", () => {
       parentId: "vehicles",
       parentName: "Vehicles",
     };
-
-    const monthly = (minor: number) => ({
-      kind: "monthly" as const,
-      year: 2026,
-      months: 11,
-      total: EUR(minor * 11),
-      perMonth: EUR(minor),
-      elsewhere: [],
-    });
 
     const text = listText({
       currency: "EUR",
