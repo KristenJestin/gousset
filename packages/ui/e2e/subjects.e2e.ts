@@ -17,9 +17,13 @@ async function transitionSeconds(element: Locator) {
 
 /**
  * What to read at each frame: whether a digit of the element `slot` rolls (an animation of the
- * page's, running), or the opacity of the proposal whose text holds `title` ("gone" once it is).
+ * page's, running), the opacity of the proposal whose text holds `title` ("gone" once it is), or the
+ * width of the bar of the group's row whose text holds `title` (#300).
  */
-type Reading = { kind: "rolling"; slot: string } | { kind: "opacity"; title: string };
+type Reading =
+  | { kind: "rolling"; slot: string }
+  | { kind: "opacity"; title: string }
+  | { kind: "width"; title: string };
 
 /** Samples `reading` at every frame for `forMs` from the press on `trigger`. */
 async function framesFromPress(page: Page, trigger: Locator, reading: Reading, forMs = 700) {
@@ -37,6 +41,14 @@ async function framesFromPress(page: Page, trigger: Locator, reading: Reading, f
               digit.getAnimations().some((animation) => animation.playState === "running"),
             ),
           );
+        }
+
+        if (wanted.kind === "width") {
+          const bar = [...document.querySelectorAll('[data-slot="subject-group-row"]')]
+            .find((each) => (each.textContent ?? "").includes(wanted.title))
+            ?.querySelector('[data-slot="subject-group-fill"]');
+
+          return bar?.getAttribute("width") ?? "none";
         }
 
         const row = [...document.querySelectorAll('[data-slot="subject-proposal"]')].find((each) =>
@@ -114,6 +126,44 @@ test.describe("SubjectTree", () => {
     await expect(row("Dog")).toHaveAttribute("data-archived", "");
     await expect(row("Dog")).toContainText("archived");
     await expect(tree.getByRole("button", { name: "New" })).toBeVisible();
+  });
+
+  test("a group has a folder and its name in bold, says what it is, and its subjects hang from its line", async ({
+    page,
+  }) => {
+    await page.goto(story("subjecttree", "groups"));
+
+    const tree = page.getByRole("navigation", { name: "Your subjects" });
+
+    const row = (name: string) =>
+      tree
+        .locator('[data-slot="subject-row"]')
+        .filter({ has: page.getByText(name, { exact: true }) });
+
+    const rails = (name: string) => row(name).locator('[data-slot="subject-row-rail"]');
+
+    await expect(row("Vehicles")).toHaveAttribute("data-group", "");
+    await expect(row("Vehicles")).toHaveAccessibleName(/group of 3/);
+    await expect(row("Vehicles")).toContainText("€68/month in all");
+    await expect(row("Van")).not.toHaveAttribute("data-group");
+    await expect(row("Old hatchback")).toContainText("last Jun 2022");
+
+    const weight = await row("Vehicles")
+      .locator('[data-slot="subject-row-name"]')
+      .evaluate((node) => Number(getComputedStyle(node).fontWeight));
+
+    expect(weight).toBeGreaterThanOrEqual(600);
+
+    // One line per group above a row, each under its group's folder.
+    await expect(rails("Alps 2028")).toHaveCount(0);
+    await expect(rails("Van")).toHaveCount(1);
+    await expect(rails("Cargo bike")).toHaveCount(2);
+
+    const folder = await row("Bikes").locator("svg").boundingBox();
+    const line = await rails("Cargo bike").nth(1).boundingBox();
+    const middle = (folder?.x ?? 0) + (folder?.width ?? 0) / 2;
+
+    expect(Math.abs((line?.x ?? 0) - middle)).toBeLessThan(1.5);
   });
 
   test("in French, an archived subject is “archivé”, its own word", async ({ page }) => {
@@ -228,6 +278,62 @@ test.describe("SubjectFigures", () => {
 
     expect(frames.filter((each) => each === "true")).toEqual([]);
     await expect(page.locator('[data-slot="subject-cost"]')).toContainText("€7,425");
+  });
+});
+
+test.describe("SubjectGroup", () => {
+  const HATCHBACK: Reading = { kind: "width", title: "Old hatchback" };
+
+  test("each subject leads to its page with its cost; the group's own expenses lead nowhere", async ({
+    page,
+  }) => {
+    await page.goto(story("subjectgroup", "with-itself"));
+
+    const list = page.getByRole("list", { name: "In this group" });
+
+    await expect(list.getByRole("link")).toHaveCount(2);
+    await expect(list.getByRole("link", { name: /Van/ })).toContainText("€816");
+    await expect(list.getByRole("link", { name: /Old hatchback/ })).toContainText("archived");
+    await expect(page.locator('[data-slot="subject-group-own"]')).toContainText("Vehicles itself");
+    await expect(page.locator('[data-slot="subject-group-own"]')).toContainText("€80");
+    await expect(page.locator('[data-slot="subject-group-footnote"]')).toHaveText(
+      "An expense on several of them counts once in Vehicles.",
+    );
+  });
+
+  test("changing the period moves the bars to their new widths", async ({ page }) => {
+    await page.goto(story("subjectgroup", "changing-period"));
+    await expect(page.getByRole("link", { name: /Van/ })).toContainText("€816");
+
+    const frames = await framesFromPress(
+      page,
+      page.getByRole("button", { name: "Show all time" }),
+      HATCHBACK,
+    );
+
+    const widths = [...new Set(frames)];
+
+    expect(widths.at(0)).toBe("0%");
+    expect(widths.slice(1, -1).length).toBeGreaterThan(1);
+    await expect(page.getByRole("link", { name: /Old hatchback/ })).toContainText("€450");
+  });
+
+  test("under reduced motion, the bars take their new widths at once", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(story("subjectgroup", "changing-period"));
+    await expect(page.getByRole("link", { name: /Van/ })).toContainText("€816");
+
+    const frames = await framesFromPress(
+      page,
+      page.getByRole("button", { name: "Show all time" }),
+      HATCHBACK,
+    );
+
+    const widths = [...new Set(frames)];
+
+    expect(widths.at(0)).toBe("0%");
+    expect(widths.slice(1, -1)).toEqual([]);
+    await expect(page.getByRole("link", { name: /Old hatchback/ })).toContainText("€450");
   });
 });
 
