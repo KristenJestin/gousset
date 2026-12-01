@@ -33,9 +33,10 @@ export class ReceiptEmpty extends Schema.TaggedError<ReceiptEmpty>()("ReceiptEmp
  * The line is a noted balance's movement (#347), which Gousset makes again with its balances and
  * deletes with them: it takes no receipt, which would go with it unsaid.
  */
-export class ReceiptOnMovement extends Schema.TaggedError<ReceiptOnMovement>()("ReceiptOnMovement", {
-  lineId: Schema.String,
-}) {}
+export class ReceiptOnMovement extends Schema.TaggedError<ReceiptOnMovement>()(
+  "ReceiptOnMovement",
+  { lineId: Schema.String },
+) {}
 
 /** A receipt on a noted balance's movement line, as a refusal names it: the line's day, `bookedOn`. */
 export const MovementReceipt = Schema.Struct({
