@@ -3,7 +3,7 @@
   "version": "10",
   "dialect": "postgres",
   "id": "a4f07c62-91d3-4e58-b2a6-6c83d1e9f047",
-  "prevIds": ["b8d2e5f0-4a17-4c93-9e6b-0f3a7c1d5e28"],
+  "prevIds": ["d3a8f150-7c2e-4b69-9e14-2b5c6f0a7d31"],
   "footprints": [
     {
       "statementType": "create_table",
