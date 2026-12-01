@@ -31,9 +31,9 @@ import { openUserData } from "../src/user-data";
 // Issue #347: a noted balance's movement line, which Gousset makes again or deletes with its
 // balance, takes no receipt, and the receipts already on one (attached before #347) are never
 // deleted unsaid: removing the balance, or keeping the account by its lines, is refused until they
-// are deleted (removing it in the browser and through the official MCP client, the switch through
-// MCP); correcting the balance keeps them, since the line stays, even when its movement falls to
-// zero or a balance before it changes it. Each test has a user of its own, with a securities account kept by
+// are deleted, in the browser and through the official MCP client; correcting the balance keeps
+// them, since the line stays, even when its movement falls to zero or a balance before it changes
+// it. Each test has a user of its own, with a securities account kept by
 // its balance, opened on 2026-03-02 with 1,000.00 on it. Every amount and name is invented.
 
 const TODAY = "2026-11-15";
@@ -227,6 +227,31 @@ test("removing a noted balance whose movement holds a receipt is refused, naming
   const detail = await openMovement(page, accountId);
 
   await expect(detail.getByRole("region", { name: "Receipts" })).toContainText(EARLIER);
+  await animationsDone(page);
+});
+
+test("keeping the account by its lines while its movement holds a receipt is refused, naming it", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId, lineId } = await withNotedSecurities(page, app, user, "movement-mode");
+
+  await attachedBefore(owner, lineId);
+  await visit(page, `/accounts/${accountId}`);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+
+  const form = page.getByRole("dialog", { name: "Edit the account" });
+
+  await form.getByRole("combobox", { name: "Tracking" }).click();
+  await page.getByRole("option", { name: "Lines", exact: true }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+
+  // The form stays, saying which receipt to delete first; the account, its movement and the
+  // receipt stay as they were.
+  await expect(form).toContainText(EARLIER);
+  await expect(form).toBeVisible();
+  expect(await receiptsOf(owner, lineId)).toEqual([EARLIER]);
   await animationsDone(page);
 });
 
