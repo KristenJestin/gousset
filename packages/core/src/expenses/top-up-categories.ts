@@ -12,7 +12,7 @@ import { and, eq, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 
 import type { DefaultScope } from "../merchants/default-classification";
 import { merchantKey } from "../merchants/labels";
-import { issuerKeys, namesIssuer } from "./top-up-match";
+import { issuerKeys, namesAnyIssuer } from "./top-up-match";
 
 // A top-up of a benefit card kept by its balance (#28, #31): with no line of the card's to match it
 // with, the bank line that names the card's issuer, by its institution or an alias (#215), goes to
@@ -72,13 +72,12 @@ export async function topUpsToBalanceCategories(
   const kept = (card: (typeof cards)[number]) =>
     card.mode === "balance" && card.categoryKind === "expense" && card.archivedAt === null;
 
-  const formerIssuers =
-    former === undefined ? [] : issuerKeys(former.institution, former.issuerAliases);
+  const formerKeys = issuerKeys(former?.institution ?? null, former?.issuerAliases ?? []);
 
   const formerCard =
-    former === undefined || formerIssuers.length === 0 || former.balanceCategoryId === null
+    former === undefined || formerKeys.length === 0 || former.balanceCategoryId === null
       ? null
-      : { issuers: formerIssuers, currency: former.currency, categoryId: former.balanceCategoryId };
+      : { issuers: formerKeys, currency: former.currency, categoryId: former.balanceCategoryId };
 
   // A card with a category may have top-ups in it to move there, or back out once it no longer
   // qualifies; with none, there is nothing to do.
@@ -132,9 +131,7 @@ export async function topUpsToBalanceCategories(
     const texts = [row.label, row.memo, row.counterpartyName];
 
     const named = cards.filter(
-      (card) =>
-        card.currency === row.currency &&
-        card.issuers.some((issuer) => namesIssuer(texts, issuer)),
+      (card) => card.currency === row.currency && namesAnyIssuer(texts, card.issuers),
     );
 
     const [only, ...others] = named;
@@ -154,7 +151,7 @@ export async function topUpsToBalanceCategories(
         (formerCard !== null &&
           formerCard.categoryId === row.categoryId &&
           formerCard.currency === row.currency &&
-          formerCard.issuers.some((issuer) => namesIssuer(texts, issuer))));
+          namesAnyIssuer(texts, formerCard.issuers)));
 
     const target = sent ?? (stale ? (fallback?.id ?? null) : null);
 

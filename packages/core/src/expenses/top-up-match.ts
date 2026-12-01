@@ -73,6 +73,14 @@ export function namesIssuer(texts: ReadonlyArray<string | null>, key: string): b
   });
 }
 
+/** Whether one of the texts names the issuer by one of its names' keys (#215). */
+export function namesAnyIssuer(
+  texts: ReadonlyArray<string | null>,
+  keys: ReadonlyArray<string>,
+): boolean {
+  return keys.some((key) => namesIssuer(texts, key));
+}
+
 /** A counted line of a benefit account, as its balance is replayed. */
 export type CardLine = {
   readonly id: string;
@@ -169,14 +177,14 @@ function isCandidate(card: TopUpCardLine, bank: TopUpBankLine): boolean {
     card.currency === bank.currency &&
     bank.bookedOn >= card.bookedOn &&
     bank.bookedOn <= shiftDay(card.bookedOn, card.days) &&
-    card.issuers.some((issuer) => namesIssuer(bank.texts, issuer))
+    namesAnyIssuer(bank.texts, card.issuers)
   );
 }
 
 /**
  * The pairs to make: a card line and a bank line booked on its day or up to its issuer's days after,
- * in its currency, naming its issuer by one of its names, each the other's only candidate. Two candidates either way
- * make nothing: the lines wait in the review, and the user links them. Cards' lines are those that
+ * in its currency, naming its issuer by one of its names, each the other's only candidate. Two
+ * candidates either way make nothing: the lines wait in the review, and the user links them. Cards' lines are those that
  * paid all the card could (`drainingLines`); both lists hold only lines no one linked or classified.
  */
 export function topUpPairs(

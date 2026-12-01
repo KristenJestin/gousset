@@ -18,9 +18,9 @@ import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
 // runs at the end of each import, after the rules, once at every boot after the recognition of the
 // merchants, and when a benefit account's settings change. It never touches a line the user
 // classified, split, linked or took out of an expense (`link_refused`), and a second run finds
-// nothing left to do. Two candidates make nothing: the lines wait in the review. So does a card line
-// that reached the cap or emptied the card on a day of several debits (#215): with no time of day,
-// which purchase the issuer topped up is not known.
+// nothing left to do. Two candidates make nothing: the lines wait in the review. So does a card
+// line that reached the cap or emptied the card on a day of several debits (#215): with no time of
+// day, which purchase the issuer topped up is not known.
 
 /**
  * The day passed to `linkIn` as today: the matching reads every line, whatever its booking day, so
