@@ -167,9 +167,10 @@ function libraryEntry(profile: LibraryProfile, copies: number): LibraryEntry {
 
 /**
  * Brings the user's copies of library profiles he never changed up to date with the library's
- * newer versions, in the transaction that reads them: the definition, the version, the definition
- * copied, the library's header when it gives one, and the version it came from, kept until said.
- * Their `updated_at` stays, so that they are tried in the same order.
+ * newer versions, at a write: the definition, the version, the definition copied, and the version
+ * it came from, kept until said. Their header stays: it is the one of the files the user took it
+ * for (the library's, or his own file's when saved from a preview), which the newer version reads
+ * too. Their `updated_at` stays, so that they are tried in the same order.
  */
 async function refreshCopies(transaction: UserTransaction, library: Library): Promise<void> {
   const copies = await transaction
@@ -196,7 +197,7 @@ async function refreshCopies(transaction: UserTransaction, library: Library): Pr
         definition: found.profile,
         libraryDefinition: found.profile,
         libraryVersion: found.version,
-        header: found.header ?? row.header,
+        header: row.header ?? found.header,
         libraryUpdatedFrom: row.libraryUpdatedFrom ?? row.libraryVersion,
         libraryKeptVersion: null,
         updatedAt: sql`${importProfile.updatedAt}`,
@@ -737,7 +738,7 @@ export const importProfilesLayer = Layer.effect(
                 definition: found.profile,
                 libraryDefinition: found.profile,
                 libraryVersion: found.version,
-                header: found.header ?? entry.header,
+                header: entry.header ?? found.header,
                 libraryUpdatedFrom: null,
                 libraryKeptVersion: null,
               })
