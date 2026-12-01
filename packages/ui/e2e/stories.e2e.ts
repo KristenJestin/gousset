@@ -162,6 +162,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   // The accounts by bank (#209): a bank holding a loan, a hatched one, "No bank" last; the account's
   // bank field offering a creation; Settings, Banks: the list, a bank's sheet, a merge's question.
   { id: "accounts-overview--by-bank" },
+  { id: "accounts-overview--phone-by-bank", width: 390, fullPage: true },
   { id: "forms-bankfield--creating", open: "focus" },
   { id: "settings-banks--default" },
   { id: "settings-banks--editing" },
