@@ -744,9 +744,8 @@ test("an account kept by its balance shows its gain and return from its transfer
   await expect(figures).toContainText("2025: €1,200.00");
   await expect(figures).toContainText("Gain+€240.00");
   await expect(figures).toContainText("+10.0%");
-  await expect(figures).toContainText(
-    "Kept by its balance: realised and latent are not told apart",
-  );
+  // Its balance mixes what is held at its value and the cash: no realised and latent parts.
+  await expect(figures).not.toContainText("Realised");
   await expect(figures).toContainText("Annualised return+9.4%");
   await expect(figures).toContainText("A year, since January 1, 2024");
   await expectAccessible(page);

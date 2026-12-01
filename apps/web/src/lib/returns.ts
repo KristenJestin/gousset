@@ -41,8 +41,8 @@ function noRateReason(why: NoRate, locale: string): string {
 /** Why an account's gain and return are not told, in the page's words. */
 function noAccountGainReason(why: NoAccountGain<PositionRead>): string {
   switch (why.none) {
-    case "keptByBalance": {
-      return m.investmentsGainKeptByBalance();
+    case "noBalance": {
+      return m.investmentsGainNoBalance();
     }
 
     case "incomplete": {
@@ -99,11 +99,17 @@ export function accountReturnsOf(
     return { contributed, gain: { missing }, annualised: { missing } };
   }
 
-  const { annualised } = figures;
+  const { annualised, gain } = figures;
+
+  // Kept by its balance, an account's gain has no parts (#370): the page gives no line for them.
+  const parts =
+    gain.realised === null || gain.latent === null
+      ? null
+      : { realised: gain.realised, latent: gain.latent };
 
   return {
     contributed,
-    gain: figures.gain,
+    gain: { total: gain.total, percent: gain.percent, parts },
     annualised:
       "rate" in annualised
         ? { rate: annualised.rate, since: longDay(firstDay(figures.flows), locale) }

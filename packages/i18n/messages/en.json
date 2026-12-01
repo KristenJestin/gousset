@@ -365,7 +365,7 @@
   "investmentsNoPriceYet": "No price yet",
   "investmentsValueMissingOne": "{count} position has no price in {currency}",
   "investmentsValueMissingOther": "{count} positions have no price in {currency}",
-  "investmentsGainKeptByBalance": "Kept by its balance: gains and money put in are mixed",
+  "investmentsGainNoBalance": "No balance noted yet",
   "investmentsGainIncomplete": "Some earlier operations are missing",
   "investmentsGainNoValue": "No value to measure it against",
   "investmentsRateNothingPaidIn": "Nothing paid in",

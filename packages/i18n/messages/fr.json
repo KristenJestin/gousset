@@ -365,7 +365,7 @@
   "investmentsNoPriceYet": "Pas encore de cours",
   "investmentsValueMissingOne": "{count} position n’a pas de cours en {currency}",
   "investmentsValueMissingOther": "{count} positions n’ont pas de cours en {currency}",
-  "investmentsGainKeptByBalance": "Suivi par son solde : gains et versements s’y mêlent",
+  "investmentsGainNoBalance": "Aucun solde noté",
   "investmentsGainIncomplete": "Des opérations antérieures manquent",
   "investmentsGainNoValue": "Pas de valeur à laquelle le mesurer",
   "investmentsRateNothingPaidIn": "Rien de versé",

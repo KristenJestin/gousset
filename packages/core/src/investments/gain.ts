@@ -14,9 +14,11 @@ import type { PositionValue } from "./value";
 // value with its cash less them, the realised (sales beyond the cost they took off, dividends, fees,
 // any other line such as interest) and the latent (what the units held are worth beyond their
 // cost) adding up to it. A position's net invested is what the account's cash put into it less what
-// came back, and its gain its value less that. What is not sure is not told, and the reader says
-// why: an account kept by a noted balance, whose movements mix gains and contributions; a history
-// that misses its start; a value missing or in another currency.
+// came back, and its gain its value less that. An account kept by its balance (#370) is worth its
+// latest noted balance, and its figures are read on that balance's day: a transfer after it is not
+// in it yet. Its gain has no parts, its balance mixing what is held at its value and its cash. What
+// is not sure is not told, and the reader says why: no balance noted yet; a history that misses its
+// start; a value missing or in another currency.
 
 /** An amount on a day, in minor units of the account's currency: money in positive. */
 export type DayAmount = { readonly day: string; readonly minor: number };
@@ -27,10 +29,13 @@ export type Gain = {
   readonly total: Money;
   /** The total over what was put in, as a fraction (0.1 is 10 %); null when nothing net was. */
   readonly percent: number | null;
-  /** What sales gave beyond the cost they took off, with the dividends, less the fees. */
-  readonly realised: Money;
-  /** What the units held are worth beyond what they cost. */
-  readonly latent: Money;
+  /**
+   * What sales gave beyond the cost they took off, with the dividends, less the fees; null when
+   * the parts are not known (an account kept by its balance, or all accounts with one among them).
+   */
+  readonly realised: Money | null;
+  /** What the units held are worth beyond what they cost; null as `realised` is. */
+  readonly latent: Money | null;
 };
 
 /**
@@ -128,12 +133,12 @@ export function positionReturns(facts: PositionReturnsFacts): PositionReturns {
 
 /**
  * Why an account's gain and return are not told:
- * - `keptByBalance`: it is kept by a noted balance, whose movements mix gains and contributions;
+ * - `noBalance`: it is kept by its balance and none is noted yet;
  * - `incomplete`: some of its `positions` miss their earlier operations;
  * - `noValue`: it has no total value, for what `missing` says.
  */
 export type NoAccountGain<Held> =
-  | { readonly none: "keptByBalance" }
+  | { readonly none: "noBalance" }
   | { readonly none: "incomplete"; readonly positions: ReadonlyArray<Held> }
   | { readonly none: "noValue"; readonly missing: ReadonlyArray<TotalMissing<Held>> };
 
@@ -144,8 +149,13 @@ export type YearContributions = { readonly year: string; readonly amount: Money 
 export type AccountFigures = {
   readonly gain: Gain;
   readonly annualised: Annualised;
-  /** The flows its return is read from, its value on the day read last. */
+  /** The flows its return is read from, its value on `valuedOn` last. */
   readonly flows: ReadonlyArray<Flow>;
+  /**
+   * The day its value is read on, the last of its figures: the day read, or the day of the balance
+   * noted last for an account kept by its balance.
+   */
+  readonly valuedOn: string;
 };
 
 /** An account's net contributions, gain and annualised return. */
@@ -182,6 +192,8 @@ export type AccountReturnsFacts<Held extends HeldReturns> = {
    * names no security, interest, a bank's charge. They are realised.
    */
   readonly otherMinor: number;
+  /** Kept by its balance: its latest balance noted up to the day read, null before the first. */
+  readonly noted: DayAmount | null;
   /** Every position of the account, open and closed. */
   readonly positions: ReadonlyArray<Held>;
   /** Its total value on the day read (`accountTotal`). */
@@ -206,12 +218,17 @@ function byYearOf(
     .map(([year, minor]) => ({ year, amount: { minor, currency } }));
 }
 
-/** The account's value with its cash, or why its gain cannot be told. */
+/** What an account is worth, on which day, and whether its gain splits into parts. */
+type Worth = { readonly worth: number; readonly on: string; readonly parts: boolean };
+
+/** The account's value with its cash and its day, or why its gain cannot be told. */
 function accountWorth<Held extends HeldReturns>(
   facts: AccountReturnsFacts<Held>,
-): { readonly worth: number } | NoAccountGain<Held> {
+): Worth | NoAccountGain<Held> {
   if (facts.mode === "balance") {
-    return { none: "keptByBalance" };
+    return facts.noted === null
+      ? { none: "noBalance" }
+      : { worth: facts.noted.minor, on: facts.noted.day, parts: false };
   }
 
   const incomplete = facts.positions.filter((each) => each.incomplete);
@@ -222,12 +239,12 @@ function accountWorth<Held extends HeldReturns>(
 
   return "missing" in facts.total
     ? { none: "noValue", missing: facts.total.missing }
-    : { worth: facts.total.withCash.minor };
+    : { worth: facts.total.withCash.minor, on: facts.day, parts: true };
 }
 
 /** One part of a position's gain; nothing when its gain is not told. */
 const partOf = (position: HeldReturns, part: "realised" | "latent"): number =>
-  "none" in position.returns.figures ? 0 : position.returns.figures.gain[part].minor;
+  "none" in position.returns.figures ? 0 : (position.returns.figures.gain[part]?.minor ?? 0);
 
 /** An account's net contributions, gain and annualised return on the day read. */
 export function accountReturns<Held extends HeldReturns>(
@@ -236,12 +253,15 @@ export function accountReturns<Held extends HeldReturns>(
   const { currency } = facts;
   const money = (minor: number): Money => ({ minor, currency });
 
-  const contributions =
-    facts.opening.minor === 0 ? facts.contributions : [facts.opening, ...facts.contributions];
-
+  const read = accountWorth(facts);
+  // What came in after the day it is worth what it is worth is not in that value yet.
+  const until = "none" in read ? facts.day : read.on;
+  const counted = facts.contributions.filter((each) => each.day <= until);
+  // An opening dated after that day (opened after a balance it noted) was in it all the same.
+  const opening = facts.opening.day <= until ? facts.opening : { ...facts.opening, day: until };
+  const contributions = opening.minor === 0 ? counted : [opening, ...counted];
   const contributed = contributions.reduce((sum, each) => sum + each.minor, 0);
   const byYear = byYearOf(contributions, currency);
-  const read = accountWorth(facts);
 
   if ("none" in read) {
     return { contributed: money(contributed), byYear, figures: read };
@@ -254,10 +274,12 @@ export function accountReturns<Held extends HeldReturns>(
     facts.otherMinor,
   );
 
-  // Money in is paid in by the user, money out taken back; the value is held on the day read.
+  const latent = facts.positions.reduce((sum, each) => sum + partOf(each, "latent"), 0);
+
+  // Money in is paid in by the user, money out taken back; the value is held on its day.
   const flows = [
     ...contributions.map((each) => ({ day: each.day, minor: 0 - each.minor })),
-    { day: facts.day, minor: read.worth },
+    { day: read.on, minor: read.worth },
   ];
 
   return {
@@ -267,11 +289,12 @@ export function accountReturns<Held extends HeldReturns>(
       gain: {
         total: money(total),
         percent: percentOf(total, contributed),
-        realised: money(realised),
-        latent: money(facts.positions.reduce((sum, each) => sum + partOf(each, "latent"), 0)),
+        realised: read.parts ? money(realised) : null,
+        latent: read.parts ? money(latent) : null,
       },
       annualised: annualisedReturn(flows),
       flows,
+      valuedOn: read.on,
     },
   };
 }
@@ -331,6 +354,12 @@ export function overallReturns<Account extends OverallAccount>(
     const contributed = sum((each) => each.account.returns.contributed.minor);
     const total = sum((each) => each.figures.gain.total.minor);
 
+    // Its parts are known only when every account's are.
+    const part = (name: "realised" | "latent") =>
+      told.every((each) => each.figures.gain[name] !== null)
+        ? money(sum((each) => each.figures.gain[name]?.minor ?? 0))
+        : null;
+
     return [
       {
         currency,
@@ -340,8 +369,8 @@ export function overallReturns<Account extends OverallAccount>(
         gain: {
           total: money(total),
           percent: percentOf(total, contributed),
-          realised: money(sum((each) => each.figures.gain.realised.minor)),
-          latent: money(sum((each) => each.figures.gain.latent.minor)),
+          realised: part("realised"),
+          latent: part("latent"),
         },
         annualised: annualisedReturn(told.flatMap((each) => each.figures.flows)),
       },
