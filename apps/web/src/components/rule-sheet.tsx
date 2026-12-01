@@ -5,6 +5,7 @@ import { RuleEditor } from "@gousset/ui/components/rule-editor";
 import type {
   RuleConditionError,
   RuleDraft,
+  RuleEditorTransfer,
   RuleReachView,
 } from "@gousset/ui/components/rule-editor";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
@@ -246,17 +247,7 @@ function RuleSheetEditor({
               archived: rule.category.archived,
             }
       }
-      transfer={
-        rule === null || rule.transfer === null
-          ? null
-          : {
-              account:
-                rule.transfer.account === null
-                  ? null
-                  : { id: rule.transfer.account.id, name: rule.transfer.account.name },
-              stopped: rule.transfer.stopped,
-            }
-      }
+      transfer={transferOf(rule)}
       transferAccounts={transferAccounts}
       enabled={rule?.enabled ?? true}
       maxConditions={MAX_CONDITIONS}
@@ -301,6 +292,19 @@ function RuleSheetEditor({
       locale={locale}
     />
   );
+}
+
+/** The transfer a saved rule makes its lines (#214), as the editor takes it; none for the others. */
+function transferOf(rule: RuleDetail | null): RuleEditorTransfer | null {
+  const transfer = rule?.transfer ?? null;
+
+  if (transfer === null) {
+    return null;
+  }
+
+  const { account, stopped } = transfer;
+
+  return { account: account === null ? null : { id: account.id, name: account.name }, stopped };
 }
 
 /** A draft with no condition: what the reach's query is keyed on while it waits for one. */

@@ -341,18 +341,6 @@ function ThenFields({
   onEdit: (patch: Partial<RuleDraft>) => void;
 }) {
   const messages = useUiMessages().rules;
-  const archived = category !== null && category.archived ? category : null;
-  const offered = kind === "expense" || kind === "income" ? categories[kind] : [];
-
-  // The rule's category stays shown when archived (it keeps it), never offered to others.
-  const choices =
-    archived !== null && archived.kind === kind
-      ? [...offered, { id: archived.id, name: archived.name }]
-      : offered;
-
-  // So does its subject, archived since it was chosen.
-  const keptSubject = subject !== null && subject.archived ? subject : null;
-  const subjectChoices = keptSubject === null ? subjects : [...subjects, keptSubject];
 
   return (
     <>
@@ -386,32 +374,16 @@ function ThenFields({
         />
       ) : null}
       {kind === "expense" || kind === "income" ? (
-        <CategoryPicker
-          label={messages.category}
-          placeholder={messages.categoryPlaceholder}
-          categories={choices}
-          value={draft.categoryId}
-          onValueChange={(categoryId) => onEdit({ categoryId })}
-          description={
-            archived !== null && draft.categoryId === archived.id
-              ? messages.categoryArchived(archived.name)
-              : undefined
-          }
+        <CategoryField
+          draft={draft}
+          kind={kind}
+          category={category}
+          categories={categories}
+          onEdit={onEdit}
         />
       ) : null}
       {kind === "transfer" ? null : (
-        <Combobox
-          label={messages.subject}
-          description={
-            keptSubject !== null && draft.subjectId === keptSubject.id
-              ? messages.subjectArchived(keptSubject.name)
-              : messages.subjectNone
-          }
-          placeholder={messages.subjectPlaceholder}
-          items={subjectChoices.map((each) => ({ value: each.id, label: each.name }))}
-          value={draft.subjectId}
-          onValueChange={(subjectId) => onEdit({ subjectId })}
-        />
+        <SubjectField draft={draft} subject={subject} subjects={subjects} onEdit={onEdit} />
       )}
       <Switch
         label={messages.enabled}
@@ -420,6 +392,73 @@ function ThenFields({
         onCheckedChange={(enabled) => onEdit({ enabled })}
       />
     </>
+  );
+}
+
+/** The category a rule sets, of the kind chosen; the rule's own stays shown once archived. */
+function CategoryField({
+  draft,
+  kind,
+  category,
+  categories,
+  onEdit,
+}: Pick<RuleEditorProps, "category" | "categories"> & {
+  draft: RuleDraft;
+  kind: RuleKind;
+  onEdit: (patch: Partial<RuleDraft>) => void;
+}) {
+  const messages = useUiMessages().rules;
+  const archived = category !== null && category.archived ? category : null;
+
+  // The rule's category stays shown when archived (it keeps it), never offered to others.
+  const choices =
+    archived !== null && archived.kind === kind
+      ? [...categories[kind], { id: archived.id, name: archived.name }]
+      : categories[kind];
+
+  return (
+    <CategoryPicker
+      label={messages.category}
+      placeholder={messages.categoryPlaceholder}
+      categories={choices}
+      value={draft.categoryId}
+      onValueChange={(categoryId) => onEdit({ categoryId })}
+      description={
+        archived !== null && draft.categoryId === archived.id
+          ? messages.categoryArchived(archived.name)
+          : undefined
+      }
+    />
+  );
+}
+
+/** The subject a rule attaches; the rule's own stays shown once archived. */
+function SubjectField({
+  draft,
+  subject,
+  subjects,
+  onEdit,
+}: Pick<RuleEditorProps, "subject" | "subjects"> & {
+  draft: RuleDraft;
+  onEdit: (patch: Partial<RuleDraft>) => void;
+}) {
+  const messages = useUiMessages().rules;
+  const kept = subject !== null && subject.archived ? subject : null;
+  const choices = kept === null ? subjects : [...subjects, kept];
+
+  return (
+    <Combobox
+      label={messages.subject}
+      description={
+        kept !== null && draft.subjectId === kept.id
+          ? messages.subjectArchived(kept.name)
+          : messages.subjectNone
+      }
+      placeholder={messages.subjectPlaceholder}
+      items={choices.map((each) => ({ value: each.id, label: each.name }))}
+      value={draft.subjectId}
+      onValueChange={(subjectId) => onEdit({ subjectId })}
+    />
   );
 }
 
