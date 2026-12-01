@@ -47,9 +47,7 @@ export default defineConfig({
   // Each worker runs its own app server and browser; two keep a shared machine usable.
   workers: 2,
   timeout: 30_000,
-  // TEMPORARY, removed before review: the large upload's import, on stale statistics (#335).
-  grep: /a large invented file is sent to it/,
-  repeatEach: 2,
+  grep: harness.quarantineOnly ? QUARANTINE : undefined,
   grepInvert: harness.quarantineOnly ? undefined : QUARANTINE,
   // In CI each shard keeps its HTML report (playwright-report/) as an artifact on failure, and
   // `github` annotates the pull request.
