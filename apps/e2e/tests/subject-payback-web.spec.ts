@@ -627,6 +627,69 @@ test("turning the option off while lines pay it back is refused under it", async
   expect((await optionOf(owner, trip))?.from).toBe("Northwind Consulting");
 });
 
+/** What came back to a subject through the subjects within it (#357), one row each. */
+const throughRows = (page: Page) => payback(page).locator('[data-slot="payback-through-row"]');
+
+/**
+ * Issue #357's invented tree: Work and Lyon within it, both paid back by Example Corp; Lyon cost
+ * 300.00, and a 300.00 transfer is attached to Lyon. Its ids.
+ */
+async function workAndLyon(owner: string) {
+  const made = await lines(owner, [
+    { day: "2026-03-10", minor: -12_000, label: "CB RAILWAYS 1003" },
+    { day: "2026-03-11", minor: -18_000, label: "CB GRAND HOTEL 1103" },
+    { day: "2026-03-25", minor: 30_000, label: "VIR EXAMPLE CORP EXPENSES" },
+  ]);
+
+  const work = await newSubject(owner, { name: "Work", paybackFrom: "Example Corp" });
+
+  const lyon = await newSubject(owner, {
+    name: "Lyon",
+    parentId: work,
+    paybackFrom: "Example Corp",
+  });
+
+  await attach(owner, lyon, [
+    idsOf(made, "CB RAILWAYS 1003").entryId,
+    idsOf(made, "CB GRAND HOTEL 1103").entryId,
+  ]);
+  await payBack(owner, lyon, [idsOf(made, "VIR EXAMPLE CORP EXPENSES").lineId]);
+
+  return { work, lyon };
+}
+
+test("Work's page shows the 300.00 paid back and says it came through Lyon", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person, owner } = await personFor(app, user, "payback-through");
+  const { work, lyon } = await workAndLyon(owner);
+
+  await as(page, person, `/subjects/${work}`);
+  await expect(heading(page)).toContainText("Work");
+
+  // Paid back in full, with no payback line of its own: what came back came through Lyon.
+  await expect(figure(page, "paid-back")).toContainText("€300.00");
+  await expect(state(page)).toHaveText("Paid back");
+  await expect(paybackRows(page)).toHaveCount(0);
+  await expect(figure(page, "paid-back")).toContainText("€300.00 through its subjects");
+  await expect(throughRows(page)).toHaveCount(1);
+  await expect(throughRows(page).first()).toContainText("Lyon");
+  await expect(throughRows(page).first()).toContainText("1 payback line");
+  await expect(throughRows(page).first()).toContainText("€300.00");
+  await expectAccessible(page);
+
+  // Its row leads to Lyon's page, where the line is, to detach there.
+  await throughRows(page).first().click();
+  await expect(page).toHaveURL(new RegExp(`/subjects/${lyon}`));
+  await expect(heading(page)).toContainText("Lyon");
+  await expect(paybackRows(page)).toHaveCount(1);
+  await expect(paybackRows(page).first()).toContainText("VIR EXAMPLE CORP EXPENSES");
+  // Lyon has no subject within it: nothing came back through one.
+  await expect(throughRows(page)).toHaveCount(0);
+});
+
 /**
  * Samples, each animation frame until stopped, what `reader` (a page script's function, returning
  * a text) reads. Install before the action that moves what it reads.

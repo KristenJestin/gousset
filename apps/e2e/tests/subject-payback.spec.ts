@@ -429,6 +429,58 @@ test("a line only proposed as a refund can be attached as a subject's payback, a
   expect(shown.total).toEqual(eur(9000));
 });
 
+test("what came back through the subjects within a subject is named by each, its own lines alone", async () => {
+  // Issue #357: Home paid back, Repairs within it without the option, then Roof (paid back) within
+  // Repairs and Gutter within Roof. Each subject's row counts its own lines, not those below it.
+  const home = await newSubject({ name: "Home", paybackFrom: "Example Insurer" });
+  const repairs = await newSubject({ name: "Repairs", parentId: home });
+
+  const roof = await newSubject({
+    name: "Roof",
+    parentId: repairs,
+    paybackFrom: "Example Insurer",
+  });
+
+  const gutter = await newSubject({ name: "Gutter", parentId: roof, paybackFrom: "Example Insurer" });
+  const tiles = await line(euros, "2026-01-05", -80_000, "CB ROOFER 0501");
+  const pipe = await line(euros, "2026-01-06", -6000, "CB GUTTER SHOP 0601");
+  const roofBack = await line(euros, "2026-01-20", 50_000, "VIR EXAMPLE INSURER ROOF");
+  const roofMore = await line(euros, "2026-01-27", 20_000, "VIR EXAMPLE INSURER ROOF 2");
+  const gutterBack = await line(euros, "2026-01-21", 4000, "VIR EXAMPLE INSURER GUTTER");
+
+  await run(attachSubject(owner, roof, [tiles.entryId]));
+  await run(attachSubject(owner, gutter, [pipe.entryId]));
+  await pay(roof, [roofBack.lineId, roofMore.lineId]);
+  await pay(gutter, [gutterBack.lineId]);
+
+  const shown = (await run(showSubject(owner, home, "EUR", "all"))).payback;
+
+  // In tree order, each named from below Home down; with Home's own lines (none), they add up.
+  expect(shown).toEqual(
+    expect.objectContaining({
+      paidBack: eur(74_000),
+      lines: [],
+      through: [
+        { subjectId: roof, names: ["Repairs", "Roof"], paidBack: eur(70_000), lines: 2 },
+        {
+          subjectId: gutter,
+          names: ["Repairs", "Roof", "Gutter"],
+          paidBack: eur(4000),
+          lines: 1,
+        },
+      ],
+    }),
+  );
+
+  // Roof's page: its own two lines, and Gutter's through it.
+  expect((await run(showSubject(owner, roof, "EUR", "all"))).payback).toEqual(
+    expect.objectContaining({
+      paidBack: eur(74_000),
+      through: [{ subjectId: gutter, names: ["Gutter"], paidBack: eur(4000), lines: 1 }],
+    }),
+  );
+});
+
 /** Puts the entries `entryIds` in the category `categoryId`, as the user would. */
 const inCategory = (entryIds: Array<string>, categoryId: string) =>
   data.asUser(owner, (transaction) =>
@@ -491,6 +543,23 @@ test("both nested cases give the figures the rule says, in the month's review, t
   expect(figuresOf(client)).toEqual(paidBack(30_000));
   expect(figuresOf(visit)).toEqual(paidBack(10_000));
   expect((await run(showSubject(owner, work, "EUR", "all"))).payback).toEqual(paidBack(30_000));
+
+  // What came back through the subjects within it, by subject (#357): Lyon's line for Work, the
+  // visit's for Client work beside its own; nothing for a subject with none within it.
+  const throughOf = async (id: string) =>
+    (await run(showSubject(owner, id, "EUR", "all"))).payback;
+
+  expect(await throughOf(work)).toEqual(
+    expect.objectContaining({
+      through: [{ subjectId: lyon, names: ["Lyon"], paidBack: eur(30_000), lines: 1 }],
+    }),
+  );
+  expect(await throughOf(client)).toEqual(
+    expect.objectContaining({
+      through: [{ subjectId: visit, names: ["Riverton visit"], paidBack: eur(10_000), lines: 1 }],
+    }),
+  );
+  expect(await throughOf(lyon)).toEqual(expect.objectContaining({ through: [] }));
 
   // Nothing is waited for.
   const waiting = (await run(paybacksWaiting(owner, "EUR"))).map((each) => each.subjectId);
