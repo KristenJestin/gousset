@@ -172,7 +172,10 @@ export const IMPORTS: ExportTable = {
     { name: "file_sha256", holds: "the file's SHA-256, in hexadecimal" },
     { name: "format", holds: "ofx, qfx, qif, camt053, mt940 or csv" },
     { name: "profile_id", holds: "the CSV profile that read it (import-profiles.id)" },
-    { name: "shipped_profile", holds: "or the key of a CSV profile shipped with Gousset" },
+    {
+      name: "shipped_profile",
+      holds: "or the key of a library profile it was read with without being taken (#258)",
+    },
     { name: "status", holds: "queued, reading, waiting, saving, done, failed or undone" },
     { name: "period_from", holds: "the first day the file covers" },
     { name: "period_to", holds: "the last day the file covers" },
@@ -211,6 +214,21 @@ export const IMPORT_PROFILES: ExportTable = {
     { name: "header", holds: "the file's header row, to recognise a file the profile reads" },
     CREATED_AT,
     UPDATED_AT,
+    // Added after the others (#258): the database keeps them last.
+    { name: "library_key", holds: "a copy of a profile of Gousset's library: that profile's key" },
+    { name: "library_version", holds: "the library's version it was copied from, or updated to" },
+    {
+      name: "library_definition",
+      holds: "the definition as copied: yours differing from it is a copy you changed",
+    },
+    {
+      name: "library_updated_from",
+      holds: "the version it was brought up to date from, until Gousset said so",
+    },
+    {
+      name: "library_kept_version",
+      holds: "the library's newer version you chose not to take for your changed copy",
+    },
   ],
 };
 

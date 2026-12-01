@@ -105,12 +105,12 @@ const KINDS: ReadonlyArray<OperationKind> = [
 function choiceOf(entry: ImportProfileEntry): ProfileChoice {
   return entry.source === "stored"
     ? { kind: "stored", id: entry.id }
-    : { kind: "shipped", key: entry.key };
+    : { kind: "library", key: entry.key };
 }
 
 /** A profile as the list of profiles names it: its source and its id or key. */
 function valueOf(choice: ProfileChoice): string {
-  return choice.kind === "stored" ? `stored:${choice.id}` : `shipped:${choice.key}`;
+  return choice.kind === "stored" ? `stored:${choice.id}` : `library:${choice.key}`;
 }
 
 /** A profile file's name as the profile's: `my-bank.gousset-profile.json` is `my-bank`. */
@@ -280,6 +280,11 @@ function useColumns(initialSettings: CsvFileSettings, initialMapping: ReadonlyAr
     chosen,
     draft,
     referenceUnique,
+    /**
+     * The library profile the user last started from (#258): a profile saved from here stays a
+     * copy of it, linked to its version, whatever was changed since.
+     */
+    fromLibrary: startedFrom?.kind === "library" ? startedFrom.key : null,
     /** The profile the list names: the one chosen, or the one still read its own way. */
     readWith: chosen ?? (settings.layout === undefined && started === null ? null : startedFrom),
     /** What each column holds, as the preview shows it under the file's header. */
@@ -360,7 +365,13 @@ function useProfileFiles(columns: Columns, header: string | null) {
       }
 
       const answer = await saveImportProfile({
-        data: { name, institution: null, definition: columns.draft.profile, header },
+        data: {
+          name,
+          institution: null,
+          definition: columns.draft.profile,
+          header,
+          fromLibrary: columns.fromLibrary,
+        },
       });
 
       if ("refused" in answer) {

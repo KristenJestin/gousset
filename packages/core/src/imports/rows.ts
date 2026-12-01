@@ -1,7 +1,7 @@
 import { investmentOperation } from "@gousset/db/schema/investments";
 import { account, importProfile, statementImport, statementLine } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { SHIPPED_PROFILES } from "@gousset/import";
+import { LIBRARY } from "@gousset/import";
 import { eq, sql } from "drizzle-orm";
 
 import type { ImportSummary } from "./summary";
@@ -12,15 +12,18 @@ import type { ImportSummary } from "./summary";
 export const isId = (id: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
 
-/** Each shipped profile's name, by its key. */
-const SHIPPED_NAMES: ReadonlyMap<string, string> = new Map(
-  SHIPPED_PROFILES.map((each) => [each.key, each.name]),
+/**
+ * Each library profile's name, by its key: an import read with one without taking it, or with a
+ * profile shipped until 0.6 under its key, says which (#258).
+ */
+const LIBRARY_NAMES: ReadonlyMap<string, string> = new Map(
+  LIBRARY.map((each) => [each.key, each.name]),
 );
 
 /**
  * Whether the import reads a broker's operations (v0.6): its profile, the user's, is of the kind
- * `operations` (none is shipped), or its lines are operations' cash (a definition given by hand,
- * which the import does not record).
+ * `operations`, or its lines are operations' cash (a definition given by hand, or a library
+ * profile read without being taken, which the import does not record as the user's).
  */
 const readsOperations =
   sql<boolean>`(${importProfile.kind} = 'operations' or exists (select 1 from ${statementLine} inner join ${investmentOperation} on ${investmentOperation.lineId} = ${statementLine.id} where ${statementLine.importId} = ${statementImport.id}))`.mapWith(
@@ -84,7 +87,7 @@ export function summaryOf(row: SummaryRow): ImportSummary {
     reads: row.readsOperations ? "operations" : "statement",
     profile:
       row.profileName ??
-      (row.shippedProfile === null ? null : (SHIPPED_NAMES.get(row.shippedProfile) ?? null)),
+      (row.shippedProfile === null ? null : (LIBRARY_NAMES.get(row.shippedProfile) ?? null)),
     balanceIgnored: row.balanceIgnored,
     errorCode: row.errorCode,
     jobId: row.jobId,

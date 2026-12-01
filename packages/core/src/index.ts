@@ -319,6 +319,10 @@ export type {
 
 export { ImportProfiles, importProfilesLayer } from "./imports/profiles";
 
+export { LIBRARY, ProfileLibrary, profileLibraryLayer, profileLibraryOf } from "./imports/library";
+
+export type { LibraryProfile } from "./imports/library";
+
 export { IMPORTS_LISTED, ImportJobs, Imports, importsLayer } from "./imports/imports";
 
 export type {
@@ -343,6 +347,7 @@ export {
   MAX_PROFILE_HEADER,
   MAX_PROFILE_NAME,
   MAX_PROFILES,
+  MAX_PROFILES_TRIED,
 } from "./imports/summary";
 
 export type {
@@ -354,6 +359,9 @@ export type {
   ImportStatus,
   ImportStep,
   ImportSummary,
+  LibraryEntry,
+  LibraryLink,
+  LibraryNotices,
   ProfileChoice,
   ProfileDraft,
   ProfileFile,

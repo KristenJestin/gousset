@@ -16,6 +16,8 @@ export const SaveProfileInput = Schema.Struct({
   /** A statement's, or a broker's operations': the profile's kind follows it. */
   definition: CsvDefinition,
   header: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_PROFILE_HEADER))),
+  /** The key of the library profile it was started from, to stay linked to it (#258), or `null`. */
+  fromLibrary: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
 });
 
 /** A new name for one of the user's profiles, as `renameImportProfile` takes it. */

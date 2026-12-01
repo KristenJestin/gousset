@@ -8,13 +8,14 @@ import { runCore } from "@/services";
 import { ImportProfileInput, RenameProfileInput, SaveProfileInput } from "./import-profile-inputs";
 import { signedIn } from "./month";
 
-// The import screen's calls for CSV profiles (#19), on `@gousset/core`'s `ImportProfiles`, as the
-// MCP door's `imports` tool reads them. A refusal comes back as a code the screen translates.
+// The import screen's calls for CSV profiles (#19) and their library (#258), on `@gousset/core`'s
+// `ImportProfiles`, as the MCP door's `imports` tool reads them. A refusal comes back as a code the
+// screen translates.
 
-/** A profile chosen to read a file: one of the user's, by id, or one shipped, by key. */
+/** A profile chosen to read a file: one of the user's, by id, or one of the library, by key. */
 export const ProfileChoiceInput = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("stored"), id: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("shipped"), key: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("library"), key: Schema.String }),
 ]);
 
 const ProfileIdInput = Schema.Struct({ profileId: Schema.String });
@@ -27,11 +28,63 @@ const tooLong = (refusal: ProfileTooLong) =>
 const tooMany = (refusal: TooManyProfiles) =>
   Effect.succeed({ refused: "TOO_MANY_PROFILES", limit: refusal.limit });
 
-/** The user's profiles, by name, then those shipped with Gousset. */
+/** The user's profiles, by name, his unchanged copies of the library's brought up to date. */
 export const listImportProfiles = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .handler(({ context }) =>
     runCore(ImportProfiles.use((profiles) => profiles.list(context.owner))),
+  );
+
+/** The library's profiles, none the user's until taken, each with how many copies he has. */
+export const listLibraryProfiles = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(({ context }) =>
+    runCore(ImportProfiles.use((profiles) => profiles.library(context.owner))),
+  );
+
+/**
+ * What the import screen says of the user's copies of library profiles, as it shows it: a write.
+ * His unchanged copies are brought up to date first; those brought up to date, by this call or an
+ * import before, are said once (this call forgets them); his changed ones the library has a newer
+ * version of are said until he chooses. A read, here or through the MCP door, writes nothing.
+ */
+export const readLibraryNotices = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .handler(({ context }) =>
+    runCore(
+      ImportProfiles.use((profiles) =>
+        Effect.gen(function* () {
+          yield* profiles.refresh(context.owner);
+
+          const notices = yield* profiles.notices(context.owner);
+
+          yield* profiles.acknowledge(context.owner, notices.updated.map((each) => each.id));
+
+          return notices;
+        }),
+      ),
+    ),
+  );
+
+/** For a copy the user changed: take the library's newer version, or keep his own. */
+export const chooseLibraryVersion = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({ profileId: Schema.String, choice: Schema.Literals(["take", "keep"]) }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      ImportProfiles.use((profiles) =>
+        data.choice === "take"
+          ? profiles.takeNewer(context.owner, data.profileId)
+          : profiles.keepOwn(context.owner, data.profileId),
+      ).pipe(
+        Effect.map((chosen) => ({ chosen })),
+        Effect.catchTag("ProfileNotFound", () => Effect.succeed({ refused: "PROFILE_NOT_FOUND" })),
+      ),
+    ),
   );
 
 /**
@@ -62,6 +115,7 @@ export const saveImportProfile = createServerFn({ method: "POST" })
         Effect.map((saved) => ({ saved })),
         Effect.catchTags({
           ProfileNameMissing: () => Effect.succeed({ refused: "PROFILE_NAME_MISSING" }),
+          ProfileNotFound: () => Effect.succeed({ refused: "PROFILE_NOT_FOUND" }),
           ProfileTooLong: tooLong,
           TooManyProfiles: tooMany,
         }),

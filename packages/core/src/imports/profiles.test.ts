@@ -33,7 +33,7 @@ const operations: ProfileCandidate = {
     referenceUnique: false,
   }),
   profileId: "operations",
-  shippedProfile: null,
+  libraryKey: null,
 };
 
 /** A statement profile saved from a preview of that statement, with its header. */
@@ -58,7 +58,7 @@ const statement: ProfileCandidate = {
     },
   }),
   profileId: "statement",
-  shippedProfile: null,
+  libraryKey: null,
 };
 
 const matched = (candidates: ReadonlyArray<ProfileCandidate>) =>
