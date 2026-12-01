@@ -230,7 +230,7 @@ function AccountInvestments({
   const priceSaid = (position: PositionRead, price: { day: string; price: UnitAmount }) => ({
     security: position.security.name,
     price: formatUnitAmount(price.price, locale),
-    day: shortDay(price.day, locale),
+    day: shortDay(price.day, locale, day),
   });
 
   function openPrice(securityId: string) {
@@ -320,7 +320,7 @@ function AccountInvestments({
 
   const said = (operation: OperationRead) => ({
     kind: kinds[operation.kind],
-    day: shortDay(operation.bookedOn, locale),
+    day: shortDay(operation.bookedOn, locale, day),
   });
 
   /** Everything an operation moves: the account's cash and lines, a deposit's month and entry. */
@@ -458,7 +458,7 @@ function AccountInvestments({
           closed={
             account.closedOn === null
               ? undefined
-              : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale) })
+              : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale, day) })
           }
           cash={account.cash}
           positionsCost={{
@@ -506,6 +506,7 @@ function AccountInvestments({
       >
         <Operations
           account={account}
+          day={day}
           justChanged={justChanged}
           onCorrect={(operation) => openForm(operation.id, formValuesOf(operation))}
           onDelete={(operation) => {
@@ -620,10 +621,10 @@ function Envelope({ account, locale }: { account: ShownInvestmentAccount; locale
   );
 }
 
-function rowOf(operation: OperationRead, locale: string): InvestmentOperationRow {
+function rowOf(operation: OperationRead, locale: string, today: string): InvestmentOperationRow {
   return {
     id: operation.id,
-    day: shortDay(operation.bookedOn, locale),
+    day: shortDay(operation.bookedOn, locale, today),
     kind: operation.kind,
     amount: operation.amount,
     security: operation.security?.name ?? null,
@@ -636,11 +637,14 @@ function rowOf(operation: OperationRead, locale: string): InvestmentOperationRow
 /** The account's operations, newest first, a page at a time. */
 function Operations({
   account,
+  day,
   justChanged,
   onCorrect,
   onDelete,
 }: {
   account: InvestmentAccount;
+  /** Today, on the server's clock: a day of another year carries its year (#288). */
+  day: string;
   justChanged: string | undefined;
   onCorrect: (operation: OperationRead) => void;
   onDelete: (operation: OperationRead) => void;
@@ -696,7 +700,7 @@ function Operations({
   return (
     <InvestmentOperations
       label={m.investmentsOperationsLabel({ name: account.name })}
-      rows={operations.map((operation) => rowOf(operation, locale))}
+      rows={operations.map((operation) => rowOf(operation, locale, day))}
       justChanged={justChanged}
       emptyText={byHand ? undefined : m.investmentsKeptByBalance()}
       onCorrect={

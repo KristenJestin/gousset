@@ -72,7 +72,7 @@ export function positionRowOf(position: PositionRead, today: string, locale: str
         : {
             price: {
               unit: value.price,
-              day: shortDay(value.day, locale),
+              day: shortDay(value.day, locale, today),
               value: value.value,
               byHand: value.origin === "entered",
               staleDays: value.stale ? daysFrom(value.day, today) : undefined,
