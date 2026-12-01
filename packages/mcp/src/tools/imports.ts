@@ -86,7 +86,7 @@ const ImportsInput = Schema.Struct({
     "keep_profile",
   ]).annotate({
     description:
-      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the user's CSV import profiles, or those that read one import's file. test_profile: read a waiting CSV import's file with a profile you write. save_profile: keep that profile as the user's. confirm: import the waiting file with a profile. library: Gousset's ready-made profiles, or one. take_profile: copy one into the user's. update_profile: give a changed copy the library's newer version. keep_profile: keep the user's.",
+      "upload: import a statement file. create_upload: an address to send a large file to from a shell, before upload. status: where one import or file upload stands. list: the imports, newest first. undo: remove what one import added. profiles: the user's CSV import profiles, or those that read one import's file. test_profile: read a waiting CSV import's file with a profile you write. save_profile: keep that profile as the user's. confirm: import the waiting file with a profile. library (reads): Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until the user takes one: each one's key, version, checked on a real export or guessed; with profile (a key or name), that one with its profile file. take_profile (writes): profile (a library key or name): copies it into the user's profiles; a copy never changed takes the library's newer versions on its own. update_profile, keep_profile (writes): profile (the name of a copy the user changed): take the library's newer version in place of the changes, or keep the user's and stop saying it. profiles also says of a copy its version, whether the user changed it and a newer version, and with import the library's profiles that would read the file; a copy brought up to date by an import is said there until an import's answer or the import screen says it. A CSV file no profile of the user's reads can also start from the library: library, then take_profile, or test_profile with its profile file. Refused: a key or name the library does not have; update_profile or keep_profile on a profile that is no copy of the library's. Example: {\"action\":\"take_profile\",\"profile\":\"fr-debit-credit\"}",
   }),
   file_name: Schema.optional(
     Schema.String.annotate({
@@ -162,7 +162,7 @@ const DESCRIPTION = `Imports bank statement files into the user's accounts, with
 
 A file you can reach from a shell, larger than a few tens of kilobytes, goes through a file upload, so that its bytes never pass through the conversation: {"action":"create_upload","file_name":"2024-2026.ofx","size":1048576} (its exact size in bytes), then, from that shell, curl -sS -F 'file=@2024-2026.ofx' <the address it gave>, then {"action":"upload","file_upload":"<the id it gave>"}. A smaller file goes in the call itself: {"action":"upload","file_name":"october.ofx","content":"OFXHEADER:100..."}
 
-Refused: an empty file, a file over 10 MB (through content, a request carries 4 MB at most, about 3 MB of file in base64: send a larger one through create_upload), a format not recognised, an account name matching none or several of the user's accounts (the refusal names them), more than ${MAX_PENDING_UPLOADS} file uploads waiting, a file upload used, expired or not received whole, an import id the user does not have, undoing an import still running, a library key or name Gousset's library does not have, and update_profile or keep_profile on a profile that is no copy of the library's. A CSV file no profile of the user's reads waits for its columns: map them with test_profile, save_profile and confirm, start from a ready-made profile of Gousset's library (library, then take_profile, or test_profile with its file), or on Gousset's import screen. Writes need a connection allowed to read and write.
+Refused: an empty file, a file over 10 MB (through content, a request carries 4 MB at most, about 3 MB of file in base64: send a larger one through create_upload), a format not recognised, an account name matching none or several of the user's accounts (the refusal names them), more than ${MAX_PENDING_UPLOADS} file uploads waiting, a file upload used, expired or not received whole, an import id the user does not have, and undoing an import still running. A CSV file no profile reads waits for its columns: map them with test_profile, save_profile and confirm, or on Gousset's import screen. Writes need a connection allowed to read and write.
 
 Actions:
 - upload (writes): imports one file. Give file_name and exactly one of content (the file's text) or content_base64 (its bytes, for a file not in UTF-8); or file_upload alone, for a file sent to a file upload. The format is told from the file; name it with format when it is not. The account is recognised from the file (IBAN, number); name it with account, the user's name for it, when the file does not say it (QIF and CSV never do). It waits up to 15 seconds and answers the summary: lines read, added, already known (duplicates, never added twice) and held for review as near duplicates. A file imported before adds nothing again, and the answer says so.
@@ -170,18 +170,15 @@ Actions:
 - status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.
 - list (reads): the imports, newest first, 50 a page.
 - undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
-- profiles (reads): the user's CSV import profiles, and how each reads a file; a copy of a library profile says its version, whether the user changed it, and a newer version. With import (a CSV import's id): those that read its file, the library's that would, and the one it used. A copy brought up to date by an import is said here until an import's answer or the import screen says it.
-- library (reads): Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until taken: each one's key, version, checked on a real export or guessed. With profile (a key or name): that one, with its profile file.
-- take_profile (writes): profile (a library key or name): copies it into the user's profiles; a copy never changed takes the library's newer versions on its own.
-- update_profile, keep_profile (writes): profile (the name of a copy the user changed): take the library's newer version in place of the changes, or keep the user's and stop saying it.
+- profiles (reads): the user's CSV import profiles, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.
+- library (reads), take_profile, update_profile, keep_profile (writes): see action.
 - test_profile (reads): import (a CSV import waiting for its columns) and profile_json: the file's first row and lines as the profile reads them, or where it fails.
 - save_profile (writes): name, profile_json and import, once test_profile reads it: the user's profile, recognising the next such file.
 - confirm (writes): imports the waiting file with profile (a name) or profile_json, once it reads it; account if it waits for one.
 
 More examples:
 {"action":"upload","file_name":"export.csv","content":"date;label;amount...","account":"Joint account"}
-{"action":"undo","import":"<the id that upload or list gave>"}
-{"action":"take_profile","profile":"fr-debit-credit"}`;
+{"action":"undo","import":"<the id that upload or list gave>"}`;
 
 /** A call's arguments, as an example writes them. */
 type Arguments = { readonly [key: string]: string | number };
