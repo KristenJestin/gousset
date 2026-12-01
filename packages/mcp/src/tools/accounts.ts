@@ -1849,10 +1849,14 @@ const note = (owner: string, input: AccountsInput) =>
       ? `Noted: the cash alone of ${named(found)}, its euro fund, was worth ${held} at the end of ${day}; its movement is the interest since the value before.`
       : `Noted: ${named(found)} held ${held} at the end of ${day}.`;
 
+    const correctedText = cashOnly
+      ? `Corrected: the cash alone of ${named(found)} was worth ${held} at the end of ${day}`
+      : `Corrected: ${named(found)} held ${held} at the end of ${day}`;
+
     const done =
       noted.replacedMinor === null
         ? notedText
-        : `Corrected: ${named(found)} held ${held} at the end of ${day}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
+        : `${correctedText}, in place of the ${amount({ minor: noted.replacedMinor, currency: found.currency })} noted before; the next noted balance's movement is made again too.`;
 
     // The movement line Gousset made of it (#31), among that day's lines of the account.
     const page = yield* searchLines(owner, {

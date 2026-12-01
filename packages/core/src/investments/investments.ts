@@ -12,6 +12,7 @@ import { takeCategoryTurn } from "../category-turn";
 import { entriesForLines, paymentsOfLines, settleEntries } from "../entries";
 import { AccountNotFound } from "../errors";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import type { Money } from "../month";
 import { PriceFetching } from "../prices/settings";
 import type { FetchingState } from "../prices/settings";
@@ -599,7 +600,7 @@ async function positionDetailIn(
         .select({
           id: account.id,
           name: account.name,
-          institution: account.institution,
+          institution: institutionNameOf(account.institutionId),
           currency: account.currency,
         })
         .from(account)

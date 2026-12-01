@@ -1072,9 +1072,10 @@ export const noteBalance = (owner: string, accountId: string, day: string, balan
   });
 
 /**
- * Removes the balance noted on a day on an account kept by its balance (#274), with its movement;
- * the movement of the next noted balance then counts from the one before, or from the opening
- * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines`,
+ * Removes the balance noted on a day on an account kept by its balance (#274), or the value of the
+ * cash noted on an investment account kept by its lines (#253), with its movement; the movement of
+ * the next one then counts from the one before, or from the opening balance. Gives the balance
+ * removed. Fails with `AccountNotFound`, `AccountKeptByLines` (any other account kept by its lines),
  * `BalanceNotNoted`, or `MovementHoldsReceipts` while its movement holds a receipt, which would go
  * with it (#347).
  */
@@ -1083,7 +1084,7 @@ export const removeBalance = (owner: string, accountId: string, day: string) =>
     const store = yield* AccountStore;
 
     return yield* store.removeBalance(owner, accountId, (account) =>
-      account.mode === "balance"
+      account.mode === "balance" || account.kind === "investment"
         ? Result.succeed(day)
         : Result.fail(new AccountKeptByLines({ accountId })),
     );

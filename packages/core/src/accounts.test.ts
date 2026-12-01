@@ -713,6 +713,25 @@ describe("writes", () => {
     expect(outcome.byLines._tag).toBe("AccountKeptByLines");
     expect(outcome.unknown._tag).toBe("AccountNotFound");
   });
+
+  test("an investment account kept by its lines removes the value of its cash it noted", async () => {
+    const insurance = accountOf("Life insurance", "life_insurance");
+
+    const outcome = await inOrder(
+      { accounts: [insurance] },
+      Effect.gen(function* () {
+        yield* noteBalance(ADA, insurance.id, "2026-10-31", 120_000);
+
+        const removed = yield* removeBalance(ADA, insurance.id, "2026-10-31");
+        const again = yield* Effect.flip(removeBalance(ADA, insurance.id, "2026-10-31"));
+
+        return { removed, again };
+      }),
+    );
+
+    expect(outcome.removed).toEqual({ day: "2026-10-31", minor: 120_000 });
+    expect(outcome.again._tag).toBe("BalanceNotNoted");
+  });
 });
 
 const credit = (accountId: string, bookedOn: string, amountMinor: number, expiresOn: string) => ({
