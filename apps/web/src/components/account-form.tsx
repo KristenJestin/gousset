@@ -51,7 +51,14 @@ export type AccountFormValues = {
 };
 
 /** What a submit answers: the id of the account written (new, or the one edited), or a refusal. */
-export type AccountFormResult = { ok: true; id?: string } | { ok: false; code: string };
+export type AccountFormResult =
+  | { ok: true; id?: string }
+  | {
+      ok: false;
+      code: string;
+      /** The receipts on the movements an edit would delete, which refuse it (#347). */
+      receipts?: ReadonlyArray<{ readonly fileName: string; readonly bookedOn: string }>;
+    };
 
 const CHOICE_SET: ReadonlySet<string> = new Set(ACCOUNT_CHOICES);
 
@@ -304,7 +311,7 @@ export function AccountForm({
     );
 
     if (!result.ok) {
-      setError(accountRefusalMessage(result.code));
+      setError(accountRefusalMessage(result.code, result.receipts));
 
       return;
     }

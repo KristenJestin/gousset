@@ -11,7 +11,7 @@ import {
   setCreditExpiry as setCoreCreditExpiry,
   showAccount,
 } from "@gousset/core";
-import type { AccountDeletion, NamingRule } from "@gousset/core";
+import type { AccountDeletion, MovementHoldsReceipts, NamingRule } from "@gousset/core";
 import type { AccountHolding } from "@gousset/core/account-values";
 import {
   AccountId,
@@ -47,9 +47,21 @@ export type AccountRefusalCode =
   | "NOT_A_CREDIT"
   | "EXPIRY_BEFORE_CREDIT"
   | "BALANCE_CATEGORY_UNKNOWN"
-  | "BALANCE_CATEGORY_ARCHIVED";
+  | "BALANCE_CATEGORY_ARCHIVED"
+  | "MOVEMENT_RECEIPTS";
 
 const refused = (code: AccountRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+/**
+ * Refused while balance movements the write would delete hold receipts (#347): which, by name and
+ * their line's day, for the page to say which to delete first.
+ */
+const receiptsKept = (refusal: MovementHoldsReceipts) =>
+  Effect.succeed({
+    ok: false as const,
+    code: "MOVEMENT_RECEIPTS" as const,
+    receipts: refusal.receipts.map(({ fileName, bookedOn }) => ({ fileName, bookedOn })),
+  });
 
 const SETTLEMENT_CODES = {
   required: "SETTLES_INTO_REQUIRED",
@@ -120,7 +132,8 @@ export const createAccount = createServerFn({ method: "POST" })
 /**
  * Changes an account's settings, all at once. Refused with a code: an account the user does not
  * have, a new currency once it has a line or a balance, a card's current account that is not right,
- * a category for its movements that is none of the user's or archived (unless it has it already).
+ * a category for its movements that is none of the user's or archived (unless it has it already),
+ * kept by its lines while its movements hold receipts.
  */
 export const editAccount = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
@@ -136,6 +149,7 @@ export const editAccount = createServerFn({ method: "POST" })
           CurrencyLocked: () => refused("CURRENCY_LOCKED"),
           SettlementRefused: (refusal) => refused(SETTLEMENT_CODES[refusal.reason]),
           BalanceCategoryRefused: (refusal) => refused(BALANCE_CATEGORY_CODES[refusal.reason]),
+          MovementHoldsReceipts: receiptsKept,
         }),
       ),
     ),
@@ -267,7 +281,7 @@ export const noteAccountBalance = createServerFn({ method: "POST" })
     ),
   );
 
-/** Removes the balance noted on a day, with its movement (#274). */
+/** Removes the balance noted on a day, with its movement (#274), unless it holds a receipt (#347). */
 export const removeAccountBalance = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ accountId: AccountId, day: Day })))
@@ -279,6 +293,7 @@ export const removeAccountBalance = createServerFn({ method: "POST" })
           AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),
           AccountKeptByLines: () => refused("ACCOUNT_KEPT_BY_LINES"),
           BalanceNotNoted: () => refused("BALANCE_NOT_NOTED"),
+          MovementHoldsReceipts: receiptsKept,
         }),
       ),
     ),

@@ -32,6 +32,8 @@ import type {
   LineRow,
   LineStore,
   Money,
+  MovementHoldsReceipts,
+  MovementReceipt,
   NamingRule,
   StatementCheck,
   StatementsUntil,
@@ -116,7 +118,7 @@ const AccountsInput = Schema.Struct({
   mode: Schema.optional(
     AccountMode.annotate({
       description:
-        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say).",
+        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say). From balance to lines deletes its movements: refused while one holds a receipt.",
     }),
   ),
   opening_balance: Schema.optional(
@@ -185,7 +187,7 @@ const AccountsInput = Schema.Struct({
   balance: Schema.optional(
     Schema.String.annotate({
       description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement.',
+        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt.',
     }),
   ),
   line: Schema.optional(
@@ -861,6 +863,33 @@ const accountOf = (
 const gone = (name: string) =>
   refuse(`The account "${name}" is gone. List the accounts again.`, { action: "list" });
 
+/** The receipts a refusal names, three at most, so that it stays short. */
+const NAMED_RECEIPTS = 3;
+
+/** A receipt on a movement, as a refusal names it, with its handle. */
+const receiptNamed = (receipt: MovementReceipt) =>
+  `"${receipt.fileName}" on the movement of ${receipt.bookedOn} (receipt: ${receipt.id})`;
+
+/**
+ * Refused while balance movements a write would delete hold receipts (#347), attached before
+ * movements took none: which, with their handles, and the call that deletes the first. `deleting`
+ * says what the write would delete.
+ */
+function receiptsKept(refusal: MovementHoldsReceipts, deleting: string) {
+  const { receipts } = refusal;
+  const named = receipts.slice(0, NAMED_RECEIPTS).map(receiptNamed).join(", ");
+  const left = receipts.length - NAMED_RECEIPTS;
+  const more = left > 0 ? `, and ${left} more` : "";
+  const example = { action: "delete_receipt", receipt: receipts[0]?.id ?? "<a handle>" };
+
+  return Effect.fail(
+    new ToolRefusal({
+      message: `${deleting}, with the receipts attached there: ${named}${more}. A receipt goes with its line, so this is refused. Delete them first, only on the user's word (lines show lists a line's receipts), then call again.`,
+      example: `lines ${JSON.stringify(example)}`,
+    }),
+  );
+}
+
 /** An amount written by the caller, in minor units of `currency`. */
 const minorOf = (field: string, written: string, currency: string, example: Encoded) =>
   readAmount({ field, text: written, line: 0 }, currency, "decimal-point").pipe(
@@ -1221,6 +1250,11 @@ const edit = (owner: string, input: AccountsInput) =>
               : { action: "edit", ...namedBy(found), settles_into: "Current account" },
           ),
         BalanceCategoryRefused: (refusal) => categoryRefused(refusal.reason, retry),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Keeping ${named(found)} by its lines would delete its balance movements`,
+          ),
         QueryFailed: Effect.die,
       }),
     );
@@ -1321,6 +1355,11 @@ const removeNoted = (owner: string, found: AccountRecord, day: string | undefine
           refuse(
             `${named(found)} has no balance noted on ${day}: there is nothing to remove. Its noted balances' movements are among its lines.`,
             { action: "show", ...namedBy(found) },
+          ),
+        MovementHoldsReceipts: (refusal) =>
+          receiptsKept(
+            refusal,
+            `Removing the balance noted on ${day} on ${named(found)} would delete its movement line`,
           ),
         QueryFailed: Effect.die,
       }),
