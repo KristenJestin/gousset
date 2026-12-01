@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
+import { listedInputSchema } from "./listing";
 import { ERROR_LIMIT, RESULT_LIMIT } from "./results";
 import { callText, connectInProcess } from "./test-client";
 import type { Revision } from "./test-client";
@@ -171,6 +172,16 @@ describe("the listing", () => {
       description: "A label.",
     });
     expect(shown?.inputSchema.required).toStrictEqual(["action"]);
+  });
+
+  test("lists help as one more value of an action of a single value, as data's", () => {
+    const listed = listedInputSchema(
+      Schema.Struct({
+        action: Schema.Literals(["export"]).annotate({ description: "See the description." }),
+      }),
+    );
+
+    expect(JSON.stringify(listed.properties)).toContain('"enum":["export","help"]');
   });
 
   test("grows by help among the actions and the about it reads, nothing more", async () => {

@@ -93,6 +93,19 @@ function withEntry(value: JsonObject, key: string, entry: Schema.Json): JsonObje
   );
 }
 
+/** A choice's values with `help` among them, when the choice lists its values in an `enum`. */
+function choiceWithHelp(choice: Schema.Json): Schema.Json | undefined {
+  if (!isJsonObject(choice)) {
+    return undefined;
+  }
+
+  const values = choice["enum"];
+
+  return values === undefined || !isJsonArray(values)
+    ? undefined
+    : withEntry(choice, "enum", [...values, HELP_ACTION]);
+}
+
 /** `help` as one more choice of a list of choices, in the form of the first: its type and value. */
 function helpChoice(first: Schema.Json): Schema.Json | undefined {
   if (!isJsonObject(first)) {
@@ -101,11 +114,7 @@ function helpChoice(first: Schema.Json): Schema.Json | undefined {
 
   const type = first["type"] ?? "string";
 
-  if (first["const"] !== undefined) {
-    return { type, const: HELP_ACTION };
-  }
-
-  return first["enum"] === undefined ? undefined : { type, enum: [HELP_ACTION] };
+  return first["const"] === undefined ? undefined : { type, const: HELP_ACTION };
 }
 
 /**
@@ -127,6 +136,18 @@ function withHelp(action: Schema.Json): Schema.Json {
     const choices = action[key];
 
     if (choices !== undefined && isJsonArray(choices)) {
+      // One more value of a choice that lists them, as Effect lists one literal (data's export).
+      const withValue = choices.map((choice) => choiceWithHelp(choice));
+      const listing = withValue.findIndex((choice) => choice !== undefined);
+      const updated = withValue[listing];
+
+      if (updated !== undefined) {
+        const before = choices.slice(0, listing);
+        const after = choices.slice(listing + 1);
+
+        return withEntry(action, key, [...before, updated, ...after]);
+      }
+
       const added = choices[0] === undefined ? undefined : helpChoice(choices[0]);
 
       return added === undefined ? action : withEntry(action, key, [...choices, added]);
