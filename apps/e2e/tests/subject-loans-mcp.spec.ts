@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 import { DatabaseAccountStore, DatabaseCategoryStore, createAccount } from "@gousset/core";
 import type { AccountStore, CategoryStore } from "@gousset/core";
 import type { Client } from "@modelcontextprotocol/client";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer } from "effect";
+import type { Schema } from "effect";
 
 import type { TestUser } from "../src/auth";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
