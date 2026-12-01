@@ -22,6 +22,7 @@ import type {
   RuleDraft,
   RuleEditorCategory,
   RuleEditorSubject,
+  RuleEditorTransfer,
   RuleReachView,
 } from "./rule-editor";
 
@@ -31,6 +32,7 @@ type EditingProps = {
   merchantId: string | null;
   category: RuleEditorCategory | null;
   subject?: RuleEditorSubject | null;
+  transfer?: RuleEditorTransfer | null;
   enabled: boolean;
   reach: RuleReachView;
   apply?: RuleApplyView;
@@ -68,6 +70,8 @@ function Editing(props: EditingProps) {
         merchantId={props.merchantId}
         category={props.category}
         subject={props.subject ?? null}
+        transfer={props.transfer ?? null}
+        transferAccounts={TRANSFER_ACCOUNTS}
         enabled={props.enabled}
         maxConditions={MAX_CONDITIONS}
         maxLabelText={MAX_LABEL_TEXT}
@@ -95,6 +99,12 @@ function Editing(props: EditingProps) {
     </div>
   );
 }
+
+/** The made-up accounts kept by their balance a rule's lines may be transfers with. */
+const TRANSFER_ACCOUNTS = [
+  { id: "pea", name: "PEA" },
+  { id: "life-insurance", name: "Life insurance" },
+];
 
 const GROCERIES: RuleEditorCategory = {
   id: "groceries",
@@ -193,6 +203,38 @@ export const ArchivedSubject: Story = {
     category: null,
     subject: { id: "alps-2027", name: "Alps 2027", archived: true },
     reach: { state: "known", lines: 9, toChange: 0, byHand: 0 },
+  },
+};
+
+/**
+ * A transfer's rule (#214): its lines are transfers with the PEA, kept by its balance, in place of
+ * a merchant, a category and a subject, which are not shown.
+ */
+export const Transfer: Story = {
+  args: {
+    rule: { place: 3, createdFrom: "user", createdAt: "2026-12-01T09:00:00.000Z" },
+    conditions: labelContains("INSTANT TRANSFER TO NORTHBROKER"),
+    merchantId: null,
+    category: null,
+    transfer: { account: { id: "pea", name: "PEA" }, stopped: null },
+    reach: { state: "known", lines: 3, toChange: 3, byHand: 0 },
+  },
+};
+
+/** Its account kept by its lines since: kept and named, making no transfer until it is again. */
+export const TransferKeptByLines: Story = {
+  args: {
+    ...Transfer.args,
+    transfer: { account: { id: "old-pea", name: "Old PEA" }, stopped: "kept_by_lines" },
+  },
+};
+
+/** Its account deleted: still a transfer's rule, off, with none until another is chosen. */
+export const TransferAccountDeleted: Story = {
+  args: {
+    ...Transfer.args,
+    enabled: false,
+    transfer: { account: null, stopped: "deleted" },
   },
 };
 

@@ -257,6 +257,16 @@ export function ruleRefusalMessage(
       return m.ruleRefusalSubjectArchived();
     case "SUBJECT_NOT_FOUND":
       return m.ruleRefusalSubjectNotFound();
+    case "TRANSFER_WITH_OTHER":
+      return m.ruleRefusalTransferWithOther();
+    case "TRANSFER_KEPT_BY_LINES":
+      return m.ruleRefusalTransferKeptByLines();
+    case "TRANSFER_CLOSED":
+      return m.ruleRefusalTransferClosed();
+    case "TRANSFER_ACCOUNT_MISSING":
+      return m.ruleRefusalTransferAccountMissing();
+    case "TRANSFER_ACCOUNT_NOT_FOUND":
+      return m.ruleRefusalTransferAccountNotFound();
     case "TOO_MANY_RULES":
       return m.ruleRefusalTooMany({ max: limit ?? 0 });
     case "JOB_UNAVAILABLE":

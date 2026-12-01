@@ -14,6 +14,8 @@ export type RuleReachDraft = {
   categoryId: string | null;
   /** The subject it attaches (#37); left out, none. */
   subjectId?: string | null;
+  /** In their place, the account its lines are transfers with (#214); left out, none. */
+  transferAccountId?: string | null;
 };
 
 /** The queries of the rules page and of a correction's proposal. */

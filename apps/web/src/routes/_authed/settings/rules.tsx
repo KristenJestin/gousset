@@ -60,6 +60,11 @@ function Rules() {
 
   const accounts = data.accounts.map((account) => ({ id: account.id, name: account.name }));
 
+  const transferAccounts = data.transferAccounts.map((account) => ({
+    id: account.id,
+    name: account.name,
+  }));
+
   const show = (ruleId: string | null) => {
     setOpening({ key: (opening?.key ?? 0) + 1, ruleId });
     setOpen(true);
@@ -95,6 +100,7 @@ function Rules() {
         open={open}
         onOpenChange={setOpen}
         accounts={accounts}
+        transferAccounts={transferAccounts}
         subjects={data.subjects}
         currency={currency}
         onApplied={(jobId) => setJobs([...jobs, jobId])}
@@ -157,6 +163,10 @@ function rowOf(rule: RuleSummary, moved: Moved | undefined): RulesListRow {
     categoryArchived: rule.category?.archived ?? false,
     subject: rule.subject?.path ?? null,
     subjectArchived: rule.subject?.archived ?? false,
+    transfer:
+      rule.transfer === null
+        ? null
+        : { account: rule.transfer.account?.name ?? null, stopped: rule.transfer.stopped },
     enabled: rule.enabled,
     used: rule.appliedCount,
     moved: moved?.id === rule.id ? { direction: moved.direction, turn: moved.turn } : undefined,

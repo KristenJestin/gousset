@@ -13,6 +13,7 @@
     "./imports": "./src/imports/summary.ts",
     "./attachments": "./src/attachments/media.ts",
     "./read": "./src/imports/read.ts",
+    "./entries": "./src/entries.ts",
     "./rule-values": "./src/rules/conditions.ts"
   },
   "scripts": {
