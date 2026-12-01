@@ -35,6 +35,11 @@ export type AccountRecord = {
   readonly topUpDays: number;
   /** Read for a benefit account only: the most the card pays a day, in minor units; null unknown. */
   readonly topUpCapMinor: number | null;
+  /**
+   * Read for a benefit account only (#215): other names its issuer goes by on bank lines. An
+   * `Array`, as the store writes it to Drizzle.
+   */
+  readonly issuerAliases: Array<string>;
 };
 
 /** A category an account's movement may go to, as a write checks it. */

@@ -1,6 +1,6 @@
 import type { BalanceCategory, CategoryTree, EntryKind } from "@gousset/core";
 import type { AccountChoice, AccountMode, CreditOrder } from "@gousset/core/account-values";
-import { ACCOUNT_CHOICES, MAX_TOP_UP_DAYS } from "@gousset/core/account-values";
+import { ACCOUNT_CHOICES, IssuerAliases, MAX_TOP_UP_DAYS } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
 import { Button } from "@gousset/ui/components/button";
 import { Combobox } from "@gousset/ui/components/combobox";
@@ -14,6 +14,7 @@ import { TextField } from "@gousset/ui/components/text-field";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
 import { CURRENCY_CODES } from "@gousset/ui/lib/money";
 import { useQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { useState } from "react";
 
 import { accountRefusalMessage } from "@/i18n/messages";
@@ -48,6 +49,8 @@ export type AccountFormValues = {
   topUpDays: number;
   /** A benefit account: the most the card pays a day; `null` when unknown. */
   topUpCapMinor: number | null;
+  /** A benefit account: other names its issuer goes by on bank lines (#215). */
+  issuerAliases: ReadonlyArray<string>;
 };
 
 /** What a submit answers: the id of the account written (new, or the one edited), or a refusal. */
@@ -109,7 +112,18 @@ export function accountFormInput(values: AccountFormValues) {
     // Read for a benefit account only; left out for another kind, which keeps them.
     topUpDays: values.choice === "benefit" ? values.topUpDays : undefined,
     topUpCapMinor: values.choice === "benefit" ? values.topUpCapMinor : undefined,
+    issuerAliases: values.choice === "benefit" ? values.issuerAliases : undefined,
   };
+}
+
+const areIssuerAliases = Schema.is(IssuerAliases);
+
+/** The issuer's other names as the field writes them: separated by commas, blanks dropped. */
+function aliasesIn(text: string): ReadonlyArray<string> {
+  return text
+    .split(",")
+    .map((alias) => alias.trim())
+    .filter((alias) => alias !== "");
 }
 
 function topUpDaysLabel(count: number): string {
@@ -198,7 +212,8 @@ export type AccountFormProps = {
  * forms"; a sheet along the bottom edge on a phone) composed of `packages/ui` fields: name, kind,
  * institution, currency, tracking, opening balance, opened on and, for a card, the current account
  * it settles into; for a benefit account, the order its credits are used in and, kept by its lines,
- * the days its issuer takes to book a top-up and its daily cap (#28); for an account kept by
+ * the days its issuer takes to book a top-up and its daily cap (#28), and in both modes the other
+ * names its issuer goes by on bank lines (#215); for an account kept by
  * its balance, the category its movements go to, among the categories it reads itself (the page's
  * loader reads them first). `key`d by the account's id (or "new") at the call site so that editing
  * another account starts from its own values. Motion: the shared `Sheet`'s, sliding in from its
@@ -239,6 +254,9 @@ export function AccountForm({
 
   const [topUpDays, setTopUpDays] = useState(initial.topUpDays);
   const [topUpCapMinor, setTopUpCapMinor] = useState<number | null>(initial.topUpCapMinor);
+  const [aliasesText, setAliasesText] = useState(initial.issuerAliases.join(", "));
+  const aliases = aliasesIn(aliasesText);
+  const aliasesInvalid = !areIssuerAliases(aliases);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -285,7 +303,9 @@ export function AccountForm({
     const capInvalid =
       choice === "benefit" && mode === "lines" && topUpCapMinor !== null && topUpCapMinor <= 0;
 
-    if (openingBalanceInvalid || capInvalid) {
+    const aliasesRefused = choice === "benefit" && aliasesInvalid;
+
+    if (openingBalanceInvalid || capInvalid || aliasesRefused) {
       return;
     }
 
@@ -307,6 +327,7 @@ export function AccountForm({
           mode === "lines" && (topUpCapMinor === null || topUpCapMinor > 0)
             ? topUpCapMinor
             : initial.topUpCapMinor,
+        issuerAliases: aliases,
       }),
     );
 
@@ -436,6 +457,16 @@ export function AccountForm({
             onValueChange={setTopUpCapMinor}
           />
         </>
+      ) : null}
+      {choice === "benefit" ? (
+        <TextField
+          label={m.fieldIssuerAliases()}
+          description={m.fieldIssuerAliasesDescription()}
+          value={aliasesText}
+          error={aliasesInvalid ? m.fieldIssuerAliasesInvalid() : undefined}
+          onChange={(event) => setAliasesText(event.target.value)}
+          autoComplete="off"
+        />
       ) : null}
       <FormMessage message={error} />
     </Sheet>

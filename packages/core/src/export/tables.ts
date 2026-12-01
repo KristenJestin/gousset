@@ -66,6 +66,10 @@ export const ACCOUNTS: ExportTable = {
       name: "top_up_cap_minor",
       holds: "a benefit account: the most it pays a day, in minor units; empty when unknown",
     },
+    {
+      name: "issuer_aliases",
+      holds: "a benefit account: the other names its issuer goes by on bank lines, a list",
+    },
   ],
 };
 

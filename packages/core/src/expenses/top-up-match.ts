@@ -21,7 +21,7 @@ const MIN_ISSUER = 3;
 
 /**
  * The key an issuer is looked for by: its words run together ("Meal Pass" is MEALPASS), or null when
- * too short to name anything surely.
+ * too short to name anything surely. An institution and each of its aliases (#215) have one.
  */
 export function issuerKey(institution: string | null): string | null {
   if (institution === null) {
@@ -31,6 +31,14 @@ export function issuerKey(institution: string | null): string | null {
   const key = wordsOf(institution).join("");
 
   return key.length < MIN_ISSUER ? null : key;
+}
+
+/** The keys of every name of a card's issuer (#215): its institution's, and each alias's, once. */
+export function issuerKeys(
+  institution: string | null,
+  aliases: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  return [...new Set([institution, ...aliases].flatMap((name) => issuerKey(name) ?? []))];
 }
 
 /**
@@ -109,12 +117,38 @@ export function drainingLines(
   return drained;
 }
 
+/**
+ * Among the `drained` lines, those whose day holds another of the card's debits (#215): a statement
+ * gives no time of day, so which of them came last, reaching the cap or emptying the card, is not
+ * known. Such a line is never matched: the user links its top-up by hand. It still counts as a
+ * candidate, so that its top-up is not guessed into another purchase.
+ */
+export function unsureLines(
+  lines: ReadonlyArray<CardLine>,
+  drained: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const debits = new Map<string, number>();
+
+  for (const line of lines) {
+    if (line.amountMinor < 0) {
+      debits.set(line.bookedOn, (debits.get(line.bookedOn) ?? 0) + 1);
+    }
+  }
+
+  return new Set(
+    lines.flatMap((line) =>
+      drained.has(line.id) && (debits.get(line.bookedOn) ?? 0) > 1 ? [line.id] : [],
+    ),
+  );
+}
+
 /** A benefit card's line that may have had its rest charged to a bank card. */
 export type TopUpCardLine = {
   readonly id: string;
   readonly bookedOn: string;
   readonly currency: string;
-  readonly issuer: string;
+  /** The keys of its issuer's names: the institution's, and each alias's (#215). */
+  readonly issuers: ReadonlyArray<string>;
   /** How many days after this line the issuer may book the rest: the account's `top_up_days`. */
   readonly days: number;
 };
@@ -135,13 +169,13 @@ function isCandidate(card: TopUpCardLine, bank: TopUpBankLine): boolean {
     card.currency === bank.currency &&
     bank.bookedOn >= card.bookedOn &&
     bank.bookedOn <= shiftDay(card.bookedOn, card.days) &&
-    namesIssuer(bank.texts, card.issuer)
+    card.issuers.some((issuer) => namesIssuer(bank.texts, issuer))
   );
 }
 
 /**
  * The pairs to make: a card line and a bank line booked on its day or up to its issuer's days after,
- * in its currency, naming its issuer, each the other's only candidate. Two candidates either way
+ * in its currency, naming its issuer by one of its names, each the other's only candidate. Two candidates either way
  * make nothing: the lines wait in the review, and the user links them. Cards' lines are those that
  * paid all the card could (`drainingLines`); both lists hold only lines no one linked or classified.
  */
