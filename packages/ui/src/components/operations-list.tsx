@@ -500,6 +500,23 @@ function RowButton({
   // A maybe refund listed once for its group (#207): said at every width.
   const refundsWith = row.maybeRefund === true ? messages.refundsWith(row.refundsWith ?? 0) : "";
 
+  const labelled = (
+    <>
+      <span className="truncate">{row.label}</span>
+      {row.toReview === true ? (
+        // The label gives way, never the chip: a narrow row truncates the label alone.
+        <span className="flex shrink-0">
+          <Chip>{messages.toReview}</Chip>
+        </span>
+      ) : null}
+      {row.maybeRefund === true ? (
+        <span data-slot="maybe-refund" className="flex shrink-0">
+          <Chip>{messages.maybeRefund}</Chip>
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <button
       ref={register}
@@ -530,11 +547,12 @@ function RowButton({
           </span>
         ) : null}
         {refundsWith === "" ? (
-          <span className="truncate">{row.label}</span>
+          labelled
         ) : (
-          // Without the category column (a narrow list), the group's mention goes under the label.
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate">{row.label}</span>
+          // Without the category column (a narrow list), the group's mention takes a line of its
+          // own under the label and its chips, the column's whole width: the chips never give way.
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">{labelled}</span>
             <span
               data-slot="refunds-with"
               className={cn(
@@ -546,17 +564,6 @@ function RowButton({
             </span>
           </span>
         )}
-        {row.toReview === true ? (
-          // The label gives way, never the chip: a narrow row truncates the label alone.
-          <span className="flex shrink-0">
-            <Chip>{messages.toReview}</Chip>
-          </span>
-        ) : null}
-        {row.maybeRefund === true ? (
-          <span data-slot="maybe-refund" className="flex shrink-0">
-            <Chip>{messages.maybeRefund}</Chip>
-          </span>
-        ) : null}
       </span>
       {withCategory ? (
         <span className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}>
