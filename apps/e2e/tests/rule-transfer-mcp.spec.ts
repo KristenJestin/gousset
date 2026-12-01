@@ -48,6 +48,8 @@ async function peaHolder(
 
   try {
     const owner = await data.ownerOf(person.email);
+    const northBroker = await data.institutionId(owner, "NorthBroker");
+    const oldbroker = await data.institutionId(owner, "Oldbroker");
 
     await data.asUser(owner, (transaction) =>
       transaction.insert(account).values([
@@ -61,7 +63,7 @@ async function peaHolder(
         {
           userId: owner,
           name: "PEA",
-          institution: "NorthBroker",
+          institutionId: northBroker,
           kind: "investment",
           mode: "balance",
           currency: "EUR",
@@ -69,7 +71,7 @@ async function peaHolder(
         {
           userId: owner,
           name: "Old PEA",
-          institution: "Oldbroker",
+          institutionId: oldbroker,
           kind: "investment",
           mode: "balance",
           currency: "EUR",

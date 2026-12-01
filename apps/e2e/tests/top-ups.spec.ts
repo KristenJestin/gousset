@@ -81,11 +81,14 @@ type NewAccount = {
   readonly balanceCategoryId?: string;
 };
 
-async function newAccount(values: NewAccount): Promise<string> {
+async function newAccount({ institution, ...values }: NewAccount): Promise<string> {
+  const institutionId =
+    institution === undefined ? undefined : await data.institutionId(owner, institution);
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
-      .values({ userId: owner, currency: "EUR", ...values })
+      .values({ userId: owner, currency: "EUR", ...values, institutionId })
       .returning({ id: account.id }),
   );
 

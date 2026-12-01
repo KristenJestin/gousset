@@ -288,6 +288,37 @@ export function openUserData(database: string) {
       return found.id;
     },
 
+    /**
+     * The id of `owner`'s institution named `name` (#209), made in their own transaction when they
+     * have none yet, as `packages/core`'s `institutionIdIn` does for an account's bank: unique
+     * `(user_id, name)`, the name compared exactly.
+     */
+    async institutionId(owner: string, name: string): Promise<string> {
+      return Effect.runPromise(
+        transaction(owner, async (each) => {
+          const [existing] = await each
+            .select({ id: institution.id })
+            .from(institution)
+            .where(eq(institution.name, name));
+
+          if (existing !== undefined) {
+            return existing.id;
+          }
+
+          const [made] = await each
+            .insert(institution)
+            .values({ userId: owner, name })
+            .returning({ id: institution.id });
+
+          if (made === undefined) {
+            throw new Error(`The institution ${name} was not made.`);
+          }
+
+          return made.id;
+        }),
+      );
+    },
+
     /** Whether the default categories of the user of this e-mail are marked as in their language. */
     async defaultsSettled(email: string): Promise<boolean | undefined> {
       const [found] = await db

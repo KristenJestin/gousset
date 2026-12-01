@@ -40,6 +40,7 @@ async function peaHolder(page: Page, app: { baseURL: string }, admin: TestUser, 
   const person = await addUser(app.baseURL, admin, personOfItsOwn(local));
   const owner = await data.ownerOf(person.email);
   const current = await imports.createAccount(owner, "Everyday account");
+  const northBroker = await data.institutionId(owner, "NorthBroker");
 
   const [pea] = await data.asUser(owner, (transaction) =>
     transaction
@@ -47,7 +48,7 @@ async function peaHolder(page: Page, app: { baseURL: string }, admin: TestUser, 
       .values({
         userId: owner,
         name: "PEA",
-        institution: "NorthBroker",
+        institutionId: northBroker,
         kind: "investment",
         mode: "balance",
         currency: "EUR",

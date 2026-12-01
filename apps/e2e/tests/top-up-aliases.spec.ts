@@ -69,6 +69,11 @@ async function newAccount(
   kind: "current" | "benefit",
   aliases: Array<string> = [],
 ): Promise<string> {
+  const institutionId = await data.institutionId(
+    owner,
+    kind === "benefit" ? "Voucherly" : "Riverside Bank",
+  );
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
@@ -76,7 +81,7 @@ async function newAccount(
         userId: owner,
         name,
         kind,
-        institution: kind === "benefit" ? "Voucherly" : "Riverside Bank",
+        institutionId,
         currency: "EUR",
         topUpCapMinor: kind === "benefit" ? 2000 : null,
         issuerAliases: aliases,
@@ -386,6 +391,8 @@ test("a card kept by its balance files in its category the top-up named by its i
 
   const meals = (await run(createCategory(owner, { kind: "expense", name: "Voucherly meals" }))).id;
 
+  const voucherly = await data.institutionId(owner, "Voucherly");
+
   const [card] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
@@ -393,7 +400,7 @@ test("a card kept by its balance files in its category the top-up named by its i
         userId: owner,
         name: "MealCard",
         kind: "benefit",
-        institution: "Voucherly",
+        institutionId: voucherly,
         currency: "EUR",
         mode: "balance",
         balanceCategoryId: meals,

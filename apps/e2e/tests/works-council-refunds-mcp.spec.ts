@@ -71,10 +71,12 @@ function writtenCall(text: string, before: string) {
 }
 
 async function newAccount(owner: string, name: string, kind: "current" | "benefit") {
+  const institutionId = await data.institutionId(owner, "PerksHub");
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
-      .values({ userId: owner, name, kind, institution: "PerksHub", currency: "EUR" })
+      .values({ userId: owner, name, kind, institutionId, currency: "EUR" })
       .returning({ id: account.id }),
   );
 

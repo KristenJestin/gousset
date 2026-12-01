@@ -32,6 +32,7 @@ test.beforeAll(async ({ app, user }) => {
   isaure = await addUser(app.baseURL, user, personOfItsOwn("isaure"));
 
   const owner = await data.ownerOf(isaure.email);
+  const riverside = await data.institutionId(owner, "Riverside Bank");
 
   accountId = await data.asUser(owner, async (each) => {
     const [created] = await each
@@ -39,7 +40,7 @@ test.beforeAll(async ({ app, user }) => {
       .values({
         userId: owner,
         name: ACCOUNT,
-        institution: "Riverside Bank",
+        institutionId: riverside,
         kind: "savings",
         currency: "EUR",
       })

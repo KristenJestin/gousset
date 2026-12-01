@@ -52,6 +52,8 @@ async function signedInAsOwnUser(
 
 /** A current account of `owner`'s with one line of −€50.00 on 12 October 2026: the line's id. */
 async function currentAccountWithTopUp(owner: string): Promise<string> {
+  const riverside = await data.institutionId(owner, "Riverside Bank");
+
   return data.asUser(owner, async (each) => {
     const [created] = await each
       .insert(account)
@@ -59,7 +61,7 @@ async function currentAccountWithTopUp(owner: string): Promise<string> {
         userId: owner,
         name: "E2E Everyday",
         kind: "current",
-        institution: "Riverside Bank",
+        institutionId: riverside,
         currency: "EUR",
       })
       .returning({ id: account.id });
@@ -243,6 +245,7 @@ test("correct a note from the account's page and see the line's amount change", 
   test.setTimeout(60_000);
 
   const owner = await signedInAsOwnUser({ page, app, user }, "kai.balance-correct", testInfo);
+  const riverside = await data.institutionId(owner, "Riverside Bank");
 
   const [book] = await data.asUser(owner, (each) =>
     each
@@ -251,7 +254,7 @@ test("correct a note from the account's page and see the line's amount change", 
         userId: owner,
         name: "E2E Savings Book",
         kind: "savings",
-        institution: "Riverside Bank",
+        institutionId: riverside,
         currency: "EUR",
         mode: "balance",
       })
@@ -362,12 +365,14 @@ test("the pairing dialog fades and grows in 200 ms, and appears at once under re
   const owner = await signedInAsOwnUser({ page, app, user }, "kai.balance-motion", testInfo);
 
   await currentAccountWithTopUp(owner);
+  const perksHub = await data.institutionId(owner, "PerksHub");
+
   await data.asUser(owner, (each) =>
     each.insert(account).values({
       userId: owner,
       name: "E2E PerksHub Motion",
       kind: "benefit",
-      institution: "PerksHub",
+      institutionId: perksHub,
       currency: "EUR",
       mode: "balance",
     }),

@@ -76,6 +76,8 @@ async function ownUser(
 
 /** One of the user's accounts: its id. */
 async function newAccount(owner: string, values: NewAccount): Promise<string> {
+  const institutionId = await data.institutionId(owner, values.institution);
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
@@ -83,7 +85,7 @@ async function newAccount(owner: string, values: NewAccount): Promise<string> {
         userId: owner,
         name: values.name,
         kind: values.kind,
-        institution: values.institution,
+        institutionId,
         currency: "EUR",
         settlesIntoAccountId: values.settlesIntoAccountId ?? null,
       })

@@ -95,6 +95,11 @@ async function newAccount(
   name: string,
   kind: "current" | "benefit",
 ): Promise<string> {
+  const institutionId = await data.institutionId(
+    owner,
+    kind === "benefit" ? "PerksHub" : "Riverside Bank",
+  );
+
   const [created] = await data.asUser(owner, (transaction) =>
     transaction
       .insert(account)
@@ -102,7 +107,7 @@ async function newAccount(
         userId: owner,
         name,
         kind,
-        institution: kind === "benefit" ? "PerksHub" : "Riverside Bank",
+        institutionId,
         currency: "EUR",
       })
       .returning({ id: account.id }),
