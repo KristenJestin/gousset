@@ -1524,7 +1524,7 @@ function ExpenseOf({
         }))}
         openLine={{
           id: line.id,
-          day: shortDay(line.bookedOn, locale),
+          day: shortDay(line.bookedOn, locale, currentMonth),
           label: line.label,
           account: nameOf(line.account),
           amount: whole,
