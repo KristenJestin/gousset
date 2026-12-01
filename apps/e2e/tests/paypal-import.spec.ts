@@ -310,9 +310,9 @@ test("choose PayPal activity on the import screen for an export saved with semic
     timeout: 30_000,
   });
 
-  // PayPal's profile, then the file's separator: the rows read are PayPal's, the payment in
-  // dollars by its conversion, named by who was paid.
-  await choose(page, "Read with", /^PayPal activity/);
+  // PayPal's profile, from the library (#258), then the file's separator: the rows read are
+  // PayPal's, the payment in dollars by its conversion, named by who was paid.
+  await choose(page, "Start from the library", /^PayPal activity/);
   await choose(page, "Separator", "Semicolon (;)");
 
   const testRead = page.getByRole("region", { name: "Test read" });

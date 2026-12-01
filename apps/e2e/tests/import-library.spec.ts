@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 
 import type { Page, TestInfo } from "@playwright/test";
+import { LIBRARY } from "@gousset/core";
 import { account, importProfile, statementImport } from "@gousset/db/schema/ledger";
 import { encodeWindows1252 } from "@gousset/fixture";
 import { and, eq } from "drizzle-orm";
@@ -173,6 +174,83 @@ test("a new user's CSV in a former shipped style is not read by any profile unti
     profile: LIBRARY_FRENCH,
     shipped: null,
   });
+
+  await animationsDone(page);
+});
+
+/** The library's French style as the app ships it, version 1. */
+function libraryFrench() {
+  const found = LIBRARY.find((each) => each.key === "fr-debit-credit");
+
+  if (found === undefined) {
+    throw new Error("The library has no French style.");
+  }
+
+  return found.profile;
+}
+
+test("the import screen says once a copy was brought up to date, and asks for a changed one", async ({
+  app,
+  user,
+  page,
+}) => {
+  test.setTimeout(90_000);
+
+  const owner = await importer(app, user, page, "notices");
+
+  // Copies taken from a version 0 of the French style, which the app's library has at version 1:
+  // what an update bringing a newer version leaves. One never changed, one changed.
+  const french = libraryFrench();
+  const data = openUserData(app.database);
+
+  try {
+    await data.asUser(owner, (transaction) =>
+      transaction.insert(importProfile).values([
+        {
+          userId: owner,
+          name: "Never changed",
+          definition: french,
+          header: "date;date de valeur;libellé;débit;crédit",
+          libraryKey: "fr-debit-credit",
+          libraryVersion: 0,
+          libraryDefinition: french,
+        },
+        {
+          userId: owner,
+          name: "Changed by me",
+          definition: { ...french, skipRows: 2 },
+          libraryKey: "fr-debit-credit",
+          libraryVersion: 0,
+          libraryDefinition: french,
+        },
+      ]),
+    );
+  } finally {
+    await data.close();
+  }
+
+  await visit(page, "/import");
+
+  const updated = page.getByText(
+    "Brought up to date from Gousset's library: Never changed now reads as its version 1.",
+  );
+
+  const newer = page.locator('[data-slot="import-prompt"]', {
+    hasText: "Gousset's library has a version 1 of Changed by me",
+  });
+
+  await expect(updated).toBeVisible();
+  await expect(newer).toBeVisible();
+
+  // Kept: the question goes at once.
+  await newer.getByRole("button", { name: "Keep mine" }).click();
+  await expect(newer).toBeHidden();
+
+  // Said once, answered: neither is said again.
+  await visit(page, "/import");
+  await animationsDone(page);
+  await expect(updated).toBeHidden();
+  await expect(newer).toBeHidden();
 
   await animationsDone(page);
 });

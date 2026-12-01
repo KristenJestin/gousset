@@ -1,7 +1,9 @@
 import type { Client } from "@modelcontextprotocol/client";
 import type { Page } from "@playwright/test";
-import { account } from "@gousset/db/schema/ledger";
+import { LIBRARY } from "@gousset/core";
+import { account, importProfile } from "@gousset/db/schema/ledger";
 import { encodeWindows1252 } from "@gousset/fixture";
+import { eq } from "drizzle-orm";
 
 import { addUser } from "../src/auth";
 import { connectMcp, expect, test } from "../src/test";
@@ -138,4 +140,141 @@ test("a new user's CSV in a former shipped style is not read by any profile unti
 
   expect(profiles.isError, profiles.text).toBe(false);
   expect(profiles.text).toContain(`- ${LIBRARY_FRENCH}, the user's, from the library`);
+});
+
+/** The library's French style as the app ships it, version 1. */
+function libraryFrench() {
+  const found = LIBRARY.find((each) => each.key === "fr-debit-credit");
+
+  if (found === undefined) {
+    throw new Error("The library has no French style.");
+  }
+
+  return found.profile;
+}
+
+test("an agent is told of a library profile's newer version: an unchanged copy takes it at an import, said once; a changed one is updated or kept", async ({
+  app,
+  user,
+  page,
+  baseURL,
+  mcpClientId,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const reader = await addUser(app.baseURL, user, {
+    name: "Sacha Example",
+    email: `sacha.library.worker${app.slot}.${testInfo.repeatEachIndex}@example.com`,
+    password: `e2e-sacha-password-${app.slot}`,
+  });
+
+  // Copies taken from a version 0 of the French style, which the app's library has at version 1:
+  // what an update bringing a newer version leaves. One the user never changed, two he changed.
+  const french = libraryFrench();
+  const data = openUserData(app.database);
+  let owner = "";
+
+  try {
+    owner = await data.ownerOf(reader.email);
+
+    const copy = (name: string, definition: typeof french, header: string | null) => ({
+      userId: owner,
+      name,
+      definition,
+      header,
+      libraryKey: "fr-debit-credit",
+      libraryVersion: 0,
+      libraryDefinition: french,
+    });
+
+    await data.asUser(owner, async (transaction) => {
+      await transaction
+        .insert(account)
+        .values({ userId: owner, name: ACCOUNT_NAME, kind: "current", currency: "EUR" });
+
+      await transaction.insert(importProfile).values([
+        copy("Never changed", french, "date;date de valeur;libellé;débit;crédit"),
+        copy("Changed, to update", { ...french, skipRows: 2 }, null),
+        copy("Changed, to keep", { ...french, skipRows: 4 }, null),
+      ]);
+    });
+  } finally {
+    await data.close();
+  }
+
+  await page.context().addCookies([...reader.cookies]);
+
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const call = (args: { [key: string]: string }) => callText(session.client, "imports", args);
+
+  /** The version of the user's copy named `name`, as the database keeps it. */
+  const versionOf = async (name: string) => {
+    const reading = openUserData(app.database);
+
+    try {
+      const [row] = await reading.asUser(owner, (transaction) =>
+        transaction
+          .select({ version: importProfile.libraryVersion })
+          .from(importProfile)
+          .where(eq(importProfile.name, name)),
+      );
+
+      return row?.version;
+    } finally {
+      await reading.close();
+    }
+  };
+
+  // A read says it all, and writes nothing.
+  const read = await call({ action: "profiles" });
+
+  expect(read.isError, read.text).toBe(false);
+  expect(read.text).toContain(
+    "- Never changed, the user's, from the library (fr-debit-credit, version 0; the library has a version 1, taken on its own at the next import):",
+  );
+  expect(read.text).toContain(
+    "Gousset's library has a version 1 of Changed, to update, which the user changed after taking version 0.",
+  );
+  expect(await versionOf("Never changed")).toBe(0);
+
+  // An import, a write, brings the unchanged copy up to date, reads with it, and says so once.
+  const imported = await call({
+    action: "upload",
+    file_name: "releve-decembre.csv",
+    content_base64: Buffer.from(frenchExport("02")).toString("base64"),
+    account: ACCOUNT_NAME,
+  });
+
+  expect(imported.isError, imported.text).toBe(false);
+  expect(imported.text).toMatch(
+    /^Brought up to date from Gousset's library, never changed by the user: Never changed, from version 0 to 1\./,
+  );
+  expect(imported.text).toContain("2 lines read: 2 added");
+  expect(await versionOf("Never changed")).toBe(1);
+
+  const again = await call({ action: "profiles" });
+
+  expect(again.text).not.toContain("Brought up to date");
+
+  // The changed copies: one takes the newer version, the other keeps the user's changes.
+  const updated = await call({ action: "update_profile", profile: "Changed, to update" });
+  const kept = await call({ action: "keep_profile", profile: "changed, TO KEEP" });
+
+  expect(updated.isError, updated.text).toBe(false);
+  expect(updated.text).toContain("Changed, to update now reads as the library's version 1");
+  expect(kept.isError, kept.text).toBe(false);
+  expect(kept.text).toContain("Kept Changed, to keep as the user changed it");
+  expect(await versionOf("Changed, to update")).toBe(1);
+  expect(await versionOf("Changed, to keep")).toBe(0);
+
+  const after = await call({ action: "profiles" });
+
+  expect(after.text).not.toContain("Gousset's library has a version 1 of");
 });

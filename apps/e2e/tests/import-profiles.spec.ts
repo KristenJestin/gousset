@@ -203,16 +203,31 @@ test("no library profile reads a file until taken; taken, it reads it, the user'
   });
 });
 
-/** The library with its French style at version 2: what a later update would bring. */
+/**
+ * The library with its French style at version 2, its header another: what a later update would
+ * bring. A copy keeps its own header, the one of the files the user took it for.
+ */
 const LIBRARY_2 = LIBRARY.map((each) =>
   each.key === "fr-debit-credit"
     ? {
         ...each,
         version: 2,
+        header: "date;date de valeur;libellé;débit;crédit;solde",
         profile: { ...each.profile, description: "Checked: an invented export, for a test." },
       }
     : each,
 );
+
+/** The library's French style as it ships, version 1. */
+function libraryFrench() {
+  const found = LIBRARY.find((each) => each.key === "fr-debit-credit");
+
+  if (found === undefined) {
+    throw new Error("The library has no French style.");
+  }
+
+  return found.profile;
+}
 
 test("a copy never changed takes the library's newer version, said once; a changed one is told until the user chooses", async ({
   app,
@@ -240,6 +255,22 @@ test("a copy never changed takes the library's newer version, said once; a chang
   const kept = await changed("Changed, kept");
   const updated = await changed("Changed, then updated");
 
+  // Saved from a preview of the user's own file, the definition untouched: a copy never changed,
+  // which recognises the header of his file, not the library's.
+  const ownHeader = saved(
+    await imports.withProfiles((profiles) =>
+      profiles.save(own, {
+        name: "Own header",
+        institution: null,
+        definition: libraryFrench(),
+        header: "date;valeur;libellé;débit;crédit",
+        fromLibrary: "fr-debit-credit",
+      }),
+    ),
+  );
+
+  expect(ownHeader.library).toMatchObject({ version: 1, changed: false });
+
   expect(kept.library).toMatchObject({ version: 1, changed: true, newer: null });
 
   // The update brings the library's version 2. A read writes nothing: it says what will be taken.
@@ -259,7 +290,14 @@ test("a copy never changed takes the library's newer version, said once; a chang
   const byId = (id: string) => listed.find((entry) => entry.source === "stored" && entry.id === id);
 
   expect(byId(unchanged.id)).toMatchObject({
-    definition: expect.objectContaining({ description: "Checked: an invented export, for a test." }),
+    definition: expect.objectContaining({
+      description: "Checked: an invented export, for a test.",
+    }),
+    header: "date;date de valeur;libellé;débit;crédit",
+    library: { version: 2, changed: false, newer: null, updatedFrom: 1 },
+  });
+  expect(byId(ownHeader.id)).toMatchObject({
+    header: "date;valeur;libellé;débit;crédit",
     library: { version: 2, changed: false, newer: null, updatedFrom: 1 },
   });
   expect(byId(kept.id)).toMatchObject({
@@ -271,15 +309,18 @@ test("a copy never changed takes the library's newer version, said once; a chang
 
   const newer = notices.newer.map((each) => each.id).toSorted();
 
-  expect(notices.updated).toEqual([{ id: unchanged.id, name: unchanged.name, from: 1, to: 2 }]);
+  expect(notices.updated).toEqual([
+    { id: unchanged.id, name: unchanged.name, from: 1, to: 2 },
+    { id: ownHeader.id, name: "Own header", from: 1, to: 2 },
+  ]);
   expect(newer).toEqual([kept.id, updated.id].toSorted());
 
   // A read forgets nothing; said by a write, it is not said again.
   const unread = await later.withProfiles((profiles) => profiles.notices(own));
 
-  expect(unread.updated).toHaveLength(1);
+  expect(unread.updated).toHaveLength(2);
 
-  await later.withProfiles((profiles) => profiles.acknowledge(own, [unchanged.id]));
+  await later.withProfiles((profiles) => profiles.acknowledge(own, [unchanged.id, ownHeader.id]));
 
   const again = await later.withProfiles((profiles) => profiles.notices(own));
 
