@@ -9,7 +9,9 @@ import {
   comesFromOwnAccount,
   minorOfDecimal,
   netOf,
+  refundGroup,
   refundProposals,
+  refundsByPurchase,
   roleOf,
   sharesOf,
 } from "./parts";
@@ -236,6 +238,141 @@ describe("a cancellation proposed as a refund", () => {
     expect(
       refundProposals(cancelled, [older, bigger, oldest, nearest, purchase]).map((each) => each.id),
     ).toEqual(["nearest", "purchase", "older"]);
+  });
+});
+
+describe("refunds of one purchase proposed together (#207)", () => {
+  const backOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
+    id,
+    currency: "EUR",
+    bookedOn,
+    amountMinor,
+    merchantId: "pixelplay",
+    key: "PIXELPLAY STORE",
+    netMinor: 0,
+  });
+
+  const idsOf = (lines: ReadonlyArray<ProposalLine>) => lines.map((line) => line.id);
+
+  const totalOf = (lines: ReadonlyArray<ProposalLine>) =>
+    lines.reduce((sum, line) => sum + line.amountMinor, 0);
+
+  test("two refunds of 30.00 against a 90.00 purchase are proposed together, from either", () => {
+    const first = backOf("first", "2026-10-04", 3000);
+    const second = backOf("second", "2026-10-04", 3000);
+
+    expect(idsOf(refundGroup(first, [second], 9000))).toEqual(["first", "second"]);
+    expect(idsOf(refundGroup(second, [first], 9000))).toEqual(["second", "first"]);
+  });
+
+  test("three refunds of 40.00 against a 90.00 purchase are never proposed all together", () => {
+    const lines = ["a", "b", "c"].map((id) => backOf(id, "2026-10-04", 4000));
+
+    for (const line of lines) {
+      const group = refundGroup(
+        line,
+        lines.filter((other) => other.id !== line.id),
+        9000,
+      );
+
+      expect(group, line.id).toHaveLength(2);
+      expect(group[0], line.id).toBe(line);
+      expect(totalOf(group), line.id).toBe(8000);
+    }
+  });
+
+  test("the line first, then the oldest; one that would pass the cost is left out, a smaller later one kept", () => {
+    const line = backOf("line", "2026-10-09", 2000);
+    const oldest = backOf("oldest", "2026-10-04", 5000);
+    const middle = backOf("middle", "2026-10-05", 4000);
+    const latest = backOf("latest", "2026-10-08", 1000);
+
+    expect(idsOf(refundGroup(line, [latest, middle, oldest], 9000))).toEqual([
+      "line",
+      "oldest",
+      "latest",
+    ]);
+  });
+
+  test("the line alone when no other fits, and never twice", () => {
+    const line = backOf("line", "2026-10-04", 6000);
+    const other = backOf("other", "2026-10-04", 4000);
+
+    expect(idsOf(refundGroup(line, [other, line], 9000))).toEqual(["line"]);
+  });
+
+  test("a refund goes along with its likeliest purchase only, never one it refunds less exactly", () => {
+    // Purchases P (100.00) and Q (30.00); A (50.00) may only cancel P, B (30.00) cancels Q exactly.
+    const purchaseOf = (id: string, bookedOn: string, amountMinor: number): ProposalLine => ({
+      ...backOf(id, bookedOn, -amountMinor),
+      netMinor: amountMinor,
+    });
+
+    const p = purchaseOf("p", "2026-10-01", 10_000);
+    const q = purchaseOf("q", "2026-10-05", 3000);
+    const a = backOf("a", "2026-10-10", 5000);
+    const b = backOf("b", "2026-10-12", 3000);
+
+    const backs = [a, b].map((line) => ({
+      line,
+      purchases: idsOf(refundProposals(line, [p, q])),
+      classifiedBy: "default" as const,
+    }));
+
+    expect(backs.map((each) => each.purchases)).toEqual([["p"], ["q", "p"]]);
+
+    const byPurchase = refundsByPurchase(backs);
+
+    expect(idsOf(byPurchase.get("p") ?? [])).toEqual(["a"]);
+    expect(idsOf(byPurchase.get("q") ?? [])).toEqual(["b"]);
+    expect(idsOf(refundGroup(a, byPurchase.get("p") ?? [], p.netMinor))).toEqual(["a"]);
+  });
+
+  test("a refund a rule or the user classified is never linked along with another", () => {
+    const first = backOf("first", "2026-10-04", 3000);
+    const second = backOf("second", "2026-10-04", 3000);
+
+    for (const classifiedBy of ["rule", "user"] as const) {
+      const byPurchase = refundsByPurchase([
+        { line: first, purchases: ["purchase"], classifiedBy: "default" },
+        { line: second, purchases: ["purchase"], classifiedBy },
+      ]);
+
+      const group = refundGroup(first, byPurchase.get("purchase") ?? [], 9000);
+
+      expect(idsOf(group), classifiedBy).toEqual(["first"]);
+    }
+  });
+
+  test("whatever the refunds, a group keeps the line first and never passes the net cost", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000 }),
+        fc.array(fc.integer({ min: 1, max: 100_000 }), { maxLength: 12 }),
+        fc.integer({ min: 0, max: 100_000 }),
+        (own, amounts, extra) => {
+          const line = backOf("line", "2026-10-04", own);
+
+          const others = amounts.map((amount, index) => {
+            const day = String(5 + (index % 20)).padStart(2, "0");
+
+            return backOf(`other-${index}`, `2026-10-${day}`, amount);
+          });
+
+          const net = own + extra;
+          const group = refundGroup(line, others, net);
+
+          expect(group[0]).toBe(line);
+          expect(totalOf(group)).toBeLessThanOrEqual(net);
+          expect(new Set(idsOf(group)).size).toBe(group.length);
+
+          // Nothing left out would still fit.
+          const left = others.filter((other) => !group.includes(other));
+
+          expect(left.every((other) => totalOf(group) + other.amountMinor > net)).toBe(true);
+        },
+      ),
+    );
   });
 });
 

@@ -39,6 +39,7 @@ const refund = (lineId: string): RefundProposal => ({
   },
   category: groceries,
   net: { minor: 3000, currency: "EUR" },
+  together: [],
 });
 
 const original = {
@@ -149,5 +150,22 @@ describe("proposalKey", () => {
     expect(proposalKey(proposalOf(facts({ candidates: [side("l-a"), side("l-b")] })))).not.toBe(
       proposalKey(proposalOf(facts({ candidates: [side("l-b"), side("l-a")] }))),
     );
+  });
+
+  test("refunds proposed together (#207): another group is another key, the same group in any order the same", () => {
+    const withOthers = (...lineIds: ReadonlyArray<string>) => {
+      const proposal: RefundProposal = {
+        ...refund("l-c"),
+        together: lineIds.map((lineId) => refund(lineId).line),
+      };
+
+      return proposalKey(proposalOf(facts({ refunds: [proposal], amountMinor: 3000 })));
+    };
+
+    expect(withOthers()).toBe("refund:l-c");
+    expect(withOthers("l-d")).toMatch(/^refund:l-c\+1\./);
+    expect(withOthers("l-d")).not.toBe(withOthers("l-e"));
+    expect(withOthers("l-d", "l-e")).not.toBe(withOthers("l-d"));
+    expect(withOthers("l-d", "l-e")).toBe(withOthers("l-e", "l-d"));
   });
 });

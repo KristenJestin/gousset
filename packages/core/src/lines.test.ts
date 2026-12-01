@@ -613,3 +613,53 @@ describe("searchLines: to review", () => {
     expect(page.total).toBe(1);
   });
 });
+
+describe("searchLines: refunds of one purchase proposed together (#207)", () => {
+  const euro = accountOf("Current account");
+  const LABEL = "CARD PIXELPLAY STORE";
+  const purchase = line(euro.id, "2026-10-03", -9000, LABEL, { classifiedBy: "user" });
+
+  const back = (bookedOn: string, amountMinor: number) =>
+    line(euro.id, bookedOn, amountMinor, LABEL, { classifiedBy: "default", maybeRefund: true });
+
+  const ids = (page: { readonly lines: ReadonlyArray<{ readonly id: string }> }) =>
+    page.lines.map((each) => each.id);
+
+  test("the lines to review list two refunds proposed together once, on the older", async () => {
+    const first = back("2026-10-04", 3000);
+    const second = back("2026-10-05", 3000);
+
+    const rows: MemoryLineRows = {
+      accounts: [euro],
+      lines: [
+        purchase,
+        { ...first, refundsWith: [second.id] },
+        { ...second, refundsWith: [first.id] },
+      ],
+    };
+
+    expect(ids(await search(rows, { toReview: true }))).toEqual([first.id]);
+    expect(ids(await search(rows, {}))).toEqual([second.id, first.id, purchase.id]);
+  });
+
+  test("a refund left out of the older one's group stays listed", async () => {
+    // Three refunds of 40.00 against 90.00: two go together, the third only with the first.
+    const [a, b, c] = ["2026-10-04", "2026-10-05", "2026-10-06"].map((day) => back(day, 4000));
+
+    if (a === undefined || b === undefined || c === undefined) {
+      throw new Error("Three lines were made.");
+    }
+
+    const rows: MemoryLineRows = {
+      accounts: [euro],
+      lines: [
+        purchase,
+        { ...a, refundsWith: [b.id] },
+        { ...b, refundsWith: [a.id] },
+        { ...c, refundsWith: [a.id] },
+      ],
+    };
+
+    expect(ids(await search(rows, { toReview: true }))).toEqual([c.id, a.id]);
+  });
+});

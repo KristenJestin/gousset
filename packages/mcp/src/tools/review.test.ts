@@ -189,6 +189,7 @@ const refund: RefundProposal = {
   },
   category: groceries,
   net: { minor: 3000, currency: "EUR" },
+  together: [],
 };
 
 const EXPENSES = Layer.mock(Expenses, {
