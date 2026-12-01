@@ -1055,6 +1055,38 @@ describe("banks (#209)", () => {
     expect(banks).toEqual(["Northbank", null]);
   });
 
+  test("a bank's name over 100 characters is kept when the user has that bank, and refused for a new one", async () => {
+    // Copied as it was typed before #209, when a bank's name had no limit: 120 characters.
+    const hills = " and Hills".repeat(7);
+    const long = `Riverside Cooperative Bank of the Northern Valleys${hills}`;
+    const current = accountOf("Current account", "current", { institution: long });
+    const renamed = input("current", { name: "Everyday", institution: long });
+    const longer = input("current", { name: "Everyday", institution: `${long} Two` });
+
+    const outcome = await inOrder(
+      { accounts: [current] },
+      Effect.gen(function* () {
+        const edited = yield* editAccount(ADA, current.id, renamed);
+        const made = yield* createAccount(ADA, { ...renamed, name: "Spare" });
+        const moved = yield* Effect.flip(editAccount(ADA, current.id, longer));
+        const created = yield* Effect.flip(createAccount(ADA, { ...longer, name: "Spare" }));
+        const list = yield* listAccounts(ADA);
+
+        return { edited, made, moved, created, list };
+      }),
+    );
+
+    const banks = outcome.list.byInstitution.map((group) => group.institution?.name ?? null);
+
+    expect(long).toHaveLength(120);
+    expect(outcome.edited).toMatchObject({ name: "Everyday", institution: long });
+    expect(outcome.made.institution).toBe(long);
+    expect(outcome.moved).toMatchObject({ _tag: "InstitutionNameRefused", reason: "too_long" });
+    expect(outcome.created).toMatchObject({ _tag: "InstitutionNameRefused", reason: "too_long" });
+    // One bank still, the one the user had: nothing was made of the refused names.
+    expect(banks).toEqual([long]);
+  });
+
   test("the list groups the open accounts by bank, each with its look and its totals per currency", async () => {
     const harbor = memoryId();
     const current = accountOf("Current account", "current", { openingBalanceMinor: 100_000 });
@@ -1156,9 +1188,9 @@ describe("AccountInput", () => {
     expect(decode({ ...base, openedOn: "2026-10-31" })._tag).toBe("Success");
   });
 
-  test("trims a bank's name and refuses one over 100 characters (#209)", () => {
+  test("trims a bank's name, whatever its length: only a bank made is held to 100 characters (#209)", () => {
     expect(input("current", { institution: "  Northbank " }).institution).toBe("Northbank");
     expect(decode({ ...base, institution: "N".repeat(100) })._tag).toBe("Success");
-    expect(decode({ ...base, institution: "N".repeat(101) })._tag).toBe("Failure");
+    expect(decode({ ...base, institution: "N".repeat(120) })._tag).toBe("Success");
   });
 });

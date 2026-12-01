@@ -36,8 +36,7 @@ import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
-import { topUpsToBalanceCategories } from "./expenses/top-up-categories";
-import { matchTopUpsIn } from "./expenses/top-ups";
+import { afterCardsChanged } from "./expenses/cards-changed";
 import { institutionIdIn, institutionsIn } from "./institutions/institutions";
 import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
@@ -59,6 +58,10 @@ type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
 
 /** The user's institutions by id (`institutionsIn`), which an account's bank is read from. */
 type InstitutionsById = ReadonlyMap<string, AccountInstitution>;
+
+/** The name of each institution of the user's, as a write checks the bank it names (#209). */
+const bankNames = (institutions: InstitutionsById) =>
+  [...institutions.values()].map((each) => each.name);
 
 /** The institution an account's row is at (#209); undefined for none. */
 const institutionOf = (row: AccountRow, institutions: InstitutionsById) =>
@@ -541,6 +544,7 @@ export const DatabaseAccountStore = Layer.effect(
         decide: (
           accounts: ReadonlyArray<AccountRecord>,
           categories: ReadonlyArray<ChoosableCategory>,
+          banks: ReadonlyArray<string>,
         ) => Result.Result<NewAccount, E>,
       ) =>
         userData
@@ -552,7 +556,11 @@ export const DatabaseAccountStore = Layer.effect(
             const institutions = await institutionsIn(transaction);
             const categories = await choosableCategories(transaction);
 
-            const decided = decide(accounts.map((row) => record(row, institutions)), categories);
+            const decided = decide(
+              accounts.map((row) => record(row, institutions)),
+              categories,
+              bankNames(institutions),
+            );
 
             if (Result.isFailure(decided)) {
               return Result.fail(decided.failure);
@@ -606,6 +614,7 @@ export const DatabaseAccountStore = Layer.effect(
                 accounts: accounts.map((row) => record(row, institutions)),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
+                banks: bankNames(institutions),
                 movementReceipts: await movementReceiptsIn(transaction, accountId),
               });
 
@@ -632,17 +641,9 @@ export const DatabaseAccountStore = Layer.effect(
 
               await remakeBalanceLines(transaction, owner);
 
-              // A benefit card's issuer, days, cap and category shape what its top-ups are (#28).
-              // The defaults first, then the top-ups sent to a card's category or back from it.
-              await classifyByMerchants(transaction, { every: true });
-
-              // Its top-ups as its old issuer and category had them: a category cleared or an
-              // issuer renamed sends them back too.
-              if (found.kind === "benefit") {
-                await topUpsToBalanceCategories(transaction, { every: true }, found);
-              }
-
-              await matchTopUpsIn(transaction, owner);
+              // A benefit card's issuer, days, cap and category shape what its top-ups are (#28),
+              // as it was found: a category cleared or an issuer renamed sends them back too.
+              await afterCardsChanged(transaction, owner, found.kind === "benefit" ? [found] : []);
 
               return Result.succeed(record(changed, await institutionsIn(transaction)));
             },

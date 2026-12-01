@@ -326,7 +326,8 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
       create: (owner, decide) =>
         Effect.gen(function* () {
           const own = of(owner);
-          const decided = yield* Effect.fromResult(decide(own.accounts, []));
+          const banks = own.institutions.map((each) => each.name);
+          const decided = yield* Effect.fromResult(decide(own.accounts, [], banks));
           const created = { id: memoryId(), ...decided };
 
           linkBank(own, created.institution);
@@ -355,6 +356,7 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
               accounts: own.accounts,
               hasEntries,
               categories: [],
+              banks: own.institutions.map((each) => each.name),
               movementReceipts: [],
             }),
           );

@@ -179,6 +179,8 @@ export type EditFacts = {
   readonly hasEntries: boolean;
   /** Every category of the user's. */
   readonly categories: ReadonlyArray<ChoosableCategory>;
+  /** The name of every institution of the user's (#209), each one's exactly. */
+  readonly banks: ReadonlyArray<string>;
   /** The receipts on its noted balances' movement lines, which keeping it by its lines deletes. */
   readonly movementReceipts: ReadonlyArray<MovementReceipt>;
 };
@@ -272,12 +274,16 @@ export class AccountStore extends Context.Service<
       owner: string,
       accountId: string,
     ) => Effect.Effect<ReadonlyArray<DayBalance>, QueryFailed>;
-    /** Creates the account `decide` makes from the user's accounts and categories, at once. */
+    /**
+     * Creates the account `decide` makes from the user's accounts, categories and the names of
+     * their institutions (#209), at once.
+     */
     readonly create: <E>(
       owner: string,
       decide: (
         accounts: ReadonlyArray<AccountRecord>,
         categories: ReadonlyArray<ChoosableCategory>,
+        banks: ReadonlyArray<string>,
       ) => Result.Result<NewAccount, E>,
     ) => Effect.Effect<AccountRecord, E | QueryFailed>;
     /** Changes an account as `decide` says from what it read, in one transaction. */

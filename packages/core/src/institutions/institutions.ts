@@ -7,6 +7,9 @@ import { and, asc, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import type { AccountInstitution } from "../account-store";
+import { takeCategoryTurn } from "../category-turn";
+import { afterCardsChanged } from "../expenses/cards-changed";
+import type { FormerCard } from "../expenses/top-up-categories";
 import { isId } from "../imports/rows";
 import { LogoMediaType, checkLogo, logoVersion, lookOf } from "../look";
 import type { Look, LookColor } from "../look";
@@ -214,6 +217,28 @@ async function rowByName(
   return row;
 }
 
+/**
+ * The benefit cards at the institution `institutionId`, named `name`, as they are before a change
+ * of their issuer: its rename, or its merge into another (#215). Their top-ups are sorted again
+ * after it, as an edit of the account sorts them (`../expenses/cards-changed`).
+ */
+async function cardsAt(
+  transaction: UserTransaction,
+  institutionId: string,
+  name: string,
+): Promise<ReadonlyArray<FormerCard>> {
+  const rows = await transaction
+    .select({
+      issuerAliases: account.issuerAliases,
+      currency: account.currency,
+      balanceCategoryId: account.balanceCategoryId,
+    })
+    .from(account)
+    .where(and(eq(account.kind, "benefit"), eq(account.institutionId, institutionId)));
+
+  return rows.map((row) => ({ ...row, institution: name }));
+}
+
 async function summaryById(
   transaction: UserTransaction,
   institutionId: string,
@@ -355,6 +380,12 @@ export const institutionsLayer = Layer.effect(
             ): Promise<
               Result.Result<InstitutionSummary, InstitutionNotFound | InstitutionNameTaken>
             > => {
+              // A rename renames the issuer of its benefit cards, whose top-ups are sorted again
+              // below: the user's turn first, before any row lock (`../category-turn`).
+              if (name !== undefined) {
+                await takeCategoryTurn(transaction, owner);
+              }
+
               const found = await rowById(transaction, institutionId);
 
               if (found === undefined) {
@@ -368,12 +399,20 @@ export const institutionsLayer = Layer.effect(
                 return Result.fail(new InstitutionNameTaken({ name: other.name }));
               }
 
+              const renamed = name !== undefined && name !== found.name;
+              const cards = renamed ? await cardsAt(transaction, found.id, found.name) : [];
+
               // Drizzle leaves out what is undefined: an edit of nothing updates no column.
               if (name !== undefined || edit.color !== undefined) {
                 await transaction
                   .update(institution)
                   .set({ name, color: edit.color })
                   .where(eq(institution.id, found.id));
+              }
+
+              // Its cards' top-ups, as an edit of each card's account sorts them (#215).
+              if (cards.length > 0) {
+                await afterCardsChanged(transaction, owner, cards);
               }
 
               const written = await summaryById(transaction, found.id);
@@ -486,6 +525,10 @@ export const institutionsLayer = Layer.effect(
           > => {
             const ids = [institutionId, intoId].filter(isId);
 
+            // The merged one's benefit cards take the kept one's name as their issuer's, and their
+            // top-ups are sorted again below: the user's turn first, before any row lock.
+            await takeCategoryTurn(transaction, owner);
+
             // Both rows locked, in one order, before they are read: an account linked to the one
             // merged meanwhile waits, then finds it gone, rather than losing its bank unseen.
             if (ids.length > 0) {
@@ -512,11 +555,18 @@ export const institutionsLayer = Layer.effect(
               return Result.fail(new InstitutionMergeRefused({ institutionId }));
             }
 
+            const cards = await cardsAt(transaction, from.id, from.name);
+
             const moved = await transaction
               .update(account)
               .set({ institutionId: into.id })
               .where(eq(account.institutionId, from.id))
               .returning({ id: account.id });
+
+            // Its cards' top-ups, as an edit of each card's account to the kept bank sorts them.
+            if (cards.length > 0) {
+              await afterCardsChanged(transaction, owner, cards);
+            }
 
             const look = mergedLook(into, from);
 

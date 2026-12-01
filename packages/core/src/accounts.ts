@@ -61,7 +61,8 @@ import {
   NotACredit,
   SettlementRefused,
 } from "./errors";
-import { bankNamed } from "./institutions/names";
+import { InstitutionNameRefused } from "./institutions/errors";
+import { MAX_INSTITUTION_NAME, bankNamed } from "./institutions/names";
 import type { Look } from "./look";
 import type { Money } from "./month";
 import type { SubjectName } from "./subjects/counting";
@@ -593,9 +594,26 @@ function balanceCategoryOf(
   return Result.succeed(wanted);
 }
 
+/**
+ * The bank an input names (#209), by name: one of the user's `banks` whatever its length, since the
+ * migration copied each name as it was typed before banks had a limit; else one to make, refused
+ * over `MAX_INSTITUTION_NAME` characters. None for a blank one, or none.
+ */
+function bankOf(
+  input: AccountInput,
+  banks: ReadonlyArray<string>,
+): Result.Result<string | null, InstitutionNameRefused> {
+  const name = bankNamed(input.institution);
+
+  return name === null || name.length <= MAX_INSTITUTION_NAME || banks.includes(name)
+    ? Result.succeed(name)
+    : Result.fail(new InstitutionNameRefused({ reason: "too_long" }));
+}
+
 /** The settings an input sets, the choice stored as its kind and envelope. */
 function settingsOf(
   input: AccountInput,
+  institution: string | null,
   settlesIntoAccountId: string | null,
   creditOrder: CreditOrder,
   balanceCategoryId: string | null,
@@ -613,7 +631,7 @@ function settingsOf(
     envelope,
     // By name (#209): the store links it to the institution of that very name, made when the user
     // has none. A blank one, or none, takes the account's bank away.
-    institution: bankNamed(input.institution),
+    institution,
     currency: input.currency,
     mode: input.mode,
     openingBalanceMinor: input.openingBalanceMinor,
@@ -630,15 +648,16 @@ function settingsOf(
 /**
  * Creates an account; a benefit account's credits are used oldest first unless the input says
  * otherwise. Fails with `SettlementRefused` when a card does not name one of the user's
- * open current accounts, or another kind names one, and with `BalanceCategoryRefused` for a
- * category that is none of the user's, or archived.
+ * open current accounts, or another kind names one, with `BalanceCategoryRefused` for a
+ * category that is none of the user's, or archived, and with `InstitutionNameRefused` for a bank
+ * to make over 100 characters.
  */
 export const createAccount = (owner: string, input: AccountInput) =>
   Effect.gen(function* () {
     const store = yield* AccountStore;
 
-    return yield* store.create(owner, (accounts, categories) =>
-      decideNew(input, accounts, categories),
+    return yield* store.create(owner, (accounts, categories, banks) =>
+      decideNew(input, accounts, categories, banks),
     );
   });
 
@@ -646,7 +665,14 @@ function decideNew(
   input: AccountInput,
   accounts: ReadonlyArray<AccountRecord>,
   categories: ReadonlyArray<ChoosableCategory>,
-): Result.Result<NewAccount, SettlementRefused | BalanceCategoryRefused> {
+  banks: ReadonlyArray<string>,
+): Result.Result<NewAccount, SettlementRefused | BalanceCategoryRefused | InstitutionNameRefused> {
+  const bank = bankOf(input, banks);
+
+  if (Result.isFailure(bank)) {
+    return Result.fail(bank.failure);
+  }
+
   const settlesInto = settlement(input, accounts, undefined);
 
   if (Result.isFailure(settlesInto)) {
@@ -654,7 +680,7 @@ function decideNew(
   }
 
   return Result.map(balanceCategoryOf(input, categories, null), (category) => ({
-    ...settingsOf(input, settlesInto.success, "oldest_first", category, {
+    ...settingsOf(input, bank.success, settlesInto.success, "oldest_first", category, {
       days: DEFAULT_TOP_UP_DAYS,
       capMinor: null,
       aliases: [],
@@ -667,9 +693,11 @@ function decideNew(
  * Changes an account's settings, all at once, as the edit form sends them; a credit order left
  * out stays as it is. Fails with
  * `AccountNotFound`, `CurrencyLocked` (a new currency once the account has a line or a balance),
- * `SettlementRefused`, `BalanceCategoryRefused`, or `MovementHoldsReceipts` (kept by its lines, its
- * movements would go with their receipts, #347). An account kept by its balance has its movement
- * lines made again in the same transaction: its opening balance, mode and category shape them.
+ * `SettlementRefused`, `BalanceCategoryRefused`, `InstitutionNameRefused` (a bank to make over 100
+ * characters; one the user has is kept, however long), or `MovementHoldsReceipts` (kept by its
+ * lines, its movements would go with their receipts, #347). An account kept by its balance has its
+ * movement lines made again in the same transaction: its opening balance, mode and category shape
+ * them.
  */
 export const editAccount = (owner: string, accountId: string, input: AccountInput) =>
   Effect.gen(function* () {
@@ -683,9 +711,13 @@ function decideEdit(
   facts: EditFacts,
 ): Result.Result<
   AccountChange,
-  CurrencyLocked | SettlementRefused | BalanceCategoryRefused | MovementHoldsReceipts
+  | CurrencyLocked
+  | SettlementRefused
+  | BalanceCategoryRefused
+  | InstitutionNameRefused
+  | MovementHoldsReceipts
 > {
-  const { account, accounts, hasEntries, categories, movementReceipts } = facts;
+  const { account, accounts, hasEntries, categories, banks, movementReceipts } = facts;
 
   if (hasEntries && input.currency !== account.currency) {
     return Result.fail(new CurrencyLocked({ accountId: account.id }));
@@ -704,10 +736,16 @@ function decideEdit(
     return Result.fail(settlesInto.failure);
   }
 
+  const bank = bankOf(input, banks);
+
+  if (Result.isFailure(bank)) {
+    return Result.fail(bank.failure);
+  }
+
   const category = balanceCategoryOf(input, categories, account.balanceCategoryId);
 
   return Result.map(category, (chosen) =>
-    settingsOf(input, settlesInto.success, account.creditOrder, chosen, {
+    settingsOf(input, bank.success, settlesInto.success, account.creditOrder, chosen, {
       days: account.topUpDays,
       capMinor: account.topUpCapMinor,
       aliases: account.issuerAliases,

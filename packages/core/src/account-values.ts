@@ -2,7 +2,6 @@ import { isKnownCurrency } from "@gousset/currency";
 import { Schema } from "effect";
 
 import { issuerKey } from "./expenses/top-up-match";
-import { MAX_INSTITUTION_NAME } from "./institutions/names";
 
 // The accounts' values the interface sends and checks, without the logic: the browser may import
 // this file (`@gousset/core/account-values`) without bringing the database along.
@@ -224,15 +223,11 @@ export const AccountInput = Schema.Struct({
   choice: AccountChoice,
   /**
    * The bank, by name (#209): the user's institution of that very name, made when they have none.
-   * Blank or left out: none.
+   * Blank or left out: none. Only a bank made is held to `MAX_INSTITUTION_NAME` characters, which
+   * the logic checks (`./accounts`): one the user has keeps the name the migration copied, however
+   * long it was typed before banks had a limit.
    */
-  institution: Schema.optional(
-    Schema.Trim.check(
-      Schema.isMaxLength(MAX_INSTITUTION_NAME, {
-        message: `A bank's name has ${MAX_INSTITUTION_NAME} characters at most.`,
-      }),
-    ),
-  ),
+  institution: Schema.optional(Schema.Trim),
   currency: Currency,
   mode: AccountMode,
   openingBalanceMinor: MinorAmount,
