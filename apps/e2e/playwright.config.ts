@@ -93,6 +93,15 @@ export default defineConfig({
       testIgnore: MOTION,
       use: { ...devices["Desktop Firefox"], viewport: PHONE, reducedMotion: "reduce" },
     },
+    // Temporary (#338): the accepted line's fold 15 times in a row in Firefox on a phone; removed
+    // before merging.
+    {
+      name: "firefox-phone-repeat",
+      testMatch: /review-lines\.spec\.ts$/,
+      grep: /motion: the line accepted folds away/,
+      repeatEach: 15,
+      use: { ...devices["Desktop Firefox"], viewport: PHONE, reducedMotion: "reduce" },
+    },
     recording("motion-desktop-light", DESKTOP, "light"),
     recording("motion-desktop-dark", DESKTOP, "dark"),
     recording("motion-phone-light", PHONE, "light"),
