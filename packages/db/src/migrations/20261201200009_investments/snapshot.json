@@ -3,7 +3,7 @@
   "version": "10",
   "dialect": "postgres",
   "id": "796147d5-82f0-407c-a076-f5c7a7dedac4",
-  "prevIds": ["a2ba2485-068b-4fad-87bd-9ca9cafeecd2", "d6bd10e9-3ae0-46af-bfa5-da8beb31ec49"],
+  "prevIds": ["2f8d5a97-3c16-4e4b-8a70-b5e9d2c14f36"],
   "footprints": [
     {
       "statementType": "create_enum",

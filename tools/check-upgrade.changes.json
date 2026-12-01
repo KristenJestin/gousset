@@ -388,7 +388,7 @@
       "set": { "icon": "other" }
     }
   ],
-  "20261201120005_import_profile_library_copies": [
+  "20261201200016_import_profile_library_copies": [
     {
       "why": "#258: Camille read a French export with the shipped fr-debit-credit: a copy of it is one of her profiles",
       "table": "import_profile",

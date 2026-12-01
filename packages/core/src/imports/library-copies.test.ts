@@ -11,7 +11,7 @@ import { describe, expect, test } from "vite-plus/test";
 
 const MIGRATION = readFileSync(
   new URL(
-    "../../../db/src/migrations/20261201120005_import_profile_library_copies/migration.sql",
+    "../../../db/src/migrations/20261201200016_import_profile_library_copies/migration.sql",
     import.meta.url,
   ),
   "utf8",
