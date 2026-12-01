@@ -479,14 +479,14 @@ function paybackText(detail: SubjectDetail, path: string): ReadonlyArray<string>
 
   const [line] = payback.lines;
   const [candidate] = payback.candidates;
-  const own = payback.lines.reduce((sum, each) => sum + each.amount.minor, 0);
-  const below = { minor: payback.paidBack.minor - own, currency: payback.paidBack.currency };
+  const below = payback.through.reduce((sum, each) => sum + each.paidBack.minor, 0);
 
-  // Its paid back counts the payback lines of the subjects within it (#346), listed on theirs.
+  // Its paid back counts the payback lines of the subjects within it (#346), named each with its
+  // own lines' sum (#357) and listed on theirs.
   const within =
-    below.minor === 0
+    payback.through.length === 0
       ? ""
-      : ` Of what came back, ${amount(below)} pays back subjects within it, by lines of their own: show them to read those.`;
+      : ` Of what came back, ${amount({ minor: below, currency: detail.currency })} pays back subjects within it, by lines of their own: ${payback.through.map((each) => `${[path, ...each.names].join(" > ")} ${amount(each.paidBack)} (${counted(each.lines, "line")})`).join("; ")}. Show one to read its lines.`;
 
   return [
     `Paid back by ${payback.from}, all time, in ${detail.currency}: ${paybackFiguresText(payback)} (paid back less spent). State: ${stateText(payback)}.${within}`,
