@@ -198,13 +198,11 @@ const FIELD_HELP = {
   limit: `search: how many lines, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
   after:
     "search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
-  line:
-    "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
+  line: "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
   receipt: "delete_receipt: the receipt's handle, as show gives it after each receipt.",
   other:
     "pair, classify: the handle of the transfer's other side; left out, the line's only candidate.",
-  into:
-    "link: the handle of a line of the expense that line joins or funds: one of its payments or refunds.",
+  into: "link: the handle of a line of the expense that line joins or funds: one of its payments or refunds.",
   lines:
     'link: in place of line, several handles that join into\'s expense in one call, all or none: the refunds of one purchase show proposes together; leave one out to keep it apart. ["<a refund\'s handle>","<another\'s>"].',
   shares: [
@@ -213,8 +211,7 @@ const FIELD_HELP = {
     'Its amount: Its share, a decimal in the account\'s currency, without sign nor currency ("30", "12.50").',
     'Its subjects: Its subjects, by path or name, as subjects lists them; [] for none; left out, the subjects the line had. A 75 line for the van and the trip: [{"category":"Transport > Fuel","amount":"40","subjects":["Van"]},{"category":"Transport > Fuel","amount":"35","subjects":["Alps 2026"]}].',
   ].join("\n\n"),
-  kind:
-    "classify: what the line is: transfer (one side of money moved between two of the user's accounts), expense (money out) or income (money in), in category, or in that kind's fallback when category is left out. Left out with a category: the line's own kind.",
+  kind: "classify: what the line is: transfer (one side of money moved between two of the user's accounts), expense (money out) or income (money in), in category, or in that kind's fallback when category is left out. Left out with a category: the line's own kind.",
   category:
     'classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
 };
