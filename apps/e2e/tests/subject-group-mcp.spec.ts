@@ -27,9 +27,6 @@ test.afterAll(async () => {
   await data.close();
 });
 
-/** This year, as the app's server reads it: the harness runs on the same machine. */
-const YEAR = new Date().getFullYear();
-
 /** Expenses imported as the app imports them, in an account of their own; their entries. */
 async function expenses(
   owner: string,
@@ -97,6 +94,9 @@ test('subjects list and show: "Vehicles" is a group with Van and Old hatchback a
   user,
   mcpClientId,
 }) => {
+  // This year, as the app's server reads it, read when the test starts rather than when the file
+  // loads: the harness runs on the same machine.
+  const YEAR = new Date().getFullYear();
   const person = await addUser(app.baseURL, user, personOfItsOwn("ottoline"));
   const owner = await data.ownerOf(person.email);
 
