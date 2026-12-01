@@ -129,10 +129,9 @@ async function sizes(server: ServerDefinition<GoussetServices>) {
 }
 
 // Temporary (#209): the listing before and after on one base, dev's `accounts` and `data` copied
-// from origin/dev. Removed with the copies before the merge.
-test("prints the listing with dev's accounts and data, and with this branch's", async ({
-  annotate,
-}) => {
+// from origin/dev. It fails on purpose, so that its figures end the log. Removed with the copies
+// before the merge.
+test("prints the listing with dev's accounts and data, and with this branch's", async () => {
   const dev = new Map<Tool<GoussetServices>, Tool<GoussetServices>>([
     [accountsTool, accountsBefore],
     [dataTool, dataBefore],
@@ -143,9 +142,9 @@ test("prints the listing with dev's accounts and data, and with this branch's", 
     tools: goussetServer.tools.map((tool) => dev.get(tool) ?? tool),
   };
 
+  const figures = `Listing before: ${await sizes(before)}; after: ${await sizes(goussetServer)}`;
 
-  await annotate(`Listing before: ${await sizes(before)}`);
-  await annotate(`Listing after: ${await sizes(goussetServer)}`);
+  expect(figures).toBe("");
 });
 
 describe("the instructions", () => {

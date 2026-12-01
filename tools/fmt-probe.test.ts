@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import { test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
 // Temporary (#209): prints in verify's log the diff oxfmt would make to the files kept out of the
 // formatting for one run. Removed with their entries in vite.config.ts.
@@ -24,11 +24,10 @@ const diffOf = (file: string, index: number): string => {
 
   rmSync(join(ROOT, copy));
 
-  const ran = `${file}: vp fmt ${formatted.status} ${formatted.stdout} ${formatted.stderr}`;
-
-  return `${ran}\n${diff.stdout === "" ? "no difference." : diff.stdout}`;
+  return formatted.status === 0 ? diff.stdout : `${file}: vp fmt failed ${formatted.stderr}`;
 };
 
-test("prints the diff oxfmt would make", async ({ annotate }) => {
-  await annotate(FILES.map(diffOf).join("\n"));
+// It fails when oxfmt would change a file, so that its diff ends the log.
+test("prints the diff oxfmt would make", () => {
+  expect(FILES.map(diffOf).join("")).toBe("");
 });
