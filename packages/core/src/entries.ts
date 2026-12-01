@@ -4,6 +4,7 @@ import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, exists, inArray, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { insertDefaultSet } from "./default-categories";
 import { classifyByMerchants } from "./merchants/default-classification";
@@ -51,6 +52,9 @@ export async function entriesForLines(
 /** `= any(…)` of these ids as one array parameter, however many (uuids hold no comma). */
 const anyOf = (ids: ReadonlyArray<string>) =>
   sql`any(string_to_array(${ids.join(",")}, ',')::uuid[])`;
+
+/** The parts an entry's refunds are checked against again, as they are when they are deleted. */
+const counted = alias(entryPart, "counted");
 
 /** A payment that left an entry: the entry, and the day its line was booked. */
 export type PaymentGone = { readonly entryId: string; readonly bookedOn: string };
@@ -139,18 +143,33 @@ export async function settleEntries(
       sql`sum(case when ${entryPart.role} = 'payment' then ${entryPart.amountMinor} else -${entryPart.amountMinor} end) < 0`,
     );
 
+  const overRefundedIds = overRefunded.map((each) => each.entryId);
+  const refunded = anyOf(overRefundedIds);
+
+  // The delete checks again that the refunds still pass the payments, in the same statement: a
+  // payment added or a refund taken off by a transaction that committed since the read above keeps
+  // the entry's refunds (#368). The check is bounded by the same ids, and read into an array, which
+  // Postgres computes once: as a semi-join, row-level security made it expect one row and group the
+  // parts again for each refund, 1,000 times for 1,000 entries.
+  const stillOverRefunded = transaction
+    .select({ entryId: counted.entryId })
+    .from(counted)
+    .where(sql`${counted.entryId} = ${refunded}`)
+    .groupBy(counted.entryId)
+    .having(
+      sql`sum(case when ${counted.role} = 'payment' then ${counted.amountMinor} else -${counted.amountMinor} end) < 0`,
+    );
+
   const refundsOff =
-    overRefunded.length === 0
+    overRefundedIds.length === 0
       ? []
       : await transaction
           .delete(entryPart)
           .where(
             and(
-              inArray(
-                entryPart.entryId,
-                overRefunded.map((each) => each.entryId),
-              ),
+              sql`${entryPart.entryId} = ${refunded}`,
               eq(entryPart.role, "refund"),
+              sql`${entryPart.entryId} = any(array(${stillOverRefunded}))`,
             ),
           )
           .returning({ lineId: entryPart.lineId });
