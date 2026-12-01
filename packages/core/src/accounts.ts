@@ -32,6 +32,7 @@ import type {
   AccountMode,
   CreditOrder,
 } from "./account-values";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import {
   addDays,
   balanceAt,
@@ -178,6 +179,8 @@ export type AccountDetail = {
     readonly topUpDays: number;
     /** Read for a benefit account: the most the card pays a day; null when unknown. */
     readonly topUpCap: Money | null;
+    /** Read for a benefit account: other names its issuer goes by on bank lines (#215). */
+    readonly issuerAliases: ReadonlyArray<string>;
   };
   readonly day: string;
   readonly balance: Money;
@@ -404,6 +407,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         topUpDays: account.topUpDays,
         topUpCap:
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
+        issuerAliases: account.issuerAliases,
       },
       day,
       balance: money(balanceAt(account, found.countedMinor, found.noted, day), account.currency),
@@ -562,7 +566,11 @@ function settingsOf(
   settlesIntoAccountId: string | null,
   creditOrder: CreditOrder,
   balanceCategoryId: string | null,
-  topUp: { readonly days: number; readonly capMinor: number | null },
+  topUp: {
+    readonly days: number;
+    readonly capMinor: number | null;
+    readonly aliases: ReadonlyArray<string>;
+  },
 ) {
   const { kind, envelope } = storedAs(input.choice);
 
@@ -581,6 +589,7 @@ function settingsOf(
     balanceCategoryId,
     topUpDays: input.topUpDays ?? topUp.days,
     topUpCapMinor: input.topUpCapMinor === undefined ? topUp.capMinor : input.topUpCapMinor,
+    issuerAliases: [...(input.issuerAliases ?? topUp.aliases)],
   };
 }
 
@@ -614,6 +623,7 @@ function decideNew(
     ...settingsOf(input, settlesInto.success, "oldest_first", category, {
       days: DEFAULT_TOP_UP_DAYS,
       capMinor: null,
+      aliases: [],
     }),
     closedOn: null,
   }));
@@ -623,7 +633,8 @@ function decideNew(
  * Changes an account's settings, all at once, as the edit form sends them; a credit order left
  * out stays as it is. Fails with
  * `AccountNotFound`, `CurrencyLocked` (a new currency once the account has a line or a balance),
- * `SettlementRefused` or `BalanceCategoryRefused`. An account kept by its balance has its movement
+ * `SettlementRefused`, `BalanceCategoryRefused`, or `MovementHoldsReceipts` (kept by its lines, its
+ * movements would go with their receipts, #347). An account kept by its balance has its movement
  * lines made again in the same transaction: its opening balance, mode and category shape them.
  */
 export const editAccount = (owner: string, accountId: string, input: AccountInput) =>
@@ -636,11 +647,21 @@ export const editAccount = (owner: string, accountId: string, input: AccountInpu
 function decideEdit(
   input: AccountInput,
   facts: EditFacts,
-): Result.Result<AccountChange, CurrencyLocked | SettlementRefused | BalanceCategoryRefused> {
-  const { account, accounts, hasEntries, categories } = facts;
+): Result.Result<
+  AccountChange,
+  CurrencyLocked | SettlementRefused | BalanceCategoryRefused | MovementHoldsReceipts
+> {
+  const { account, accounts, hasEntries, categories, movementReceipts } = facts;
 
   if (hasEntries && input.currency !== account.currency) {
     return Result.fail(new CurrencyLocked({ accountId: account.id }));
+  }
+
+  // Kept by its lines, the account loses its movements, and their receipts with them.
+  if (input.mode === "lines" && movementReceipts.length > 0) {
+    return Result.fail(
+      new MovementHoldsReceipts({ accountId: account.id, receipts: movementReceipts }),
+    );
   }
 
   const settlesInto = settlement(input, accounts, account.id);
@@ -655,6 +676,7 @@ function decideEdit(
     settingsOf(input, settlesInto.success, account.creditOrder, chosen, {
       days: account.topUpDays,
       capMinor: account.topUpCapMinor,
+      aliases: account.issuerAliases,
     }),
   );
 }
@@ -808,8 +830,9 @@ export const noteBalance = (owner: string, accountId: string, day: string, balan
 /**
  * Removes the balance noted on a day on an account kept by its balance (#274), with its movement;
  * the movement of the next noted balance then counts from the one before, or from the opening
- * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines` or
- * `BalanceNotNoted`.
+ * balance. Gives the balance removed. Fails with `AccountNotFound`, `AccountKeptByLines`,
+ * `BalanceNotNoted`, or `MovementHoldsReceipts` while its movement holds a receipt, which would go
+ * with it (#347).
  */
 export const removeBalance = (owner: string, accountId: string, day: string) =>
   Effect.gen(function* () {

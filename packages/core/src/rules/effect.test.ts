@@ -1,13 +1,21 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { changes, firstApplying, subjectPart, subjectsAttached, targetOf } from "./effect";
-import type { EffectFacts, RuleEntry, RuleSets, SubjectTarget } from "./effect";
+import {
+  changes,
+  firstApplying,
+  outcomeOf,
+  subjectPart,
+  subjectsAttached,
+  targetOf,
+} from "./effect";
+import type { RuleDoes, RuleFacts, RuleLine, SubjectTarget } from "./effect";
 
 // What a rule makes of an entry (#25): the category and merchant it sets, when its category is of
 // the entry's kind and not archived; a merchant alone brings the merchant's default category. And
-// the subject it attaches (#37), by every rule a line meets rather than the first.
+// the subject it attaches (#37), by every rule a line meets rather than the first. Or, in place of
+// a category, a transfer with an account kept by its balance (#214).
 
-const FACTS: EffectFacts = {
+const FACTS: RuleFacts = {
   categories: new Map([
     ["groceries", { kind: "expense", archived: false }],
     ["old-groceries", { kind: "expense", archived: true }],
@@ -18,23 +26,35 @@ const FACTS: EffectFacts = {
     ["greenmarket", "groceries"],
     ["employer", "salary"],
   ]),
+  transferAccounts: new Map([
+    ["pea", { currency: "EUR" }],
+    ["usd-brokerage", { currency: "USD" }],
+  ]),
 };
 
-const entry = (change: Partial<RuleEntry> = {}): RuleEntry => ({
+const entry = (change: Partial<RuleLine> = {}): RuleLine => ({
   id: "entry",
   kind: "expense",
   categoryId: "other-expense",
   merchantId: null,
   classifiedBy: "default",
   ruleId: null,
+  accountId: "current",
+  currency: "EUR",
   ...change,
 });
 
-const sets = (change: Partial<RuleSets>): RuleSets => ({
+const sets = (change: Partial<RuleDoes>): RuleDoes => ({
   setMerchantId: null,
   setCategoryId: null,
+  setTransfer: false,
+  transferAccountId: null,
   ...change,
 });
+
+/** A rule whose lines are transfers with `accountId`; none once that account was deleted. */
+const transferTo = (accountId: string | null) =>
+  sets({ setTransfer: true, transferAccountId: accountId });
 
 describe("a rule's effect on an entry", () => {
   test("sets its category and merchant", () => {
@@ -74,6 +94,38 @@ describe("a rule's effect on an entry", () => {
 
   test("of a rule that sets nothing is none", () => {
     expect(targetOf(sets({}), entry(), FACTS)).toBeNull();
+  });
+
+  test("makes the line a transfer with its account, money out or in", () => {
+    expect(outcomeOf(transferTo("pea"), entry(), FACTS)).toEqual({ transferAccountId: "pea" });
+    expect(outcomeOf(transferTo("pea"), entry({ kind: "income" }), FACTS)).toEqual({
+      transferAccountId: "pea",
+    });
+  });
+
+  test("makes no transfer with an account kept by its lines or closed, of another currency, or its own", () => {
+    // Kept by its lines, closed or deleted: not among the accounts a transfer may be made with.
+    expect(outcomeOf(transferTo("old-pea"), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(transferTo("usd-brokerage"), entry(), FACTS)).toBeNull();
+    expect(outcomeOf(transferTo("pea"), entry({ accountId: "pea" }), FACTS)).toBeNull();
+  });
+
+  test("of a transfer's rule whose account was deleted is none, never a classification", () => {
+    expect(outcomeOf(transferTo(null), entry(), FACTS)).toBeNull();
+  });
+
+  test("of a rule without a transfer is what it sets", () => {
+    expect(outcomeOf(sets({ setCategoryId: "groceries" }), entry(), FACTS)).toEqual({
+      categoryId: "groceries",
+      merchantId: null,
+    });
+  });
+
+  test("of a transfer always changes the entry, the user's too", () => {
+    const wanted = { transferAccountId: "pea" };
+
+    expect(changes(entry(), "rule-1", wanted)).toBe(true);
+    expect(changes(entry({ classifiedBy: "user" }), "rule-1", wanted)).toBe(true);
   });
 
   test("changes an entry until it is as the rule leaves it, by that rule", () => {
@@ -120,6 +172,20 @@ describe("the rule that classifies an entry", () => {
     const subjectFirst = [{ id: "van", ...sets({}), attachSubjectId: "van" }, ...rules];
 
     expect(firstApplying(subjectFirst, () => true, entry(), FACTS)?.rule.id).toBe("second");
+  });
+
+  test("may be a transfer's, in its turn, unless its account makes none", () => {
+    const transfers = [
+      { id: "gone", ...transferTo(null) },
+      { id: "old", ...transferTo("old-pea") },
+      { id: "pea", ...transferTo("pea") },
+      ...rules,
+    ];
+
+    expect(firstApplying(transfers, () => true, entry(), FACTS)).toEqual({
+      rule: transfers[2],
+      wanted: { transferAccountId: "pea" },
+    });
   });
 });
 

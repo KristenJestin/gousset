@@ -610,6 +610,7 @@ function lineRowsOf(state: Store): MemoryLineRows {
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    issuerAliases: Array.of<string>(),
   } as const;
 
   return { accounts: [account], lines: (state.paid ?? []).map((each) => each.line), imports: [] };

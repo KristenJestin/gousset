@@ -1,7 +1,7 @@
 import { lineAttachment, statementLine, subject } from "@gousset/db/schema/ledger";
 import { QueryFailed, UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { LineNotFound } from "../errors";
@@ -13,11 +13,12 @@ import type { ZipEntry } from "../zip-stream";
 import {
   ReceiptEmpty,
   ReceiptNotFound,
+  ReceiptOnMovement,
   ReceiptTooLarge,
   ReceiptTypeRefused,
   ZipTooLarge,
 } from "./errors";
-import type { ReceiptStorageFailed } from "./errors";
+import type { MovementReceipt, ReceiptStorageFailed } from "./errors";
 import { MEDIA_TYPES, sniffReceiptType } from "./media";
 import type { ReceiptLimits, ReceiptMediaType } from "./media";
 import { ReceiptStorage, isPartialName, isStoredName, newStoredName } from "./storage";
@@ -129,6 +130,48 @@ async function lineExists(transaction: UserTransaction, lineId: string): Promise
   return found !== undefined;
 }
 
+/** Where the user's line `lineId` comes from, or nothing when it is none of theirs. */
+async function lineSource(transaction: UserTransaction, lineId: string) {
+  if (!isId(lineId)) {
+    return undefined;
+  }
+
+  const [found] = await transaction
+    .select({ source: statementLine.source })
+    .from(statementLine)
+    .where(eq(statementLine.id, lineId));
+
+  return found?.source;
+}
+
+/**
+ * The receipts on the movement lines of the account `accountId`'s noted balances, or of its balance
+ * `balanceId` alone, the first attached first (#347): what removing the balance, or keeping the
+ * account by its lines, would delete with them.
+ */
+export async function movementReceiptsIn(
+  transaction: UserTransaction,
+  accountId: string,
+  balanceId?: string,
+): Promise<ReadonlyArray<MovementReceipt>> {
+  return transaction
+    .select({
+      id: lineAttachment.id,
+      fileName: lineAttachment.fileName,
+      bookedOn: statementLine.bookedOn,
+    })
+    .from(lineAttachment)
+    .innerJoin(statementLine, eq(statementLine.id, lineAttachment.lineId))
+    .where(
+      and(
+        eq(statementLine.accountId, accountId),
+        eq(statementLine.source, "balance"),
+        balanceId === undefined ? undefined : eq(statementLine.balanceId, balanceId),
+      ),
+    )
+    .orderBy(asc(lineAttachment.id));
+}
+
 async function receiptRow(transaction: UserTransaction, id: string) {
   if (!isId(id)) {
     return undefined;
@@ -146,10 +189,12 @@ async function receiptRow(transaction: UserTransaction, id: string) {
 const FOREIGN_KEY_VIOLATION = "23503";
 
 /**
- * Attaches the file `upload` brings to `owner`'s line `lineId`, as a receipt; any line takes one.
- * Refused, keeping nothing: a line none of the user's (`LineNotFound`), an empty file
- * (`ReceiptEmpty`), one over `limits.maxBytes` (`ReceiptTooLarge`, read no further than the limit),
- * one whose first bytes are none of `limits.types` (`ReceiptTypeRefused`), whatever its name says.
+ * Attaches the file `upload` brings to `owner`'s line `lineId`, as a receipt; any line takes one but
+ * a noted balance's movement. Refused, keeping nothing: a line none of the user's (`LineNotFound`),
+ * a movement, which Gousset makes again or deletes with its balance (`ReceiptOnMovement`), an
+ * empty file (`ReceiptEmpty`), one over `limits.maxBytes` (`ReceiptTooLarge`, read no further than
+ * the limit), one whose first bytes are none of `limits.types` (`ReceiptTypeRefused`), whatever its
+ * name says.
  */
 export const attachReceipt = (
   owner: string,
@@ -161,8 +206,15 @@ export const attachReceipt = (
     const userData = yield* UserData;
     const storage = yield* ReceiptStorage;
 
-    if (!(yield* userData.transaction(owner, (each) => lineExists(each, lineId)))) {
+    const source = yield* userData.transaction(owner, (each) => lineSource(each, lineId));
+
+    if (source === undefined) {
       return yield* Effect.fail(new LineNotFound({ lineId }));
+    }
+
+    // A line's source never changes: no later write makes it a movement.
+    if (source === "balance") {
+      return yield* Effect.fail(new ReceiptOnMovement({ lineId }));
     }
 
     if (upload.declaredBytes !== null && upload.declaredBytes > limits.maxBytes) {

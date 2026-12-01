@@ -29,6 +29,8 @@ import type {
   NotedBalance,
   StatementBalanceAt,
 } from "./account-store";
+import { movementReceiptsIn } from "./attachments/attachments";
+import { MovementHoldsReceipts } from "./attachments/errors";
 import { remakeBalanceLines } from "./balance-lines";
 import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
@@ -39,6 +41,7 @@ import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./l
 import { subjectsOfLines } from "./line-store-database";
 import { classifyByMerchants } from "./merchants/default-classification";
 import { afterAccountGone } from "./rules/conditions";
+import type { RuleAfterAccount } from "./rules/conditions";
 import { listIn as rulesIn } from "./rules/rules";
 
 // The accounts in the database, through `UserData` only (docs/data-model.md, "Ownership and
@@ -46,6 +49,9 @@ import { listIn as rulesIn } from "./rules/rules";
 // own rows. Sums are made by Postgres, cast to `bigint` (exact) and read as numbers.
 
 type AccountRow = typeof account.$inferSelect;
+
+/** Why a noted balance stays, besides what its caller decides. */
+type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
 
 const record = (row: AccountRow): AccountRecord => ({
   id: row.id,
@@ -63,6 +69,7 @@ const record = (row: AccountRow): AccountRecord => ({
   balanceCategoryId: row.balanceCategoryId,
   topUpDays: row.topUpDays,
   topUpCapMinor: row.topUpCapMinor,
+  issuerAliases: row.issuerAliases,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
@@ -357,7 +364,12 @@ async function deletionFacts(
   const { rules } = await rulesIn(transaction);
 
   const naming = rules.flatMap((rule) => {
-    const after = rule.enabled ? afterAccountGone(rule.conditions, found.id) : null;
+    // A rule whose lines are transfers with it (#214) would make none: it is turned off.
+    const after: RuleAfterAccount | null = !rule.enabled
+      ? null
+      : rule.transfer?.account?.id === found.id
+        ? { fate: "turned_off", conditions: rule.conditions }
+        : afterAccountGone(rule.conditions, found.id);
 
     return after === null ? [] : [{ ...after, rule }];
   });
@@ -561,6 +573,7 @@ export const DatabaseAccountStore = Layer.effect(
                 accounts: accounts.map(record),
                 hasEntries: await hasEntries(transaction, accountId),
                 categories: await choosableCategories(transaction),
+                movementReceipts: await movementReceiptsIn(transaction, accountId),
               });
 
               if (Result.isFailure(decided)) {
@@ -656,9 +669,7 @@ export const DatabaseAccountStore = Layer.effect(
         userData
           .transaction(
             owner,
-            async (
-              transaction,
-            ): Promise<Result.Result<DayBalance, E | AccountNotFound | BalanceNotNoted>> => {
+            async (transaction): Promise<Result.Result<DayBalance, E | BalanceKept>> => {
               await takeCategoryTurn(transaction, owner);
 
               const found = await findAccount(transaction, accountId);
@@ -678,6 +689,14 @@ export const DatabaseAccountStore = Layer.effect(
 
               if (taken === undefined) {
                 return Result.fail(new BalanceNotNoted({ accountId, day }));
+              }
+
+              // A receipt goes with its line: one on the movement is deleted by the user first,
+              // never unsaid (#347). None is attached to a movement any more.
+              const receipts = await movementReceiptsIn(transaction, accountId, taken.id);
+
+              if (receipts.length > 0) {
+                return Result.fail(new MovementHoldsReceipts({ accountId, receipts }));
               }
 
               // Its movement line goes with it (`on delete cascade`), and the line's parts; the

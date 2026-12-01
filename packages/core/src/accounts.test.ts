@@ -57,6 +57,7 @@ function accountOf(
     balanceCategoryId: null,
     topUpDays: 3,
     topUpCapMinor: null,
+    issuerAliases: [],
     ...change,
   };
 }
@@ -851,6 +852,20 @@ describe("benefit accounts", () => {
     expect(() => input("benefit", { topUpDays: 8 })).toThrow();
     expect(() => input("benefit", { topUpDays: -1 })).toThrow();
     expect(() => input("benefit", { topUpCapMinor: 0 })).toThrow();
+  });
+
+  test("an issuer's other names are trimmed, and refused with a comma, too short or too many (#215)", () => {
+    const trimmed = input("benefit", { issuerAliases: [" MealPass ", "Meal Pass"] });
+
+    expect(trimmed.issuerAliases).toEqual(["MealPass", "Meal Pass"]);
+    expect(() => input("benefit", { issuerAliases: ["Meal, Pass"] })).toThrow(/no comma/);
+    expect(() => input("benefit", { issuerAliases: ["M P"] })).toThrow(/at least 3 letters/);
+
+    expect(() =>
+      input("benefit", {
+        issuerAliases: Array.from({ length: 11 }, (_, index) => `Brand ${index}`),
+      }),
+    ).toThrow(/10 other names at most/);
   });
 
   test("an edit that leaves out the category keeps it, and null clears it", async () => {

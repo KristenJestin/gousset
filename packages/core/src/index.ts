@@ -628,6 +628,7 @@ export type {
   RuleReach,
   RuleSubject,
   RuleSummary,
+  RuleTransferAccount,
 } from "./rules/rules";
 
 export type { ExportTable } from "./export/tables";
@@ -692,12 +693,16 @@ export type {
 } from "./attachments/attachments";
 
 export {
+  MovementHoldsReceipts,
   ReceiptEmpty,
   ReceiptNotFound,
+  ReceiptOnMovement,
   ReceiptStorageFailed,
   ReceiptTooLarge,
   ReceiptTypeRefused,
   ZipTooLarge,
 } from "./attachments/errors";
+
+export type { MovementReceipt } from "./attachments/errors";
 
 export { ReceiptStorage, receiptStorageLayer } from "./attachments/storage";

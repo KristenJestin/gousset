@@ -20,13 +20,15 @@ export const subjectReceiptsPath = (subjectId: string) =>
 /**
  * Why a receipt's route refused, as a code the page translates (`i18n/receipts.ts`):
  * `RECEIPT_TOO_LARGE` comes with the file's size when known and the limit, both in bytes;
- * `RECEIPT_TYPE` with the kinds the installation takes.
+ * `RECEIPT_TYPE` with the kinds the installation takes. `LINE_FROM_BALANCE`: a noted balance's
+ * movement takes no receipt (#347).
  */
 export type ReceiptRefusalCode =
   | "SIGN_IN_REQUIRED"
   | "PASSWORD_CHANGE_REQUIRED"
   | "UPLOAD_FAILED"
   | "LINE_NOT_FOUND"
+  | "LINE_FROM_BALANCE"
   | "SUBJECT_NOT_FOUND"
   | "RECEIPT_NOT_FOUND"
   | "RECEIPT_EMPTY"
@@ -43,6 +45,7 @@ export const ReceiptRefusal = Schema.Struct({
     "PASSWORD_CHANGE_REQUIRED",
     "UPLOAD_FAILED",
     "LINE_NOT_FOUND",
+    "LINE_FROM_BALANCE",
     "SUBJECT_NOT_FOUND",
     "RECEIPT_NOT_FOUND",
     "RECEIPT_EMPTY",

@@ -157,12 +157,38 @@ const attempt = <A>(work: () => Promise<A>) =>
 /** The result of streaming a body to a file: written, or cut past its limit. */
 type Streamed = { readonly written: StoredFile } | { readonly tooLarge: true };
 
-async function streamTo(
+/** How many times a file is opened in a folder made again because the sweep removed it meanwhile. */
+const FOLDER_TRIES = 3;
+
+/**
+ * Opens `path`, a new file of `folder`, making the folder first, and again when it vanished before
+ * the file was opened: the sweep removes a user's empty folder (`removeFolder`), and a first
+ * receipt's upload may be between the two (#347). `folderMade` runs between them.
+ */
+async function openNew(
+  folder: string,
   path: string,
+  folderMade: (folder: string) => Promise<void>,
+): Promise<FileHandle> {
+  for (let tries = 1; ; tries += 1) {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await folderMade(folder);
+
+    try {
+      return await open(path, "wx", 0o600);
+    } catch (error) {
+      if (!isMissing(error) || tries === FOLDER_TRIES) {
+        throw error;
+      }
+    }
+  }
+}
+
+async function streamTo(
+  file: FileHandle,
   body: ReadableStream<Uint8Array>,
   limit: number,
 ): Promise<Streamed> {
-  const file = await open(path, "wx", 0o600);
   const reader = body.getReader();
   const head = new Uint8Array(SNIFF_BYTES);
   let bytes = 0;
@@ -197,8 +223,15 @@ async function streamTo(
   }
 }
 
-/** `ReceiptStorage` on the folder `directory` of this machine, made when first written to. */
-export function receiptStorageLayer(directory: string): Layer.Layer<ReceiptStorage> {
+/**
+ * `ReceiptStorage` on the folder `directory` of this machine, made when first written to.
+ * `folderMade` runs once a user's folder is made, before a file is opened in it: what a test removes
+ * the folder in, as the sweep can.
+ */
+export function receiptStorageLayer(
+  directory: string,
+  folderMade: (folder: string) => Promise<void> = () => Promise.resolve(),
+): Layer.Layer<ReceiptStorage> {
   const root = resolve(directory);
 
   // A file's name is one the app made, or none: never a name a user gave, nor `..`.
@@ -224,9 +257,9 @@ export function receiptStorageLayer(directory: string): Layer.Layer<ReceiptStora
           const folder = resolve(path, "..");
           const partial = join(folder, `.${name}.${randomUUID()}.part`);
 
-          yield* attempt(() => mkdir(folder, { recursive: true, mode: 0o700 }));
-
-          const streamed = yield* attempt(() => streamTo(partial, body, limit)).pipe(
+          const streamed = yield* attempt(async () =>
+            streamTo(await openNew(folder, partial, folderMade), body, limit),
+          ).pipe(
             Effect.tapError(() => attempt(() => rm(partial, { force: true })).pipe(Effect.ignore)),
           );
 
