@@ -8,6 +8,8 @@ import { staggerDelay } from "../lib/stagger";
 import { cn } from "../lib/utils";
 import { Amount } from "./amount";
 import { CategoryIcon } from "./category-icon";
+import type { CategoryOperation } from "./category-operations";
+import { Chip } from "./chip";
 import type { CategoryIconName } from "./icons";
 import { IconButton } from "./icon-button";
 import { Menu } from "./menu";
@@ -39,6 +41,8 @@ export type CategoryTreeRow = {
   actions: ReactNode;
   /** Slides in from the side instead of fading in with the rest: a category just added. */
   justCreated?: boolean;
+  /** The operation whose lines it takes (#197), tagged beside its name; none by default. */
+  operation?: CategoryOperation | null;
 };
 
 export type CategoryTreeProps = {
@@ -81,9 +85,13 @@ const COLUMN = {
  * on a tile of its colour, its six-month average (one figure per currency, never converted), its benchmark (one set by the user
  * in bold), its lines and a ⋮ menu of the page's actions ("Actions on Groceries").
  *
+ * A category that takes an operation's lines (#197) has its tag beside its name: "Loans", "Fees",
+ * "Interest".
+ *
  * Motion: rows fade and slide up on first paint (200 ms, ease-out, staggered); a row
- * `justCreated` slides in from the side instead (200 ms). Its menu opens as `Menu` (150 ms). Cut
- * under reduced motion (the page's global rule).
+ * `justCreated` slides in from the side instead (200 ms). Its menu opens as `Menu` (150 ms). A tag
+ * fades in (150 ms) where it lands, and leaves at once. Cut under reduced motion (the page's global
+ * rule).
  */
 export function CategoryTree({ label, rows, emptyText, locale }: CategoryTreeProps) {
   const messages = useUiMessages().categories;
@@ -130,6 +138,15 @@ export function CategoryTree({ label, rows, emptyText, locale }: CategoryTreePro
               >
                 {row.name}
               </span>
+              {row.operation === undefined || row.operation === null ? null : (
+                <span
+                  key={row.operation}
+                  data-slot="category-mark"
+                  className="flex shrink-0 animate-in duration-150 fade-in"
+                >
+                  <Chip>{messages.marks[row.operation]}</Chip>
+                </span>
+              )}
             </span>
             <span className={COLUMN.average}>
               {row.average.length === 0 ? (

@@ -504,6 +504,21 @@ describe("categories merge and archive", () => {
     expect(named(rows, "Bakery")?.archivedAt).toBeNull();
   });
 
+  test("refuses an operation for an archived category before saving anything (#197)", async () => {
+    const { rows } = await categories({ action: "archive", category: "Groceries" });
+
+    const { text, isError } = await categories(
+      { action: "edit", category: "Bakery", name: "Bakeries", operation: "fee" },
+      rows,
+    );
+
+    expect(isError).toBe(true);
+    expect(text).toContain('"Bakery" is archived: it takes no bank lines, and nothing');
+    expect(named(rows, "Bakery")?.operation).toBeNull();
+    expect(named(rows, "Bakeries")).toBeUndefined();
+    await expectValidExample(text);
+  });
+
   test("refuses archiving the fallback", async () => {
     const { text, isError } = await categories({
       action: "archive",

@@ -7,6 +7,7 @@ import { Breakdown, BreakdownSkeleton } from "@gousset/ui/components/breakdown";
 import { Button } from "@gousset/ui/components/button";
 import { AlertDialog } from "@gousset/ui/components/dialog";
 import {
+  FigureGroup,
   FigureList,
   FigureListSkeleton,
   FigureMore,
@@ -217,7 +218,7 @@ function SubjectPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
   const resetKey = `${subjectId}-${String(period)}`;
-  const hasValue = subject.value !== null || subject.loan !== null;
+  const hasValue = subject.value !== null || subject.loans.length > 0;
   const dates = datesOf(subject, locale);
 
   const tags = [
@@ -413,7 +414,9 @@ function SubjectPage() {
       </DataBlock>
       <DataBlock
         title={m.subjectsBlockAccounts()}
-        skeleton={<FigureListSkeleton rows={Math.max(1, subject.accounts.length)} />}
+        skeleton={
+          <FigureListSkeleton rows={Math.max(1, subject.loans.length + subject.accounts.length)} />
+        }
         resetKey={subjectId}
       >
         <Accounts subjectId={subjectId} period={period} />
@@ -462,7 +465,7 @@ function Figures({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const locale = usePageLanguage();
   const months = subject.months.length;
-  const hasValue = subject.value !== null || subject.loan !== null;
+  const hasValue = subject.value !== null || subject.loans.length > 0;
   const within = subject.children.length;
 
   // With nothing in the period, when the last expense was; else, for a group, what its cost counts.
@@ -488,10 +491,9 @@ function Figures({ subjectId, period }: BlockProps) {
         hasValue
           ? {
               value: subject.value,
-              loan:
-                subject.loan === null
-                  ? null
-                  : { name: subject.loan.name, balance: subject.loan.balance },
+              owed: subject.owed,
+              owned: subject.owned,
+              loans: subject.loans.map((loan) => loan.name),
             }
           : undefined
       }
@@ -706,25 +708,36 @@ function Merchants({ subjectId, period }: BlockProps) {
   );
 }
 
+/** Its accounts with their balances today: its loans first, apart, each account once (#295). */
 function Accounts({ subjectId, period }: BlockProps) {
   const subject = useSubject(subjectId, period);
   const locale = usePageLanguage();
 
-  if (subject.accounts.length === 0) {
+  if (subject.loans.length === 0 && subject.accounts.length === 0) {
     return <EmptyState size="compact" title={m.subjectsAccountsNone()} />;
   }
 
+  const rows = (accounts: SubjectDetail["accounts"]) =>
+    accounts.map((account) => (
+      <FigureRow
+        key={account.id}
+        label={account.name}
+        detail={account.institution ?? undefined}
+        figure={<Amount value={account.balance} size="sm" locale={locale} />}
+      />
+    ));
+
+  if (subject.loans.length === 0) {
+    return <FigureList label={m.subjectsBlockAccounts()}>{rows(subject.accounts)}</FigureList>;
+  }
+
   return (
-    <FigureList label={m.subjectsBlockAccounts()}>
-      {subject.accounts.map((account) => (
-        <FigureRow
-          key={account.id}
-          label={account.name}
-          detail={account.institution ?? undefined}
-          figure={<Amount value={account.balance} size="sm" locale={locale} />}
-        />
-      ))}
-    </FigureList>
+    <>
+      <FigureGroup title={m.subjectsAccountsLoans()}>{rows(subject.loans)}</FigureGroup>
+      {subject.accounts.length === 0 ? null : (
+        <FigureGroup title={m.subjectsAccountsOthers()}>{rows(subject.accounts)}</FigureGroup>
+      )}
+    </>
   );
 }
 

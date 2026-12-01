@@ -8,9 +8,10 @@ import {
   ComboboxItemIndicator,
   ComboboxList,
   ComboboxTrigger,
+  createComboboxController,
 } from "@ui-sdk/react/combobox";
 import type { ListAnnouncement } from "@ui-sdk/react/select";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { useUnhurried } from "../hooks/use-unhurried";
@@ -59,7 +60,8 @@ function announce(messages: UiMessages["forms"], change: ListAnnouncement) {
  * list as the user types (case and accents ignored), and says so when nothing matches. The
  * value is always one of the items; the text is only the search. Saved by the page as soon as it
  * is chosen, it shows the value at once and says it is `pending` until the save ends: only then is
- * the value kept.
+ * the value kept. The chosen item's label follows a change of its words (the page's language, a
+ * name changed) while the list is closed.
  */
 export function Combobox({
   label,
@@ -86,6 +88,21 @@ export function Combobox({
   // The chosen item's icon, drawn from the items themselves: ui-sdk's value icon copies an
   // item's, which only exists once the list has been drawn, never on a page opened closed.
   const chosen = items.find((item) => item.value === chosenValue);
+  const [controller] = useState(() => createComboboxController());
+  const chosenLabel = chosen?.label;
+
+  // ui-sdk writes the chosen item's label in the input when the value changes, and only then: a
+  // label that changes under the same value (the page's language, a category renamed) is put back
+  // here (#197), unless the list is open, where the text is what someone types.
+  useEffect(() => {
+    if (
+      chosenLabel !== undefined &&
+      !controller.isOpen() &&
+      controller.getQuery() !== chosenLabel
+    ) {
+      controller.setQuery(chosenLabel);
+    }
+  }, [controller, chosenLabel]);
 
   return (
     <FormField
@@ -97,6 +114,7 @@ export function Combobox({
       name={name}
     >
       <ComboboxPart
+        controller={controller}
         value={value}
         defaultValue={defaultValue}
         onValueChange={(next) => {

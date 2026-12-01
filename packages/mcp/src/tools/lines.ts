@@ -79,148 +79,158 @@ const LinesInput = Schema.Struct({
     "split",
     "refuse_refund",
     "delete_receipt",
-  ]).annotate({
-    description:
-      "See the description. link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes). unlink: a line leaves its expense, or unfunds (writes). refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes). delete_receipt: deletes one of a line's receipts and its file, for good, only on the user's word; show lists them with their handles. Attaching one is the browser's: MCP carries no file (writes).",
-  }),
+  ]).annotate({ description: "See the description." }),
   text: Schema.optional(
-    Schema.String.annotate({
-      description: "search: a piece of the label, memo or counterparty's name, any case.",
-    }),
+    Schema.String.annotate({ description: "search: a piece of the label, memo or counterparty." }),
   ),
   account: Schema.optional(
     Schema.String.annotate({
       description:
-        "search: one account's lines, by its name as accounts lists it (any case). pair, classify: in place of other, an account kept by its balance, whose side Gousset makes.",
+        "An account's name. search: its lines; pair, classify: one kept by its balance, in place of other.",
     }),
   ),
   institution: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "search, pair, classify: the account's bank or issuer, when two accounts share the name.",
-    }),
+    Schema.String.annotate({ description: "The account's bank, when two share its name." }),
   ),
   subject: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'search: the lines of the expenses attached to this subject or to one within it, by its path ("House > Garden shed") or its own name, as subjects lists it.',
-    }),
+    Schema.String.annotate({ description: "search: a subject's path or name." }),
   ),
-  from: Schema.optional(
-    Schema.String.annotate({ description: "search: booked on or after this day, YYYY-MM-DD." }),
-  ),
-  to: Schema.optional(
-    Schema.String.annotate({ description: "search: booked on or before this day, YYYY-MM-DD." }),
-  ),
+  from: Schema.optional(Schema.String.annotate({ description: "search: YYYY-MM-DD, included." })),
+  to: Schema.optional(Schema.String.annotate({ description: "search: YYYY-MM-DD, included." })),
   amount_min: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'search: the least absolute amount, a decimal in each account\'s currency ("40", "12.50").',
-    }),
+    Schema.String.annotate({ description: 'search: a decimal, of the absolute amount ("40").' }),
   ),
-  amount_max: Schema.optional(
-    Schema.String.annotate({
-      description: "search: the greatest absolute amount, the same way.",
-    }),
-  ),
+  amount_max: Schema.optional(Schema.String.annotate({ description: "search: the same way." })),
   to_review: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "search: true for the lines to review only: near duplicates held, lines whose transfer's other side the user chooses among several, and every counted line still classified by default (not classified yet).",
-    }),
+    Schema.Boolean.annotate({ description: "search: true for the lines to review only." }),
   ),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_LINES })).annotate({
-      description: `search: how many lines, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
+      description: `search: 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
     }),
   ),
   after: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
-    }),
+    Schema.String.annotate({ description: "search: as the result's next call writes it." }),
   ),
   line: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
-    }),
+    Schema.String.annotate({ description: "The line's handle, as search gives it." }),
   ),
   receipt: Schema.optional(
-    Schema.String.annotate({
-      description: "delete_receipt: the receipt's handle, as show gives it after each receipt.",
-    }),
+    Schema.String.annotate({ description: "The receipt's handle, as show gives it." }),
   ),
   other: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "pair, classify: the handle of the transfer's other side; left out, the line's only candidate.",
-    }),
+    Schema.String.annotate({ description: "pair, classify: the other side's handle." }),
   ),
   into: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "link: the handle of a line of the expense that line joins or funds: one of its payments or refunds.",
-    }),
+    Schema.String.annotate({ description: "link: a handle of the expense to join." }),
   ),
   lines: Schema.optional(
     Schema.NonEmptyArray(Schema.String).annotate({
-      description:
-        'link: in place of line, several handles that join into\'s expense in one call, all or none: the refunds of one purchase show proposes together; leave one out to keep it apart. ["<a refund\'s handle>","<another\'s>"].',
+      description: "link: several handles in place of line, all or none.",
     }),
   ),
   shares: Schema.optional(
     Schema.Array(
       Schema.Struct({
-        category: Schema.String.annotate({
-          description: "A category of the line's kind, named as for classify.",
-        }),
-        amount: Schema.String.annotate({
-          description:
-            'Its share, a decimal in the account\'s currency, without sign nor currency ("30", "12.50").',
-        }),
-        subjects: Schema.optional(
-          Schema.Array(Schema.String).annotate({
-            description:
-              'Its subjects, by path or name, as subjects lists them; [] for none; left out, the subjects the line had. A 75 line for the van and the trip: [{"category":"Transport > Fuel","amount":"40","subjects":["Van"]},{"category":"Transport > Fuel","amount":"35","subjects":["Alps 2026"]}].',
-          }),
-        ),
+        category: Schema.String,
+        amount: Schema.String,
+        subjects: Schema.optional(Schema.Array(Schema.String)),
       }),
     )
       .check(Schema.isMaxLength(MAX_SHARES))
       .annotate({
-        description: `split: 1 to ${MAX_SHARES} shares, adding up to the line's absolute amount; one share puts the line back in one category. A 75 line: [{"category":"Groceries","amount":"30"},{"category":"Home","amount":"45"}].`,
+        description: "split: shares adding up to the line's absolute amount.",
       }),
   ),
-  kind: Schema.optional(
-    Schema.Literals(["transfer", "expense", "income"]).annotate({
-      description:
-        "classify: what the line is: transfer (one side of money moved between two of the user's accounts), expense (money out) or income (money in), in category, or in that kind's fallback when category is left out. Left out with a category: the line's own kind.",
-    }),
-  ),
+  kind: Schema.optional(Schema.Literals(["transfer", "expense", "income"])),
   category: Schema.optional(
     Schema.String.annotate({
-      description:
-        'classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
+      description: 'classify: as categories list writes it; "Parent > Child" names a child.',
     }),
   ),
 });
 
 type LinesInput = typeof LinesInput.Type;
 
-const DESCRIPTION = `Every line of the user's accounts, as the bank wrote it: search across accounts, read one, say what it is. \`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. \`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made.
+// The detail of each action, read with help (#329): moved from the description, never lost.
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle.`;
 
-Use it for "when did I pay this shop?", "what was this 42.90?", "which import brought this line?", "put this line in Groceries". Use \`accounts\` instead for balances and one account's latest lines, \`month\` for where the money went, \`categories\` to list or change the categories themselves. search and show only read.
+const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made.`;
 
-Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".
+const CLASSIFY_HELP = `Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".`;
 
-\`pair\` pairs \`line\` and \`other\` as one transfer, never spending; \`line\` alone: its only candidate; neither: every clear pair. \`classify\` \`kind\` "transfer" is the same; \`unpair\` undoes it. Refused: lines of one account or direction, a paired line, several candidates. With \`account\` in place of \`other\`, an account kept by its balance: Gousset makes its side, which its noted balances' movements then leave out; refused for an account kept by its lines or of another currency.
+const PAIR_HELP = `\`pair\` pairs \`line\` and \`other\` as one transfer, never spending; \`line\` alone: its only candidate; neither: every clear pair. \`classify\` \`kind\` "transfer" is the same; \`unpair\` undoes it. Refused: lines of one account or direction, a paired line, several candidates. With \`account\` in place of \`other\`, an account kept by its balance: Gousset makes its side, which its noted balances' movements then leave out; refused for an account kept by its lines or of another currency.`;
 
-An expense counts once, at payments less refunds. \`link\` adds \`line\` to \`into\`'s expense: a payment if its money goes the same way (75 paid 25 + 50 on two accounts), else a refund; \`unlink\` undoes it. \`split\` spreads it over categories. Refused: transfer sides, held lines, another currency, a refund above the net cost, linking a split line. \`show\` gives the expense and purchases it may cancel.
+const EXPENSE_HELP = `An expense counts once, at payments less refunds. \`link\` adds \`line\` to \`into\`'s expense: a payment if its money goes the same way (75 paid 25 + 50 on two accounts), else a refund; \`unlink\` undoes it. \`split\` spreads it over categories. Refused: transfer sides, held lines, another currency, a refund above the net cost, linking a split line. \`show\` gives the expense and purchases it may cancel.`;
 
-\`account\` is the name as \`accounts\` lists it (any case); add \`institution\` when two accounts share it. An unknown or ambiguous name is refused with the names to choose from. Amounts are decimal strings in each account's own currency, without sign or currency, compared with the line's absolute amount: a -42.90 EUR payment matches "amount_min":"40". A period that ends before it starts, an amount that is no decimal, or an \`after\` no result gave is refused. \`limit\` is 1 to ${MAX_LINES} lines, ${DEFAULT_LINES} by default; when more remain, the result writes the exact next call with \`after\`: copy it.
+const NAMES_HELP = `\`account\` is the name as \`accounts\` lists it (any case); add \`institution\` when two accounts share it. An unknown or ambiguous name is refused with the names to choose from. Amounts are decimal strings in each account's own currency, without sign or currency, compared with the line's absolute amount: a -42.90 EUR payment matches "amount_min":"40". A period that ends before it starts, an amount that is no decimal, or an \`after\` no result gave is refused. \`limit\` is 1 to ${MAX_LINES} lines, ${DEFAULT_LINES} by default; when more remain, the result writes the exact next call with \`after\`: copy it.`;
 
-Examples: {"action":"search","text":"corner cafe","account":"Current account","institution":"Riverside Bank","from":"2026-10-01"} · {"action":"search","amount_min":"40","amount_max":"45.50"} · {"action":"show","line":"<a handle search gave>"} · {"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"} · {"action":"pair","line":"<a handle search gave>","account":"Gift card"}`;
+const EXAMPLES_HELP = `Examples: {"action":"search","text":"corner cafe","account":"Current account","institution":"Riverside Bank","from":"2026-10-01"} · {"action":"search","amount_min":"40","amount_max":"45.50"} · {"action":"show","line":"<a handle search gave>"} · {"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"} · {"action":"pair","line":"<a handle search gave>","account":"Gift card"}`;
+
+// What the action field said of these four, moved with the rest (#329).
+const LINK_HELP =
+  "link: a line becomes a payment or a refund of another line's expense; a side of a transfer from a benefit account funds it, which keeps its cost (writes).";
+
+const UNLINK_HELP = "unlink: a line leaves its expense, or unfunds (writes).";
+
+const REFUSE_REFUND_HELP =
+  "refuse_refund: a line coming back that show proposes as a refund is none: an ordinary income, counted as received, never proposed again; a maybe refund counts as no income until the user confirms it (link) or refuses it (writes).";
+
+const DELETE_RECEIPT_HELP =
+  "delete_receipt: deletes one of a line's receipts and its file, for good, only on the user's word; show lists them with their handles. Attaching one is the browser's: MCP carries no file (writes).";
+
+// What each field's description said before it shrank to what a call needs (#329).
+const FIELD_HELP = {
+  text: "search: a piece of the label, memo or counterparty's name, any case.",
+  account:
+    "search: one account's lines, by its name as accounts lists it (any case). pair, classify: in place of other, an account kept by its balance, whose side Gousset makes.",
+  institution:
+    "search, pair, classify: the account's bank or issuer, when two accounts share the name.",
+  subject:
+    'search: the lines of the expenses attached to this subject or to one within it, by its path ("House > Garden shed") or its own name, as subjects lists it.',
+  from: "search: booked on or after this day, YYYY-MM-DD.",
+  to: "search: booked on or before this day, YYYY-MM-DD.",
+  amount_min:
+    'search: the least absolute amount, a decimal in each account\'s currency ("40", "12.50").',
+  amount_max: "search: the greatest absolute amount, the same way.",
+  to_review:
+    "search: true for the lines to review only: near duplicates held, lines whose transfer's other side the user chooses among several, and every counted line still classified by default (not classified yet).",
+  limit: `search: how many lines, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
+  after:
+    "search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
+  line: "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
+  receipt: "delete_receipt: the receipt's handle, as show gives it after each receipt.",
+  other:
+    "pair, classify: the handle of the transfer's other side; left out, the line's only candidate.",
+  into: "link: the handle of a line of the expense that line joins or funds: one of its payments or refunds.",
+  lines:
+    'link: in place of line, several handles that join into\'s expense in one call, all or none: the refunds of one purchase show proposes together; leave one out to keep it apart. ["<a refund\'s handle>","<another\'s>"].',
+  shares: [
+    `split: 1 to ${MAX_SHARES} shares, adding up to the line's absolute amount; one share puts the line back in one category. A 75 line: [{"category":"Groceries","amount":"30"},{"category":"Home","amount":"45"}].`,
+    "Each share's category: A category of the line's kind, named as for classify.",
+    'Its amount: Its share, a decimal in the account\'s currency, without sign nor currency ("30", "12.50").',
+    'Its subjects: Its subjects, by path or name, as subjects lists them; [] for none; left out, the subjects the line had. A 75 line for the van and the trip: [{"category":"Transport > Fuel","amount":"40","subjects":["Van"]},{"category":"Transport > Fuel","amount":"35","subjects":["Alps 2026"]}].',
+  ].join("\n\n"),
+  kind: "classify: what the line is: transfer (one side of money moved between two of the user's accounts), expense (money out) or income (money in), in category, or in that kind's fallback when category is left out. Left out with a category: the line's own kind.",
+  category:
+    'classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
+};
+
+const DESCRIPTION = `Every line of the user's accounts, as the bank wrote it: search across accounts, read one, say what it is. Use it for "when did I pay this shop?", "what was this 42.90?", "which import brought this line?", "put this line in Groceries". Use \`accounts\` instead for balances and one account's latest lines, \`month\` for where the money went, \`categories\` to list or change the categories themselves.
+
+search and show only read; the others write, with the write scope:
+- \`search\`: lines by text, account, subject, period, amount, or the lines to review; newest first, each with its handle.
+- \`show\`: one line by that handle, all that is known of it.
+- \`classify\`: says what \`line\` is, by \`kind\` ("transfer", "expense" or "income"), in \`category\`.
+- \`pair\`: \`line\` and \`other\` as one transfer, never spending; \`unpair\` undoes it.
+- \`link\`: adds \`line\` to \`into\`'s expense, as a payment, a refund or its funding; \`unlink\` undoes it.
+- \`split\`: spreads a line over categories, in \`shares\`.
+- \`refuse_refund\`: a line \`show\` proposes as a refund is none: an ordinary income.
+- \`delete_receipt\`: deletes one of a line's receipts and its file, for good, only on the user's word.
+
+Refused, with what to do and a valid call: an unknown or ambiguous name, a held line, a transfer's side where an expense is needed, a category of the other kind. Every action's detail and refusals are in its help: {"action":"help","about":"classify"}.
+
+Example: {"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}`;
 
 const call = (input: typeof LinesInput.Encoded) => `lines ${JSON.stringify(input)}`;
 
@@ -1606,18 +1616,22 @@ export const linesTool = defineTool<
     actions: {
       search: {
         line: "finds lines by text, account, subject, period, amount, or the lines to review; newest first, each with its handle (reads).",
+        detail: [SEARCH_HELP, NAMES_HELP, EXAMPLES_HELP].join("\n\n"),
         example: { action: "search", amount_min: "40", amount_max: "45.50" },
       },
       show: {
         line: "one line by its handle: account, days, amount, label, category, transfer, expense, receipts, the import it came from (reads).",
+        detail: SHOW_HELP,
         example: { action: "show", line: "<a handle search gave>" },
       },
       pair: {
         line: "pairs line and other as one transfer, never spending; with account, an account kept by its balance (writes).",
+        detail: [PAIR_HELP, NAMES_HELP].join("\n\n"),
         example: { action: "pair", line: "<a handle search gave>", account: "Gift card" },
       },
       classify: {
         line: "says what a line is, by kind (transfer, expense or income), in a category (writes).",
+        detail: [CLASSIFY_HELP, `With "transfer": ${PAIR_HELP}`].join("\n\n"),
         example: {
           action: "classify",
           line: "<a handle search gave>",
@@ -1627,18 +1641,27 @@ export const linesTool = defineTool<
       },
       unpair: {
         line: "undoes a transfer's pairing (writes).",
+        detail: PAIR_HELP,
         example: { action: "unpair", line: "<a handle search gave>" },
       },
       link: {
         line: "adds a line to into's expense, as a payment or a refund, or funds it from a benefit account (writes).",
+        detail: [
+          LINK_HELP,
+          EXPENSE_HELP,
+          `into: ${FIELD_HELP.into}`,
+          `lines: ${FIELD_HELP.lines}`,
+        ].join("\n\n"),
         example: { action: "link", line: "<a handle search gave>", into: "<another handle>" },
       },
       unlink: {
         line: "a line leaves its expense, or unfunds (writes).",
+        detail: [UNLINK_HELP, EXPENSE_HELP].join("\n\n"),
         example: { action: "unlink", line: "<a handle search gave>" },
       },
       split: {
         line: "spreads a line over categories, in shares (writes).",
+        detail: [EXPENSE_HELP, `shares: ${FIELD_HELP.shares}`].join("\n\n"),
         example: {
           action: "split",
           line: "<a handle search gave>",
@@ -1650,13 +1673,16 @@ export const linesTool = defineTool<
       },
       refuse_refund: {
         line: "a line show proposes as a refund is none: an ordinary income, never proposed again (writes).",
+        detail: REFUSE_REFUND_HELP,
         example: { action: "refuse_refund", line: "<a handle search gave>" },
       },
       delete_receipt: {
         line: "deletes one of a line's receipts and its file, for good, only on the user's word (writes).",
+        detail: [DELETE_RECEIPT_HELP, `receipt: ${FIELD_HELP.receipt}`].join("\n\n"),
         example: { action: "delete_receipt", receipt: "<a handle show gave>" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {

@@ -7,18 +7,22 @@ import { SubjectFigures, SubjectFiguresSkeleton } from "./subject-figures";
 
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
+/** The van: worth 12,000, no loan, owned whole. */
+const VAN = { value: eur(1_200_000), owed: [], owned: [eur(1_200_000)], loans: [] };
+
 /**
  * A subject's figures (docs/wireframes, screen 5, block 2): its cost in the period and per month;
- * for a subject that has a value, its estimated value and its loan with what is still owed. Other
- * currencies are said apart, never converted. A note under the cost says what a group's cost counts,
- * or when the last expense was for a period without one (#300).
+ * for a subject that has a value, its estimated value, what is owed on its loans and what its owner
+ * owns in it (#295), per currency. Other currencies are said apart, never converted. A note under
+ * the cost says what a group's cost counts, or when the last expense was for a period without one
+ * (#300).
  *
- * Loading: `SubjectFiguresSkeleton`, two figures or four.
+ * Loading: `SubjectFiguresSkeleton`, two figures or five.
  *
  * Motion: when the period changes the amounts roll to their new values in 200 ms (`Amount`), as
  * the review's do; cut under reduced motion.
  *
- * Don't: add another currency to the cost: it is said apart.
+ * Don't: add another currency to the cost, nor to what is owed or owned: it is said apart.
  */
 const meta = {
   title: "Subjects/SubjectFigures",
@@ -27,7 +31,7 @@ const meta = {
     costLabel: "cost in 2026",
     cost: eur(198_000),
     perMonth: eur(16_500),
-    asset: { value: eur(1_200_000), loan: null },
+    asset: VAN,
   },
 } satisfies Meta<typeof SubjectFigures>;
 
@@ -45,7 +49,37 @@ export const WithLoan: Story = {
     perMonth: eur(74_000),
     asset: {
       value: eur(32_000_000),
-      loan: { name: "Harbor Savings loan", balance: eur(-18_450_000) },
+      owed: [eur(18_450_000)],
+      owned: [eur(13_550_000)],
+      loans: ["Harbor Savings loan"],
+    },
+  },
+};
+
+/** A flat bought with a home loan and a zero-rate loan (#295): what both owe together. */
+export const WithLoans: Story = {
+  args: {
+    cost: eur(234_000),
+    perMonth: eur(21_300),
+    asset: {
+      value: eur(15_000_000),
+      owed: [eur(11_000_000)],
+      owned: [eur(4_000_000)],
+      loans: ["Home loan", "Zero-rate loan"],
+    },
+  },
+};
+
+/** A loan in another currency: what it owes said apart, never converted. */
+export const LoanElsewhere: Story = {
+  args: {
+    cost: eur(234_000),
+    perMonth: eur(21_300),
+    asset: {
+      value: eur(15_000_000),
+      owed: [eur(11_000_000), { minor: 500_000, currency: "USD" }],
+      owned: [eur(4_000_000), { minor: -500_000, currency: "USD" }],
+      loans: ["Home loan", "Zero-rate loan", "Harbor dollar loan"],
     },
   },
 };
@@ -99,7 +133,7 @@ function PeriodSwitch() {
         costLabel={all ? "cost, all time" : "cost in 2026"}
         cost={eur(all ? 742_500 : 198_000)}
         perMonth={eur(all ? 15_800 : 16_500)}
-        asset={{ value: eur(1_200_000), loan: null }}
+        asset={VAN}
       />
     </div>
   );
@@ -119,6 +153,8 @@ export const French: Story = {
   ),
 };
 
+/** A phone: the flat's five figures wrap, two by two. */
 export const Phone: Story = {
+  args: { ...WithLoans.args },
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };

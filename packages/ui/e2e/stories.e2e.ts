@@ -208,6 +208,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslayout--phone", width: 390 },
   { id: "categories-categorytree--default" },
   { id: "categories-categorypicker--chosen" },
+  // Where the bank's operations go (#197): beside their names, then above them on a phone.
+  { id: "categories-categoryoperations--default" },
+  { id: "categories-categoryoperations--phone", width: 390 },
   // One sheet to add or edit a category (#294): edited, new, a child in its parent's colour, a name
   // refused, being saved, and on a phone.
   { id: "categories-categorysheet--default" },
@@ -242,6 +245,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "subjects-subjectgroup--phone", width: 390 },
   { id: "subjects-subjecttree--long-names-on-phone", width: 390 },
   { id: "subjects-subjectfigures--with-loan" },
+  // A subject bought with several loans (#295): what is owed and owned; its loans in the sheet.
+  { id: "subjects-subjectfigures--with-loans" },
+  { id: "subjects-subjectfigures--phone", width: 390 },
+  { id: "subjects-subjecteditor--with-loans" },
+  { id: "subjects-subjecteditor--with-loans-on-phone", width: 390 },
+  { id: "data-block--groups" },
   { id: "subjects-subjectproposals--default" },
   { id: "subjects-subjectmerchants--with-other-rules" },
   { id: "subjects-subjecteditor--default" },
@@ -312,6 +321,15 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
   { id: "accounts-accountlines--over-several-years" },
   { id: "accounts-accountlines--over-several-years-on-phone", width: 320 },
+  // The month's subscriptions and instalment plans, each row's menu of answers (#324).
+  { id: "money-recurring-list--default" },
+  {
+    id: "money-recurring-list--default",
+    open: "click",
+    trigger: "Actions for Corner Bakery",
+    name: "money-recurring-list--menu",
+  },
+  { id: "money-recurring-list--phone", width: 390, fullPage: true },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

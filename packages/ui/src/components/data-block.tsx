@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -56,6 +56,25 @@ export function FigureList({ label, children }: { label: string; children: React
     <ul aria-label={label} className="flex flex-col">
       {children}
     </ul>
+  );
+}
+
+/**
+ * Rows of a block under a small title of their own, a list each: a subject's loans, then its other
+ * accounts (#295). Groups follow one another in one block; never a block inside a block.
+ */
+export function FigureGroup({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+
+  return (
+    <div data-slot="figure-group" className="flex flex-col pt-1">
+      <h3 id={id} className="text-muted-foreground text-xs font-medium">
+        {title}
+      </h3>
+      <ul aria-labelledby={id} className="flex flex-col">
+        {children}
+      </ul>
+    </div>
   );
 }
 

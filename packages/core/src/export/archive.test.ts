@@ -39,6 +39,7 @@ import {
   SUBJECTS,
   SUBJECT_ACCOUNTS,
   SUBJECT_ENTRIES_REFUSED,
+  SUBJECT_LOANS,
   SUBJECT_PAYBACKS,
   TRANSFERS,
 } from "./tables";
@@ -424,6 +425,15 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // The van's loan (#295), the first account standing for it.
+  const subjectLoans = [
+    row(SUBJECT_LOANS, {
+      subject_id: vanId,
+      account_id: accounts[0]?.id ?? null,
+      user_id: OWNER,
+    }),
+  ];
+
   const byTable = new Map<ExportTable, ReadonlyArray<ExportRow>>([
     [ACCOUNTS, accounts],
     [INSTITUTIONS, institutions],
@@ -446,6 +456,7 @@ function madeUpExport(): ExportData {
     [LINE_ATTACHMENTS, receipts],
     [INSTALMENT_PLANS, plans],
     [LOAN_INSTALMENTS, instalments],
+    [SUBJECT_LOANS, subjectLoans],
   ]);
 
   return {

@@ -359,6 +359,10 @@ function uiMessages(locale: Locale) {
       legend: m.uiRecurringLegend({}, options),
       empty: m.uiRecurringEmpty({}, options),
     },
+    /** `RecurringList`: a row's menu button, named after it (#324). */
+    recurringList: {
+      actionsFor: (name: string) => m.uiRecurringActionsFor({ name }, options),
+    },
     jobs: {
       /** A background job's state, beside its title. */
       waiting: m.uiJobWaiting({}, options),
@@ -595,6 +599,23 @@ function uiMessages(locale: Locale) {
       actionsOf: (name: string) => m.uiCategoriesActionsOf({ name }, options),
       /** In place of the average of a category with no line in six months. */
       noAverage: m.uiCategoriesNoAverage({}, options),
+      /** The tag of a category that takes an operation's lines (#197). */
+      marks: {
+        loan: m.uiCategoriesMarkLoan({}, options),
+        fee: m.uiCategoriesMarkFee({}, options),
+        interest: m.uiCategoriesMarkInterest({}, options),
+      },
+    },
+    /** `CategoryOperations`: where the bank's operations go (#197). */
+    categoryOperations: {
+      title: m.uiCategoryOperationsTitle({}, options),
+      description: m.uiCategoryOperationsDescription({}, options),
+      operations: {
+        loan: m.uiCategoryOperationsLoan({}, options),
+        fee: m.uiCategoryOperationsFee({}, options),
+        interest: m.uiCategoryOperationsInterest({}, options),
+      },
+      none: m.uiCategoryOperationsNone({}, options),
     },
     /** `CategorySheet`: a category added or edited, its name, colour and icon together (#294). */
     categorySheet: {
@@ -776,10 +797,17 @@ function uiMessages(locale: Locale) {
       archived: m.uiSubjectsArchived({}, options),
       perMonth: m.uiSubjectsPerMonth({}, options),
       value: m.uiSubjectsValue({}, options),
-      loan: m.uiSubjectsLoan({}, options),
       loanNone: m.uiSubjectsLoanNone({}, options),
-      /** Under a loan's balance: the account it is. */
-      loanOwed: (name: string) => m.uiSubjectsLoanOwed({ name }, options),
+      /** What is owed on a subject's loans, and what its owner owns in it (#295). */
+      owed: m.uiSubjectsOwed({}, options),
+      owned: m.uiSubjectsOwned({}, options),
+      /** Under what is owed: its one loan, by name. */
+      owedOn: (name: string) => m.uiSubjectsOwedOn({ name }, options),
+      /** Under what is owed: how many loans, two or more, the count already written. */
+      owedOnLoans: (count: string) => m.uiSubjectsOwedOnLoans({ count }, options),
+      ownedNote: m.uiSubjectsOwnedNote({}, options),
+      /** Under a figure: its amounts in other currencies, already written and joined. */
+      andAmounts: (amounts: string) => m.uiSubjectsAndAmounts({ amounts }, options),
       noExpense: m.uiSubjectsNoExpense({}, options),
       /** Amounts in other currencies, already written and joined. */
       elsewhere: (amounts: string) => m.uiSubjectsElsewhere({ amounts }, options),
@@ -809,7 +837,8 @@ function uiMessages(locale: Locale) {
       hasValueDescription: m.uiSubjectsHasValueDescription({}, options),
       valueField: m.uiSubjectsValueField({}, options),
       currency: m.uiSubjectsCurrency({}, options),
-      loanField: m.uiSubjectsLoanField({}, options),
+      loansField: m.uiSubjectsLoansField({}, options),
+      loansNone: m.uiSubjectsLoansNone({}, options),
       hasDates: m.uiSubjectsHasDates({}, options),
       hasDatesDescription: m.uiSubjectsHasDatesDescription({}, options),
       startsOn: m.uiSubjectsStartsOn({}, options),

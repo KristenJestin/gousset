@@ -16,6 +16,7 @@ import {
   subject,
   subjectAccount,
   subjectEntryRefused,
+  subjectLoan,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
 import { eq, sql } from "drizzle-orm";
@@ -407,6 +408,23 @@ test("a user never attaches a row to another user's row", async () => {
       transaction
         .insert(subject)
         .values({ userId: alex, name: "Not their van", loanAccountId: theirAccount }),
+    ),
+  ).toBe("23503");
+
+  // Since #295 its loans are rows of their own: the other user's loan on a subject of one's own,
+  // and one's own loan on theirs.
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectLoan)
+        .values({ userId: alex, subjectId: own.subject, accountId: theirAccount }),
+    ),
+  ).toBe("23503");
+  expect(
+    await data.refusal(alex, (transaction) =>
+      transaction
+        .insert(subjectLoan)
+        .values({ userId: alex, subjectId: theirSubject, accountId: own.account }),
     ),
   ).toBe("23503");
 

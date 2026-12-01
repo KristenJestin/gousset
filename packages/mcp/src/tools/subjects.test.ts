@@ -265,7 +265,7 @@ describe("the list in words", () => {
     const record = {
       archived: false,
       value: null,
-      loan: null,
+      loans: [],
       startsOn: null,
       endsOn: null,
       accounts: [],
@@ -305,7 +305,7 @@ describe("the list in words", () => {
           within: 1,
           lastExpense: "2026-11",
           value: EUR(30_000_000),
-          loan: { id: "mortgage", name: "Mortgage", institution: "Northbank" },
+          loans: [{ id: "mortgage", name: "Mortgage", institution: "Northbank" }],
           headline: {
             kind: "monthly",
             year: 2026,
@@ -384,7 +384,7 @@ describe("the list in words", () => {
     const record = {
       archived: false,
       value: null,
-      loan: null,
+      loans: [],
       startsOn: null,
       endsOn: null,
       accounts: [],
@@ -457,8 +457,9 @@ const detail: SubjectDetail = {
   months: [{ month: "2026-07", spent: EUR(9700) }],
   categories: [{ category: fuel, spent: EUR(9700) }],
   accounts: [],
-  loan: null,
-  equity: null,
+  loans: [],
+  owed: [],
+  owned: [],
   children: [
     {
       id: "hut",
@@ -618,33 +619,100 @@ describe("a subject's page in words", () => {
     );
   });
 
-  test("gives a subject bought with a loan its equity: its value less the loan's capital left", () => {
+  test("gives a subject bought with a loan what is owed and owned: its value less the capital left", () => {
     const text = showText(
       {
         ...detail,
         value: EUR(30_000_000),
-        loan: {
-          id: "mortgage",
-          name: "Mortgage",
-          institution: "Northbank",
-          kind: "loan",
-          closedOn: null,
-          balance: EUR(-11_959_200),
-        },
-        equity: EUR(18_040_800),
+        loans: [
+          {
+            id: "mortgage",
+            name: "Mortgage",
+            institution: "Northbank",
+            kind: "loan",
+            closedOn: null,
+            balance: EUR(-11_959_200),
+          },
+        ],
+        owed: [EUR(11_959_200)],
+        owned: [EUR(18_040_800)],
       },
       "House",
     );
 
     expect(text).toContain("Value: 300,000.00 EUR.");
-    expect(text).toContain("Equity (value less the loan's capital left): 180,408.00 EUR.");
+    expect(text).toContain("Loans: Mortgage (Northbank), balance -119,592.00 EUR.");
+    expect(text).toContain("Owed on its loans, their capital left: 119,592.00 EUR.");
+    expect(text).toContain("Owned (value less owed): 180,408.00 EUR.");
   });
 
-  test("gives no equity for a subject without a loan: its value says it", () => {
-    const text = showText({ ...detail, value: EUR(30_000_000), equity: EUR(30_000_000) }, "House");
+  // #295: a flat bought with a home loan and a zero-rate loan, the home loan ticked as linked too.
+  test("lists each account once: its loans apart, then its other linked accounts", () => {
+    const balance = (id: string, name: string, minor: number) => ({
+      id,
+      name,
+      institution: null,
+      kind: "loan" as const,
+      closedOn: null,
+      balance: EUR(minor),
+    });
+
+    const text = showText(
+      {
+        ...detail,
+        name: "Flat",
+        value: EUR(15_000_000),
+        loans: [
+          balance("home", "Home loan", -9_800_000),
+          balance("zero", "Zero-rate loan", -1_200_000),
+        ],
+        accounts: [{ ...balance("everyday", "Everyday account", 0), kind: "current" }],
+        owed: [EUR(11_000_000)],
+        owned: [EUR(4_000_000)],
+      },
+      "Flat",
+    );
+
+    expect(text).toContain(
+      "Loans: Home loan, balance -98,000.00 EUR; Zero-rate loan, balance -12,000.00 EUR.",
+    );
+    expect(text).toContain("Owed on its loans, their capital left: 110,000.00 EUR.");
+    expect(text).toContain("Owned (value less owed): 40,000.00 EUR.");
+    expect(text).toContain("Other linked accounts: Everyday account, balance 0.00 EUR.");
+    expect(text.split("Home loan")).toHaveLength(2);
+  });
+
+  test("gives what is owed in another currency apart, never converted", () => {
+    const text = showText(
+      {
+        ...detail,
+        value: EUR(15_000_000),
+        loans: [
+          {
+            id: "swiss",
+            name: "Swiss loan",
+            institution: null,
+            kind: "loan",
+            closedOn: null,
+            balance: { minor: -500_000, currency: "CHF" },
+          },
+        ],
+        owed: [{ minor: 500_000, currency: "CHF" }],
+        owned: [EUR(15_000_000), { minor: -500_000, currency: "CHF" }],
+      },
+      "House",
+    );
+
+    expect(text).toContain("Owed on its loans, their capital left: 5,000.00 CHF.");
+    expect(text).toContain("Owned (value less owed): 150,000.00 EUR and -5,000.00 CHF.");
+  });
+
+  test("says nothing owed nor owned for a subject without a loan: its value says it", () => {
+    const text = showText({ ...detail, value: EUR(30_000_000), owned: [EUR(30_000_000)] }, "House");
 
     expect(text).toContain("Value: 300,000.00 EUR.");
-    expect(text).not.toContain("Equity");
+    expect(text).not.toContain("Owed");
+    expect(text).not.toContain("Owned");
   });
 
   // #300: a group's page leads with its subjects within, before its months and its categories.
