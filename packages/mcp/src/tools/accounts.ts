@@ -110,176 +110,172 @@ const AccountsInput = Schema.Struct({
     "institution_edit",
     "institution_merge",
     "institution_delete",
-  ]).annotate({
-    description:
-      "See the description. show also gives a loan's schedule, with its instalments around today. schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside. delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history. institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included. institution_edit (a write): a bank's new_name (its accounts follow), color, logo. institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution. institution_delete (a write): a bank no account is at, open or closed.",
-  }),
-  name: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "The account's name, as list writes it (any case). create: the new account's name.",
-    }),
-  ),
-  institution: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "The account's bank or issuer, when two accounts share the name. create: the new account's, the user's bank of that exact name, made when none has it. institution_edit, institution_merge, institution_delete: the bank, as institutions lists it.",
-    }),
-  ),
-  lines: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_LINES })).annotate({
-      description: `show: how many of the last lines to give, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
-    }),
-  ),
-  before: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "show: an opaque handle to read lines older than the last page, exactly as the result gives it. Never made up.",
-    }),
-  ),
+  ]).annotate({ description: "See the description." }),
+  name: Schema.optional(Schema.String),
+  institution: Schema.optional(Schema.String),
+  lines: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_LINES }))),
+  before: Schema.optional(Schema.String),
   // A string, read as a day by `show`: the listing keeps no description of a `Day` field.
-  instalments_from: Schema.optional(
-    Schema.String.annotate({
-      description: `show, a loan with a schedule: its instalments due on or after this day, YYYY-MM-DD, oldest first, ${INSTALMENTS_PAGE} at a time, each with its capital left and the line that paid it, in place of the account's lines; the result writes the call that reads the next ones. Left out, show gives the instalments around today and the call that reads them all from the first.`,
-    }),
-  ),
-  kind: Schema.optional(
-    AccountChoice.annotate({
-      description:
-        "create, edit: card is a deferred debit card; benefit holds restricted money (meal vouchers, gift cards).",
-    }),
-  ),
-  currency: Schema.optional(
-    AccountCurrency.annotate({
-      description:
-        "create, edit: an ISO 4217 code; EUR when left out on create. Fixed once the account has a line or a balance.",
-    }),
-  ),
-  mode: Schema.optional(
-    AccountMode.annotate({
-      description:
-        "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say). From balance to lines deletes its movements: refused while one holds a receipt.",
-    }),
-  ),
+  instalments_from: Schema.optional(Schema.String),
+  kind: Schema.optional(AccountChoice.annotate({ description: "card: a deferred debit card." })),
+  // The listing keeps no description of a checked currency: its help says it (FIELD_HELP).
+  currency: Schema.optional(AccountCurrency),
+  mode: Schema.optional(AccountMode.annotate({ description: "balance: noted by hand." })),
   opening_balance: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'create, edit: the balance before its first line, a decimal in its currency with a point for decimals ("-1,234.56"); 0 when left out on create.',
-    }),
+    Schema.String.annotate({ description: 'A decimal ("-1,234.56").' }),
   ),
-  opened_on: Schema.optional(
-    Day.annotate({ description: "create, edit: the day it was opened, YYYY-MM-DD." }),
-  ),
+  // The listing keeps no description of a `Day` field: their help says them (FIELD_HELP).
+  opened_on: Schema.optional(Day),
   settles_into: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "create, edit, a card only, which needs it: the name of the open current account it is debited from each month.",
-    }),
+    Schema.String.annotate({ description: "A card's current account." }),
   ),
-  settles_into_institution: Schema.optional(
-    Schema.String.annotate({
-      description: "The bank of settles_into, when two accounts share its name.",
-    }),
-  ),
-  credit_order: Schema.optional(
-    CreditOrder.annotate({
-      description:
-        "create, edit, a benefit account: which credits are used first; oldest_first unless the issuer uses the soonest to expire first.",
-    }),
-  ),
+  settles_into_institution: Schema.optional(Schema.String),
+  credit_order: Schema.optional(CreditOrder),
   top_up_days: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_TOP_UP_DAYS })).annotate({
-      description: `create, edit, a benefit account: the days, 0 to ${MAX_TOP_UP_DAYS}, its issuer takes to charge a purchase's rest to a bank card: a bank line naming the issuer that soon after a card line that used up the card or its cap joins that purchase as one expense, the lines already there too; ${DEFAULT_TOP_UP_DAYS} by default.`,
-    }),
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_TOP_UP_DAYS })),
   ),
-  top_up_cap: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'create, edit, a benefit account: the most it pays a day, a decimal; "" when unknown.',
-    }),
-  ),
-  issuer_aliases: Schema.optional(
-    Schema.Array(Schema.String).annotate({
-      description:
-        'create, edit, a benefit account: other names its issuer goes by on bank lines, as a brand of it (["MealPass"]), each looked for as the institution is to match its top-ups; no comma; [] removes them, left out keeps them.',
-    }),
-  ),
-  category: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'create, edit, an account kept by its balance: the category its movements go to, as categories list writes it ("Parent > Child" for a child); "" for none.',
-    }),
-  ),
-  category_kind: Schema.optional(
-    Schema.Literals(["expense", "income"]).annotate({
-      description:
-        "create, edit: the category's kind, when an expense and an income one share its name.",
-    }),
-  ),
-  new_name: Schema.optional(
-    Schema.String.annotate({
-      description: "edit: the account's new name. institution_edit: the bank's.",
-    }),
-  ),
-  new_institution: Schema.optional(
-    Schema.String.annotate({ description: 'edit: its new bank or issuer; "" removes it.' }),
-  ),
-  color: Schema.optional(
-    Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
-      description: "institution_edit: the bank's avatar colour; automatic: chosen from its name.",
-    }),
-  ),
-  logo: Schema.optional(
-    Schema.String.annotate({
-      description: `institution_edit: its logo in base64, PNG, JPEG or WebP, ${LOGO_MAX_BYTES / 1024} KiB at most; "" removes it.`,
-    }),
-  ),
-  into: Schema.optional(
-    Schema.String.annotate({ description: "institution_merge: the bank kept, by name." }),
-  ),
-  closed_on: Schema.optional(
-    Day.annotate({ description: "close: the day it was closed, YYYY-MM-DD; today when left out." }),
-  ),
-  day: Schema.optional(
-    Day.annotate({
-      description: "note_balance: the day the balance is at the end of; today when left out.",
-    }),
-  ),
+  top_up_cap: Schema.optional(Schema.String),
+  issuer_aliases: Schema.optional(Schema.Array(Schema.String)),
+  category: Schema.optional(Schema.String),
+  category_kind: Schema.optional(Schema.Literals(["expense", "income"])),
+  new_name: Schema.optional(Schema.String),
+  new_institution: Schema.optional(Schema.String.annotate({ description: '"" removes it.' })),
+  color: Schema.optional(Schema.Literals([...LOOK_COLORS, "automatic"])),
+  logo: Schema.optional(Schema.String.annotate({ description: 'Base64; "" removes it.' })),
+  into: Schema.optional(Schema.String.annotate({ description: "The bank kept." })),
+  closed_on: Schema.optional(Day),
+  day: Schema.optional(Day),
   balance: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt.',
-    }),
+    Schema.String.annotate({ description: 'A decimal ("-149,500.00"); "" removes it.' }),
   ),
-  line: Schema.optional(
-    Schema.String.annotate({
-      description: "set_expiry: the credit's line handle, as lines search gives it.",
-    }),
-  ),
-  expires_on: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'set_expiry: the day the credit expires, YYYY-MM-DD, or "" to take its expiry away.',
-    }),
-  ),
+  line: Schema.optional(Schema.String),
+  expires_on: Schema.optional(Schema.String.annotate({ description: 'YYYY-MM-DD; "" for none.' })),
   schedule: Schema.optional(
     Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT)).annotate({
-      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+      description: "The bank's table, as text.",
     }),
   ),
 });
 
 type AccountsInput = typeof AccountsInput.Type;
 
-const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. \`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart. \`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when.
+// The detail of each action, read with help (#387): moved from the description, never lost.
+const LIST_HELP = `\`list\`: every account by group (available, restricted, savings and investments, owed) with its balance today and how far its statements go, each group's totals per currency (never converted), closed accounts apart.`;
 
-Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
+const SHOW_HELP = `\`show\`: one account's balance, its last lines newest first with the balance after each (\`lines\`, 1 to ${MAX_LINES}, ${DEFAULT_LINES} by default; the result writes the call to read older ones), the check against its latest statement balance, and a benefit account's credits: order of use, what is left, what expires when.`;
 
-Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first. \`edit\` changes only what it is given. \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it. \`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day (\`""\` removes it); it makes the day's movement line, in its \`category\`. \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+const CREATE_HELP = `Writes need a connection allowed to write. \`create\` needs \`name\` and \`kind\`, and is not idempotent: a repeat makes a second account, so list first.`;
 
-Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines, an expiry before its credit.
+const NOTE_HELP = `\`note_balance\`: the balance of an account kept by a noted balance (\`mode\` balance), one a day (\`""\` removes it); it makes the day's movement line, in its \`category\`.`;
 
-Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
+const REFUSALS_HELP = `Refused, saying what to do: an unknown or ambiguous name, a currency off ISO 4217's list, a card without \`settles_into\` (its current account) or another kind with one, a new currency once the account has lines, closing a closed account, a balance on an account kept by its lines, an expiry before its credit.`;
+
+const EXAMPLES_HELP = `Examples: {"action":"show","name":"Livret A","institution":"Riverside Bank"} · {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account","opening_balance":"-120.40"} · {"action":"note_balance","name":"Mortgage","day":"2026-10-31","balance":"-149500"}`;
+
+// What the action field said of these, moved with the rest (#387).
+const SHOW_SCHEDULE_HELP = "show also gives a loan's schedule, with its instalments around today.";
+
+const SCHEDULE_HELP =
+  "schedule (a write): a loan's amortization schedule, the bank's table in the schedule field, in place of the one before: each line paying an instalment is split, its interest and insurance an expense, its capital the debt going down, set aside.";
+
+const DELETE_HELP =
+  "delete (a write), only on the user's word, removes for good an account made by mistake that holds nothing (no line of any source, no balance, no import done or under way, an opening balance of 0, no card debited from it, no subject naming it) and changes the rules that name it, each turned off or rid of its condition account is not it, which the answer lists; show lists first what keeps it and what becomes of those rules. One that holds anything is refused with what it holds: close it instead, which keeps its history.";
+
+const INSTITUTIONS_HELP =
+  "institutions: the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included.";
+
+const INSTITUTION_EDIT_HELP =
+  "institution_edit (a write): a bank's new_name (its accounts follow), color, logo.";
+
+const INSTITUTION_MERGE_HELP =
+  "institution_merge (a write): moves the accounts of institution to into, which keeps its look, taking the other's colour or logo when it has none, then deletes institution.";
+
+const INSTITUTION_DELETE_HELP =
+  "institution_delete (a write): a bank no account is at, open or closed.";
+
+// What each field's description said before it shrank to what a call needs (#387). The listing
+// never showed those of currency and of the days: they are read here now.
+const FIELD_HELP = {
+  name: "The account's name, as list writes it (any case). create: the new account's name.",
+  institution:
+    "The account's bank or issuer, when two accounts share the name. create: the new account's, the user's bank of that exact name, made when none has it. institution_edit, institution_merge, institution_delete: the bank, as institutions lists it.",
+  lines: `show: how many of the last lines to give, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
+  before:
+    "show: an opaque handle to read lines older than the last page, exactly as the result gives it. Never made up.",
+  instalments_from: `show, a loan with a schedule: its instalments due on or after this day, YYYY-MM-DD, oldest first, ${INSTALMENTS_PAGE} at a time, each with its capital left and the line that paid it, in place of the account's lines; the result writes the call that reads the next ones. Left out, show gives the instalments around today and the call that reads them all from the first.`,
+  kind: "create, edit: card is a deferred debit card; benefit holds restricted money (meal vouchers, gift cards).",
+  currency:
+    "create, edit: an ISO 4217 code; EUR when left out on create. Fixed once the account has a line or a balance.",
+  mode: "create, edit: lines, kept by its imported lines (the default), or balance, a balance noted by hand (a loan, say). From balance to lines deletes its movements: refused while one holds a receipt.",
+  opening_balance:
+    'create, edit: the balance before its first line, a decimal in its currency with a point for decimals ("-1,234.56"); 0 when left out on create.',
+  opened_on: "create, edit: the day it was opened, YYYY-MM-DD.",
+  settles_into:
+    "create, edit, a card only, which needs it: the name of the open current account it is debited from each month.",
+  settles_into_institution: "The bank of settles_into, when two accounts share its name.",
+  credit_order:
+    "create, edit, a benefit account: which credits are used first; oldest_first unless the issuer uses the soonest to expire first.",
+  top_up_days: `create, edit, a benefit account: the days, 0 to ${MAX_TOP_UP_DAYS}, its issuer takes to charge a purchase's rest to a bank card: a bank line naming the issuer that soon after a card line that used up the card or its cap joins that purchase as one expense, the lines already there too; ${DEFAULT_TOP_UP_DAYS} by default.`,
+  top_up_cap:
+    'create, edit, a benefit account: the most it pays a day, a decimal; "" when unknown.',
+  issuer_aliases:
+    'create, edit, a benefit account: other names its issuer goes by on bank lines, as a brand of it (["MealPass"]), each looked for as the institution is to match its top-ups; no comma; [] removes them, left out keeps them.',
+  category:
+    'create, edit, an account kept by its balance: the category its movements go to, as categories list writes it ("Parent > Child" for a child); "" for none.',
+  category_kind:
+    "create, edit: the category's kind, when an expense and an income one share its name.",
+  new_name: "edit: the account's new name. institution_edit: the bank's.",
+  new_institution: 'edit: its new bank or issuer; "" removes it.',
+  color: "institution_edit: the bank's avatar colour; automatic: chosen from its name.",
+  logo: `institution_edit: its logo in base64, PNG, JPEG or WebP, ${LOGO_MAX_BYTES / 1024} KiB at most; "" removes it.`,
+  into: "institution_merge: the bank kept, by name.",
+  closed_on: "close: the day it was closed, YYYY-MM-DD; today when left out.",
+  day: "note_balance: the day the balance is at the end of; today when left out.",
+  balance:
+    'note_balance: the balance, a decimal in the account\'s currency ("-149,500.00"); on a day already noted it corrects that balance. "" removes the balance noted on day, with its movement; refused while that movement holds a receipt.',
+  line: "set_expiry: the credit's line handle, as lines search gives it.",
+  expires_on:
+    'set_expiry: the day the credit expires, YYYY-MM-DD, or "" to take its expiry away.',
+  schedule: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+};
+
+/** The settings create and edit take: their help says each, as its description did. */
+const SETTINGS = [
+  "institution",
+  "kind",
+  "currency",
+  "mode",
+  "opening_balance",
+  "opened_on",
+  "settles_into",
+  "settles_into_institution",
+  "credit_order",
+  "top_up_days",
+  "top_up_cap",
+  "issuer_aliases",
+  "category",
+  "category_kind",
+] as const;
+
+const SETTINGS_HELP = SETTINGS.map((field) => `${field}: ${FIELD_HELP[field]}`).join("\n\n");
+
+const DESCRIPTION = `The user's accounts: read them, and create and change them as Gousset's accounts page does. Use \`list\` for "how much do I have, and where?", \`show\` for "does my balance match my bank's?" or "what expires when on my meal vouchers?", the writes to set the user's accounts up.
+
+list, show and institutions read; the others write, with the write scope:
+- \`list\`: every account by group, its balance today, totals per currency.
+- \`show\`: one account's balance, last lines, statement check, credits, loan schedule.
+- \`create\`: needs \`name\` and \`kind\`; a repeat makes a second account.
+- \`edit\` changes only what it is given.
+- \`close\` keeps the lines and leaves the totals; \`reopen\` undoes it.
+- \`note_balance\`: an account kept by its balance, one a day.
+- \`set_expiry\`: when a benefit credit expires, by its handle from the \`lines\` tool.
+- \`schedule\`: a loan's amortization schedule, the bank's table.
+- \`delete\`: an account made by mistake that holds nothing, only on the user's word.
+- \`institutions\`: the user's banks; \`institution_edit\`, \`institution_merge\`, \`institution_delete\` change one.
+
+Name an account by \`name\`, as \`list\` writes it (any case), with \`institution\` when two share it. Amounts are decimal strings in the account's currency. Refused, with what to do: an unknown or ambiguous name, a card without \`settles_into\`, a balance on an account kept by its lines, deleting one that holds anything. Every action's detail and refusals are in its help: {"action":"help","about":"create"}.
+
+Example: {"action":"create","name":"Deferred card","kind":"card","settles_into":"Current account"}`;
 
 /** `1,234.56 EUR`, with the currency's own minor units (`1,235 JPY`, `1.235 KWD`). */
 export function amount(money: Money): string {
@@ -2423,14 +2419,29 @@ export const accountsTool = defineTool<
     actions: {
       list: {
         line: "every account by group with its balance today, each group's totals per currency, closed accounts apart (reads).",
+        detail: LIST_HELP,
         example: { action: "list" },
       },
       show: {
         line: "one account's balance, its last lines, the check against its statement, a benefit account's credits, a loan's schedule (reads).",
+        detail: [
+          SHOW_HELP,
+          SHOW_SCHEDULE_HELP,
+          `lines: ${FIELD_HELP.lines}`,
+          `before: ${FIELD_HELP.before}`,
+          `instalments_from: ${FIELD_HELP.instalments_from}`,
+          EXAMPLES_HELP,
+        ].join("\n\n"),
         example: { action: "show", name: "Livret A", institution: "Riverside Bank" },
       },
       create: {
         line: "a new account, by name and kind; a repeat makes a second one (writes).",
+        detail: [
+          CREATE_HELP,
+          REFUSALS_HELP,
+          `name: ${FIELD_HELP.name}`,
+          SETTINGS_HELP,
+        ].join("\n\n"),
         example: {
           action: "create",
           name: "Deferred card",
@@ -2441,10 +2452,18 @@ export const accountsTool = defineTool<
       },
       edit: {
         line: "changes only what it is given (writes).",
+        detail: [
+          REFUSALS_HELP,
+          `name: ${FIELD_HELP.name}`,
+          `new_name: ${FIELD_HELP.new_name}`,
+          `new_institution: ${FIELD_HELP.new_institution}`,
+          SETTINGS_HELP,
+        ].join("\n\n"),
         example: { action: "edit", name: "Livret A", new_name: "Rainy day" },
       },
       close: {
         line: "keeps the lines and leaves the totals (writes).",
+        detail: [REFUSALS_HELP, `closed_on: ${FIELD_HELP.closed_on}`].join("\n\n"),
         example: { action: "close", name: "Deferred card" },
       },
       reopen: {
@@ -2453,6 +2472,12 @@ export const accountsTool = defineTool<
       },
       note_balance: {
         line: "the balance of an account kept by a noted balance, one a day, with its movement line (writes).",
+        detail: [
+          NOTE_HELP,
+          REFUSALS_HELP,
+          `day: ${FIELD_HELP.day}`,
+          `balance: ${FIELD_HELP.balance}`,
+        ].join("\n\n"),
         example: {
           action: "note_balance",
           name: "Mortgage",
@@ -2462,6 +2487,11 @@ export const accountsTool = defineTool<
       },
       set_expiry: {
         line: "when a benefit credit expires, by its line's handle (writes).",
+        detail: [
+          REFUSALS_HELP,
+          `line: ${FIELD_HELP.line}`,
+          `expires_on: ${FIELD_HELP.expires_on}`,
+        ].join("\n\n"),
         example: {
           action: "set_expiry",
           line: "<a handle lines search gave>",
@@ -2470,20 +2500,28 @@ export const accountsTool = defineTool<
       },
       schedule: {
         line: "a loan's amortization schedule, from the bank's table, in place of the one before (writes).",
+        detail: [SCHEDULE_HELP, `schedule: ${FIELD_HELP.schedule}`].join("\n\n"),
       },
       delete: {
         line: "removes for good an account made by mistake that holds nothing, only on the user's word (writes).",
+        detail: DELETE_HELP,
         example: { action: "delete", name: "Livret A" },
       },
       institutions: {
         line: "the user's banks by name, each with its accounts, its look, and its open accounts' total per currency, loans included (reads).",
-        detail:
+        detail: [
+          INSTITUTIONS_HELP,
           "No argument. Each bank comes with how many accounts are at it, the closed ones said apart, its look (its avatar's colour when one was chosen, and a logo when it has one) and the total of its open accounts at the end of today, per currency, never converted, loans included; the open accounts at no bank come last, with their total. A bank is made by an account's institution, on create or on edit with new_institution, the user's bank of that exact name, made when none has it; with no bank yet, the answer says so with that call. The other bank actions name a bank as this list writes it.",
+        ].join("\n\n"),
         example: { action: "institutions" },
       },
       institution_edit: {
         line: "a bank's new_name (its accounts follow), color, logo, in one call (writes).",
-        detail: `institution names the bank as institutions lists it: its exact name, or another case when only one bank is so named. Give at least one of: new_name, the bank's new name (not blank, ${MAX_INSTITUTION_NAME} characters at most), which every account at it follows; color, the bank's avatar colour, one of ${LOOK_COLORS.join(", ")}, or automatic: chosen from its name; logo, its logo in base64, PNG, JPEG or WebP by its bytes, ${LOGO_KIB} KiB at most, shown beside each of its accounts, "" removes it and its initials are shown. The logo is checked before anything is written: a refused one changes nothing, and the refusal writes the call again without its base64. Refused, saying what to do: no institution, or nothing to change; an unknown bank (the answer lists the user's banks); a blank or too long new_name; a new_name another bank has already (the answer proposes institution_merge into it); a logo that is not base64, holds no byte, is over ${LOGO_KIB} KiB, or is neither PNG, JPEG nor WebP (SVG among them).`,
+        detail: [
+          INSTITUTION_EDIT_HELP,
+          `institution names the bank as institutions lists it: its exact name, or another case when only one bank is so named. Give at least one of: new_name, the bank's new name (not blank, ${MAX_INSTITUTION_NAME} characters at most), which every account at it follows; color, the bank's avatar colour, one of ${LOOK_COLORS.join(", ")}, or automatic: chosen from its name; logo, its logo in base64, PNG, JPEG or WebP by its bytes, ${LOGO_KIB} KiB at most, shown beside each of its accounts, "" removes it and its initials are shown. The logo is checked before anything is written: a refused one changes nothing, and the refusal writes the call again without its base64. Refused, saying what to do: no institution, or nothing to change; an unknown bank (the answer lists the user's banks); a blank or too long new_name; a new_name another bank has already (the answer proposes institution_merge into it); a logo that is not base64, holds no byte, is over ${LOGO_KIB} KiB, or is neither PNG, JPEG nor WebP (SVG among them).`,
+          `institution: ${FIELD_HELP.institution}`,
+        ].join("\n\n"),
         example: {
           action: "institution_edit",
           institution: "Northbank",
@@ -2493,17 +2531,23 @@ export const accountsTool = defineTool<
       },
       institution_merge: {
         line: "moves the accounts of institution to into, which keeps its look, then deletes institution (writes).",
-        detail:
+        detail: [
+          INSTITUTION_MERGE_HELP,
           "For two spellings of one bank. institution is the bank merged away, into the bank kept, by name, each as institutions lists it. Every account at institution, open or closed, moves to into; into keeps its name, its colour and its logo, taking the other's colour or logo when it has none; then institution is deleted. The answer says how many accounts moved and what into now has. Refused, saying what to do: institution or into left out; an unknown bank (the answer lists the user's banks); a bank merged into itself; a bank just merged or deleted.",
+          `into: ${FIELD_HELP.into}`,
+        ].join("\n\n"),
         example: { action: "institution_merge", institution: "NorthBank", into: "Northbank" },
       },
       institution_delete: {
         line: "deletes a bank no account is at, open or closed (writes).",
-        detail:
+        detail: [
+          INSTITUTION_DELETE_HELP,
           'institution names the bank as institutions lists it. Only a bank no account is at, open or closed, is deleted, with its logo. Refused, saying what to do: no institution; an unknown bank (the answer lists the user\'s banks); a bank an account is at: merge it into another bank with institution_merge, its accounts moving there, or give each account another bank with edit and new_institution ("" for none) first.',
+        ].join("\n\n"),
         example: { action: "institution_delete", institution: "Lakeside Bank" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {

@@ -1064,12 +1064,14 @@ describe("accounts show, instalments_from", () => {
     expect(text.length).toBeLessThan(ERROR_LIMIT);
   });
 
-  test("is listed with what it reads, in its own description", async () => {
+  test("is listed, and what it reads is in show's help (#387)", async () => {
     const { tools } = await (await client()).listTools();
     const schema = JSON.stringify(tools.find((each) => each.name === "accounts")?.inputSchema);
+    const help = await accounts({ action: "help", about: "show" });
 
     expect(schema).toContain('"instalments_from"');
-    expect(schema).toContain(
+    expect(help.isError, help.text).toBe(false);
+    expect(help.text).toContain(
       "its instalments due on or after this day, YYYY-MM-DD, oldest first, 24 at a time",
     );
   });
@@ -1100,7 +1102,10 @@ describe("the accounts tool", () => {
       "subjects",
     ]);
     expect(tool?.title).toBe("Accounts");
-    expect(tool?.description).toContain("it makes the day's movement line, in its `category`");
+    expect(tool?.description).toContain("- `note_balance`: an account kept by its balance");
+    expect((await accounts({ action: "help", about: "note_balance" })).text).toContain(
+      "it makes the day's movement line, in its `category`",
+    );
     // A write; a repeated create makes a second account.
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,
