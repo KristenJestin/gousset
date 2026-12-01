@@ -19,7 +19,14 @@ import { Effect, Layer } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
 import { goussetServer } from "./gousset";
+import type { GoussetServices } from "./gousset";
+import type { ServerDefinition } from "./server";
+import type { Tool } from "./tool";
 import { connectInProcess } from "./test-client";
+import { accountsTool } from "./tools/accounts";
+import { accountsTool as accountsBefore } from "./tools/accounts-before";
+import { dataTool } from "./tools/data";
+import { dataTool as dataBefore } from "./tools/data-before";
 
 // The budget of docs/mcp.md ("The budget"). When a guard fails, nobody trims a description to make
 // room: the maintainer decides. The tool listing stays under 60,000 characters (Kris, 2026-11-30),
@@ -33,9 +40,9 @@ const MAX_INSTRUCTION_CHARACTERS = 3500;
 
 const reader = { userId: "guard", canWrite: false, currency: "EUR" };
 
-async function listing() {
+async function listing(server: ServerDefinition<GoussetServices> = goussetServer) {
   const client = await connectInProcess(
-    goussetServer,
+    server,
     {
       // Listing calls no tool: the imports, the export and the rules are never reached.
       run: (effect) =>
@@ -102,6 +109,32 @@ describe("the budget", () => {
       expect(tool.annotations?.destructiveHint, tool.name).toBe(!tool.annotations?.readOnlyHint);
     }
   });
+});
+
+// Temporary (#209): the listing before and after on one base, dev's `accounts` and `data` copied
+// from origin/dev. Removed with the copies before the merge.
+test("prints the listing with dev's accounts and data, and with this branch's", async ({
+  annotate,
+}) => {
+  const dev = new Map<Tool<GoussetServices>, Tool<GoussetServices>>([
+    [accountsTool, accountsBefore],
+    [dataTool, dataBefore],
+  ]);
+
+  const before = {
+    ...goussetServer,
+    tools: goussetServer.tools.map((tool) => dev.get(tool) ?? tool),
+  };
+
+  const sizes = async (server: ServerDefinition<GoussetServices>) => {
+    const tools = await listing(server);
+    const each = tools.map((tool) => `${tool.name} ${JSON.stringify(tool).length}`);
+
+    return `${JSON.stringify(tools).length} (${each.join(", ")})`;
+  };
+
+  await annotate(`Listing before: ${await sizes(before)}`);
+  await annotate(`Listing after: ${await sizes(goussetServer)}`);
 });
 
 describe("the instructions", () => {
