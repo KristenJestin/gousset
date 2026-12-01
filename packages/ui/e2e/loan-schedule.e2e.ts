@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 const story = (id: string) => `/iframe.html?id=accounts-${id}&viewMode=story`;
 
 test.describe("LoanSchedule", () => {
+  // The list a phone shows in its place is read at a phone's width, set by its own test.
+  test.skip(({ isMobile }) => isMobile, "A phone lists the instalments: no table");
+
   test("shows three instalments on each side of today, each paid, unmatched or to come", async ({
     page,
   }) => {
