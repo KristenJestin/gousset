@@ -342,8 +342,18 @@ export function PaybackThroughItem({
   );
 }
 
-/** `SubjectPayback` on its way: its head, three figures and `rows` rows, at the same heights. */
-export function SubjectPaybackSkeleton({ rows = 1 }: { rows?: number }) {
+/**
+ * `SubjectPayback` on its way: its head, three figures and `rows` rows, at the same heights; with
+ * `through` (#357), as many rows of "Through its subjects" and its titles before its own lines.
+ */
+export function SubjectPaybackSkeleton({
+  rows = 1,
+  through = 0,
+}: {
+  rows?: number;
+  /** How many subjects within it what came back went through. */
+  through?: number;
+}) {
   return (
     <SkeletonFrame>
       <div className="flex flex-col gap-4">
@@ -356,11 +366,40 @@ export function SubjectPaybackSkeleton({ rows = 1 }: { rows?: number }) {
             <div key={index} className="flex min-w-36 flex-col gap-2 rounded-lg border p-3">
               <Skeleton className="h-3 w-16" />
               <Skeleton className="h-7 w-24" />
+              {/* What came through its subjects, under "paid back". */}
+              {through > 0 && index === 1 ? <Skeleton className="h-3 w-28" /> : null}
             </div>
           ))}
         </div>
+        {through === 0 ? null : (
+          <div className="flex flex-col gap-1">
+            <div className="flex h-5 items-center">
+              <Skeleton className="h-4 w-32" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {Array.from({ length: through }, (_, index) => (
+                <div key={index} className="flex min-h-12 items-center gap-3 px-2 py-1.5">
+                  <span className="flex flex-1 flex-col gap-1.5">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-3 w-24" />
+                  </span>
+                  <AmountSkeleton size="sm" />
+                  <Skeleton className="size-3.5" />
+                </div>
+              ))}
+            </div>
+            <div className="flex h-8 items-end">
+              <Skeleton className="h-4 w-36" />
+            </div>
+          </div>
+        )}
+        {through > 0 && rows === 0 ? (
+          <div className="flex h-10 items-center">
+            <Skeleton className="h-4 w-40" />
+          </div>
+        ) : null}
         <ul className="flex flex-col">
-          {Array.from({ length: Math.max(1, rows) }, (_, index) => (
+          {Array.from({ length: through > 0 ? rows : Math.max(1, rows) }, (_, index) => (
             <li key={index} className="border-b last:border-b-0">
               <div className="flex min-h-14 items-center gap-3 py-2">
                 <span className="flex flex-1 flex-col gap-1.5">

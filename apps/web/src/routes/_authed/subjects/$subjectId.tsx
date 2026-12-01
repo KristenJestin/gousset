@@ -379,7 +379,8 @@ function SubjectPage() {
           title={m.subjectsBlockPayback()}
           skeleton={
             <SubjectPaybackSkeleton
-              rows={subject.payback.lines.length + subject.payback.through.length}
+              rows={subject.payback.lines.length}
+              through={subject.payback.through.length}
             />
           }
           resetKey={subjectId}

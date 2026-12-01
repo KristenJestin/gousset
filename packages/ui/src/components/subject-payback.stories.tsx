@@ -223,6 +223,11 @@ export const States: Story = {
 
 export const Loading: Story = { render: () => <SubjectPaybackSkeleton rows={2} /> };
 
+/** On its way with what came through two subjects within it, and no line of its own (#357). */
+export const LoadingThroughItsSubjects: Story = {
+  render: () => <SubjectPaybackSkeleton rows={0} through={2} />,
+};
+
 export const French: Story = {
   render: (args) => (
     <InFrench>
