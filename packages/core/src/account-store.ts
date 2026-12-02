@@ -53,6 +53,8 @@ export type AccountRecord = {
    * `Array`, as the store writes it to Drizzle.
    */
   readonly issuerAliases: Array<string>;
+  /** Read for a loan only (#396): what was borrowed, as the user enters it; null when unknown. */
+  readonly borrowedMinor: number | null;
 };
 
 /** A category an account's movement may go to, as a write checks it. */

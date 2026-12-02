@@ -22,11 +22,13 @@ import type { Money } from "../month";
 import { today } from "../today";
 import { MATCH_DAYS, matchInstalments } from "./matching";
 import {
-  borrowedOf,
+  dayBeforeFirst,
   instalmentOf,
   owed,
-  scheduleOf,
+  owedBeforeFirst,
   scheduledBalanceAt,
+  startsMidLoan,
+  tableOf,
   writtenOffOf,
 } from "./schedule";
 import type { ScheduleRow } from "./schedule";
@@ -74,12 +76,25 @@ export type WrittenOffGap = {
   readonly amount: Money;
 };
 
+/**
+ * The capital a schedule that starts mid-loan starts from (#396): what was left on the instalment
+ * before its first row (`dayBeforeFirst`), its first row's capital and capital left.
+ */
+export type CapitalBefore = { readonly day: string; readonly amount: Money };
+
 /** A loan's schedule as the MCP door reads it. */
 export type LoanSchedule = {
   readonly account: LineAccount;
   /** Today: the day the figures below are given for. */
   readonly day: string;
-  readonly borrowed: Money;
+  /**
+   * What was borrowed (#396): the loan's own figure, as the user entered it; else, for a schedule
+   * that is the whole loan, its first row's capital and capital left; null when unknown, never
+   * counted from a schedule that starts mid-loan.
+   */
+  readonly borrowed: Money | null;
+  /** A schedule that starts mid-loan: the capital left before its first row; null otherwise. */
+  readonly capitalBefore: CapitalBefore | null;
   /** The rounding gap the last row writes off; null when the table chains to the cent. */
   readonly writtenOff: WrittenOffGap | null;
   /** Owed at the end of `day`, positive. */
@@ -123,7 +138,10 @@ export type ScheduleRead = {
   readonly count: number;
   readonly firstDueOn: string;
   readonly lastDueOn: string;
-  readonly borrowed: Money;
+  /** As `LoanSchedule`'s: the loan's own figure, else a whole table's; null when unknown. */
+  readonly borrowed: Money | null;
+  /** A table that starts mid-loan (its number, or the user's word): the capital it starts from. */
+  readonly capitalBefore: CapitalBefore | null;
   /** The rounding gap the last row writes off; null when the table chains to the cent. */
   readonly writtenOff: WrittenOffGap | null;
   /** Over every instalment of the table. */
@@ -159,6 +177,29 @@ function writtenOffGap(rows: ReadonlyArray<ScheduleRow>, currency: string): Writ
   const gap = writtenOffOf(rows);
 
   return gap === null ? null : { dueOn: gap.dueOn, amount: { minor: gap.minor, currency } };
+}
+
+/**
+ * What a schedule says was borrowed and owed before its first row (#396): the loan's own figure
+ * first; a whole table's first row's capital and capital left else; and, for a table that starts
+ * mid-loan, that capital on the instalment before its first row, never named borrowed.
+ */
+function startOf(
+  rows: ReadonlyArray<ScheduleRow>,
+  midLoan: boolean,
+  borrowedMinor: number | null,
+  currency: string,
+) {
+  const before = owedBeforeFirst(rows);
+  const day = dayBeforeFirst(rows);
+  const figure = borrowedMinor ?? (midLoan ? null : before);
+
+  const borrowed: Money | null = figure === null ? null : { minor: figure, currency };
+
+  const capitalBefore: CapitalBefore | null =
+    midLoan && day !== null ? { day, amount: { minor: before, currency } } : null;
+
+  return { borrowed, capitalBefore };
 }
 
 const sumOf = (minors: ReadonlyArray<number>) => minors.reduce((total, minor) => total + minor, 0);
@@ -512,6 +553,8 @@ async function accountIn(transaction: UserTransaction, accountId: string) {
       institution: institutionNameOf(account.institutionId),
       kind: account.kind,
       currency: account.currency,
+      borrowedMinor: account.borrowedMinor,
+      midLoan: account.scheduleStartsMidLoan,
     })
     .from(account)
     .where(eq(account.id, accountId));
@@ -522,7 +565,11 @@ async function accountIn(transaction: UserTransaction, accountId: string) {
 /** A loan's schedule read whole, with the line that paid each instalment, as of `day`. */
 async function loanScheduleIn(
   transaction: UserTransaction,
-  loan: LineAccount & { readonly currency: string },
+  loan: LineAccount & {
+    readonly currency: string;
+    readonly borrowedMinor: number | null;
+    readonly midLoan: boolean;
+  },
   day: string,
 ): Promise<LoanSchedule | null> {
   const rows = await transaction
@@ -578,7 +625,7 @@ async function loanScheduleIn(
   return {
     account: { id: loan.id, name: loan.name, institution: loan.institution },
     day,
-    borrowed: money(borrowedOf(rows)),
+    ...startOf(rows, loan.midLoan, loan.borrowedMinor, loan.currency),
     writtenOff: writtenOffGap(rows, loan.currency),
     capitalLeft: money(owed(scheduledBalanceAt(rows, day))),
     paid: {
@@ -620,6 +667,9 @@ export const loanSchedule = (owner: string, accountId: string) =>
 
 /** The loan a schedule was read for: its id, and the currency its amounts are in. */
 type ScheduledLoan = { readonly id: string; readonly currency: string };
+
+/** A table kept as a loan's schedule: its rows, and whether it starts mid-loan (#396). */
+type KeptTable = { readonly rows: ReadonlyArray<ScheduleRow>; readonly midLoan: boolean };
 
 /** The lines among `lineIds` that pay no instalment, as a schedule set names those it freed. */
 async function freedLinesIn(
@@ -668,9 +718,10 @@ async function setScheduleIn(
   transaction: UserTransaction,
   owner: string,
   loan: ScheduledLoan,
-  rows: ReadonlyArray<ScheduleRow>,
+  table: KeptTable,
   day: string,
 ): Promise<Result.Result<ScheduleSet, AccountNotFound | ScheduleRefused>> {
+  const { rows, midLoan } = table;
   const kept = await accountIn(transaction, loan.id);
 
   if (kept === undefined) {
@@ -699,6 +750,11 @@ async function setScheduleIn(
   );
 
   await transaction.delete(loanInstalment).where(eq(loanInstalment.accountId, kept.id));
+
+  await transaction
+    .update(account)
+    .set({ scheduleStartsMidLoan: midLoan })
+    .where(eq(account.id, kept.id));
 
   const written = await transaction
     .insert(loanInstalment)
@@ -735,7 +791,7 @@ async function setScheduleIn(
   await matchLoanInstalments(transaction, kept.id);
 
   const freed = await freedLinesIn(transaction, freedIds, kept.currency);
-  const schedule = await loanScheduleIn(transaction, kept, day);
+  const schedule = await loanScheduleIn(transaction, { ...kept, midLoan }, day);
 
   if (schedule === null) {
     return Result.fail(new AccountNotFound({ accountId: loan.id }));
@@ -746,14 +802,15 @@ async function setScheduleIn(
 
 /**
  * Sets a loan's schedule from the bank's table (#286): the text pasted, or a CSV file's, read and
- * checked (`scheduleOf`) in the loan's currency, then kept in place of the one before
+ * checked (`tableOf`) in the loan's currency, starting mid-loan when its first row's number is past
+ * 1 or the user says so (`midLoan`, for a table with no number column; #396), then kept in place of the one before
  * (`setScheduleIn`): its lines keep their instalments where the new one has the same day and
  * amount, the others are freed and named; then the lines that pay the new instalments are matched
  * and split. Refused (`ScheduleRefused`) for a table that cannot be read or does not add up, naming
  * its row, for an account that is no loan, and for a loan changed while the table was read;
  * `AccountNotFound` for no account of the user's.
  */
-export const setLoanSchedule = (owner: string, accountId: string, text: string) =>
+export const setLoanSchedule = (owner: string, accountId: string, text: string, midLoan = false) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
     const day = yield* today;
@@ -770,19 +827,20 @@ export const setLoanSchedule = (owner: string, accountId: string, text: string) 
       return yield* new ScheduleRefused({ reason: "not_a_loan" });
     }
 
-    const rows = yield* scheduleOf(text, loan.currency);
+    const table = yield* tableOf(text, loan.currency);
+    const kept = { rows: table.rows, midLoan: startsMidLoan(table.firstNumber, midLoan) };
 
     return yield* userData
-      .transaction(owner, (transaction) => setScheduleIn(transaction, owner, loan, rows, day))
+      .transaction(owner, (transaction) => setScheduleIn(transaction, owner, loan, kept, day))
       .pipe(Effect.flatMap(Effect.fromResult));
   });
 
 /**
- * Reads and checks the bank's table for a loan as `setLoanSchedule` would (`scheduleOf`), and keeps
+ * Reads and checks the bank's table for a loan as `setLoanSchedule` would (`tableOf`), and keeps
  * nothing: the loan's page shows what was read before the user saves it. Refused as
  * `setLoanSchedule` is, but for a loan changed meanwhile, which only a write can meet.
  */
-export const readLoanSchedule = (owner: string, accountId: string, text: string) =>
+export const readLoanSchedule = (owner: string, accountId: string, text: string, midLoan = false) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
 
@@ -798,14 +856,15 @@ export const readLoanSchedule = (owner: string, accountId: string, text: string)
       return yield* new ScheduleRefused({ reason: "not_a_loan" });
     }
 
-    const rows = yield* scheduleOf(text, loan.currency);
+    const { rows, firstNumber } = yield* tableOf(text, loan.currency);
     const money = (minor: number): Money => ({ minor, currency: loan.currency });
+    const start = startsMidLoan(firstNumber, midLoan);
 
     const read: ScheduleRead = {
       count: rows.length,
       firstDueOn: rows.at(0)?.dueOn ?? "",
       lastDueOn: rows.at(-1)?.dueOn ?? "",
-      borrowed: money(borrowedOf(rows)),
+      ...startOf(rows, start, loan.borrowedMinor, loan.currency),
       writtenOff: writtenOffGap(rows, loan.currency),
       interest: money(sumOf(rows.map((row) => row.interestMinor))),
       insurance: money(sumOf(rows.map((row) => row.insuranceMinor))),

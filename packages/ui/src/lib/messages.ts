@@ -241,6 +241,8 @@ function uiMessages(locale: Locale) {
       read: m.uiLoansRead({}, options),
       save: m.uiLoansSave({}, options),
       whatWasRead: m.uiLoansWhatWasRead({}, options),
+      midLoan: m.uiLoansMidLoan({}, options),
+      midLoanHint: m.uiLoansMidLoanHint({}, options),
     },
     accounts: {
       /** The "Tracking" column and the settings' value: how the account is followed. */

@@ -371,6 +371,7 @@ function AccountPage() {
           ownEnvelope: account.envelopeFigures?.name ?? null,
           contributionCapMinor: account.envelopeOwn.capMinor,
           envelopeKeyDate: account.envelopeOwn.keyDate,
+          borrowedMinor: account.borrowed?.minor ?? null,
         }}
         settlesIntoChoices={settlesIntoChoices}
         balanceCategory={account.balanceCategory}

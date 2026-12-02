@@ -81,6 +81,8 @@ export type AccountFormValues = {
   contributionCapMinor: number | null;
   /** Under an envelope: the key date the account keeps of its own; `null` follows the rule. */
   envelopeKeyDate: string | null;
+  /** A loan: what was borrowed, as the user enters it (#396); `null` when unknown. */
+  borrowedMinor: number | null;
 };
 
 /** What a submit answers: the id of the account written (new, or the one edited), or a refusal. */
@@ -219,6 +221,8 @@ export function accountFormInput(values: AccountFormValues) {
     topUpDays: values.choice === "benefit" ? values.topUpDays : undefined,
     topUpCapMinor: values.choice === "benefit" ? values.topUpCapMinor : undefined,
     issuerAliases: values.choice === "benefit" ? values.issuerAliases : undefined,
+    // Read for a loan only; another kind keeps none.
+    borrowedMinor: values.choice === "loan" ? values.borrowedMinor : undefined,
     ...envelopeInput(values),
   };
 }
@@ -373,6 +377,7 @@ export function AccountForm({
 
   const [topUpDays, setTopUpDays] = useState(initial.topUpDays);
   const [topUpCapMinor, setTopUpCapMinor] = useState<number | null>(initial.topUpCapMinor);
+  const [borrowedMinor, setBorrowedMinor] = useState<number | null>(initial.borrowedMinor);
   const [aliasesText, setAliasesText] = useState(() => initial.issuerAliases.join(", "));
   const aliases = aliasesIn(aliasesText);
   const aliasesInvalid = !areIssuerAliases(aliases);
@@ -471,8 +476,15 @@ export function AccountForm({
       choice === "benefit" && mode === "lines" && topUpCapMinor !== null && topUpCapMinor <= 0;
 
     const aliasesRefused = choice === "benefit" && aliasesInvalid;
+    const borrowedRefused = choice === "loan" && borrowedMinor !== null && borrowedMinor <= 0;
 
-    if (openingBalanceInvalid || capInvalid || aliasesRefused || envelopeCapInvalid) {
+    if (
+      openingBalanceInvalid ||
+      capInvalid ||
+      aliasesRefused ||
+      envelopeCapInvalid ||
+      borrowedRefused
+    ) {
       return;
     }
 
@@ -499,6 +511,7 @@ export function AccountForm({
         // The rule's value is sent as `null`, which follows the rule; another as itself.
         contributionCapMinor: capChanged ? shownCap : null,
         envelopeKeyDate: keyDateChanged ? shownKeyDate : null,
+        borrowedMinor,
       }),
     );
 
@@ -610,6 +623,18 @@ export function AccountForm({
           value={settlesIntoAccountId}
           onValueChange={setSettlesIntoAccountId}
           required
+        />
+      ) : null}
+      {choice === "loan" ? (
+        <MoneyField
+          label={m.fieldBorrowed()}
+          description={m.fieldBorrowedDescription()}
+          currency={currency}
+          value={borrowedMinor}
+          error={
+            borrowedMinor !== null && borrowedMinor <= 0 ? m.fieldBorrowedInvalid() : undefined
+          }
+          onValueChange={setBorrowedMinor}
         />
       ) : null}
       {choice === "benefit" ? (

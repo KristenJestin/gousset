@@ -53,6 +53,16 @@ const READ: LoanRead = {
   more: "And 237 more rows.",
 };
 
+/** A table that starts mid-loan (#396): its first capital is no borrowed amount. */
+const MID_LOAN: LoanRead = {
+  ...READ,
+  head: "2 instalments read, 5 Sep. 2026 to 5 Oct. 2026",
+  totals:
+    "Capital left on 5 Aug. 2026 €132,720.14 · interest €752.27 · insurance €84.00 in all · every row adds up",
+  rows: [],
+  more: undefined,
+};
+
 const WRITTEN_OFF =
   "The bank wrote off €0.39 on 5 Jun. 2034: its last row closes the debt at 0.00, though the capital repaid falls short of what was borrowed by that rounding gap. No money moves for it.";
 
@@ -65,14 +75,17 @@ function Taking({
   read,
   error,
   busy = false,
+  startsMidLoan = false,
 }: {
   initial: string;
   read?: LoanRead;
   error?: string;
   busy?: boolean;
+  startsMidLoan?: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const [text, setText] = useState(initial);
+  const [midLoan, setMidLoan] = useState(startsMidLoan);
   const [events, setEvents] = useState<ReadonlyArray<string>>([]);
 
   return (
@@ -86,6 +99,11 @@ function Taking({
         text={text}
         onTextChange={setText}
         onFile={(file) => setEvents((seen) => [...seen, `file ${file.name}`])}
+        midLoan={midLoan}
+        onMidLoanChange={(checked) => {
+          setMidLoan(checked);
+          setEvents((seen) => [...seen, `mid-loan ${checked ? "on" : "off"}`]);
+        }}
         read={read}
         error={error}
         busy={busy}
@@ -98,9 +116,11 @@ function Taking({
 /**
  * The sheet that takes a loan's amortization schedule (#286): the bank's table pasted, or its CSV
  * file dropped, read and shown before it is saved; a table refused says why under the text, naming
- * its row, and nothing is saved.
+ * its row, and nothing is saved. A table with no number column is said to start mid-loan by a tick
+ * (#396).
  *
- * Motion: it slides in and out as every `Sheet` does; the reading appears at once.
+ * Motion: it slides in and out as every `Sheet` does; the reading appears at once, and the
+ * checkbox ticks as every `Checkbox` does.
  */
 const meta = {
   title: "Accounts/LoanScheduleSheet",
@@ -121,6 +141,11 @@ export const Read: Story = { args: { initial: PASTED, read: READ } };
 /** A table whose last row closes the debt with a rounding gap: the sheet names the gap it took. */
 export const ReadWithRoundingGap: Story = {
   args: { initial: PASTED, read: { ...READ, writtenOff: WRITTEN_OFF } },
+};
+
+/** A table said to start mid-loan, read: its first capital is the capital left before it (#396). */
+export const ReadMidLoan: Story = {
+  args: { initial: PASTED, read: MID_LOAN, startsMidLoan: true },
 };
 
 /** A table whose 3rd row does not add up: refused under the text, nothing saved. */
