@@ -36,7 +36,12 @@ const scheduleRefused = (refusal: ScheduleRefused) =>
 // and nothing larger reaches it.
 const ScheduleText = Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT * 2));
 
-const ScheduleInput = Schema.Struct({ accountId: AccountId, text: ScheduleText });
+// `midLoan`: the user's word that the table starts mid-loan (#396), for one with no number column.
+const ScheduleInput = Schema.Struct({
+  accountId: AccountId,
+  text: ScheduleText,
+  midLoan: Schema.Boolean,
+});
 
 /** A loan's schedule as of today, or null with none; an account the user lacks as a code. */
 export const getLoanSchedule = createServerFn({ method: "GET" })
@@ -57,7 +62,7 @@ export const readSchedule = createServerFn({ method: "POST" })
   .validator(Schema.toStandardSchemaV1(ScheduleInput))
   .handler(({ data, context }) =>
     runCore(
-      readLoanSchedule(context.owner, data.accountId, data.text).pipe(
+      readLoanSchedule(context.owner, data.accountId, data.text, data.midLoan).pipe(
         Effect.map((read) => ({ ok: true as const, read })),
         Effect.catchTags({ AccountNotFound: notFound, ScheduleRefused: scheduleRefused }),
       ),
@@ -73,7 +78,7 @@ export const saveSchedule = createServerFn({ method: "POST" })
   .validator(Schema.toStandardSchemaV1(ScheduleInput))
   .handler(({ data, context }) =>
     runCore(
-      setLoanSchedule(context.owner, data.accountId, data.text).pipe(
+      setLoanSchedule(context.owner, data.accountId, data.text, data.midLoan).pipe(
         Effect.map(({ schedule, freed }) => ({
           ok: true as const,
           count: schedule.instalments.length,

@@ -225,6 +225,12 @@ const AccountsInput = Schema.Struct({
         'create, edit, a benefit account: other names its issuer goes by on bank lines, as a brand of it (["MealPass"]), each looked for as the institution is to match its top-ups; no comma; [] removes them, left out keeps them.',
     }),
   ),
+  borrowed: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit, a loan: what was borrowed, a decimal in its currency ("150000.00"), as the loan\'s offer says; "" when unknown. Its schedule names it; one that starts mid-loan never counts it.',
+    }),
+  ),
   category: Schema.optional(
     Schema.String.annotate({
       description:
@@ -285,7 +291,13 @@ const AccountsInput = Schema.Struct({
   ),
   schedule: Schema.optional(
     Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT)).annotate({
-      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed), but the last row may say 0 with a rounding gap of ${MAX_WRITTEN_OFF_MINOR} minor units at most (1.00 in a two-decimal currency), which the result names. At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; an instalment's number (N°, no, numéro), which tells a table that starts mid-loan (see mid_loan); others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was owed before it), but the last row may say 0 with a rounding gap of ${MAX_WRITTEN_OFF_MINOR} minor units at most (1.00 in a two-decimal currency), which the result names. At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+    }),
+  ),
+  mid_loan: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "schedule: true when the table starts mid-loan, its first row not the loan's first instalment, and has no number column saying so (a first row numbered past 1 says it alone). Its first row's capital and capital left are then the capital left on the instalment before, never what was borrowed. Left out: a table without numbers is the whole loan.",
     }),
   ),
 });
@@ -813,6 +825,29 @@ function paidByText(each: ScheduledInstalment, day: string): string {
 }
 
 /**
+ * Where a schedule starts (#396): what was borrowed when known, and, for one that starts mid-loan,
+ * the capital left on the instalment before its first row, the lines paying instalments before it
+ * not split since the table does not cover them.
+ */
+function startText(schedule: LoanSchedule): string {
+  const { borrowed, capitalBefore } = schedule;
+  const borrowedText = borrowed === null ? "" : `; borrowed ${amount(borrowed)}`;
+
+  if (capitalBefore === null) {
+    return `${borrowedText}.`;
+  }
+
+  const first = schedule.instalments.at(0)?.dueOn ?? schedule.day;
+
+  const unknown =
+    borrowed === null
+      ? ` What was borrowed is the loan's own figure, not known yet: ${call({ action: "edit", ...namedBy(schedule.account), borrowed: "<what was borrowed>" })}`
+      : "";
+
+  return `; capital left on ${capitalBefore.day}: ${amount(capitalBefore.amount)}${borrowedText}.\nThe schedule starts mid-loan, its first row not the loan's first instalment: the lines paying instalments due before ${first} are not split, the table not covering them.${unknown}`;
+}
+
+/**
  * A loan's schedule in words (#286): what was borrowed, what is owed today, what the instalments
  * due so far cost and repaid, the lines found paying them, and the next one.
  */
@@ -837,11 +872,11 @@ export function scheduleText(schedule: LoanSchedule): string {
     writtenOff === null
       ? []
       : [
-          `The bank wrote off ${amount(writtenOff.amount)} on ${writtenOff.dueOn}: its last row says nothing is left though the capital repaid falls short of what was borrowed by that rounding gap. It is no money that moved, so no line pays it and no figure counts it.`,
+          `The bank wrote off ${amount(writtenOff.amount)} on ${writtenOff.dueOn}: its last row says nothing is left though the capital repaid falls short of the capital owed before its first row by that rounding gap. It is no money that moved, so no line pays it and no figure counts it.`,
         ];
 
   return [
-    `Schedule of ${named(schedule.account)}: ${schedule.instalments.length} instalment(s)${span}; borrowed ${amount(schedule.borrowed)}.`,
+    `Schedule of ${named(schedule.account)}: ${schedule.instalments.length} instalment(s)${span}${startText(schedule)}`,
     ...writtenOffText,
     `Capital left at the end of ${schedule.day}: ${amount(capitalLeft)}.`,
     `Instalments due so far: ${paid.count}; their interest ${amount(paid.interest)} and insurance ${amount(paid.insurance)}, expenses; their capital ${amount(paid.capital)}, the debt going down, set aside.`,
@@ -1260,6 +1295,17 @@ const topUpCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
           top_up_cap: minorDigits(currency) === 0 ? "2,500" : "25.00",
         });
 
+/** A loan's borrowed amount (#396): left out, unchanged; "", unknown; otherwise its minor units. */
+const borrowedOf = (input: AccountsInput, currency: string, retry: Encoded) =>
+  input.borrowed === undefined
+    ? Effect.succeed(undefined)
+    : input.borrowed.trim() === ""
+      ? Effect.succeed(null)
+      : minorOf("borrowed", input.borrowed, currency, {
+          ...retry,
+          borrowed: minorDigits(currency) === 0 ? "150,000" : "150,000.00",
+        });
+
 /** An envelope's cap: left out, its rule's or unchanged; "", none; otherwise its minor units. */
 const contributionCapOf = (input: AccountsInput, currency: string, retry: Encoded) =>
   input.contribution_cap === undefined
@@ -1548,6 +1594,7 @@ const create = (owner: string, input: AccountsInput) =>
         ownEnvelope: clearedByEmpty(input.envelope),
         contributionCapMinor: yield* contributionCapOf(input, currency, retry),
         envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
+        borrowedMinor: yield* borrowedOf(input, currency, retry),
       },
       retry,
     );
@@ -1593,6 +1640,7 @@ const changesSomething = (input: AccountsInput) =>
     input.envelope,
     input.contribution_cap,
     input.envelope_key_date,
+    input.borrowed,
     input.category,
     input.new_name,
     input.new_institution,
@@ -1605,7 +1653,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, borrowed, category, new_name or new_institution.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -1681,6 +1729,7 @@ const edit = (owner: string, input: AccountsInput) =>
         ownEnvelope: clearedByEmpty(input.envelope),
         contributionCapMinor: yield* contributionCapOf(input, currency, retry),
         envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
+        borrowedMinor: yield* borrowedOf(input, currency, retry),
       },
       retry,
     );
@@ -2100,11 +2149,11 @@ export function scheduleRefusedText(refused: ScheduleRefused, loan: AccountRecor
     }
 
     case "capital_left": {
-      return `${row}: its capital left is not the row before's less this row's capital. Check it against the bank's table: every row chains from what was borrowed, the first row's capital and capital left. Only the last row may close the debt at 0 with a rounding gap, of ${amount({ minor: MAX_WRITTEN_OFF_MINOR, currency: loan.currency })} at most.`;
+      return `${row}: its capital left is not the row before's less this row's capital. Check it against the bank's table: every row chains from the capital owed before the first row, its capital and capital left. Only the last row may close the debt at 0 with a rounding gap, of ${amount({ minor: MAX_WRITTEN_OFF_MINOR, currency: loan.currency })} at most.`;
     }
 
     case "over_borrowed": {
-      return `${row}: the capital repaid up to it passes what was borrowed, the first row's capital and capital left. Check the rows against the bank's table.`;
+      return `${row}: the capital repaid up to it passes the capital owed before the first row, its capital and capital left. Check the rows against the bank's table.`;
     }
 
     case "not_a_loan": {
@@ -2156,7 +2205,7 @@ const setSchedule = (owner: string, input: AccountsInput) =>
       schedule: SCHEDULE_EXAMPLE,
     }));
 
-    const { schedule, freed } = yield* setLoanSchedule(owner, found.id, table).pipe(
+    const { schedule, freed } = yield* setLoanSchedule(owner, found.id, table, input.mid_loan).pipe(
       Effect.catchTags({
         AccountNotFound: () => gone(name),
         ScheduleRefused: (refused) =>

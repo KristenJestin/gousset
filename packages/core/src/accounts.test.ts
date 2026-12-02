@@ -62,6 +62,7 @@ function accountOf(
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
     ...change,
   };
 }
@@ -900,6 +901,45 @@ describe("benefit accounts", () => {
     expect(outcome.kept).toMatchObject({ topUpDays: 1, topUpCapMinor: 2500 });
     expect(outcome.cleared).toMatchObject({ topUpDays: 0, topUpCapMinor: null });
     expect(outcome.detail.account.topUpCap).toEqual({ minor: 2500, currency: "EUR" });
+  });
+
+  test("a loan's borrowed amount is unknown unless given, kept by an edit that leaves it out, none on another kind (#396)", async () => {
+    const outcome = await inOrder(
+      {},
+      Effect.gen(function* () {
+        const plain = yield* createAccount(ADA, input("loan", { mode: "balance" }));
+
+        const entered = yield* createAccount(
+          ADA,
+          input("loan", { mode: "balance", borrowedMinor: 15_000_000 }),
+        );
+
+        const kept = yield* editAccount(
+          ADA,
+          entered.id,
+          input("loan", { mode: "balance", name: "Home loan" }),
+        );
+
+        const detail = yield* showAccount(ADA, kept.id);
+        const other = yield* createAccount(ADA, input("current", { borrowedMinor: 15_000_000 }));
+
+        const cleared = yield* editAccount(
+          ADA,
+          entered.id,
+          input("loan", { mode: "balance", borrowedMinor: null }),
+        );
+
+        return { plain, entered, kept, detail, other, cleared };
+      }),
+    );
+
+    expect(outcome.plain.borrowedMinor).toBeNull();
+    expect(outcome.entered.borrowedMinor).toBe(15_000_000);
+    expect(outcome.kept.borrowedMinor).toBe(15_000_000);
+    expect(outcome.detail.account.borrowed).toEqual({ minor: 15_000_000, currency: "EUR" });
+    expect(outcome.other.borrowedMinor).toBeNull();
+    expect(outcome.cleared.borrowedMinor).toBeNull();
+    expect(() => input("loan", { borrowedMinor: 0 })).toThrow();
   });
 
   test("a top-up's days run 0 to 7, and a cap is more than nothing", () => {

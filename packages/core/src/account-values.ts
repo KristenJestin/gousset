@@ -194,6 +194,11 @@ export const ContributionCap = Schema.Int.check(
   Schema.isGreaterThan(0, { message: "A cap is more than nothing." }),
 );
 
+/** What a loan borrowed, as the user enters it (#396), in minor units: more than nothing. */
+export const Borrowed = Schema.Int.check(
+  Schema.isGreaterThan(0, { message: "What was borrowed is more than nothing." }),
+);
+
 /** The name of an envelope of the user's (`other`), as a savings or securities account names it. */
 export const OwnEnvelopeName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "An envelope of your own needs a name." }),
@@ -283,6 +288,12 @@ export const AccountInput = Schema.Struct({
    * looked for as the institution is; `[]` for none. Left out: none on create, unchanged on edit.
    */
   issuerAliases: Schema.optional(IssuerAliases),
+  /**
+   * Read for a loan only (#396): what was borrowed, in minor units, as the user enters it; `null`
+   * when unknown. Never counted from a schedule that starts mid-loan. Left out: none on create,
+   * unchanged on edit.
+   */
+  borrowedMinor: Schema.optional(Schema.NullOr(Borrowed)),
 });
 
 export type AccountInput = typeof AccountInput.Type;

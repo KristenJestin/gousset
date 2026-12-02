@@ -73,6 +73,7 @@ function accountOf(name: string, currency = "EUR"): AccountRecord {
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
   };
 }
 

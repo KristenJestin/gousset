@@ -205,6 +205,8 @@ export type AccountDetail = {
     readonly topUpDays: number;
     /** Read for a benefit account: the most the card pays a day; null when unknown. */
     readonly topUpCap: Money | null;
+    /** Read for a loan (#396): what was borrowed, as the user entered it; null when unknown. */
+    readonly borrowed: Money | null;
     /**
      * Under an envelope (#253): the cap and the key date the account keeps of its own, as stored;
      * null where it follows its envelope's rule, which `envelopeFigures` reads instead. The form
@@ -513,6 +515,8 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         topUpDays: account.topUpDays,
         topUpCap:
           account.topUpCapMinor === null ? null : money(account.topUpCapMinor, account.currency),
+        borrowed:
+          account.borrowedMinor === null ? null : money(account.borrowedMinor, account.currency),
         envelopeOwn: { capMinor: account.contributionCapMinor, keyDate: account.envelopeKeyDate },
         issuerAliases: account.issuerAliases,
       },
@@ -778,6 +782,7 @@ function settingsOf(
     readonly aliases: ReadonlyArray<string>;
   },
   envelope: EnvelopeSettings,
+  borrowedMinor: number | null,
 ) {
   const { kind } = storedAs(input.choice);
 
@@ -798,6 +803,13 @@ function settingsOf(
     topUpDays: input.topUpDays ?? topUp.days,
     topUpCapMinor: input.topUpCapMinor === undefined ? topUp.capMinor : input.topUpCapMinor,
     issuerAliases: [...(input.issuerAliases ?? topUp.aliases)],
+    // A loan's alone (#396): another kind keeps none.
+    borrowedMinor:
+      input.choice === "loan"
+        ? input.borrowedMinor === undefined
+          ? borrowedMinor
+          : input.borrowedMinor
+        : null,
   };
 }
 
@@ -854,6 +866,7 @@ function decideNew(
       category,
       { days: DEFAULT_TOP_UP_DAYS, capMinor: null, aliases: [] },
       envelope.success,
+      null,
     ),
     closedOn: null,
   }));
@@ -934,6 +947,7 @@ function decideEdit(
         aliases: account.issuerAliases,
       },
       envelope.success,
+      account.borrowedMinor,
     ),
   );
 }

@@ -83,6 +83,25 @@ test.describe("LoanScheduleSheet", () => {
     await expect(page.getByTestId("events")).toHaveText("save");
   });
 
+  test("says a table starts mid-loan by a tick, and reads it as such (#396)", async ({ page }) => {
+    await page.goto(story("loanschedulesheet--blank"));
+
+    const sheet = page.getByRole("dialog", { name: "Replace the schedule" });
+    const tick = sheet.getByRole("checkbox", { name: "The table starts mid-loan" });
+
+    await expect(tick).not.toBeChecked();
+    await tick.click();
+    await expect(tick).toBeChecked();
+    await expect(page.getByTestId("events")).toHaveText("mid-loan on");
+    await page.goto(story("loanschedulesheet--read-mid-loan"));
+    await expect(sheet.getByRole("region", { name: "What was read" })).toContainText(
+      "Capital left on 5 Aug. 2026 €132,720.14",
+    );
+    await expect(sheet.getByRole("region", { name: "What was read" })).not.toContainText(
+      "Borrowed",
+    );
+  });
+
   test("a refusal is said under the text, which is invalid", async ({ page }) => {
     await page.goto(story("loanschedulesheet--refused"));
 

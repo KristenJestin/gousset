@@ -54,6 +54,7 @@ const INSTALMENT = { bookedOn: "2026-03-10", amountMinor: -64_000, label: LABEL 
 type Arguments = {
   readonly [key: string]:
     | string
+    | boolean
     | ReadonlyArray<string>
     | ReadonlyArray<{ readonly category: string; readonly amount: string }>;
 };
@@ -716,4 +717,104 @@ test("the matched line leaves the lines to review, and comes back to them once a
   const freed = await callTool(client, "review", { action: "list" });
 
   expect(freed.text).toContain(`line: ${lineId};`);
+});
+
+const MID_LOAN = "Mortgage taken in 2023";
+
+/**
+ * The invented table of #396: a home loan of 150,000.00 EUR taken in 2023, whose bank hands out in
+ * 2026 the instalments still to come, from the 38th, on 2026-09-05: capital 301.44, 132,418.70 left.
+ */
+const MID_LOAN_ROWS = [
+  "2026-09-05;720.00;376.56;42.00;301.44;132418.70",
+  "2026-10-05;720.00;375.71;42.00;302.29;132116.41",
+];
+
+const NUMBERED = [
+  `N°;${HEADER}`,
+  ...MID_LOAN_ROWS.map((row, index) => `${38 + index};${row}`),
+].join("\n");
+
+/** What the schedule says of where it starts, as `schedule` and `show` write it. */
+const CAPITAL_BEFORE = "capital left on 2026-08-05: 132,720.14 EUR";
+
+/** A borrowed amount written as a figure: none is counted from a table that starts mid-loan. */
+const BORROWED_FIGURE = /borrowed [\d,.]+ EUR/;
+
+test('mcp test: the invented table above gives "capital left on 2026-08-05: 132,720.14 EUR" and no "borrowed" figure; with the borrowed amount entered, it shows 150,000.00 EUR', async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { client } = await connected(page, app, user, "honorine", mcpClientId);
+
+  await createLoan(client, MID_LOAN, "132720.14");
+
+  const set = await setSchedule(client, MID_LOAN, NUMBERED);
+
+  expect(set).toContain(CAPITAL_BEFORE);
+  expect(set).not.toMatch(BORROWED_FIGURE);
+  expect(set).toContain(
+    "the lines paying instalments due before 2026-09-05 are not split, the table not covering them.",
+  );
+
+  const shown = await callTool(client, "accounts", { action: "show", name: MID_LOAN });
+
+  expect(shown.text).toContain(CAPITAL_BEFORE);
+  expect(shown.text).not.toMatch(BORROWED_FIGURE);
+
+  const entered = await callTool(client, "accounts", {
+    action: "edit",
+    name: MID_LOAN,
+    borrowed: "150000.00",
+  });
+
+  expect(entered.isError, entered.text).toBe(false);
+
+  const known = await callTool(client, "accounts", { action: "show", name: MID_LOAN });
+
+  expect(known.text).toContain(`${CAPITAL_BEFORE}; borrowed 150,000.00 EUR.`);
+
+  // Checked positive: nothing borrowed is no loan's figure.
+  const nothing = await callTool(client, "accounts", {
+    action: "edit",
+    name: MID_LOAN,
+    borrowed: "0",
+  });
+
+  expect(nothing.isError, nothing.text).toBe(true);
+  expect(nothing.text).toContain("What was borrowed is more than nothing.");
+});
+
+test("a table with no number column starts mid-loan on the user's word (mid_loan), and is the whole loan without it", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { client } = await connected(page, app, user, "eudoxie", mcpClientId);
+  const unnumbered = [HEADER, ...MID_LOAN_ROWS].join("\n");
+
+  await createLoan(client, MID_LOAN, "132720.14");
+
+  const whole = await setSchedule(client, MID_LOAN, unnumbered);
+
+  expect(whole).toContain("borrowed 132,720.14 EUR.");
+  expect(whole).not.toContain("capital left on 2026-08-05");
+
+  const said = await callTool(client, "accounts", {
+    action: "schedule",
+    name: MID_LOAN,
+    schedule: unnumbered,
+    mid_loan: true,
+  });
+
+  expect(said.isError, said.text).toBe(false);
+  expect(said.text).toContain(CAPITAL_BEFORE);
+  expect(said.text).not.toMatch(BORROWED_FIGURE);
 });
