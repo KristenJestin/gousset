@@ -413,7 +413,8 @@ export async function assignLineMerchantIn(
     existing === undefined
       ? await transaction
           .insert(merchant)
-          .values({ userId: owner, name })
+          // Who was paid, named by the user (#403): never forgotten for having no line.
+          .values({ userId: owner, name, madeByHand: true })
           .onConflictDoNothing({ target: [merchant.userId, merchant.name] })
           .returning({ id: merchant.id, name: merchant.name, ...lookColumns })
       : [];

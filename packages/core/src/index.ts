@@ -639,6 +639,7 @@ export type {
   MerchantInput,
   MerchantLine,
   MerchantLogo,
+  ListedMerchant,
   MerchantPage,
   MerchantSearch,
   MerchantSummary,

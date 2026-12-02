@@ -1,0 +1,1 @@
+ALTER TABLE "merchant" ADD COLUMN "made_by_hand" boolean DEFAULT false NOT NULL;
