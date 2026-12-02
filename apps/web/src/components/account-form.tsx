@@ -9,6 +9,7 @@ import {
   ACCOUNT_CHOICES,
   IssuerAliases,
   MAX_TOP_UP_DAYS,
+  hasMovementCategory,
   storedAs,
 } from "@gousset/core/account-values";
 import { envelopeDefaults } from "@gousset/core/envelopes";
@@ -216,7 +217,12 @@ export function accountFormInput(values: AccountFormValues) {
     settlesIntoAccountId: values.settlesIntoAccountId ?? undefined,
     creditOrder: values.choice === "benefit" ? (values.creditOrder ?? undefined) : undefined,
     // None is sent as `null`, which clears it; left out, an edit keeps the account's own.
-    balanceCategoryId: values.mode === "balance" ? values.balanceCategoryId : undefined,
+    // An investment account or a loan has none (#411): null clears a stale one.
+    balanceCategoryId: hasMovementCategory(values.choice)
+      ? values.mode === "balance"
+        ? values.balanceCategoryId
+        : undefined
+      : null,
     // Read for a benefit account only; left out for another kind, which keeps them.
     topUpDays: values.choice === "benefit" ? values.topUpDays : undefined,
     topUpCapMinor: values.choice === "benefit" ? values.topUpCapMinor : undefined,
@@ -499,7 +505,9 @@ export function AccountForm({
         openedOn,
         settlesIntoAccountId: choice === "card" ? settlesIntoAccountId : null,
         creditOrder: choice === "benefit" ? creditOrder : null,
-        balanceCategoryId: mode === "balance" ? balanceCategoryId : null,
+        // An investment account or a loan has none (#411): sent as null, which clears a stale one.
+        balanceCategoryId:
+          mode === "balance" && hasMovementCategory(choice) ? balanceCategoryId : null,
         topUpDays,
         // A cap hidden by the mode, or left invalid there, is not sent: the account keeps its own.
         topUpCapMinor:
@@ -590,7 +598,7 @@ export function AccountForm({
         onValueChange={onModeChange}
         required
       />
-      {mode === "balance" ? (
+      {mode === "balance" && hasMovementCategory(choice) ? (
         <Combobox
           label={m.fieldBalanceCategory()}
           description={m.fieldBalanceCategoryDescription()}

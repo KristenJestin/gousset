@@ -647,6 +647,7 @@ function toRow(
     categoryIcon: line.category?.icon ?? null,
     categoryColor: line.category?.color ?? null,
     maybeRefund: line.maybeRefund,
+    valueChange: line.valueChange,
     refundsWith: line.refundsWith,
   };
 }
@@ -1688,6 +1689,7 @@ function OpenLine({
             }
       }
       origin={line.fromBalance ? m.operationsMadeFromBalance() : undefined}
+      valueChange={line.valueChange}
       transfer={
         line.payback === null ? (
           <TransferOf
