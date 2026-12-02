@@ -31,6 +31,13 @@ const SCHEDULE = [HEADER, FEBRUARY, "2026-03-10;640.00;207.00;25.00;408.00;11918
 /** The same table, its 2nd instalment 650.00: not its 207.00, 25.00 and 408.00. */
 const MISTYPED = [HEADER, FEBRUARY, "2026-03-10;650.00;207.00;25.00;408.00;119185.00"].join("\n");
 
+/** A zero-rate table whose last row writes off the 0.39 rounding left, as a bank prints it (#398). */
+const ROUNDED = [
+  "date;capital;interest;insurance;instalment;capital left",
+  "05/02/2026;91,05;0,00;0,15;91,20;91,47",
+  "05/03/2026;91,08;0,00;0,12;91,20;0,00",
+].join("\n");
+
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
 
@@ -155,4 +162,22 @@ test("a pasted table whose instalment does not add up is refused under the text,
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(page.getByText("No schedule yet")).toBeVisible();
+});
+
+test("a table whose last row writes off a rounding gap is read, the gap named in the sheet, then kept and named under the schedule", async ({
+  page,
+  app,
+  user,
+}) => {
+  await onLoanPage(page, app, user, "melchior");
+
+  const sheet = await pasteAndRead(page, ROUNDED);
+  const read = sheet.getByRole("region", { name: "What was read" });
+
+  await expect(read).toContainText("2 instalments read");
+  await expect(read).toContainText(/The bank wrote off €0\.39 on .*2026/);
+  await sheet.getByRole("button", { name: "Save the schedule" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("Schedule saved: 2 instalments.")).toBeVisible();
+  await expect(page.getByText(/The bank wrote off €0\.39 on .*2026/)).toBeVisible();
 });

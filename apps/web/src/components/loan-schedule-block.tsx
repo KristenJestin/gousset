@@ -1,4 +1,4 @@
-import type { LoanSchedule as Schedule, ScheduleRead } from "@gousset/core";
+import type { LoanSchedule as Schedule, ScheduleRead, WrittenOffGap } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { LoanSchedule } from "@gousset/ui/components/loan-schedule";
@@ -115,6 +115,16 @@ function moreRows(count: number, locale: string): string | undefined {
   return isOne(count, locale) ? m.loanReadMoreOne({ count }) : m.loanReadMoreOther({ count });
 }
 
+/** "The bank wrote off 0.39 € on 5 Jun. 2034…": the gap the last row writes off, if any. */
+function writtenOffOf(gap: WrittenOffGap | null, locale: string): string | undefined {
+  return gap === null
+    ? undefined
+    : m.loanWrittenOff({
+        amount: formatMoney(gap.amount, { locale }),
+        day: dayOf(gap.dueOn, locale),
+      });
+}
+
 /** What a table gave before it is saved, worded for the sheet. */
 function readOf(read: ScheduleRead, locale: string): LoanRead {
   const written = (value: Money) => formatMoney(value, { locale });
@@ -128,6 +138,7 @@ function readOf(read: ScheduleRead, locale: string): LoanRead {
       interest: written(read.interest),
       insurance: written(read.insurance),
     }),
+    writtenOff: writtenOffOf(read.writtenOff, locale),
     rows: read.rows.map((row) => ({ ...row, day: dayOf(row.dueOn, locale) })),
     more: moreRows(read.count - read.rows.length, locale),
   };
@@ -276,6 +287,7 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
         instalments={instalments}
         today={m.loanToday({ day: dayOf(schedule.day, locale) })}
         note={m.loanSplitNote()}
+        writtenOff={writtenOffOf(schedule.writtenOff, locale)}
         replaceLabel={m.loanScheduleReplace()}
         onReplace={openSheet}
       />

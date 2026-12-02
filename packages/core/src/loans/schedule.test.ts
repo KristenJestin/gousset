@@ -7,10 +7,13 @@ import {
   checkSchedule,
   fieldsOf,
   instalmentOf,
+  MAX_WRITTEN_OFF_MINOR,
+  owed,
   readSchedule,
   scheduleDayOf,
   scheduleOf,
   scheduledBalanceAt,
+  writtenOffOf,
 } from "./schedule";
 import type { ScheduleRow, WrittenRow } from "./schedule";
 
@@ -216,6 +219,103 @@ describe("checking a schedule", () => {
   });
 });
 
+// The invented zero-rate loan of #398: 91.20 EUR a month on the 5th, whose last row writes off
+// the cents rounding left, as a bank's table prints it.
+const ROUNDED = [
+  "date;capital;interest;insurance;instalment;capital left",
+  "05/05/2034;91,05;0,00;0,15;91,20;91,47",
+  "05/06/2034;91,08;0,00;0,12;91,20;0,00",
+].join("\n");
+
+/** A table of `rows` instalments of 100.00 whose last row says 0.00 left but repays `last`. */
+const closing = (last: number, gap: number): Array<WrittenRow> => [
+  {
+    dueOn: "2034-05-05",
+    instalmentMinor: null,
+    interestMinor: 0,
+    insuranceMinor: 0,
+    capitalMinor: 10_000,
+    capitalLeftMinor: last + gap,
+  },
+  {
+    dueOn: "2034-06-05",
+    instalmentMinor: null,
+    interestMinor: 0,
+    insuranceMinor: 0,
+    capitalMinor: last,
+    capitalLeftMinor: 0,
+  },
+];
+
+describe("a last row that writes off a rounding gap", () => {
+  test("is accepted: the bank's table is kept as it prints it, the gap named, nothing left owed", () => {
+    const rows = read(ROUNDED);
+
+    expect(rows.map((row) => row.capitalLeftMinor)).toEqual([9147, 0]);
+    expect(rows.map((row) => row.capitalMinor)).toEqual([9105, 9108]);
+    expect(writtenOffOf(rows)).toEqual({ dueOn: "2034-06-05", minor: 39 });
+    expect(scheduledBalanceAt(rows, "2034-05-05")).toBe(-9147);
+    expect(scheduledBalanceAt(rows, "2034-06-05")).toBe(0);
+  });
+
+  test("says 0, never -0, for a balance of 0 (a loan that owes nothing shows 0.00 EUR)", () => {
+    expect(Object.is(owed(0), 0)).toBe(true);
+    expect(owed(-9147)).toBe(9147);
+    expect(owed(9147)).toBe(-9147);
+  });
+
+  test("is no gap when the table chains to the cent", () => {
+    expect(writtenOffOf(read(PASTED))).toBeNull();
+    expect(writtenOffOf([])).toBeNull();
+  });
+
+  test("is accepted up to the bound, refused above it, at its row", () => {
+    expect(Result.isSuccess(checkSchedule(closing(5000, MAX_WRITTEN_OFF_MINOR)))).toBe(true);
+
+    const checked = checkSchedule(closing(5000, MAX_WRITTEN_OFF_MINOR + 1));
+
+    expect(Result.isFailure(checked) ? checked.failure : null).toMatchObject({
+      reason: "capital_left",
+      row: 2,
+    });
+  });
+
+  test("is refused on any row but the last, however small the gap", () => {
+    const [first, second] = closing(5000, 1);
+
+    if (first === undefined || second === undefined) {
+      throw new Error("The invented schedule has two rows.");
+    }
+
+    // The second row writes off one cent, then a third follows it.
+    const checked = checkSchedule([
+      first,
+      second,
+      { ...second, dueOn: "2034-07-05", capitalMinor: 0, capitalLeftMinor: 0 },
+    ]);
+
+    expect(Result.isFailure(checked) ? checked.failure : null).toMatchObject({
+      reason: "capital_left",
+      row: 2,
+    });
+  });
+
+  test("is refused when the last row's capital left is not 0 and not the chain", () => {
+    const [first, last] = closing(5000, 0);
+
+    if (first === undefined || last === undefined) {
+      throw new Error("The invented schedule has two rows.");
+    }
+
+    const checked = checkSchedule([first, { ...last, capitalLeftMinor: 1 }]);
+
+    expect(Result.isFailure(checked) ? checked.failure : null).toMatchObject({
+      reason: "capital_left",
+      row: 2,
+    });
+  });
+});
+
 /** An amount in cents, written in euros as a bank's table writes it. */
 const euros = (minor: number) => (minor / 100).toFixed(2);
 
@@ -300,6 +400,100 @@ describe("a schedule that adds up", () => {
 
         expect(Effect.runSync(readSchedule(text, "EUR"))).toEqual(rows);
       }),
+    );
+  });
+});
+
+/**
+ * A schedule whose last row writes off `gap` cents: every row before it chains to the cent. Two
+ * rows at least: what was borrowed is the first row's, so a lone row has no gap to tell.
+ */
+const anyRoundedSchedule = (gaps: fc.Arbitrary<number>, minRows = 2) =>
+  fc
+    .tuple(
+      fc.array(fc.record({ interest: anyPart, capital: anyPart }), {
+        minLength: minRows,
+        maxLength: 60,
+      }),
+      gaps,
+    )
+    .map(([parts, gap]) => {
+      let left = parts.reduce((total, part) => total + part.capital, 0) + gap;
+
+      return parts.map((part, index): WrittenRow => {
+        left -= part.capital;
+
+        return {
+          dueOn: new Date(Date.UTC(2026, index, 10)).toISOString().slice(0, 10),
+          instalmentMinor: part.interest + part.capital,
+          interestMinor: part.interest,
+          insuranceMinor: 0,
+          capitalMinor: part.capital,
+          // Only the last row says 0.00 left, though `gap` is still owed by the chain.
+          capitalLeftMinor: index === parts.length - 1 ? 0 : left,
+        };
+      });
+    });
+
+describe("a schedule that writes off a rounding gap on its last row", () => {
+  test("is kept as printed, names the gap and its day, and owes nothing once its last row is due", () => {
+    fc.assert(
+      fc.property(
+        anyRoundedSchedule(fc.integer({ min: 1, max: MAX_WRITTEN_OFF_MINOR })),
+        (rows) => {
+          const checked = checkSchedule(rows);
+          const kept = Result.isSuccess(checked) ? checked.success : [];
+          const last = rows.at(-1);
+          const gap = borrowedOf(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
+
+          expect(kept.map((row) => row.capitalLeftMinor)).toEqual(
+            rows.map((row) => row.capitalLeftMinor),
+          );
+
+          expect(writtenOffOf(kept)).toEqual({ dueOn: last?.dueOn, minor: gap });
+          expect(scheduledBalanceAt(kept, last?.dueOn ?? "")).toBe(0);
+        },
+      ),
+    );
+  });
+
+  test("is refused, at its last row, once the gap passes the bound", () => {
+    fc.assert(
+      fc.property(
+        anyRoundedSchedule(fc.integer({ min: MAX_WRITTEN_OFF_MINOR + 1, max: 100_000 })),
+        (rows) => {
+          const checked = checkSchedule(rows);
+
+          expect(Result.isFailure(checked) ? checked.failure : null).toMatchObject({
+            reason: "capital_left",
+            row: rows.length,
+          });
+        },
+      ),
+    );
+  });
+
+  test("is refused when a row before the last is the one that does not chain", () => {
+    fc.assert(
+      fc.property(
+        anyRoundedSchedule(fc.integer({ min: 0, max: MAX_WRITTEN_OFF_MINOR }), 3),
+        fc.nat(),
+        (rows, pick) => {
+          // Neither the first row, which says what was borrowed, nor the last, which may write off.
+          const at = 1 + (pick % (rows.length - 2));
+
+          const broken = rows.map((row, index) =>
+            index === at ? { ...row, capitalLeftMinor: row.capitalLeftMinor + 1 } : row,
+          );
+
+          const checked = checkSchedule(broken);
+
+          expect(Result.isFailure(checked) ? checked.failure : null).toMatchObject({
+            reason: "capital_left",
+            row: at + 1,
+          });
+        },
+      ),
     );
   });
 });

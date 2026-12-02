@@ -21,6 +21,8 @@ export type LoanReadRow = {
 export type LoanRead = {
   head: string;
   totals: string;
+  /** The rounding gap the last row writes off, worded; none when the table chains to the cent. */
+  writtenOff?: string;
   rows: ReadonlyArray<LoanReadRow>;
   /** "And 237 more rows."; none when every row shows. */
   more?: string;
@@ -56,6 +58,9 @@ function ReadOut({ read }: { read: LoanRead }) {
     >
       <p className="text-sm font-medium">{read.head}</p>
       <p className="text-xs text-muted-foreground">{read.totals}</p>
+      {read.writtenOff === undefined ? null : (
+        <p className="text-xs text-muted-foreground">{read.writtenOff}</p>
+      )}
       <table className="w-full text-xs">
         <thead className="text-muted-foreground">
           <tr>

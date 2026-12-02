@@ -328,6 +328,7 @@
   "loanFigureNextLine": "{day} · capital {amount}",
   "loanToday": "Aujourd'hui, {day}",
   "loanSplitNote": "Une ligne qui paie une échéance est partagée : ses intérêts et son assurance sont dépensés, son capital est mis de côté.",
+  "loanWrittenOff": "La banque a effacé {amount} le {day} : sa dernière ligne solde la dette à 0,00, alors que le capital remboursé reste en deçà de la somme empruntée de cet écart d'arrondi. Aucun argent ne bouge pour cela.",
   "loanScheduleReplace": "Remplacer l'échéancier",
   "loanScheduleAdd": "Coller l'échéancier",
   "loanScheduleEmptyTitle": "Pas encore d'échéancier",

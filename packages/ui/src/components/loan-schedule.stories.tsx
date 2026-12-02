@@ -103,6 +103,14 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+/** A table whose last row wrote off a rounding gap: named under the table. */
+export const WithRoundingGap: Story = {
+  args: {
+    writtenOff:
+      "The bank wrote off €0.39 on 10 Dec. 2027: its last row closes the debt at 0.00, though the capital repaid falls short of what was borrowed by that rounding gap. No money moves for it.",
+  },
+};
+
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };

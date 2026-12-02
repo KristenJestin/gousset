@@ -54,12 +54,14 @@ export type {
   ScheduleRead,
   ScheduleSet,
   ScheduledInstalment,
+  WrittenOffGap,
 } from "./loans/loans";
 
 export {
   COLUMN_NAMES,
   MAX_SCHEDULE_ROWS,
   MAX_SCHEDULE_TEXT,
+  MAX_WRITTEN_OFF_MINOR,
   checkSchedule,
   readSchedule,
   scheduleOf,

@@ -328,6 +328,7 @@
   "loanFigureNextLine": "{day} · capital {amount}",
   "loanToday": "Today, {day}",
   "loanSplitNote": "A line that pays an instalment is split: its interest and insurance spent, its capital set aside.",
+  "loanWrittenOff": "The bank wrote off {amount} on {day}: its last row closes the debt at 0.00, though the capital repaid falls short of what was borrowed by that rounding gap. No money moves for it.",
   "loanScheduleReplace": "Replace the schedule",
   "loanScheduleAdd": "Paste the schedule",
   "loanScheduleEmptyTitle": "No schedule yet",

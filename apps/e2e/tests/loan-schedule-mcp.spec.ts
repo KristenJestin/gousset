@@ -469,6 +469,88 @@ test("a malformed table is refused, naming its row, and nothing is kept", async 
   expect(line.text).not.toContain("Pays the instalment");
 });
 
+const ROUNDED_LOAN = "Rounded loan";
+
+/** A zero-rate loan, 91.20 on the 5th: the last row writes off 0.39 that rounding left (#398). */
+const ROUNDED_HEADER = "date;capital;interest;insurance;instalment;capital left";
+const ROUNDED_FIRST = "05/02/2026;91,05;0,00;0,15;91,20;91,47";
+const ROUNDED_LAST = "05/03/2026;91,08;0,00;0,12;91,20;0,00";
+
+test("a bank's table whose last row writes off a 0.39 EUR rounding gap is kept, and the answer names the gap, the day, and nothing left owed", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { client } = await connected(page, app, user, "arsene", mcpClientId);
+
+  await createLoan(client, ROUNDED_LOAN, "182.52");
+
+  const set = await setSchedule(
+    client,
+    ROUNDED_LOAN,
+    [ROUNDED_HEADER, ROUNDED_FIRST, ROUNDED_LAST].join("\n"),
+  );
+
+  expect(set).toContain("The bank wrote off 0.39 EUR on 2026-03-05");
+  expect(set).toContain("borrowed 182.52 EUR");
+
+  const shown = await callTool(client, "accounts", { action: "show", name: ROUNDED_LOAN });
+
+  expect(shown.text).toContain("The bank wrote off 0.39 EUR on 2026-03-05");
+  expect(shown.text).toMatch(/Capital left at the end of \d{4}-\d{2}-\d{2}: 0\.00 EUR\./);
+  expect(shown.text).toContain("No instalment is left: the loan is repaid.");
+});
+
+test("a gap on a row other than the last, or above 100 minor units on the last, is refused with its row", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  test.setTimeout(90_000);
+
+  const { client } = await connected(page, app, user, "bertille", mcpClientId);
+
+  await createLoan(client, ROUNDED_LOAN, "182.52");
+
+  // The same gap written on the first of three rows: it chains no more.
+  const middle = await callTool(client, "accounts", {
+    action: "schedule",
+    name: ROUNDED_LOAN,
+    schedule: [
+      ROUNDED_HEADER,
+      ROUNDED_FIRST,
+      "05/03/2026;91,08;0,00;0,12;91,20;0,00",
+      "05/04/2026;0,00;0,00;0,00;0,00;0,00",
+    ].join("\n"),
+  });
+
+  expect(middle.isError).toBe(true);
+  expect(middle.text).toContain(
+    "Row 2 (row 1 is the first line after the header): its capital left",
+  );
+
+  // A last row that leaves 1.41 EUR written off, past the bound of 1.00 EUR.
+  const above = await callTool(client, "accounts", {
+    action: "schedule",
+    name: ROUNDED_LOAN,
+    schedule: [ROUNDED_HEADER, ROUNDED_FIRST, "05/03/2026;90,06;0,00;0,12;90,18;0,00"].join("\n"),
+  });
+
+  expect(above.isError).toBe(true);
+  expect(above.text).toContain(
+    "Row 2 (row 1 is the first line after the header): its capital left",
+  );
+  expect(above.text).toContain("1.00 EUR at most");
+
+  const shown = await callTool(client, "accounts", { action: "show", name: ROUNDED_LOAN });
+
+  expect(shown.text).toContain("No amortization schedule.");
+});
+
 const ZERO_LOAN = "Zero-rate loan";
 const ZERO_LABEL = "ECH PRET 0009876";
 
