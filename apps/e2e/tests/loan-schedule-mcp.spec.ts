@@ -496,11 +496,11 @@ test("a bank's table whose last row writes off a 0.39 EUR rounding gap is kept, 
 
   expect(set).toContain("The bank wrote off 0.39 EUR on 2026-03-05");
   expect(set).toContain("borrowed 182.52 EUR");
-  expect(set).toMatch(/Capital left at the end of \d{4}-\d{2}-\d{2}: 0\.00 EUR\./);
 
   const shown = await callTool(client, "accounts", { action: "show", name: ROUNDED_LOAN });
 
   expect(shown.text).toContain("The bank wrote off 0.39 EUR on 2026-03-05");
+  expect(shown.text).toContain("No instalment is left: the loan is repaid.");
 });
 
 test("a gap on a row other than the last, or above 100 minor units on the last, is refused with its row", async ({
