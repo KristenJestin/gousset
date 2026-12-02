@@ -253,6 +253,26 @@ export const BalanceMovement: Story = {
   },
 };
 
+/**
+ * A change in value (#411): the movement of a balance noted on an investment account. No category
+ * to choose: the line says what it is, and its amount, with its sign, takes the muted colour.
+ */
+export const ChangeInValue: Story = {
+  args: {
+    label: "Balance movement",
+    rawLabel: "",
+    account: "Index plan",
+    amount: eur(4120),
+    bookedOn: "30 October 2026",
+    valueOn: undefined,
+    memo: undefined,
+    counterparty: undefined,
+    importedFrom: undefined,
+    origin: "Made from a noted balance",
+    valueChange: true,
+  },
+};
+
 export const Loading: Story = {
   render: () => <LineDetailSkeleton onClose={() => undefined} />,
 };

@@ -113,6 +113,19 @@ export const Tones: Story = {
   ),
 };
 
+/**
+ * A change in value (#411), the movement of a balance noted on an investment account or a loan:
+ * money neither in (the income's green) nor out, so the muted colour, its sign always written.
+ */
+export const ChangeInValue: Story = {
+  render: () => (
+    <div className="flex flex-col items-start gap-2">
+      <Amount value={{ minor: 4120, currency: "EUR" }} sign="always" tone="value" />
+      <Amount value={{ minor: -1850, currency: "EUR" }} sign="always" tone="value" />
+    </div>
+  ),
+};
+
 /** Each currency with its own minor units: none for yen, three for the Kuwaiti dinar. */
 export const Currencies: Story = {
   render: () => (
