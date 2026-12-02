@@ -1,8 +1,14 @@
+import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
+import { addDays } from "../balances";
 import { decimalOf } from "./decimal";
+import type { DayAmount } from "./gain";
 import { accountHistory, overallHistory } from "./history";
 import type { HistoryFacts } from "./history";
+import { isOpen, positionOf } from "./positions";
+import type { PositionOperation } from "./positions";
+import { positionValue } from "./value";
 
 // An investment account's value over time and its net contributions beneath it (#399), as its
 // chart draws them and the MCP door's `history` reads them. Every amount is invented.
@@ -227,5 +233,137 @@ describe("an account kept by its lines, from its own first day", () => {
     const early = { ...LINES, opening: { day: "2026-11-02", minor: 0 } };
 
     expect(accountHistory(early).points[0]?.day).toBe("2026-11-01");
+  });
+});
+
+/**
+ * The value of an account kept by its lines on each of its days, read the slow way: every
+ * operation filtered and every price searched again for each day, as `positionValue` reads one.
+ */
+function slowValues(facts: HistoryFacts): ReadonlyArray<DayAmount> {
+  const own = [
+    facts.opening.day,
+    ...facts.cash.map((each) => each.day),
+    ...facts.held.flatMap((held) => held.operations.map((each) => each.bookedOn)),
+  ].toSorted();
+
+  const days = new Set([
+    ...own,
+    facts.day,
+    ...facts.held.flatMap((held) => [
+      ...held.fetched.map((each) => each.day),
+      ...held.entered.map((each) => each.day),
+    ]),
+  ]);
+
+  return [...days]
+    .filter((day) => day >= (own[0] ?? facts.day) && day <= facts.day)
+    .toSorted()
+    .flatMap((day) => {
+      let worth = facts.opening.minor;
+
+      for (const each of facts.cash) {
+        worth += each.day <= day ? each.minor : 0;
+      }
+
+      for (const held of facts.held) {
+        const position = positionOf(held.operations.filter((each) => each.bookedOn <= day));
+
+        if (position.incomplete) {
+          return [];
+        }
+
+        if (!isOpen(position)) {
+          continue;
+        }
+
+        const value = positionValue({
+          quantity: position.quantity,
+          currency: held.currency,
+          fetched: held.fetched,
+          entered: held.entered,
+          day,
+          fetching: true,
+          symbol: "unknown",
+        });
+
+        if ("none" in value || value.value.currency !== facts.currency) {
+          return [];
+        }
+
+        worth += value.value.minor;
+      }
+
+      return [{ day, minor: worth }];
+    });
+}
+
+/** A day of November and December 2026. */
+const anyDay = fc.integer({ min: 0, max: 60 }).map((offset) => addDays("2026-11-01", offset));
+
+/** A price with up to four decimals, as Postgres writes a `numeric`. */
+const anyPrice = fc
+  .integer({ min: 1, max: 5_000_000 })
+  .map((tenThousandths) => (tenThousandths / 10_000).toString());
+
+const anyOperation = fc.record({
+  kind: fc.constantFrom("purchase" as const, "sale" as const, "dividend" as const),
+  bookedOn: anyDay,
+  amountMinor: fc.integer({ min: -500_000, max: 500_000 }),
+  units: fc.integer({ min: 1, max: 20 }),
+});
+
+const anyHeld = fc.record({
+  currency: fc.constantFrom("EUR", "EUR", "USD"),
+  operations: fc.array(anyOperation, { maxLength: 6 }),
+  fetched: fc.uniqueArray(
+    fc.record({ day: anyDay, price: anyPrice, currency: fc.constantFrom("EUR", "EUR", "USD") }),
+    { maxLength: 30, selector: (each) => each.day },
+  ),
+  entered: fc.uniqueArray(fc.record({ day: anyDay, price: anyPrice }), {
+    maxLength: 5,
+    selector: (each) => each.day,
+  }),
+});
+
+const anyLines = fc.record({
+  day: anyDay,
+  opening: fc.record({ day: anyDay, minor: fc.integer({ min: 0, max: 1_000_000 }) }),
+  cash: fc.array(fc.record({ day: anyDay, minor: fc.integer({ min: -500_000, max: 500_000 }) }), {
+    maxLength: 10,
+  }),
+  held: fc.array(anyHeld, { maxLength: 3 }),
+});
+
+describe("an account kept by its lines, read in one pass", () => {
+  test("reads the same value each day as reading each day apart", () => {
+    fc.assert(
+      fc.property(anyLines, (drawn) => {
+        const facts: HistoryFacts = {
+          ...LINES,
+          day: drawn.day,
+          opening: drawn.opening,
+          contributions: [],
+          cash: drawn.cash,
+          held: drawn.held.map((held, index) => ({
+            ...held,
+            operations: held.operations.map((each, line): PositionOperation => ({
+              kind: each.kind,
+              bookedOn: each.bookedOn,
+              lineId: `line-${index}-${line}`,
+              amountMinor: each.amountMinor,
+              quantity: each.kind === "dividend" ? null : units(each.units),
+            })),
+          })),
+        };
+
+        const read = accountHistory(facts).points.flatMap((each) =>
+          each.read ? [{ day: each.day, minor: each.valueMinor }] : [],
+        );
+
+        expect(read).toEqual(slowValues(facts));
+      }),
+      { numRuns: 300 },
+    );
   });
 });

@@ -1,8 +1,11 @@
+import { minorDigits } from "@gousset/currency";
+
 import type { AccountMode } from "../account-values";
+import { productMinor } from "./decimal";
 import type { DayAmount } from "./gain";
-import { isOpen, positionOf } from "./positions";
+import { NO_POSITION, inLineOrder, isOpen, nextPosition } from "./positions";
 import type { PositionOperation } from "./positions";
-import { daysBetween, positionValue } from "./value";
+import { daysBetween, priceWalk } from "./value";
 import type { DayPrice } from "./value";
 
 // An investment account's value over time, with its net contributions beneath it (#399): what its
@@ -66,40 +69,72 @@ export type HistoryFacts = {
 const sumUntil = (amounts: ReadonlyArray<DayAmount>, day: string) =>
   amounts.reduce((sum, each) => (each.day <= day ? sum + each.minor : sum), 0);
 
-/** An account kept by its lines, worth its cash and its positions on `day`; undefined if not told. */
-function linesValueOn(facts: HistoryFacts, day: string): number | undefined {
-  let worth = facts.opening.minor + sumUntil(facts.cash, day);
+/**
+ * An account kept by its lines, worth its cash and its positions on each of `days` (oldest first),
+ * read in one pass: its cash and each position carried from one day to the next, each security's
+ * prices walked forward once. A day it cannot tell (a position without a price in the account's
+ * currency, or more sold than held) is left out.
+ */
+function linesValues(
+  facts: HistoryFacts,
+  days: ReadonlyArray<string>,
+): ReadonlyMap<string, number> {
+  const cash = facts.cash.toSorted((a, b) => a.day.localeCompare(b.day));
 
-  for (const held of facts.held) {
-    const position = positionOf(held.operations.filter((each) => each.bookedOn <= day));
+  const securities = facts.held.map((held) => ({
+    held,
+    operations: held.operations.toSorted(inLineOrder),
+    booked: 0,
+    position: NO_POSITION,
+    priceOn: priceWalk(held),
+  }));
 
-    if (position.incomplete) {
-      return undefined;
+  const values = new Map<string, number>();
+  let counted = 0;
+  let cashMinor = facts.opening.minor;
+
+  for (const day of days) {
+    for (let line = cash[counted]; line !== undefined && line.day <= day; line = cash[counted]) {
+      cashMinor += line.minor;
+      counted += 1;
     }
 
-    if (!isOpen(position)) {
-      continue;
-    }
+    let worth = cashMinor;
+    let told = true;
 
-    const value = positionValue({
-      quantity: position.quantity,
-      currency: held.currency,
-      fetched: held.fetched,
-      entered: held.entered,
-      day,
+    for (const security of securities) {
+      const { operations, held } = security;
+
+      for (
+        let operation = operations[security.booked];
+        operation !== undefined && operation.bookedOn <= day;
+        operation = operations[security.booked]
+      ) {
+        security.position = nextPosition(security.position, operation);
+        security.booked += 1;
+      }
+
+      // Asked every day, so that its walk never skips one.
+      const unit = security.priceOn(day);
+
+      if (!told || !isOpen(security.position)) {
+        continue;
+      }
+
       // Why there is no price is the figures' to say, not the chart's.
-      fetching: true,
-      symbol: "unknown",
-    });
-
-    if ("none" in value || value.value.currency !== facts.currency) {
-      return undefined;
+      if (unit === undefined || held.currency !== facts.currency) {
+        told = false;
+      } else {
+        worth += productMinor(security.position.quantity, unit, minorDigits(held.currency));
+      }
     }
 
-    worth += value.value.minor;
+    if (told && !securities.some((each) => each.position.incomplete)) {
+      values.set(day, worth);
+    }
   }
 
-  return worth;
+  return values;
 }
 
 /** The value read on each day it is read, oldest first. */
@@ -129,17 +164,10 @@ function readValues(facts: HistoryFacts): ReadonlyMap<string, number> {
     ]),
   ]);
 
-  const values = new Map<string, number>();
-
-  for (const day of [...days].filter((each) => each >= first && each <= facts.day).toSorted()) {
-    const value = linesValueOn(facts, day);
-
-    if (value !== undefined) {
-      values.set(day, value);
-    }
-  }
-
-  return values;
+  return linesValues(
+    facts,
+    [...days].filter((each) => each >= first && each <= facts.day).toSorted(),
+  );
 }
 
 /** The value on `day` on the straight line from `before` to `after`, to the nearest minor unit. */
