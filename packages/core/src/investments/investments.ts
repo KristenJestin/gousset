@@ -31,8 +31,11 @@ import { accountReturns, overallReturns } from "./gain";
 import type { AccountReturns, OverallReturns } from "./gain";
 import { checkOperation } from "./operation-input";
 import type { CheckedOperation, OperationInput } from "./operation-input";
+import { accountHistory, overallHistory } from "./history";
+import type { ValueHistory } from "./history";
 import {
   flowsIn,
+  historyIn,
   investmentAccountIn,
   operationOf,
   pairedLine,
@@ -43,6 +46,7 @@ import {
 } from "./rows";
 import type {
   AccountFlows,
+  AccountHistoryRows,
   AccountRefusal,
   AccountRefused,
   OperationRead,
@@ -147,6 +151,14 @@ export class Investments extends Context.Service<
       owner: string,
       day: string,
     ) => Effect.Effect<ReadonlyArray<AccountFlows>, Failure>;
+    /**
+     * What the value over time of every investment account is read from, up to `day` (#399): its
+     * flows, its noted balances, its lines by day, its securities' operations and prices.
+     */
+    readonly histories: (
+      owner: string,
+      day: string,
+    ) => Effect.Effect<ReadonlyArray<AccountHistoryRows>, Failure>;
     /**
      * A page of an account's operations, newest first; `after` an operation's id from the page
      * before (one of no page gives an empty page). `AccountNotFound` for none of the user's.
@@ -689,6 +701,9 @@ export const investmentsLayer = Layer.effect(
       flows: (owner, day) =>
         userData.transaction(owner, (transaction) => flowsIn(transaction, day)),
 
+      histories: (owner, day) =>
+        userData.transaction(owner, (transaction) => historyIn(transaction, day)),
+
       operations: (owner, accountId, paging) =>
         Effect.gen(function* () {
           const page = yield* userData.transaction(owner, (transaction) =>
@@ -850,6 +865,61 @@ export const investmentsOverview = (owner: string) =>
     });
 
     return { day, accounts: read, overall: overallReturns(read) } satisfies InvestmentsOverview;
+  });
+
+/** The value over time of every investment account, and of all of them by currency (#399). */
+export type InvestmentHistories = {
+  /** Today, the last day read. */
+  readonly day: string;
+  /** Each investment account's, open or closed, by its id. */
+  readonly accounts: ReadonlyArray<{ readonly accountId: string; readonly history: ValueHistory }>;
+  /** Over every account of a currency that has a point, one per currency, by code. */
+  readonly overall: ReadonlyArray<ValueHistory>;
+};
+
+/**
+ * The value over time of each of the user's investment accounts, its net contributions beneath it
+ * (`accountHistory`), and over all of them by currency (`overallHistory`): what the charts of the
+ * investments page draw and the MCP door's `history` reads.
+ */
+export const investmentHistories = (owner: string) =>
+  Effect.gen(function* () {
+    const investments = yield* Investments;
+    const listed = yield* listAccounts(owner);
+    const { day } = listed;
+    const rows = yield* investments.histories(owner, day);
+
+    const accounts = [
+      ...listed.groups.flatMap((group) => group.accounts),
+      ...listed.closed,
+    ].flatMap((each) => {
+      const own = rows.find((one) => one.accountId === each.id);
+
+      return each.kind !== "investment" || own === undefined
+        ? []
+        : [
+            {
+              accountId: each.id,
+              history: accountHistory({ ...own, currency: each.currency, mode: each.mode, day }),
+            },
+          ];
+    });
+
+    const currencies = [...new Set(accounts.map((each) => each.history.currency))].toSorted(
+      (a, b) => a.localeCompare(b),
+    );
+
+    const overall = currencies.flatMap((currency) => {
+      const same = accounts.flatMap((each) =>
+        each.history.currency === currency ? [each.history] : [],
+      );
+
+      const history = overallHistory(currency, same);
+
+      return history.points.length === 0 ? [] : [history];
+    });
+
+    return { day, accounts, overall } satisfies InvestmentHistories;
   });
 
 /** The user's investment accounts, as `investmentsOverview` reads them. */
