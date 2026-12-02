@@ -72,18 +72,38 @@ function overInstalments(count: number, locale: string): string {
   return isOne(count, locale) ? m.loanFigureOverOne({ count }) : m.loanFigureOverOther({ count });
 }
 
-/** The summary's five figures, the next instalment's left out once the loan is repaid. */
+/**
+ * Where the schedule starts (#396): what was borrowed when known, and, for a table that starts
+ * mid-loan, the capital left on the instalment before its first row, never named borrowed.
+ */
+function startFigures(schedule: Schedule, locale: string): ReadonlyArray<LoanFigure> {
+  const line = overInstalments(schedule.instalments.length, locale);
+  const { borrowed, capitalBefore } = schedule;
+
+  const before: ReadonlyArray<LoanFigure> =
+    capitalBefore === null
+      ? []
+      : [
+          {
+            label: m.loanFigureCapitalBefore({ day: dayOf(capitalBefore.day, locale) }),
+            value: capitalBefore.amount,
+            line: borrowed === null ? line : m.loanFigureCapitalBeforeLine(),
+          },
+        ];
+
+  return borrowed === null
+    ? before
+    : [{ label: m.loanFigureBorrowed(), value: borrowed, line }, ...before];
+}
+
+/** The summary's figures, the next instalment's left out once the loan is repaid. */
 function figuresOf(schedule: Schedule, locale: string): ReadonlyArray<LoanFigure> {
   const written = (value: Money) => formatMoney(value, { locale });
   const over = overInstalments(schedule.paid.count, locale);
   const { next } = schedule;
 
   const figures: Array<LoanFigure> = [
-    {
-      label: m.loanFigureBorrowed(),
-      value: schedule.borrowed,
-      line: overInstalments(schedule.instalments.length, locale),
-    },
+    ...startFigures(schedule, locale),
     {
       label: m.loanFigureLeft(),
       value: schedule.capitalLeft,
@@ -131,13 +151,23 @@ function readOf(read: ScheduleRead, locale: string): LoanRead {
   const first = dayOf(read.firstDueOn, locale);
   const span = { count: read.count, first, last: dayOf(read.lastDueOn, locale) };
 
+  const spent = { interest: written(read.interest), insurance: written(read.insurance) };
+  const { capitalBefore, borrowed } = read;
+
+  // A table that starts mid-loan says the capital it starts from, never a borrowed amount (#396).
+  // A whole table always has its borrowed amount: its first row's, when the user gave none.
+  const totals =
+    capitalBefore === null
+      ? m.loanReadTotals({ ...spent, borrowed: borrowed === null ? "" : written(borrowed) })
+      : m.loanReadTotalsMidLoan({
+          ...spent,
+          day: dayOf(capitalBefore.day, locale),
+          capital: written(capitalBefore.amount),
+        });
+
   return {
     head: isOne(read.count, locale) ? m.loanReadHeadOne(span) : m.loanReadHeadOther(span),
-    totals: m.loanReadTotals({
-      borrowed: written(read.borrowed),
-      interest: written(read.interest),
-      insurance: written(read.insurance),
-    }),
+    totals,
     writtenOff: writtenOffOf(read.writtenOff, locale),
     rows: read.rows.map((row) => ({ ...row, day: dayOf(row.dueOn, locale) })),
     more: moreRows(read.count - read.rows.length, locale),
@@ -171,6 +201,7 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
   const locale = usePageLanguage();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [midLoan, setMidLoan] = useState(false);
   const [read, setRead] = useState<LoanRead>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -184,6 +215,7 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
 
   function openSheet() {
     setText("");
+    setMidLoan(false);
     setRead(undefined);
     setError(undefined);
     setOpen(true);
@@ -195,13 +227,21 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
     setError(undefined);
   }
 
+  function changeMidLoan(changed: boolean) {
+    setMidLoan(changed);
+    setRead(undefined);
+    setError(undefined);
+  }
+
   async function takeFile(file: File) {
     changeText(await file.text());
   }
 
   async function submit() {
     if (read === undefined) {
-      const answer = await whileBusy(setBusy, () => readSchedule({ data: { accountId, text } }));
+      const answer = await whileBusy(setBusy, () =>
+        readSchedule({ data: { accountId, text, midLoan } }),
+      );
 
       if (answer.ok) {
         setRead(readOf(answer.read, locale));
@@ -212,7 +252,9 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
       return;
     }
 
-    const answer = await whileBusy(setBusy, () => saveSchedule({ data: { accountId, text } }));
+    const answer = await whileBusy(setBusy, () =>
+      saveSchedule({ data: { accountId, text, midLoan } }),
+    );
 
     if (!answer.ok) {
       setRead(undefined);
@@ -235,6 +277,8 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
       text={text}
       onTextChange={changeText}
       onFile={(file) => void takeFile(file)}
+      midLoan={midLoan}
+      onMidLoanChange={changeMidLoan}
       read={read}
       error={error}
       busy={busy}
@@ -286,7 +330,11 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
         figures={figuresOf(schedule, locale)}
         instalments={instalments}
         today={m.loanToday({ day: dayOf(schedule.day, locale) })}
-        note={m.loanSplitNote()}
+        note={
+          schedule.capitalBefore === null
+            ? m.loanSplitNote()
+            : `${m.loanSplitNote()} ${m.loanMidLoanNote({ day: dayOf(first, locale) })}`
+        }
         writtenOff={writtenOffOf(schedule.writtenOff, locale)}
         replaceLabel={m.loanScheduleReplace()}
         onReplace={openSheet}

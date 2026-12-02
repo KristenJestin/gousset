@@ -181,3 +181,39 @@ test("a table whose last row writes off a rounding gap is read, the gap named in
   await expect(page.getByText("Schedule saved: 2 instalments.")).toBeVisible();
   await expect(page.getByText(/The bank wrote off €0\.39 on .*2026/)).toBeVisible();
 });
+
+/** The invented table of #396 without its numbers: from the 38th instalment, on 2026-09-05. */
+const MID_LOAN = [
+  HEADER,
+  "2026-09-05;720.00;376.56;42.00;301.44;132418.70",
+  "2026-10-05;720.00;375.71;42.00;302.29;132116.41",
+].join("\n");
+
+test("a table said to start mid-loan is read and shown with the capital left on 2026-08-05, never as borrowed", async ({
+  page,
+  app,
+  user,
+}) => {
+  await onLoanPage(page, app, user, "philemon");
+  await expect(page.getByText("No schedule yet")).toBeVisible();
+  await page.getByRole("button", { name: "Paste the schedule" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Paste the schedule" });
+
+  await sheetAtRest(sheet);
+  await sheet.getByLabel("The table, pasted").fill(MID_LOAN);
+  await sheet.getByRole("checkbox", { name: "The table starts mid-loan" }).click();
+  await sheet.getByRole("button", { name: "Read the table" }).click();
+
+  const read = sheet.getByRole("region", { name: "What was read" });
+
+  await expect(read).toContainText(/Capital left on (Aug 5,|5 Aug) 2026 €132,720\.14/);
+  await expect(read).not.toContainText("Borrowed");
+  await sheet.getByRole("button", { name: "Save the schedule" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText(/^Capital left on (Aug 5,|5 Aug) 2026$/)).toBeVisible();
+  await expect(page.getByText("Borrowed", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText(/the lines paying instalments before (Sep 5,|5 Sept?) 2026 are not split/),
+  ).toBeVisible();
+});
