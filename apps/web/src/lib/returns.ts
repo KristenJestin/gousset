@@ -1,6 +1,7 @@
 import type {
   AccountReturns,
   Flow,
+  HistoryPoint,
   NoAccountGain,
   NoPositionGain,
   NoRate,
@@ -13,6 +14,7 @@ import type {
   OverallFigures,
   PositionGain,
 } from "@gousset/ui/components/investments";
+import type { ValueDay } from "@gousset/ui/components/value-chart";
 
 import type { ShownOverall } from "@/functions/investments";
 import { longDay } from "@/lib/account-day";
@@ -144,5 +146,14 @@ export function overallOf(overall: ShownOverall, locale: string): OverallFigures
       overall.leftOut.length === 0
         ? undefined
         : m.investmentsOverallLeftOut({ names: overall.leftOut.join(", ") }),
+    history: valueDaysOf(overall.history),
   };
 }
+
+/** A value over time as the charts draw it: each day a bank day, UTC midnight (#399). */
+export const valueDaysOf = (points: ReadonlyArray<HistoryPoint>): Array<ValueDay> =>
+  points.map((point) => ({
+    date: new Date(`${point.day}T00:00:00Z`),
+    valueMinor: point.valueMinor,
+    contributedMinor: point.contributedMinor,
+  }));
