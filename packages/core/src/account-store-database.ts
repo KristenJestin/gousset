@@ -52,6 +52,7 @@ import type { DayBalance } from "./balances";
 import { takeCategoryTurn } from "./category-turn";
 import { AccountNotFound, BalanceNotNoted, LineNotFound } from "./errors";
 import { afterCardsChanged } from "./expenses/cards-changed";
+import { contributionLine } from "./investments/contribution-line";
 import { institutionIdIn, institutionsIn } from "./institutions/institutions";
 import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
@@ -205,6 +206,19 @@ async function readFacts(transaction: UserTransaction, day: string) {
     )
     .groupBy(statementLine.accountId);
 
+  // What the net contributions count (#397): the money in among those lines, and the first's day.
+  const contributionSums = await transaction
+    .select({
+      accountId: statementLine.accountId,
+      inMinor: summedPositive(),
+      since: sql<string>`min(${statementLine.bookedOn})::text`,
+    })
+    .from(statementLine)
+    .where(
+      and(eq(statementLine.state, "counted"), lte(statementLine.bookedOn, day), contributionLine),
+    )
+    .groupBy(statementLine.accountId);
+
   const balances = await transaction
     .select({
       accountId: accountBalance.accountId,
@@ -259,6 +273,7 @@ async function readFacts(transaction: UserTransaction, day: string) {
 
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
   const depositsOf = new Map(depositSums.map((row) => [row.accountId, row.minor]));
+  const contributionsOf = new Map(contributionSums.map((row) => [row.accountId, row]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const notedOf = new Map<string, Array<DayBalance>>();
   // Per account, per day: of two statement balances on one day, the latest import's (`balances` is
@@ -315,6 +330,10 @@ async function readFacts(transaction: UserTransaction, day: string) {
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
     depositsMinor: depositsOf.get(row.id) ?? 0,
+    contributions: {
+      inMinor: contributionsOf.get(row.id)?.inMinor ?? 0,
+      since: contributionsOf.get(row.id)?.since ?? null,
+    },
     noted: notedOf.get(row.id) ?? [],
     schedule: row.kind === "loan" ? (schedules.get(row.id) ?? []) : [],
     statements: statementsOf(row.id),

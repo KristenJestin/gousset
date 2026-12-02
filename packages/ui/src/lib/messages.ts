@@ -350,6 +350,9 @@ function uiMessages(locale: Locale) {
         m.uiEnvelopeCountedOfCap({ counted, cap }, options),
       capOf: (cap: string) => m.uiEnvelopeCapOf({ cap }, options),
       left: (amount: string) => m.uiEnvelopeLeft({ amount }, options),
+      /** The room left when deposits may be missing (#397), and since when they are known. */
+      leftAtMost: (amount: string) => m.uiEnvelopeLeftAtMost({ amount }, options),
+      knownSince: (day: string) => m.uiEnvelopeKnownSince({ day }, options),
       overCap: (amount: string) => m.uiEnvelopeOverCap({ amount }, options),
       noCap: m.uiEnvelopeNoCap({}, options),
       roomUnknown: m.uiEnvelopeRoomUnknown({}, options),

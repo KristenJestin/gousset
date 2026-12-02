@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { FIRST_TRANSFER_ON, PAIRED_PEA, pairedPea } from "../src/paired-pea";
 import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -179,4 +180,58 @@ test("a changed ceiling is kept", async ({ app, user, page }) => {
   await expect(backToRule).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+// Issue #397, "How to verify": a PEA kept by its balance counts its room from the transfers paired
+// to it (`../src/paired-pea`: 525.00 EUR in three transfers), on its page and on the investments
+// page, which give its net contributions from the same transfers.
+
+test("the invented PEA gives room left 149,475.00 EUR on the accounts and investments pages", async ({
+  app,
+  user,
+  page,
+}) => {
+  const owner = await signedIn({ app, user, page }, "envelope-web-paired");
+  // Opened the day of its first transfer: every deposit is known.
+  const pea = await pairedPea(data, owner, FIRST_TRANSFER_ON);
+
+  await fixDay(page, TODAY);
+  await visit(page, `/accounts/${pea}`);
+  await expect(capRowOf(page)).toContainText("€525 of €150,000");
+  await expect(envelopeOf(page).getByText("€149,475 left", { exact: true })).toBeVisible();
+
+  await visit(page, `/investments?account=${pea}`);
+  await expect(capRowOf(page)).toContainText("€525 of €150,000");
+  await expect(envelopeOf(page).getByText("€149,475 left", { exact: true })).toBeVisible();
+
+  const figures = page.getByRole("region", { name: PAIRED_PEA });
+
+  await expect(figures).toContainText("Net contributions€525.00");
+  await expect(figures).toContainText("2025: €300.00");
+  await expect(figures).toContainText("2026: €225.00");
+});
+
+test("the same PEA opened before its first paired transfer gives at most 149,475.00 EUR with its reason", async ({
+  app,
+  user,
+  page,
+}) => {
+  const owner = await signedIn({ app, user, page }, "envelope-web-at-most");
+  // Opened years before its first transfer: deposits before it may not have been imported.
+  const pea = await pairedPea(data, owner, "2019-06-14");
+
+  const atMost =
+    "At most €149,475 left · Paid in since October 3, 2025, its first transfer: earlier deposits may be missing";
+
+  await fixDay(page, TODAY);
+  await visit(page, `/accounts/${pea}`);
+  await expect(capRowOf(page)).toContainText("€525 of €150,000");
+  await expect(envelopeOf(page).getByText(atMost, { exact: true })).toBeVisible();
+
+  await visit(page, `/investments?account=${pea}`);
+  await expect(capRowOf(page)).toContainText("€525 of €150,000");
+  await expect(envelopeOf(page).getByText(atMost, { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: PAIRED_PEA })).toContainText(
+    "Net contributions€525.00",
+  );
 });

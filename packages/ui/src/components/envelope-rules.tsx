@@ -22,6 +22,12 @@ export type EnvelopeRulesProps = {
   measure: "deposits" | "balance";
   /** What counts against the cap; `null` when unknown (an investment account kept by balance). */
   counted: Money | null;
+  /**
+   * The day, already worded, what counts is known since when earlier deposits may be missing (an
+   * investment account kept by its balance, #397): the room left is then at most what it says.
+   * `null` when it is all known.
+   */
+  knownSince: string | null;
   /** The cap; `null` for none, which leaves its row without a bar. */
   cap: Money | null;
   /** The key date, already worded ("3 February 2031"); `null` for none, which hides its row. */
@@ -47,9 +53,9 @@ type GaugeRow = { label: string; figure: string; share: number | null; line: str
 function capRowOf(
   messages: EnvelopeMessages,
   written: (value: Money) => string,
-  facts: Pick<EnvelopeRulesProps, "measure" | "counted" | "cap">,
+  facts: Pick<EnvelopeRulesProps, "measure" | "counted" | "knownSince" | "cap">,
 ): GaugeRow | null {
-  const { measure, counted, cap } = facts;
+  const { measure, counted, knownSince, cap } = facts;
   const label = measure === "deposits" ? messages.paidIn : messages.balance;
 
   if (cap === null) {
@@ -65,14 +71,16 @@ function capRowOf(
   }
 
   const over = counted.minor - cap.minor;
-  const left = messages.left(written({ minor: Math.max(-over, 0), currency: cap.currency }));
+  const room = written({ minor: Math.max(-over, 0), currency: cap.currency });
+  const left = knownSince === null ? messages.left(room) : messages.leftAtMost(room);
   const overCap = messages.overCap(written({ minor: over, currency: cap.currency }));
+  const since = knownSince === null ? [] : [messages.knownSince(knownSince)];
 
   return {
     label,
     figure: messages.countedOfCap(written(counted), written(cap)),
     share: cap.minor > 0 ? counted.minor / cap.minor : 1,
-    line: over > 0 ? `${left} · ${overCap}` : left,
+    line: [left, ...(over > 0 ? [overCap] : []), ...since].join(" · "),
   };
 }
 
@@ -169,7 +177,9 @@ function Gauge({ slot, row }: { slot: string; row: GaugeRow }) {
  * the room left, then its key date with a bar of the time gone since the opening and the time
  * left, and last what the envelope implies. A row without its object goes: with no cap, what
  * counts shows without a bar; with no key date, its row is not drawn. What counts unknown (an
- * investment account kept by its balance) says the room left is unknown.
+ * investment account kept by its balance that no transfer is paired to) says the room left is
+ * unknown; known since a day only (its deposits before its first transfer may be missing, #397),
+ * the room left is at most what it says, and the line says since when.
  *
  * Motion: each bar fills from zero when the block appears, in 200 ms, ease-out, and moves to a new
  * value the same way; cut under reduced motion (the bars are drawn at their value at once).

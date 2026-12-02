@@ -137,11 +137,21 @@ export type EnvelopeFigures = {
   readonly measure: CapMeasure;
   /**
    * What counts against the cap, in minor units: the deposits or the balance; null when unknown
-   * (an investment account kept by its balance, whose deposits are not known).
+   * (an investment account kept by its balance that no transfer is paired to).
    */
   readonly countedMinor: number | null;
+  /**
+   * On an investment account kept by its balance (#397), the day its first transfer was booked when
+   * its deposits may not all be known: it was opened before it, or its opening day is unknown. The
+   * deposits are then counted since that day only, and the room left is at most `roomMinor`. Null
+   * when every deposit is known.
+   */
+  readonly knownSince: string | null;
   readonly capMinor: number | null;
-  /** What may still be paid in under the cap, never below zero; null with no cap, or unknown. */
+  /**
+   * What may still be paid in under the cap, never below zero (at most this, with `knownSince`);
+   * null with no cap, or unknown.
+   */
   readonly roomMinor: number | null;
   readonly openedOn: string | null;
   readonly keyDate: string | null;
@@ -162,6 +172,8 @@ export type EnvelopeFacts = {
   readonly openedOn: string | null;
   /** The deposits or the balance, as `capMeasureOf(kind)` says; null when unknown. */
   readonly countedMinor: number | null;
+  /** The day the deposits are known since, when they may not all be; null when they all are. */
+  readonly knownSince: string | null;
   /** Today. */
   readonly day: string;
 };
@@ -190,6 +202,7 @@ export function envelopeFigures(facts: EnvelopeFacts): EnvelopeFigures {
     name: facts.name,
     measure: capMeasureOf(facts.kind),
     countedMinor,
+    knownSince: facts.knownSince,
     capMinor,
     roomMinor:
       capMinor === null || countedMinor === null ? null : Math.max(capMinor - countedMinor, 0),
