@@ -30,6 +30,7 @@ import {
 } from "@gousset/core";
 import type {
   AccountFlows,
+  AccountHistoryRows,
   AccountRecord,
   CheckedOperation,
   HandPrice,
@@ -320,6 +321,8 @@ type Fake = {
   readonly prices: Array<HandPrice>;
   /** What the accounts' returns read beside their positions (#252). */
   readonly flows: ReadonlyArray<AccountFlows>;
+  /** What the accounts' values over time are read from (#399). */
+  readonly histories: ReadonlyArray<AccountHistoryRows>;
 };
 
 const newest = (a: OperationRead, b: OperationRead) =>
@@ -440,6 +443,7 @@ function investmentsOf(state: Fake) {
   return Layer.succeed(Investments, {
     positions: () => Effect.succeed(state.positions),
     flows: () => Effect.succeed(state.flows),
+    histories: () => Effect.succeed(state.histories),
     operations: (_owner, accountId, paging) => {
       if (!accounts.some((each) => each.id === accountId)) {
         return Effect.fail(new AccountNotFound({ accountId }));
@@ -593,6 +597,7 @@ function fake(change: Partial<Fake> = {}): Fake {
     positions: POSITIONS,
     prices: [],
     flows: FLOWS,
+    histories: [],
     ...change,
   };
 }
@@ -956,6 +961,106 @@ describe("investments returns (#252)", () => {
     );
     expect(text).toContain(
       "Over all investment accounts in EUR: net contributions 5,500.00 EUR; gain 517.18 EUR (9.40%), not split into realised and latent;",
+    );
+  });
+});
+
+/**
+ * The Old PEA, kept by its balance: 750.00 EUR in, three balances noted, the last 812.30 EUR on
+ * 2026-11-20 (#399's example), and 250.00 EUR of it paid in between two of them.
+ */
+const KEPT_HISTORY: AccountHistoryRows = {
+  accountId: kept.id,
+  opening: { day: "2026-09-01", minor: 0 },
+  contributions: [
+    { day: "2026-09-01", minor: 50_000 },
+    { day: "2026-10-15", minor: 25_000 },
+  ],
+  noted: [
+    { day: "2026-09-30", minor: 51_200 },
+    { day: "2026-10-31", minor: 77_400 },
+    { day: "2026-11-20", minor: 81_230 },
+  ],
+  cash: [],
+  held: [],
+};
+
+/** The same balances on the PEA, kept by its lines and holding nothing: its cash alone. */
+const PEA_HISTORY: AccountHistoryRows = {
+  accountId: pea.id,
+  opening: { day: "2026-10-12", minor: 0 },
+  contributions: [{ day: "2026-10-12", minor: 100_000 }],
+  noted: [],
+  cash: [{ day: "2026-10-12", minor: 100_000 }],
+  held: [],
+};
+
+const withHistories = () =>
+  connect(fake({ histories: [KEPT_HISTORY, PEA_HISTORY] }), reader, {
+    ...ROWS,
+    accounts: [{ ...kept, openingBalanceMinor: 0 }, pea, life, current],
+  });
+
+describe("investments history (#399)", () => {
+  test("gives an account's value over time and its net contributions, newest first", async () => {
+    const call = await withHistories();
+    const { text, isError } = await call({ action: "history", account: "Old PEA" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Value over time and net contributions beneath it");
+    expect(text).toContain("Kept by a noted balance");
+    expect(text).toContain(
+      [
+        "- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR",
+        "- 2026-10-31: value 774.00 EUR, net contributions 750.00 EUR",
+        "- 2026-10-15: value 638.77 EUR, net contributions 750.00 EUR (value drawn between the days around it)",
+        "- 2026-09-30: value 512.00 EUR, net contributions 500.00 EUR",
+      ].join("\n"),
+    );
+    expect(text).not.toContain("Earlier days remain");
+    expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  test("pages the days, the next call written in the result", async () => {
+    const call = await withHistories();
+    const first = await call({ action: "history", account: "Old PEA", limit: 3 });
+    const next = callAfter(first.text, "Earlier days remain. Read them with: investments ");
+
+    expect(next).toEqual({
+      action: "history",
+      account: "Old PEA",
+      institution: "Northbank",
+      limit: 3,
+      after: "2026-10-15",
+    });
+
+    const second = await call(next ?? {});
+
+    expect(second.isError, second.text).toBe(false);
+    expect(second.text).toContain("- 2026-09-30: value 512.00 EUR");
+    expect(second.text).not.toContain("2026-10-15");
+  });
+
+  test("without an account, gives every account of a currency at once", async () => {
+    const { text, isError } = await (await withHistories())({ action: "history" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Over all investment accounts of each currency");
+    expect(text).toContain(
+      "In EUR:\n- 2026-11-23: value 1,812.30 EUR, net contributions 1,750.00 EUR\n- 2026-11-20:",
+    );
+  });
+
+  test("says why an account has no value over time yet, and refuses a day it cannot read", async () => {
+    const call = await withHistories();
+    const none = await call({ action: "history", account: "Harbour Life" });
+
+    expect(none.isError, none.text).toBe(false);
+    expect(none.text).toContain("Harbour Life (Harbour) has no value told on any day yet");
+
+    expectRefusal(
+      await call({ action: "history", account: "Old PEA", after: "last week" }),
+      "history's after is a day, YYYY-MM-DD",
     );
   });
 });

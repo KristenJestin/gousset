@@ -8,6 +8,7 @@ import {
   enterHandPrice,
   enterInvestmentOperation,
   investmentAccounts,
+  investmentHistories,
   investmentOperationOn,
   investmentOperations,
   investmentPosition,
@@ -22,6 +23,7 @@ import type {
   Annualised,
   Gain,
   HandPriceRefused,
+  HistoryPoint,
   HandPrices,
   InvalidIsin,
   InvalidQuantity,
@@ -42,6 +44,7 @@ import type {
   PositionRead,
   SecurityRead,
   TotalMissing,
+  ValueHistory,
 } from "@gousset/core";
 import { Day, choiceOf } from "@gousset/core/account-values";
 import { readAmount } from "@gousset/import";
@@ -54,11 +57,15 @@ import { CHOICE_NAMES, amount, envelopeText, named } from "./accounts";
 // operations, read and written through `@gousset/core` as the investments page does; each
 // position's value at its latest price, and the prices entered by hand (#251); the net
 // contributions, gain and annualised return of each account and position, and over all accounts of
-// a currency (#252), as the core computes them.
+// a currency (#252), as the core computes them; each account's value over time with its net
+// contributions beneath it, and those of all accounts of a currency (#399), as its chart draws them.
 
 /** The operations `show` gives a page when none are asked for, and the most it gives. */
 const DEFAULT_OPERATIONS = 20;
 const MAX_OPERATIONS = 100;
+
+/** The days `history` gives a page when none are asked for: as many as the most. */
+const DEFAULT_DAYS = MAX_OPERATIONS;
 
 const KINDS = ["deposit", "withdrawal", "purchase", "sale", "dividend", "fee"] as const;
 
@@ -66,6 +73,7 @@ const InvestmentsInput = Schema.Struct({
   action: Schema.Literals([
     "list",
     "show",
+    "history",
     "add_operation",
     "edit_operation",
     "delete_operation",
@@ -88,11 +96,13 @@ const InvestmentsInput = Schema.Struct({
   ),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_OPERATIONS })).annotate({
-      description: `show: operations a page, 1 to ${MAX_OPERATIONS}; ${DEFAULT_OPERATIONS} by default.`,
+      description: `show: operations a page, ${DEFAULT_OPERATIONS} by default; history: days a page, ${DEFAULT_DAYS} by default. 1 to ${MAX_OPERATIONS}.`,
     }),
   ),
   after: Schema.optional(
-    Schema.String.annotate({ description: "show: only as the result's next call gives it." }),
+    Schema.String.annotate({
+      description: "show, history: only as the result's next call gives it.",
+    }),
   ),
   operation: Schema.optional(
     Schema.String.annotate({
@@ -150,7 +160,7 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and its net contributions beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency.
 
 Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
@@ -689,6 +699,110 @@ const show = (owner: string, input: InvestmentsInput) =>
     return [...envelope, ...returns, pageText(found, page, input, limit)].join("\n");
   });
 
+/**
+ * `- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR`, and an account's value not read
+ * that day; over all accounts, the result says once how their values are drawn.
+ */
+function historyLine(point: HistoryPoint, currency: string, overall: boolean): string {
+  const money = (minor: number) => amount({ minor, currency });
+  const drawn = point.read || overall ? "" : " (value drawn between the days around it)";
+
+  return `- ${point.day}: value ${money(point.valueMinor)}, net contributions ${money(point.contributedMinor)}${drawn}`;
+}
+
+/** One history's page, newest first, before `after`; and the call that reads on, if any. */
+function historyPage(
+  history: ValueHistory,
+  after: string | undefined,
+  limit: number,
+  overall: boolean,
+) {
+  const before = history.points.filter((each) => after === undefined || each.day < after);
+  const shown = before.toReversed().slice(0, limit);
+  const last = shown.at(-1);
+
+  return {
+    lines: shown.map((each) => historyLine(each, history.currency, overall)),
+    next: before.length > shown.length && last !== undefined ? last.day : null,
+  };
+}
+
+const HISTORY: Encoded = { action: "history", account: "Northbank PEA" };
+
+const historyRead = (owner: string, input: InvestmentsInput) =>
+  Effect.gen(function* () {
+    const { account: name, after } = input;
+    const limit = input.limit ?? DEFAULT_DAYS;
+
+    if (after !== undefined && !Schema.is(Day)(after)) {
+      return yield* refuse("history's after is a day, YYYY-MM-DD, as its next call gives it.", {
+        ...HISTORY,
+        account: name,
+      });
+    }
+
+    const histories = yield* investmentHistories(owner).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
+    const intro =
+      "Value over time and net contributions beneath it (what came from the user's pocket, less what went back), newest first; the gap between them is the gain.";
+
+    if (name === undefined) {
+      if (histories.overall.length === 0) {
+        return "No investment account of the user's has a value told on any day yet: an account kept by a noted balance needs one noted (accounts note_balance), one kept by its lines a price for each position.";
+      }
+
+      const pages = histories.overall.map((each) => ({
+        history: each,
+        page: historyPage(each, after, limit, true),
+      }));
+
+      const next = pages.flatMap((each) => (each.page.next === null ? [] : [each.page.next]));
+      const latest = next.toSorted().at(-1);
+
+      return [
+        `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last.`,
+        ...pages.flatMap((each) => [`In ${each.history.currency}:`, ...each.page.lines]),
+        ...(latest === undefined
+          ? []
+          : [
+              `Earlier days remain. Read them with: ${call({ action: "history", limit, after: latest })}`,
+            ]),
+      ].join("\n");
+    }
+
+    const found = yield* investmentAccountOf(owner, name, input.institution, (account) => ({
+      ...input,
+      ...namedBy(account),
+    }));
+
+    const history = histories.accounts.find((each) => each.accountId === found.id)?.history;
+
+    if (history === undefined || history.points.length === 0) {
+      return found.mode === "balance"
+        ? `${named(found)} is kept by a noted balance and has none noted yet: note one with accounts ${JSON.stringify({ action: "note_balance", name: found.name, institution: found.institution ?? undefined, day: "2026-11-20", balance: "812.30" })}.`
+        : `${named(found)} has no value told on any day yet: one of its positions has no price in ${found.currency}. Enter one with enter_price.`;
+    }
+
+    const page = historyPage(history, after, limit, false);
+
+    const kept =
+      found.mode === "balance"
+        ? " Kept by a noted balance: its value is read on each day one was noted."
+        : " Kept by its lines: its value is its cash and its positions at their price of the day.";
+
+    return [
+      `${intro}${kept} ${named(found)}:`,
+      ...page.lines,
+      ...(page.next === null
+        ? []
+        : [
+            `Earlier days remain. Read them with: ${call({ action: "history", ...namedBy(found), limit, after: page.next })}`,
+          ]),
+    ].join("\n");
+  });
+
 /** The kinds that take money out of the account; the others bring it in. */
 const OUT: ReadonlySet<string> = new Set(["purchase", "fee", "withdrawal"]);
 
@@ -1089,6 +1203,7 @@ export const investmentsTool = defineTool<
   access: {
     list: "read",
     show: "read",
+    history: "read",
     add_operation: "write",
     edit_operation: "write",
     delete_operation: "write",
@@ -1104,6 +1219,10 @@ export const investmentsTool = defineTool<
       show: {
         line: "an account's operations, newest first, with its envelope and returns; or, with isin, one position, its returns and its operations (reads).",
         example: { action: "show", account: "Northbank PEA" },
+      },
+      history: {
+        line: "an account's value over time and its net contributions beneath it, newest first; without account, over all accounts of each currency (reads).",
+        example: HISTORY,
       },
       add_operation: {
         line: "enters one operation by hand on an investment account kept by its lines; a repeat adds a second (writes).",
@@ -1136,6 +1255,10 @@ export const investmentsTool = defineTool<
 
       case "show": {
         return show(caller.userId, input);
+      }
+
+      case "history": {
+        return historyRead(caller.userId, input);
       }
 
       case "add_operation": {
