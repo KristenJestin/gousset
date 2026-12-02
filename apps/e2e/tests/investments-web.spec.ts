@@ -683,7 +683,8 @@ test("an account's gain and return match the hand-computed figures", async ({
   await enter("purchase", -100_000);
   await visit(page, `/investments?account=${pea}`);
 
-  const figures = page.getByRole("region", { name: "Philémon PEA" });
+  // Exactly: once positions are held, "Philémon PEA by security" is a region of its own.
+  const figures = page.getByRole("region", { name: "Philémon PEA", exact: true });
 
   // No price yet: no value, so neither gain nor return is told, and the page says why.
   await expect(figures).toContainText("Net contributions€1,000.00");
@@ -779,7 +780,9 @@ test("the investments page of the invented PEA shows the value once, the chart, 
   await expect(head).toContainText("Value€812.30");
   await expect(head).toContainText("Gain+€62.30");
   await expect(head).toContainText("Net contributions€750.00");
-  expect((await head.textContent())?.split("€812.30")).toHaveLength(2);
+  // Once: an amount's text is read twice by `textContent` (the one for assistive technology and
+  // the rolling digits), so the figures are counted, not the text.
+  await expect(head.locator('[data-slot="amount"]').filter({ hasText: "€812.30" })).toHaveCount(1);
   // All cash, kept by its balance: no figure at cost to repeat its value, no split.
   await expect(block).not.toContainText("Total at cost");
   await expect(block).not.toContainText("Positions at cost");
