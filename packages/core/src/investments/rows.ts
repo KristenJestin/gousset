@@ -10,6 +10,7 @@ import { Result } from "effect";
 
 import type { Money } from "../month";
 import type { FetchingState } from "../prices/settings";
+import { contributionLine, transferSide } from "./contribution-line";
 import { formatDecimal, parseDecimal } from "./decimal";
 import type { Decimal } from "./decimal";
 import { positionReturns } from "./gain";
@@ -81,9 +82,6 @@ export type OperationRead = {
   /** A deposit or a withdrawal paired with the other account's line as a transfer. */
   readonly paired: boolean;
 };
-
-/** The line is a side of a transfer. */
-const transferSide = sql<boolean>`exists (select 1 from ${transfer} where ${transfer.outLineId} = ${statementLine.id} or ${transfer.inLineId} = ${statementLine.id})`;
 
 const operationColumns = {
   id: investmentOperation.id,
@@ -421,9 +419,6 @@ export type AccountFlows = {
   readonly noted: DayAmount | null;
 };
 
-/** The line is a deposit's or a withdrawal's cash, or a side of a transfer. */
-const contribution = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} in ('deposit', 'withdrawal')) or ${transferSide})`;
-
 /** The line is a fee's cash that names no security, or no operation's cash nor a transfer's side. */
 const otherLine = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} = 'fee' and ${investmentOperation.securityId} is null) or (not exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id}) and not ${transferSide}))`;
 
@@ -457,7 +452,7 @@ export async function flowsIn(
     .select({
       accountId: statementLine.accountId,
       day: statementLine.bookedOn,
-      contributed: summedWhere(contribution),
+      contributed: summedWhere(contributionLine),
       other: summedWhere(otherLine),
     })
     .from(statementLine)

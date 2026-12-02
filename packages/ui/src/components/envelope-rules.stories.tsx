@@ -17,6 +17,7 @@ const PEA: EnvelopeRulesProps = {
   envelope: "pea",
   measure: "deposits",
   counted: eur(14_200_000),
+  knownSince: null,
   cap: eur(15_000_000),
   keyDate: "3 February 2031",
   openedOn: "3 February 2026",
@@ -30,6 +31,7 @@ const LIFE_INSURANCE: EnvelopeRulesProps = {
   envelope: "life_insurance",
   measure: "deposits",
   counted: eur(3_840_000),
+  knownSince: null,
   cap: null,
   keyDate: "12 March 2029",
   openedOn: "12 March 2021",
@@ -43,6 +45,7 @@ const LIVRET_A: EnvelopeRulesProps = {
   envelope: "livret_a",
   measure: "balance",
   counted: eur(2_318_000),
+  knownSince: null,
   cap: eur(2_295_000),
   keyDate: null,
   openedOn: "5 January 2019",
@@ -56,6 +59,7 @@ const OWN: EnvelopeRulesProps = {
   envelope: "other",
   measure: "balance",
   counted: eur(650_000),
+  knownSince: null,
   cap: eur(1_200_000),
   keyDate: null,
   openedOn: "2 September 2024",
@@ -126,8 +130,16 @@ export const LivretAOverItsCap: Story = { args: LIVRET_A };
 /** A savings account under an envelope of the user's own. */
 export const OwnEnvelope: Story = { args: OWN };
 
-/** A PEA kept by its balance: what was paid in is not known, nor the room left. */
+/** A PEA kept by its balance that no transfer is paired to: what was paid in is not known. */
 export const KeptByItsBalance: Story = { args: { ...PEA, counted: null } };
+
+/**
+ * A PEA kept by its balance, opened before its first transfer paired (#397): what was paid in is
+ * known since that transfer, the room left at most what it says.
+ */
+export const PaidInKnownSince: Story = {
+  args: { ...PEA, counted: eur(52_500), knownSince: "3 October 2025", openedOn: "14 June 2019" },
+};
 
 /** Life insurance past its key date: its bar full. */
 export const KeyDateReached: Story = {

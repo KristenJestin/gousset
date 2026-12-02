@@ -486,6 +486,7 @@ function Envelope({ accountId }: { accountId: string }) {
       envelope={figures.envelope}
       measure={figures.measure}
       counted={inCurrency(figures.countedMinor)}
+      knownSince={figures.knownSince === null ? null : longDay(figures.knownSince, locale)}
       cap={inCurrency(figures.capMinor)}
       keyDate={figures.keyDate === null ? null : longDay(figures.keyDate, locale)}
       openedOn={figures.openedOn === null ? null : longDay(figures.openedOn, locale)}

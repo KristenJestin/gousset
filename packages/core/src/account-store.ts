@@ -105,6 +105,13 @@ export type AccountFacts = {
    * against a PEA's cap.
    */
   readonly depositsMinor: number;
+  /**
+   * Its lines up to the day that its net contributions count (#397): a deposit's or a withdrawal's
+   * cash, or a side of a transfer (`investments/contribution-line.ts`). The money in among them,
+   * summed, and the day the first of them, either way, was booked; null for none. What counts
+   * against the cap of an investment account kept by its balance.
+   */
+  readonly contributions: { readonly inMinor: number; readonly since: string | null };
   /** The noted balances on or before the day, oldest first. */
   readonly noted: ReadonlyArray<DayBalance>;
   /** A loan's schedule (#286), oldest first, which its balance reads; none when left out. */

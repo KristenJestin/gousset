@@ -90,6 +90,15 @@ export function memoryId(): string {
 const sum = (lines: ReadonlyArray<HeldLine>) =>
   lines.reduce((total, line) => total + line.amountMinor, 0);
 
+/** The money in among `lines`, and the day the first of them was booked; null for none. */
+const contributionsOf = (lines: ReadonlyArray<HeldLine>): AccountFacts["contributions"] => ({
+  inMinor: sum(lines.filter((line) => line.amountMinor > 0)),
+  since: lines.reduce<string | null>(
+    (first, line) => (first === null || line.bookedOn < first ? line.bookedOn : first),
+    null,
+  ),
+});
+
 /** The user's institution of that exact name, made when they have none; none for no bank. */
 function linkBank(own: Rows, name: string | null): void {
   if (name !== null && institutionNamed(name, own.institutions) === undefined) {
@@ -201,6 +210,10 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
           lines.filter(
             (line) => line.bookedOn <= day && line.amountMinor > 0 && line.source !== "balance",
           ),
+        ),
+        // Nor any transfer: a line made as the side of one (`counterpart`) is what is contributed.
+        contributions: contributionsOf(
+          lines.filter((line) => line.bookedOn <= day && line.source === "counterpart"),
         ),
         noted: balances
           .filter((balance) => balance.source === "noted")
