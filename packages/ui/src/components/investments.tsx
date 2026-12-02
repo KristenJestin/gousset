@@ -9,6 +9,7 @@ import { staggerDelay } from "../lib/stagger";
 import { cn } from "../lib/utils";
 import { FigureBox } from "./account-figures";
 import { Amount, AmountSkeleton } from "./amount";
+import { Breakdown } from "./breakdown";
 import { Button } from "./button";
 import { Chip } from "./chip";
 import { DatePicker } from "./date-picker";
@@ -23,11 +24,14 @@ import { Select } from "./select";
 import { Sheet } from "./sheet";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { TextField } from "./text-field";
+import { ValueChart } from "./value-chart";
+import type { ValueDay } from "./value-chart";
 
 // An investment account's page (docs/wireframes, screen 4; #250): its figures, its positions by
 // ISIN and its operations, at cost and at their latest price (#251), and the price entered by hand.
-// Net contributions, gain and annualised return (#252) join the figures' row as boxes of their own,
-// after the value (mockup A); over all accounts, a strip says the same by currency.
+// Its head reads at a glance (#399): the value large, then its gain, net contributions and
+// annualised return (#252) on one line; its cost and cash only when it holds positions, with their
+// split by security. Over all accounts, a strip says the same by currency, with their chart.
 
 /** What an operation is, in the order the form offers them. */
 const INVESTMENT_KINDS = ["deposit", "withdrawal", "purchase", "sale", "dividend", "fee"] as const;
@@ -54,10 +58,17 @@ export type InvestmentFiguresProps = {
   envelope?: string;
   /** Said as a chip when the account is closed, already worded ("Closed on 3 Feb."). */
   closed?: string;
-  /** Its balance today: the money not in a position. */
-  cash: Money;
-  /** What its open positions cost. */
-  positionsCost: Money;
+  /**
+   * Its cash and what its open positions cost: only for an account kept by its lines that holds
+   * positions. Left out (an account kept by its balance, all cash; one holding nothing, worth its
+   * cash), neither they nor the total at cost are shown: no figure twice.
+   */
+  holdings?: { cash: Money; positionsCost: Money };
+  /**
+   * The day of the balance its value is, already worded ("20 Nov."): an account kept by its
+   * balance. Left out, its value is at the latest prices, with its cash.
+   */
+  notedOn?: string;
   /**
    * Its value (#251): its positions at their latest price, with its cash, told only when every
    * open position is valued in its currency; otherwise why not, already worded ("1 position has no
@@ -90,11 +101,11 @@ export type ContributionsFigure = {
 /** A yearly rate, as a fraction (0.064 is 6.4 % a year), since a day already worded. */
 export type RateFigure = { rate: number; since: string };
 
-/** A figure not told: a dash, and why under it. */
+/** A figure not told: a dash, and why beside it. */
 function NotTold({ why }: { why: string }) {
   return (
     <>
-      <span aria-hidden="true" className="text-xl font-semibold text-muted-foreground">
+      <span aria-hidden="true" className="font-semibold text-muted-foreground">
         —
       </span>
       <span className="text-xs text-muted-foreground">{why}</span>
@@ -102,13 +113,64 @@ function NotTold({ why }: { why: string }) {
   );
 }
 
-/** A rate as a block's headline figure, as tall as an `Amount` of size `lg`. */
-function RateText({ children }: { children: string }) {
-  return <span className="text-3xl font-semibold tracking-tight tabular-nums">{children}</span>;
+/** One figure of the head's line: what it is, its value, a note under it. */
+function HeadFigure({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="flex flex-wrap items-baseline gap-x-2">{children}</dd>
+      {note === undefined || note === "" ? null : (
+        <dd className="text-xs text-muted-foreground">{note}</dd>
+      )}
+    </div>
+  );
 }
 
-/** The net contributions' box: over all time, each year's under them. */
-function ContributedBox({ contributed }: { contributed: ContributionsFigure }) {
+/** The gain: its amount and share, its realised and latent parts under it; or why not. */
+function GainLine({ gain }: { gain: GainFigure | { missing: string } }) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  if ("missing" in gain) {
+    return (
+      <HeadFigure label={messages.gain}>
+        <NotTold why={gain.missing} />
+      </HeadFigure>
+    );
+  }
+
+  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
+  const { parts } = gain;
+
+  return (
+    <HeadFigure
+      label={messages.gain}
+      note={
+        parts === null
+          ? undefined
+          : messages.gainParts(signed(parts.realised), signed(parts.latent))
+      }
+    >
+      <Amount value={gain.total} size="md" sign="always" locale={locale} />
+      {gain.percent === null ? null : (
+        <span className="text-sm font-medium text-muted-foreground tabular-nums">
+          {formatRate(gain.percent, { locale, sign: "always" })}
+        </span>
+      )}
+    </HeadFigure>
+  );
+}
+
+/** The net contributions, each year's under them. */
+function ContributedLine({ contributed }: { contributed: ContributionsFigure }) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
 
@@ -117,78 +179,43 @@ function ContributedBox({ contributed }: { contributed: ContributionsFigure }) {
   );
 
   return (
-    <FigureBox label={messages.contributed}>
-      <Amount value={contributed.total} size="lg" locale={locale} />
-      {years.length === 0 ? null : (
-        <span className="text-xs text-muted-foreground">{years.join(" · ")}</span>
-      )}
-    </FigureBox>
+    <HeadFigure label={messages.contributed} note={years.join(" · ")}>
+      <Amount value={contributed.total} size="md" locale={locale} />
+    </HeadFigure>
   );
 }
 
-/** The gain's box: its amount and share, its realised and latent parts under it; or why not. */
-function GainBox({ gain }: { gain: GainFigure | { missing: string } }) {
+/** The annualised return, since when; or why not. */
+function AnnualisedLine({ annualised }: { annualised: RateFigure | { missing: string } }) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
 
-  if ("missing" in gain) {
+  if ("missing" in annualised) {
     return (
-      <FigureBox label={messages.gain}>
-        <NotTold why={gain.missing} />
-      </FigureBox>
+      <HeadFigure label={messages.annualised}>
+        <NotTold why={annualised.missing} />
+      </HeadFigure>
     );
   }
 
-  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
-  const { parts } = gain;
-
   return (
-    <FigureBox label={messages.gain}>
-      <span className="flex flex-wrap items-baseline gap-x-2">
-        <Amount value={gain.total} size="lg" sign="always" locale={locale} />
-        {gain.percent === null ? null : (
-          <span className="text-sm font-medium text-muted-foreground tabular-nums">
-            {formatRate(gain.percent, { locale, sign: "always" })}
-          </span>
-        )}
+    <HeadFigure label={messages.annualised} note={messages.rateSince(annualised.since)}>
+      <span className="text-base font-medium tabular-nums">
+        {formatRate(annualised.rate, { locale, sign: "always" })}
       </span>
-      {parts === null ? null : (
-        <span className="text-xs text-muted-foreground">
-          {messages.gainParts(signed(parts.realised), signed(parts.latent))}
-        </span>
-      )}
-    </FigureBox>
-  );
-}
-
-/** The annualised return's box: the rate, since when; or why not. */
-function AnnualisedBox({ annualised }: { annualised: RateFigure | { missing: string } }) {
-  const messages = useUiMessages().investments;
-  const locale = usePageLanguage();
-
-  return (
-    <FigureBox label={messages.annualised}>
-      {"missing" in annualised ? (
-        <NotTold why={annualised.missing} />
-      ) : (
-        <>
-          <RateText>{formatRate(annualised.rate, { locale, sign: "always" })}</RateText>
-          <span className="text-xs text-muted-foreground">
-            {messages.rateSince(annualised.since)}
-          </span>
-        </>
-      )}
-    </FigureBox>
+    </HeadFigure>
   );
 }
 
 /**
- * An investment account's headline figures (docs/wireframes, screen 4, block 1): its institution
- * and envelope as chips, then its value at the latest prices with its cash (#251); its net
- * contributions, each year's under them; its gain, with its share of what was put in and its
- * realised and latent parts under it when they are told apart (#370); its annualised return, since
- * its first flow (#252); then its total at cost, its positions at cost and its cash. A figure that cannot be told is a dash, with
- * why under it. Each figure is a box of its own in a row that wraps: two a line on a phone.
+ * An investment account's head (docs/wireframes, screen 4, block 1; #399): its institution and
+ * envelope as chips; its value large, at the latest prices with its cash (#251) or its latest noted
+ * balance (#370); under it, one line with its gain (amount and share of what was put in, its
+ * realised and latent parts under it when they are told apart, #370), its net contributions (each
+ * year's under them) and its annualised return since its first flow (#252). A figure that cannot be
+ * told is a dash, with why beside it. Only an account kept by its lines that holds positions shows
+ * its total at cost, its positions at cost and its cash, in boxes under the head: on any other,
+ * they would repeat its value.
  *
  * Motion: when a figure changes (an operation entered, a price entered), its digits roll to the
  * new value (200 ms, ease-out; `Amount`); a rate or a share changes at once. Cut under reduced
@@ -198,8 +225,8 @@ export function InvestmentFigures({
   institution,
   envelope,
   closed,
-  cash,
-  positionsCost,
+  holdings,
+  notedOn,
   value,
   contributed,
   gain,
@@ -208,9 +235,10 @@ export function InvestmentFigures({
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
   const hasChips = institution !== undefined || envelope !== undefined || closed !== undefined;
+  const hasLine = contributed !== undefined || gain !== undefined || annualised !== undefined;
 
   return (
-    <div data-slot="investment-figures" className="flex flex-col gap-3">
+    <div data-slot="investment-figures" className="flex flex-col gap-4">
       {hasChips ? (
         <div className="flex flex-wrap gap-2">
           {envelope === undefined ? null : <Chip>{envelope}</Chip>}
@@ -218,59 +246,115 @@ export function InvestmentFigures({
           {closed === undefined ? null : <Chip>{closed}</Chip>}
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-        {value === undefined ? null : (
-          <FigureBox label={messages.value}>
-            {"withCash" in value ? (
-              <>
-                <Amount value={value.withCash} size="lg" locale={locale} />
-                <span className="text-xs text-muted-foreground">{messages.valueNote}</span>
-              </>
-            ) : (
+      {value === undefined ? null : (
+        <div data-slot="investment-value" className="flex flex-col gap-1">
+          <span className="text-xs text-muted-foreground">{messages.value}</span>
+          {"withCash" in value ? (
+            <>
+              <Amount value={value.withCash} size="lg" locale={locale} />
+              <span className="text-xs text-muted-foreground">
+                {notedOn === undefined ? messages.valueNote : messages.valueNotedOn(notedOn)}
+              </span>
+            </>
+          ) : (
+            <span className="flex flex-wrap items-baseline gap-x-2">
               <NotTold why={value.missing} />
-            )}
+            </span>
+          )}
+        </div>
+      )}
+      {hasLine ? (
+        <dl data-slot="investment-returns" className="flex flex-wrap gap-x-8 gap-y-3">
+          {gain === undefined ? null : <GainLine gain={gain} />}
+          {contributed === undefined ? null : <ContributedLine contributed={contributed} />}
+          {annualised === undefined ? null : <AnnualisedLine annualised={annualised} />}
+        </dl>
+      ) : null}
+      {holdings === undefined ? null : (
+        <div data-slot="investment-costs" className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+          <FigureBox label={messages.totalAtCost}>
+            <Amount
+              value={{
+                ...holdings.cash,
+                minor: holdings.cash.minor + holdings.positionsCost.minor,
+              }}
+              size="md"
+              locale={locale}
+            />
           </FigureBox>
-        )}
-        {contributed === undefined ? null : <ContributedBox contributed={contributed} />}
-        {gain === undefined ? null : <GainBox gain={gain} />}
-        {annualised === undefined ? null : <AnnualisedBox annualised={annualised} />}
-        <FigureBox label={messages.totalAtCost}>
-          <Amount
-            value={{ ...cash, minor: cash.minor + positionsCost.minor }}
-            size="lg"
-            locale={locale}
-          />
-        </FigureBox>
-        <FigureBox label={messages.positionsAtCost}>
-          <Amount value={positionsCost} size="lg" locale={locale} />
-        </FigureBox>
-        <FigureBox label={messages.cash}>
-          <Amount value={cash} size="lg" locale={locale} />
-        </FigureBox>
-      </div>
+          <FigureBox label={messages.positionsAtCost}>
+            <Amount value={holdings.positionsCost} size="md" locale={locale} />
+          </FigureBox>
+          <FigureBox label={messages.cash}>
+            <Amount value={holdings.cash} size="md" locale={locale} />
+          </FigureBox>
+        </div>
+      )}
     </div>
   );
 }
 
-/** `InvestmentFigures` on its way: the chips' place and seven figures, at the same heights. */
+/** `InvestmentFigures` on its way: the chips' place, the value, the line of three figures. */
 export function InvestmentFiguresSkeleton() {
   return (
     <SkeletonFrame>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         <div className="flex gap-2">
           <Skeleton className="h-5 w-12 rounded-full" />
           <Skeleton className="h-5 w-24 rounded-full" />
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-          {Array.from({ length: 7 }, (_, index) => (
-            <div key={index} className="flex flex-col gap-2 rounded-lg border p-3 sm:w-36">
+        <div className="flex flex-col gap-1">
+          <Skeleton className="h-3 w-12" />
+          <AmountSkeleton size="lg" />
+          <Skeleton className="h-3 w-32" />
+        </div>
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="flex flex-col gap-1">
               <Skeleton className="h-3 w-20" />
-              <Skeleton className="h-7 w-24" />
+              <AmountSkeleton size="md" />
             </div>
           ))}
         </div>
       </div>
     </SkeletonFrame>
+  );
+}
+
+/** One security's share of an account's positions at their value. */
+export type SplitRow = { id: string; name: string; value: Money };
+
+/**
+ * An account's positions split by security (#399): each one's value at its latest price, a bar
+ * of it against the largest, largest first; the cash apart, under them. Drawn only when every
+ * position is valued in the account's currency, as its value is.
+ *
+ * Motion: drawn at once when it appears; when a price changes, each bar moves to its new length in
+ * 200 ms (ease-out) and the amounts roll (`Breakdown`); cut under reduced motion.
+ */
+export function PositionSplit({
+  positions,
+  cash,
+  label,
+}: {
+  positions: ReadonlyArray<SplitRow>;
+  cash: Money;
+  /** What the split shows, for assistive technology: "Northbank PEA by security". */
+  label: string;
+}) {
+  const messages = useUiMessages().investments;
+  const locale = usePageLanguage();
+
+  return (
+    <section aria-label={label} data-slot="position-split" className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{messages.split}</h3>
+      <Breakdown
+        rows={positions
+          .toSorted((a, b) => b.value.minor - a.value.minor)
+          .map((each) => ({ id: each.id, name: each.name, amount: each.value }))}
+        footnote={messages.cashApart(formatMoney(cash, { locale }))}
+      />
+    </section>
   );
 }
 
@@ -284,6 +368,11 @@ export type OverallFigures = {
   annualised: { rate: number } | { missing: string };
   /** The accounts of the currency left out, already worded; left out when none is. */
   leftOut?: string;
+  /**
+   * Their value over time with their net contributions beneath it (#399), over every account of
+   * the currency; left out or empty, no chart.
+   */
+  history?: ReadonlyArray<ValueDay>;
 };
 
 /** One figure of the strip over all accounts: what it is, then its value. */
@@ -299,10 +388,12 @@ function OverallLine({ label, children }: { label: string; children: ReactNode }
 /**
  * The returns over all investment accounts (#252; mockup A), one strip per currency above the
  * account's blocks: their net contributions, their gain and its share, and their annualised return
- * or why none is told; under them, the accounts left out. Its figures wrap on a phone.
+ * or why none is told; under them, the accounts left out, then the chart of their value over time
+ * and their net contributions beneath it (#399), as an account's own. Its figures wrap on a phone.
  *
  * Motion: an amount that changes rolls to its new value (200 ms, ease-out; `Amount`); a rate
- * changes at once. Cut under reduced motion.
+ * changes at once; the chart's lines are uncovered from the left in 300 ms (`ValueChart`). Cut
+ * under reduced motion.
  */
 export function InvestmentsOverall({ overall }: { overall: ReadonlyArray<OverallFigures> }) {
   const messages = useUiMessages().investments;
@@ -337,6 +428,14 @@ export function InvestmentsOverall({ overall }: { overall: ReadonlyArray<Overall
           </dl>
           {each.leftOut === undefined ? null : (
             <p className="text-xs text-muted-foreground">{each.leftOut}</p>
+          )}
+          {each.history === undefined || each.history.length === 0 ? null : (
+            <ValueChart
+              days={each.history}
+              currency={each.currency}
+              label={messages.overallChart(each.currency)}
+              emptyText=""
+            />
           )}
         </section>
       ))}
