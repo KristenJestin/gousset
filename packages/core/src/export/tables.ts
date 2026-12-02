@@ -97,6 +97,16 @@ export const ACCOUNTS: ExportTable = {
       holds: "its envelope's key date (a PEA's five years, a life insurance's eight), if any",
     },
     { name: "envelope_name", holds: "the name you gave an envelope of your own (other)" },
+    // Added by v0.6.1 (#396), whose migration comes after the ones above.
+    {
+      name: "borrowed_minor",
+      holds: "a loan: what was borrowed, in minor units, as you entered it; empty when unknown",
+    },
+    {
+      name: "schedule_starts_mid_loan",
+      holds:
+        "a loan: whether its amortization schedule starts mid-loan, its first row not the first instalment",
+    },
   ],
 };
 
