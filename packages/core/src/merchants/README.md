@@ -35,7 +35,8 @@ A key is upper-case ASCII words separated by one space, made only of `A`–`Z`, 
      accounts, and `VIR SEPA ACME CONSEIL SALAIRE OCTOBRE` give none;
    - **nothing names it**, whatever the counterparty says: a loan's instalment (`ECH PRET`), a fee
      (`F`, `FRAIS`), interest (`INTERETS`), a cheque deposited (`REMISE CHEQUE`), a withdrawal
-     (`RETRAIT`).
+     (`RETRAIT`), an account's closure (`CLOTURE`, #403: `CLOTURE LIVRET`, the user's own savings
+     account closed).
 
    A key that would start with a prefix naming no one (`CB F SHOPLY` → `F SHOPLY`) is none, so that
    a key read again gives itself. A merchant's own name is the user's words: no operation prefix is
@@ -180,6 +181,19 @@ cleaned label's merchant is, so a prefix match would make it ask who was paid.
 Keys are taken **shortest first** (fewest words, then alphabetically), and each key assigned is
 known for the next ones. So in one import `CORNER CAFE` and `CORNER CAFE RIVERTON` become one
 merchant named "Corner Cafe", and the result is the same whatever the order of the keys.
+
+## The user's own labels (`own-labels.ts`, #403)
+
+Some banks write a transfer between the user's own accounts with no prefix: `ALEX MARTIN LIVRET
+A`, `MARTIN ALEX`. Such a key names no one the user paid, and recognition makes no merchant of it.
+A key is the user's own when its first words are their name's words, **in any order**, and what
+follows is **nothing or exactly one of their accounts' or banks' names**, each read as a key
+(`nameKey`: `Compte chèque` is `COMPTE CHEQUE`). So `ALEX MARTIN`, `MARTIN ALEX` and `ALEX MARTIN
+LIVRET A` are the user's; `ROSE MARTIN` (a relative), `ALEX MARTIN PLOMBERIE` (a shop of their
+name) and `LIVRET A` alone are not. **A name of one word names nothing**: it would be any shop's
+word. The name is the user's profile's (`auth_user.name`), which `gousset_user` cannot read: the
+caller reads it as the app's role (`UserData.nameOf`) and gives it to `recogniseIn`. A merchant
+already made of such a key keeps it while a line names it: the user deletes it (#333).
 
 ## A card label's town (`towns.ts`, #193)
 
