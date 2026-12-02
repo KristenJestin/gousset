@@ -75,6 +75,12 @@ export type FoundLine = {
   readonly merchant: NamedMerchant | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
+  /**
+   * A change in value (#411): a noted balance's movement on an investment account or a loan,
+   * neither income nor expense (`isValueMovement`). Its entry keeps its category in the database;
+   * the read gives none (`rowOf`).
+   */
+  readonly valueChange: boolean;
   /** Its entries' subjects (#37), each once, by name: none for most lines. */
   readonly subjects: ReadonlyArray<SubjectName>;
   /** The subject it pays back (#217), which classifies it: it has no entry then; null for most. */
