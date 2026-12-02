@@ -1065,6 +1065,99 @@ describe("investments history (#399)", () => {
   });
 });
 
+/** `count` days in a row from `start`, each with a balance noted. */
+function notedDays(start: string, count: number, minor: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    day: new Date(Date.parse(`${start}T00:00:00Z`) + index * 86_400_000).toISOString().slice(0, 10),
+    minor: minor + index,
+  }));
+}
+
+/** One account kept by its balance per currency, noted `count` days in a row. */
+function balancesIn(spans: ReadonlyArray<{ currency: string; count: number; minor: number }>) {
+  const accounts = spans.map((span) =>
+    account(`Broker ${span.currency}`, { mode: "balance", currency: span.currency }),
+  );
+
+  const histories = accounts.map((each, index): AccountHistoryRows => ({
+    accountId: each.id,
+    opening: { day: "2025-12-01", minor: 0 },
+    contributions: [{ day: "2025-12-01", minor: 100_000 }],
+    noted: notedDays("2025-12-01", spans[index]?.count ?? 0, spans[index]?.minor ?? 0),
+    cash: [],
+    held: [],
+  }));
+
+  return connect(fake({ histories }), reader, { ...ROWS, accounts });
+}
+
+/** The days each currency's section of an overall history shows, in order. */
+function daysByCurrency(text: string): ReadonlyMap<string, ReadonlyArray<string>> {
+  const days = new Map<string, Array<string>>();
+  let currency = "";
+
+  for (const line of text.split("\n")) {
+    const section = /^In ([A-Z]{3}):$/.exec(line);
+    const day = /^- (\d{4}-\d{2}-\d{2}):/.exec(line);
+
+    if (section?.[1] !== undefined) {
+      currency = section[1];
+    } else if (day?.[1] !== undefined) {
+      days.set(currency, [...(days.get(currency) ?? []), day[1]]);
+    }
+  }
+
+  return days;
+}
+
+describe("investments history over several currencies (#399)", () => {
+  test("pages each currency's days apart: none shown twice, none skipped", async () => {
+    const call = await balancesIn([
+      { currency: "EUR", count: 300, minor: 50_000 },
+      { currency: "USD", count: 30, minor: 20_000 },
+    ]);
+
+    const seen = new Map<string, Array<string>>();
+    let next: Arguments | undefined = { action: "history" };
+    let pages = 0;
+
+    while (next !== undefined && pages < 20) {
+      const { text, isError } = await call(next);
+
+      expect(isError, text).toBe(false);
+      expect(text.length).toBeLessThan(RESULT_LIMIT);
+
+      for (const [currency, days] of daysByCurrency(text)) {
+        seen.set(currency, [...(seen.get(currency) ?? []), ...days]);
+      }
+
+      next = callAfter(text, "Earlier days remain. Read them with: investments ");
+      pages += 1;
+    }
+
+    const eur = seen.get("EUR") ?? [];
+    const usd = seen.get("USD") ?? [];
+
+    expect(eur).toHaveLength(300);
+    expect(new Set(eur).size).toBe(300);
+    expect(eur).toEqual(eur.toSorted().toReversed());
+    expect(usd).toHaveLength(30);
+    expect(new Set(usd).size).toBe(30);
+  });
+
+  test("keeps a page of three currencies with large values under the result's limit", async () => {
+    const call = await balancesIn(
+      ["EUR", "USD", "CHF"].map((currency) => ({ currency, count: 300, minor: 99_999_999_999 })),
+    );
+
+    const { text, isError } = await call({ action: "history" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Earlier days remain");
+    expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+});
+
 /** What `list` says of a position with no price, and the way to one. */
 const NO_VALUE = [
   [{ none: "fetchingOff" }, "No value: prices are not fetched on this installation"],

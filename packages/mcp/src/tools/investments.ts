@@ -160,7 +160,7 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and its net contributions beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and its net contributions beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency, the days of a page shared among them.
 
 Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
@@ -729,16 +729,77 @@ function historyPage(
 
 const HISTORY: Encoded = { action: "history", account: "Northbank PEA" };
 
+/**
+ * Where a page over all accounts starts: every currency before a day, or each currency named before
+ * its own day (`EUR:2026-03-02,USD:2026-09-01`, as a next call writes it), the others read through.
+ */
+type OverallCursor = { readonly every: string } | { readonly each: ReadonlyMap<string, string> };
+
+/** Whether `text` is a day, YYYY-MM-DD, without narrowing it: a cursor is a string all the same. */
+const isDay = (text: string): boolean => Schema.is(Day)(text);
+
+/** The cursor `after` writes, or undefined when it is none. */
+function overallCursor(after: string): OverallCursor | undefined {
+  if (isDay(after)) {
+    return { every: after };
+  }
+
+  const each = new Map<string, string>();
+
+  for (const part of after.split(",")) {
+    const [, currency, day] = /^([A-Z]{3}):(.+)$/.exec(part) ?? [];
+
+    if (currency === undefined || day === undefined || !isDay(day)) {
+      return undefined;
+    }
+
+    each.set(currency, day);
+  }
+
+  return { each };
+}
+
+/**
+ * `limit` days a page shared among the currencies, each at least one: one with fewer days left
+ * gives the rest to the others, so a page stays about `limit` lines whatever their number.
+ */
+function shares(left: ReadonlyArray<number>, limit: number): ReadonlyArray<number> {
+  const given = left.map(() => 0);
+
+  const order = left
+    .map((count, index) => ({ count, index }))
+    .toSorted((a, b) => a.count - b.count);
+
+  let budget = limit;
+
+  for (const [rank, { count, index }] of order.entries()) {
+    const share = Math.min(count, Math.max(1, Math.floor(budget / (left.length - rank))));
+
+    given[index] = share;
+    budget -= share;
+  }
+
+  return given;
+}
+
 const historyRead = (owner: string, input: InvestmentsInput) =>
   Effect.gen(function* () {
     const { account: name, after } = input;
     const limit = input.limit ?? DEFAULT_DAYS;
+    const cursor = after === undefined || name !== undefined ? undefined : overallCursor(after);
 
-    if (after !== undefined && !Schema.is(Day)(after)) {
+    if (after !== undefined && name !== undefined && !Schema.is(Day)(after)) {
       return yield* refuse("history's after is a day, YYYY-MM-DD, as its next call gives it.", {
         ...HISTORY,
         account: name,
       });
+    }
+
+    if (after !== undefined && name === undefined && cursor === undefined) {
+      return yield* refuse(
+        "history's after, over all accounts, is a day (YYYY-MM-DD) or a day per currency (EUR:2026-11-20,USD:2026-10-31), as its next call gives it.",
+        { action: "history" },
+      );
     }
 
     const histories = yield* investmentHistories(owner).pipe(
@@ -753,21 +814,57 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
         return "No investment account of the user's has a value told on any day yet: an account kept by a noted balance needs one noted (accounts note_balance), one kept by its lines a price for each position.";
       }
 
-      const pages = histories.overall.map((each) => ({
-        history: each,
-        page: historyPage(each, after, limit, true),
-      }));
+      // Each currency read on from its own day, so that none is shown twice nor skipped.
+      const left = histories.overall.flatMap((history) => {
+        const before =
+          cursor === undefined
+            ? undefined
+            : "every" in cursor
+              ? cursor.every
+              : cursor.each.get(history.currency);
 
-      const next = pages.flatMap((each) => (each.page.next === null ? [] : [each.page.next]));
-      const latest = next.toSorted().at(-1);
+        if (cursor !== undefined && before === undefined) {
+          return [];
+        }
+
+        const days = history.points
+          .filter((each) => before === undefined || each.day < before)
+          .toReversed();
+
+        return days.length === 0 ? [] : [{ history, days }];
+      });
+
+      const given = shares(
+        left.map((each) => each.days.length),
+        limit,
+      );
+
+      const pages = left.map(({ history, days }, index) => {
+        const shown = days.slice(0, given[index]);
+        const last = shown.at(-1);
+
+        return {
+          lines: [
+            `In ${history.currency}:`,
+            ...shown.map((each) => historyLine(each, history.currency, true)),
+          ],
+          next:
+            days.length > shown.length && last !== undefined
+              ? [`${history.currency}:${last.day}`]
+              : [],
+        };
+      });
+
+      const next = pages.flatMap((each) => each.next).join(",");
 
       return [
         `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last, and worth its net contributions before its first.`,
-        ...pages.flatMap((each) => [`In ${each.history.currency}:`, ...each.page.lines]),
-        ...(latest === undefined
+        ...(pages.length === 0 ? ["No day before the one asked."] : []),
+        ...pages.flatMap((each) => each.lines),
+        ...(next === ""
           ? []
           : [
-              `Earlier days remain. Read them with: ${call({ action: "history", limit, after: latest })}`,
+              `Earlier days remain. Read them with: ${call({ action: "history", limit, after: next })}`,
             ]),
       ].join("\n");
     }
