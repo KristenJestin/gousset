@@ -53,6 +53,9 @@ const READ: LoanRead = {
   more: "And 237 more rows.",
 };
 
+const WRITTEN_OFF =
+  "The bank wrote off €0.39 on 5 Jun. 2034: its last row closes the debt at 0.00, though the capital repaid falls short of what was borrowed by that rounding gap. No money moves for it.";
+
 const REFUSED =
   "Row 3: the instalment is not its interest, insurance and capital, to the cent. Correct the row and read the table again: nothing is saved until every row adds up.";
 
@@ -114,6 +117,11 @@ export const Blank: Story = {};
 
 /** A table pasted and read, not saved yet: its button saves it. */
 export const Read: Story = { args: { initial: PASTED, read: READ } };
+
+/** A table whose last row closes the debt with a rounding gap: the sheet names the gap it took. */
+export const ReadWithRoundingGap: Story = {
+  args: { initial: PASTED, read: { ...READ, writtenOff: WRITTEN_OFF } },
+};
 
 /** A table whose 3rd row does not add up: refused under the text, nothing saved. */
 export const Refused: Story = { args: { initial: PASTED, error: REFUSED } };

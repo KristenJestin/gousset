@@ -26,6 +26,17 @@ export const MAX_SCHEDULE_ROWS = 600;
 /** The longest text a schedule is read from: 600 rows of a wide bank table, and room to spare. */
 export const MAX_SCHEDULE_TEXT = 200_000;
 
+/**
+ * The most the last row may write off when it closes the debt (#398), in minor units of any
+ * currency: a bank rounds each row to the minor unit, so a table's drift is at most half a unit per
+ * row, and 100 covers two hundred monthly rows at the worst, sixteen years, far past what rounding
+ * does in practice. Past it the gap is a mistake in the table, not a rounding.
+ */
+export const MAX_WRITTEN_OFF_MINOR = 100;
+
+/** What the last row of a schedule wrote off: the day, and how much, in minor units. */
+export type WrittenOff = { readonly dueOn: string; readonly minor: number };
+
 /** What an instalment costs (interest and insurance) and repays (capital): what the bank takes. */
 export function instalmentOf(row: ScheduleRow): number {
   return row.interestMinor + row.insuranceMinor + row.capitalMinor;
@@ -36,6 +47,23 @@ export function borrowedOf(rows: ReadonlyArray<ScheduleRow>): number {
   const [first] = rows;
 
   return first === undefined ? 0 : first.capitalMinor + first.capitalLeftMinor;
+}
+
+/**
+ * What the last row wrote off (#398): the bank's table says 0 is left, and the capital repaid falls
+ * short of what was borrowed by a rounding residue. Null when the table chains to the end to the
+ * cent. The balance still follows the table, owing nothing once that row is due.
+ */
+export function writtenOffOf(rows: ReadonlyArray<ScheduleRow>): WrittenOff | null {
+  const last = rows.at(-1);
+
+  if (last === undefined || last.capitalLeftMinor !== 0) {
+    return null;
+  }
+
+  const gap = borrowedOf(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
+
+  return gap > 0 ? { dueOn: last.dueOn, minor: gap } : null;
 }
 
 /** The columns a schedule's header may name, each by what it holds. */
@@ -322,7 +350,8 @@ export const readSchedule = (text: string, currency: string) =>
  * A schedule's rows checked against each other, kept as they come: days that follow one another,
  * each instalment (when the table gives it) its interest, insurance and capital to the cent, and
  * each capital left the one before less this row's capital, what was borrowed (`borrowedOf`) never
- * passed. The first refusal names its row.
+ * passed. The last row alone may close the debt at 0 with a rounding gap of `MAX_WRITTEN_OFF_MINOR`
+ * at most (`writtenOffOf`). The first refusal names its row.
  */
 export function checkSchedule(
   rows: ReadonlyArray<WrittenRow>,
@@ -367,7 +396,11 @@ export function checkSchedule(
       return Result.fail(new ScheduleRefused({ reason: "over_borrowed", row }));
     }
 
-    if (written.capitalLeftMinor !== borrowed - repaid) {
+    // Only the last row may close the debt with a rounding gap, within the bound (#398).
+    const gap = borrowed - repaid - written.capitalLeftMinor;
+    const writtenOff = index === rows.length - 1 && written.capitalLeftMinor === 0;
+
+    if (gap !== 0 && !(writtenOff && gap <= MAX_WRITTEN_OFF_MINOR)) {
       return Result.fail(new ScheduleRefused({ reason: "capital_left", row }));
     }
 

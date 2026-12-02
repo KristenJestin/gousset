@@ -21,7 +21,7 @@ import type { LineAccount } from "../lines";
 import type { Money } from "../month";
 import { today } from "../today";
 import { MATCH_DAYS, matchInstalments } from "./matching";
-import { borrowedOf, instalmentOf, scheduleOf, scheduledBalanceAt } from "./schedule";
+import { borrowedOf, instalmentOf, scheduleOf, scheduledBalanceAt, writtenOffOf } from "./schedule";
 import type { ScheduleRow } from "./schedule";
 
 // A loan's amortization schedule as it is kept and read (#286; docs/data-model.md, "A loan's
@@ -60,12 +60,21 @@ export type PaidSoFar = {
   readonly capital: Money;
 };
 
+/** What the schedule's last row wrote off (#398): a rounding gap, never a payment. */
+export type WrittenOffGap = {
+  /** The day of the last instalment, whose capital left says 0 though the chain left this. */
+  readonly dueOn: string;
+  readonly amount: Money;
+};
+
 /** A loan's schedule as the MCP door reads it. */
 export type LoanSchedule = {
   readonly account: LineAccount;
   /** Today: the day the figures below are given for. */
   readonly day: string;
   readonly borrowed: Money;
+  /** The rounding gap the last row writes off; null when the table chains to the cent. */
+  readonly writtenOff: WrittenOffGap | null;
   /** Owed at the end of `day`, positive. */
   readonly capitalLeft: Money;
   /** The instalments due up to `day`. */
@@ -108,6 +117,8 @@ export type ScheduleRead = {
   readonly firstDueOn: string;
   readonly lastDueOn: string;
   readonly borrowed: Money;
+  /** The rounding gap the last row writes off; null when the table chains to the cent. */
+  readonly writtenOff: WrittenOffGap | null;
   /** Over every instalment of the table. */
   readonly interest: Money;
   readonly insurance: Money;
@@ -135,6 +146,13 @@ const idArray = (ids: ReadonlyArray<string>) => sql`string_to_array(${ids.join("
 
 /** The account an instalment's line was paid from, beside the loan's own. */
 const payer = alias(account, "payer");
+
+/** The gap a schedule's last row writes off (`writtenOffOf`), in the loan's currency. */
+function writtenOffGap(rows: ReadonlyArray<ScheduleRow>, currency: string): WrittenOffGap | null {
+  const gap = writtenOffOf(rows);
+
+  return gap === null ? null : { dueOn: gap.dueOn, amount: { minor: gap.minor, currency } };
+}
 
 const sumOf = (minors: ReadonlyArray<number>) => minors.reduce((total, minor) => total + minor, 0);
 
@@ -554,6 +572,7 @@ async function loanScheduleIn(
     account: { id: loan.id, name: loan.name, institution: loan.institution },
     day,
     borrowed: money(borrowedOf(rows)),
+    writtenOff: writtenOffGap(rows, loan.currency),
     capitalLeft: money(-scheduledBalanceAt(rows, day)),
     paid: {
       count: paid.length,
@@ -780,6 +799,7 @@ export const readLoanSchedule = (owner: string, accountId: string, text: string)
       firstDueOn: rows.at(0)?.dueOn ?? "",
       lastDueOn: rows.at(-1)?.dueOn ?? "",
       borrowed: money(borrowedOf(rows)),
+      writtenOff: writtenOffGap(rows, loan.currency),
       interest: money(sumOf(rows.map((row) => row.interestMinor))),
       insurance: money(sumOf(rows.map((row) => row.insuranceMinor))),
       rows: rows.slice(0, READ_ROWS_SHOWN).map((row) => ({

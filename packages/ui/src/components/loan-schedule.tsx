@@ -42,6 +42,8 @@ export type LoanScheduleProps = {
   today: string;
   /** What the schedule does to the lines that pay it, under the table. */
   note: string;
+  /** The rounding gap the last row writes off, worded, under the table; none without one. */
+  writtenOff?: string;
   replaceLabel: string;
   onReplace: () => void;
 };
@@ -158,6 +160,7 @@ export function LoanSchedule({
   instalments,
   today,
   note,
+  writtenOff,
   replaceLabel,
   onReplace,
 }: LoanScheduleProps) {
@@ -234,6 +237,9 @@ export function LoanSchedule({
         )}
       </div>
       <p className="text-xs text-muted-foreground">{note}</p>
+      {writtenOff === undefined ? null : (
+        <p className="text-xs text-muted-foreground">{writtenOff}</p>
+      )}
     </div>
   );
 }

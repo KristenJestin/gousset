@@ -5,6 +5,7 @@ import {
   MAX_INSTITUTION_NAME,
   MAX_SCHEDULE_ROWS,
   MAX_SCHEDULE_TEXT,
+  MAX_WRITTEN_OFF_MINOR,
   accountDeletion,
   accountNamed,
   checkLogo,
@@ -284,7 +285,7 @@ const AccountsInput = Schema.Struct({
   ),
   schedule: Schema.optional(
     Schema.String.check(Schema.isMaxLength(MAX_SCHEDULE_TEXT)).annotate({
-      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed). At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
+      description: `schedule: the loan's amortization schedule, the bank's table as text: a header line naming its columns, then one line per instalment, oldest first, fields apart by ; or , or tabs (pasted from a spreadsheet). Columns by name, in English or French: a day (date, date d'échéance), interest (intérêts), capital (amortissement) and capital left (capital restant dû); instalment (mensualité) and insurance (assurance) when it has them; others are read past. Days 2026-03-10 or 10/03/2026; amounts in the loan's currency, signs read past. Each row adds up: instalment = interest + insurance + capital; capital left = the row before's less this capital (the first row's capital and capital left make what was borrowed), but the last row may say 0 with a rounding gap of ${MAX_WRITTEN_OFF_MINOR} minor units at most (1.00 in a two-decimal currency), which the result names. At most ${MAX_SCHEDULE_ROWS} rows. The text holds at most ${MAX_SCHEDULE_TEXT.toLocaleString("en-US")} characters. It replaces the loan's schedule: a line that paid an instalment of the same day and amount keeps it, as the user left it (its category too); every other line that paid one is freed, a whole expense again, and the result names it. Then each line paying an instalment is found and split: its interest and insurance stay its expense, its capital is the debt going down, set aside. Refused, nothing kept: a header without those columns, a row that does not add up or chain, a text past these sizes, an account that is no loan, a loan whose kind or currency changed meanwhile (send it again). Example: "date;instalment;interest;insurance;capital;capital left\\n2026-02-10;640.00;208.00;25.00;407.00;119593.00\\n2026-03-10;640.00;207.00;25.00;408.00;119185.00"`,
     }),
   ),
 });
@@ -810,8 +811,18 @@ export function scheduleText(schedule: LoanSchedule): string {
       ? ""
       : ` ${unpaid.length} instalment(s) due so far have no line found: a line pays one when it is money out of an account that is no loan, of the instalment's whole amount, booked within ${MATCH_DAYS} days of its day, the only one that may, and an expense of its own the user did not classify by hand. Its statement may not be imported yet.`;
 
+  const { writtenOff } = schedule;
+
+  const writtenOffText =
+    writtenOff === null
+      ? []
+      : [
+          `The bank wrote off ${amount(writtenOff.amount)} on ${writtenOff.dueOn}: its last row says nothing is left though the capital repaid falls short of what was borrowed by that rounding gap. It is no money that moved, so no line pays it and no figure counts it.`,
+        ];
+
   return [
     `Schedule of ${named(schedule.account)}: ${schedule.instalments.length} instalment(s)${span}; borrowed ${amount(schedule.borrowed)}.`,
+    ...writtenOffText,
     `Capital left at the end of ${schedule.day}: ${amount(capitalLeft)}.`,
     `Instalments due so far: ${paid.count}; their interest ${amount(paid.interest)} and insurance ${amount(paid.insurance)}, expenses; their capital ${amount(paid.capital)}, the debt going down, set aside.`,
     `Lines found paying an instalment, each split (its interest and insurance an expense, its capital set aside): ${schedule.matched}.${unmatched}`,
@@ -2069,7 +2080,7 @@ export function scheduleRefusedText(refused: ScheduleRefused, loan: AccountRecor
     }
 
     case "capital_left": {
-      return `${row}: its capital left is not the row before's less this row's capital. Check it against the bank's table: every row chains from what was borrowed, the first row's capital and capital left.`;
+      return `${row}: its capital left is not the row before's less this row's capital. Check it against the bank's table: every row chains from what was borrowed, the first row's capital and capital left. Only the last row may close the debt at 0 with a rounding gap, of ${amount({ minor: MAX_WRITTEN_OFF_MINOR, currency: loan.currency })} at most.`;
     }
 
     case "over_borrowed": {

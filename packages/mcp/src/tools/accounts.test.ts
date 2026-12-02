@@ -863,6 +863,7 @@ const SCHEDULE: LoanSchedule = {
   account: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
   day: "2026-05-20",
   borrowed: EUR(12_000_000),
+  writtenOff: null,
   capitalLeft: EUR(11_796_000),
   paid: { count: 5, interest: EUR(103_500), insurance: EUR(12_500), capital: EUR(204_000) },
   matched: 3,
@@ -873,6 +874,15 @@ const SCHEDULE: LoanSchedule = {
 // Issue #286: a loan's schedule as `show` and `schedule` write it, from what the database reads (the
 // memory store keeps no schedule; tried end to end, loan-schedule-mcp.spec).
 describe("a loan's schedule, in words", () => {
+  test("names the rounding gap the last row wrote off, with its day (#398)", () => {
+    const text = scheduleText({
+      ...SCHEDULE,
+      writtenOff: { dueOn: "2026-08-10", amount: EUR(39) },
+    });
+
+    expect(text).toContain("The bank wrote off 0.39 EUR on 2026-08-10");
+  });
+
   test("gives what was borrowed, what is owed, what was paid so far, the lines found, the next", () => {
     const text = scheduleText(SCHEDULE);
 
@@ -880,6 +890,7 @@ describe("a loan's schedule, in words", () => {
       "Schedule of Home loan (Riverside Bank): 8 instalment(s), due from 2026-01-10 to 2026-08-10; borrowed 120,000.00 EUR.",
     );
     expect(text).toContain("Capital left at the end of 2026-05-20: 117,960.00 EUR.");
+    expect(text).not.toContain("wrote off");
     expect(text).toContain(
       "Instalments due so far: 5; their interest 1,035.00 EUR and insurance 125.00 EUR, expenses; their capital 2,040.00 EUR, the debt going down, set aside.",
     );
