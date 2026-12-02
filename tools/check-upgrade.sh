@@ -510,13 +510,14 @@ unclassified=$(unclassified)
 [ "$unclassified" = 0 ] || fail "$unclassified counted lines have no entry of their own, or more than one, or are a transfer's side with one, after the update."
 say "every counted line with an amount has its one entry."
 
-# The categories that take an operation's lines (#194): Camille's untouched defaults are marked,
-# Bank fees for the fees and Interest for the interest, by the update's migration.
+# The categories that take an operation's lines (#194, #378): Camille's untouched defaults are
+# marked, Bank fees for the fees, Interest for the interest and Loans for the loans, as 0.6.0
+# already holds them; the update keeps them.
 marked=$(sql "select string_agg(name || ':' || operation, ',' order by name) from category
   where user_id = '$camille' and operation is not null")
-[ "$marked" = "Bank fees:fee,Interest:interest" ] ||
-  fail "Camille's categories marked with an operation are \"$marked\", not Bank fees and Interest."
-say "Camille's Bank fees and Interest take the fees and the interest."
+[ "$marked" = "Bank fees:fee,Interest:interest,Loans:loan" ] ||
+  fail "Camille's categories marked with an operation are \"$marked\", not Bank fees, Interest and Loans."
+say "Camille's Bank fees, Interest and Loans take the fees, the interest and the loans."
 
 # The categories the well-known merchants go in (#196): Camille's untouched defaults, the fifteen
 # children of the set the list names, are marked with their preset by the update's migration.
