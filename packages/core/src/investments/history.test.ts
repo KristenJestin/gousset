@@ -184,12 +184,19 @@ describe("an account kept by its lines", () => {
   });
 });
 
+/** An account's history, with what it had put in before its first point. */
+const seriesOf = (facts: HistoryFacts) => ({ ...facts, history: accountHistory(facts) });
+
 describe("over all accounts of a currency", () => {
-  test("adds their values from the day every one has one, each carried past its last", () => {
-    const pea = accountHistory(BALANCE);
-    const securities = accountHistory({ ...LINES, day: "2026-11-03" });
+  test("adds their values from the earliest first day, each carried past its last", () => {
+    const pea = seriesOf(BALANCE);
+    const securities = seriesOf({ ...LINES, day: "2026-11-03" });
 
     expect(overallHistory("EUR", [pea, securities]).points).toEqual([
+      // The securities account had nothing in yet: the PEA's alone.
+      { day: "2026-09-30", valueMinor: 51_200, contributedMinor: 50_000, read: true },
+      { day: "2026-10-15", valueMinor: 63_877, contributedMinor: 75_000, read: false },
+      { day: "2026-10-31", valueMinor: 77_400, contributedMinor: 75_000, read: true },
       // The PEA's value drawn between its balances of 2026-10-31 and 2026-11-20.
       { day: "2026-11-01", valueMinor: 177_592, contributedMinor: 175_000, read: false },
       { day: "2026-11-02", valueMinor: 177_783, contributedMinor: 175_000, read: false },
@@ -199,11 +206,30 @@ describe("over all accounts of a currency", () => {
     ]);
   });
 
-  test("is one account's own when it is the only one with points", () => {
-    const pea = accountHistory(BALANCE);
-    const none = accountHistory({ ...BALANCE, noted: [] });
+  test("counts a newer account at its net contributions before its first point, no gain", () => {
+    // Paid into on 2026-10-01, its first balance noted on 2026-11-20 only.
+    const late = {
+      ...BALANCE,
+      opening: { day: "2026-10-01", minor: 0 },
+      contributions: [{ day: "2026-10-01", minor: 20_000 }],
+      noted: [{ day: "2026-11-20", minor: 21_000 }],
+    };
 
-    expect(overallHistory("EUR", [pea, none]).points).toEqual(pea.points);
+    expect(overallHistory("EUR", [seriesOf(BALANCE), seriesOf(late)]).points).toEqual([
+      { day: "2026-09-30", valueMinor: 51_200, contributedMinor: 50_000, read: true },
+      // The PEA's drawn between 2026-09-30 and 2026-10-15, the new one worth what it was paid.
+      { day: "2026-10-01", valueMinor: 72_045, contributedMinor: 70_000, read: false },
+      { day: "2026-10-15", valueMinor: 83_877, contributedMinor: 95_000, read: false },
+      { day: "2026-10-31", valueMinor: 97_400, contributedMinor: 95_000, read: false },
+      { day: "2026-11-20", valueMinor: 102_230, contributedMinor: 95_000, read: true },
+    ]);
+  });
+
+  test("is one account's own when it is the only one with points", () => {
+    const pea = seriesOf(BALANCE);
+    const none = seriesOf({ ...BALANCE, noted: [], contributions: [] });
+
+    expect(overallHistory("EUR", [pea, none]).points).toEqual(pea.history.points);
   });
 });
 

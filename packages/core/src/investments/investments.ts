@@ -889,30 +889,29 @@ export const investmentHistories = (owner: string) =>
     const { day } = listed;
     const rows = yield* investments.histories(owner, day);
 
-    const accounts = [
-      ...listed.groups.flatMap((group) => group.accounts),
-      ...listed.closed,
-    ].flatMap((each) => {
-      const own = rows.find((one) => one.accountId === each.id);
+    const series = [...listed.groups.flatMap((group) => group.accounts), ...listed.closed].flatMap(
+      (each) => {
+        const own = rows.find((one) => one.accountId === each.id);
 
-      return each.kind !== "investment" || own === undefined
-        ? []
-        : [
-            {
-              accountId: each.id,
-              history: accountHistory({ ...own, currency: each.currency, mode: each.mode, day }),
-            },
-          ];
-    });
+        return each.kind !== "investment" || own === undefined
+          ? []
+          : [
+              {
+                ...own,
+                history: accountHistory({ ...own, currency: each.currency, mode: each.mode, day }),
+              },
+            ];
+      },
+    );
+
+    const accounts = series.map(({ accountId, history }) => ({ accountId, history }));
 
     const currencies = [...new Set(accounts.map((each) => each.history.currency))].toSorted(
       (a, b) => a.localeCompare(b),
     );
 
     const overall = currencies.flatMap((currency) => {
-      const same = accounts.flatMap((each) =>
-        each.history.currency === currency ? [each.history] : [],
-      );
+      const same = series.filter((each) => each.history.currency === currency);
 
       const history = overallHistory(currency, same);
 

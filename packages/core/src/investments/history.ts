@@ -239,32 +239,69 @@ function pointOn(points: ReadonlyArray<HistoryPoint>, day: string): HistoryPoint
     : { ...before, day, valueMinor: between(before, after, day), read: false };
 }
 
+/** An account's history, and what it put in before its first point, for `overallHistory`. */
+export type AccountSeries = Pick<HistoryFacts, "opening" | "contributions"> & {
+  readonly history: ValueHistory;
+};
+
 /**
- * Every account of one currency at once: from the first day each of them has a point to the last
- * of any, each account's value drawn between its points and carried past its last (an account kept
- * by its balance is worth its last one, as its figures say), their contributions likewise. A day is
- * read only when every account's is.
+ * Before an account's first point, from its first contribution: worth what was put in by `day`,
+ * no gain, since its value is not known (an opening balance counts from its day). Undefined before.
+ */
+function contributedOnly(account: AccountSeries, day: string): HistoryPoint | undefined {
+  const { opening, contributions } = account;
+  const opened = opening.minor !== 0 && opening.day <= day;
+  const paid = contributions.filter((each) => each.day <= day);
+
+  if (!opened && paid.length === 0) {
+    return undefined;
+  }
+
+  const minor = (opened ? opening.minor : 0) + sumUntil(paid, day);
+
+  return { day, valueMinor: minor, contributedMinor: minor, read: false };
+}
+
+/**
+ * Every account of one currency at once: from the earliest first point of any to the last of any,
+ * each account's value drawn between its points and carried past its last (an account kept by its
+ * balance is worth its last one, as its figures say), their contributions likewise. Before its own
+ * first point, an account counts at its net contributions, gain nothing, from its first one; a day
+ * is read only when every account counted is.
  */
 export function overallHistory(
   currency: string,
-  histories: ReadonlyArray<ValueHistory>,
+  accounts: ReadonlyArray<AccountSeries>,
 ): ValueHistory {
-  const drawn = histories.filter((each) => each.points.length > 0);
-  const starts = drawn.flatMap((each) => each.points.slice(0, 1).map((point) => point.day));
-  const start = starts.toSorted().at(-1);
+  const drawn = accounts.filter((each) => each.history.points.length > 0);
+  const firsts = drawn.flatMap((each) => each.history.points.slice(0, 1).map((point) => point.day));
+  const start = firsts.toSorted()[0];
 
   if (start === undefined) {
     return { currency, points: [] };
   }
 
-  const days = new Set(drawn.flatMap((each) => each.points.map((point) => point.day)));
+  // Each account's points, and the days it was paid into before its first.
+  const days = new Set(
+    drawn.flatMap((each) => {
+      const own = each.history.points.map((point) => point.day);
+
+      const paid = [
+        ...(each.opening.minor === 0 ? [] : [each.opening.day]),
+        ...each.contributions.map((one) => one.day),
+      ];
+
+      return [...own, ...paid.filter((day) => day < (own[0] ?? day))];
+    }),
+  );
 
   const points = [...days]
     .filter((day) => day >= start)
     .toSorted()
     .map((day): HistoryPoint => {
       const on = drawn.flatMap((each) => {
-        const point = pointOn(each.points, day);
+        const first = each.history.points[0]?.day ?? day;
+        const point = day < first ? contributedOnly(each, day) : pointOn(each.history.points, day);
 
         return point === undefined ? [] : [point];
       });

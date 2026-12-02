@@ -762,7 +762,7 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
       const latest = next.toSorted().at(-1);
 
       return [
-        `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last.`,
+        `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last, and worth its net contributions before its first.`,
         ...pages.flatMap((each) => [`In ${each.history.currency}:`, ...each.page.lines]),
         ...(latest === undefined
           ? []
