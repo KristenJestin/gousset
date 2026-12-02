@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { FIRST_TRANSFER_ON, pairedPea } from "../src/paired-pea";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -455,4 +456,58 @@ test("a changed ceiling is kept", async ({ app, user, page, mcpClientId }) => {
   const shown = await call("accounts", { action: "show", name: "Raised PEA" });
 
   expect(shown.text).toContain("left under its cap of 160,000.00 EUR");
+});
+
+// Issue #397, "How to verify": a PEA kept by its balance counts its room from the transfers paired
+// to it (`../src/paired-pea`: 525.00 EUR in three transfers), in `accounts list` and in
+// `investments list`, which gives its net contributions from the same transfers.
+
+test("the invented PEA gives room left 149,475.00 EUR in MCP", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { owner, call } = await saver({ app, user, page, mcpClientId }, "envelope-paired");
+
+  // Opened the day of its first transfer: every deposit is known.
+  await pairedPea(data, owner, FIRST_TRANSFER_ON);
+
+  const envelope =
+    "Envelope: PEA; 149,475.00 EUR left under its cap of 150,000.00 EUR (paid in 525.00 EUR); key date 2030-10-03, in ";
+
+  const accounts = await call("accounts", { action: "list" });
+
+  expect(accounts.isError, accounts.text).toBe(false);
+  expect(accounts.text).toContain(envelope);
+
+  const investments = await call("investments", { action: "list" });
+
+  expect(investments.isError, investments.text).toBe(false);
+  expect(investments.text).toContain(envelope);
+  expect(investments.text).toContain(
+    "Net contributions 525.00 EUR (2025: 300.00 EUR; 2026: 225.00 EUR)",
+  );
+});
+
+test("the same PEA opened before its first paired transfer gives at most 149,475.00 EUR with its reason in MCP", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { owner, call } = await saver({ app, user, page, mcpClientId }, "envelope-at-most");
+
+  // Opened years before its first transfer: deposits before it may not have been imported.
+  await pairedPea(data, owner, "2019-06-14");
+
+  const envelope =
+    "Envelope: PEA; at most 149,475.00 EUR left under its cap of 150,000.00 EUR (paid in 525.00 EUR since 2025-10-03, its first transfer paired; opened on 2019-06-14, its deposits before that transfer may not be imported); key date 2024-06-14, reached.";
+
+  for (const tool of ["accounts", "investments"] as const) {
+    const listed = await call(tool, { action: "list" });
+
+    expect(listed.isError, listed.text).toBe(false);
+    expect(listed.text).toContain(envelope);
+  }
 });
