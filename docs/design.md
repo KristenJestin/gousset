@@ -52,7 +52,7 @@ One colour per role, the same across the whole app:
 
 These roles hold for the month bar, the breakdowns and the accounts.
 
-A list of amounts by direction (the operations) colours money in with `--amount-in`, the income hue a shade darker in light so that it keeps 4.5:1 on a hovered or open row, and leaves money out in the text's colour. Its sign is always written (a plus, a true minus), so the direction reads without the colour.
+A list of amounts by direction (the operations) colours money in with `--amount-in`, the income hue a shade darker in light so that it keeps 4.5:1 on a hovered or open row, and leaves money out in the text's colour. Its sign is always written (a plus, a true minus), so the direction reads without the colour. A **change in value** (#411, a noted balance's movement on an investment account or a loan) is money neither in nor out, so it takes neither: its amount is in the muted text's colour (`Amount`'s `value` tone), its sign written, with a "Change in value" chip beside its label and no category. No motion is added.
 
 ### Hatching for money apart
 
