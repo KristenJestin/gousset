@@ -529,6 +529,30 @@ describe("an account kept by its balance", () => {
     expect(rateIn(returns.figures)).toBeCloseTo(0.0942, 4);
   });
 
+  test("#408's invented PEA: 41.20 EUR of gain on 500.00 EUR put in, whole as noted", () => {
+    // 400.00 EUR on 12 June 2025 and 100.00 EUR on 2 April 2026 into a PEA opened on 10 June 2025,
+    // 541.20 EUR noted on 30 October 2026: the gain is the movement of the balance noted, which the
+    // month leaves out of its income, and it stays in the gain, 8.24 % of what was put in.
+    const returns = accountReturns(
+      keptFacts({
+        transfers: [
+          { day: "2025-06-12", minor: 40_000 },
+          { day: "2026-04-02", minor: 10_000 },
+        ],
+        noted: { day: "2026-10-30", minor: 54_120 },
+        opening: { day: "2025-06-10", minor: 0 },
+      }),
+    );
+
+    expect(returns).toMatchObject({
+      contributed: eur(50_000),
+      figures: {
+        gain: { total: eur(4120), percent: 0.0824, realised: null, latent: null },
+        valuedOn: "2026-10-30",
+      },
+    });
+  });
+
   test("of one transfer, worth 10 % more a year later: 10 % a year", () => {
     const returns = accountReturns(
       keptFacts({

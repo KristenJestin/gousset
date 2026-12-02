@@ -1430,6 +1430,74 @@ describe("a noted investment balance is a change in value (#270)", () => {
 });
 
 /**
+ * Issue #408's invented PEA at Northbank, kept by its balance, opened on 2025-06-10: 400.00 paid in
+ * from the current account on 2025-06-12 and 100.00 on 2026-04-02, its first balance noted at
+ * 541.20 on 2026-10-30. The gain that built up over 16 months, 41.20, is a change in value, whose
+ * line went to `Revenus financiers` (here Investment income) as every movement's does.
+ */
+function northbankPea(kind: AccountKind) {
+  const { rows, current } = household();
+  const gains = category(rows, "income", "Investment income");
+
+  const pea = account(rows, "Northbank PEA", kind, { mode: "balance", openedOn: "2025-06-10" });
+
+  transfer(rows, current, pea, 40_000, "2025-06-12");
+  transfer(rows, current, pea, 10_000, "2026-04-02");
+
+  const { lineId } = entry(rows, {
+    kind: "income",
+    category: gains,
+    account: pea,
+    day: "2026-10-30",
+    minor: 4120,
+    label: "",
+  });
+
+  if (kind === "investment") {
+    rows.valueLines.push({
+      lineId,
+      accountId: pea.id,
+      day: "2026-10-30",
+      amountMinor: 4120,
+      since: null,
+    });
+  }
+
+  return { rows, pea };
+}
+
+describe("the gain of a PEA kept by its balance is no income (#408)", () => {
+  test("the invented PEA gives October 2026 income without the 41.20 EUR, the gain apart", async () => {
+    const { rows, pea } = northbankPea("investment");
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+
+    expect(october.received).toEqual(eur(0));
+    expect(october.receivedFrom).toEqual([]);
+    expect(october.spent).toEqual(eur(0));
+    expect(october.left).toEqual(eur(0));
+    expect(october.valueChanges.map((each) => [each.accountId, each.amount])).toEqual([
+      [pea.id, eur(4120)],
+    ]);
+
+    // Nor does any other month count it: the gain built up over the 16 before.
+    const june = await run(monthSummary("ada", "2025-06", "EUR"), rows, "2026-11-30");
+
+    expect(june.received).toEqual(eur(0));
+  });
+
+  test("a savings account kept by its balance still counts its movement as income", async () => {
+    const { rows } = northbankPea("savings");
+    const october = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-11-30");
+
+    expect(october.received).toEqual(eur(4120));
+    expect(october.receivedFrom.map((row) => [row.name, row.amount])).toEqual([
+      ["Investment income", eur(4120)],
+    ]);
+    expect(october.valueChanges).toEqual([]);
+  });
+});
+
+/**
  * A home loan kept by its balance (#285), opened on 2026-01-10 at -100,000.00. On 2026-02-10 the
  * current account pays its instalment, 520.00 in Housing > Mortgage (230.00 of interest and
  * insurance, 290.00 of capital), and the loan's balance is noted at -99,710.00: its movement,
