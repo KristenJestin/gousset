@@ -62,6 +62,7 @@ function account(name: string, institution: string): AccountRecord {
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
   };
 }
 

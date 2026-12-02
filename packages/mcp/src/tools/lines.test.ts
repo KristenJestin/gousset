@@ -94,6 +94,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
     ...change,
   };
 }

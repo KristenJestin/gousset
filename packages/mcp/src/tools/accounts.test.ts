@@ -66,6 +66,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
     ...change,
   };
 }
@@ -863,6 +864,7 @@ const SCHEDULE: LoanSchedule = {
   account: { id: "home-loan", name: "Home loan", institution: "Riverside Bank" },
   day: "2026-05-20",
   borrowed: EUR(12_000_000),
+  capitalBefore: null,
   writtenOff: null,
   capitalLeft: EUR(11_796_000),
   paid: { count: 5, interest: EUR(103_500), insurance: EUR(12_500), capital: EUR(204_000) },
@@ -900,6 +902,31 @@ describe("a loan's schedule, in words", () => {
     expect(text).toContain(
       "Next instalment: 2026-06-10: 640.00 EUR, interest 207.00 EUR, insurance 25.00 EUR, capital 408.00 EUR, capital left 117,552.00 EUR.",
     );
+  });
+
+  test("names a table that starts mid-loan by the capital left before it, never borrowed (#396)", () => {
+    const midLoan = {
+      ...SCHEDULE,
+      borrowed: null,
+      capitalBefore: { day: "2025-12-10", amount: EUR(12_000_000) },
+    };
+
+    const text = scheduleText(midLoan);
+
+    expect(text).toContain(
+      "Schedule of Home loan (Riverside Bank): 8 instalment(s), due from 2026-01-10 to 2026-08-10; capital left on 2025-12-10: 120,000.00 EUR.\nThe schedule starts mid-loan, its first row not the loan's first instalment: the lines paying instalments due before 2026-01-10 are not split, the table not covering them.",
+    );
+    expect(text).not.toMatch(/borrowed [\d,.]+ EUR/);
+    expect(text).toContain(
+      'What was borrowed is the loan\'s own figure, not known yet: accounts {"action":"edit","name":"Home loan","institution":"Riverside Bank","borrowed":"<what was borrowed>"}',
+    );
+
+    const entered = scheduleText({ ...midLoan, borrowed: EUR(15_000_000) });
+
+    expect(entered).toContain(
+      "capital left on 2025-12-10: 120,000.00 EUR; borrowed 150,000.00 EUR.\nThe schedule starts mid-loan",
+    );
+    expect(entered).not.toContain("not known yet");
   });
 
   test("says a repaid loan has no next instalment, and every line found says nothing missing", () => {

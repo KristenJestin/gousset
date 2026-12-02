@@ -65,6 +65,7 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
     ...change,
   };
 }
@@ -967,7 +968,7 @@ const REASONS = [
   },
   {
     refused: new ScheduleRefused({ reason: "over_borrowed", row: 3 }),
-    said: "Row 3 (row 1 is the first line after the header): the capital repaid up to it passes what was borrowed",
+    said: "Row 3 (row 1 is the first line after the header): the capital repaid up to it passes the capital owed before the first row",
   },
   {
     refused: new ScheduleRefused({ reason: "not_a_loan" }),
