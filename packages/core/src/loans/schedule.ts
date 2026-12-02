@@ -425,20 +425,28 @@ export const scheduleOf = (text: string, currency: string) =>
   );
 
 /**
+ * The negation of a balance, so that a balance of 0 stays 0: `-0` would print as `-0.00 EUR`
+ * (a loan that owes nothing, #398).
+ */
+export function owed(balance: number): number {
+  return balance === 0 ? 0 : -balance;
+}
+
+/**
  * What a loan owes at the end of `day`, as its schedule says: the capital left after the latest
  * instalment due on or before it, or, before the first, what was borrowed. Negative, as a loan's
  * balance is (docs/data-model.md, "Money").
  */
 export function scheduledBalanceAt(rows: ReadonlyArray<ScheduleRow>, day: string): number {
-  let owed = borrowedOf(rows);
+  let left = borrowedOf(rows);
 
   for (const row of rows) {
     if (row.dueOn > day) {
       break;
     }
 
-    owed = row.capitalLeftMinor;
+    left = row.capitalLeftMinor;
   }
 
-  return owed === 0 ? 0 : -owed;
+  return owed(left);
 }

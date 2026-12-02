@@ -500,6 +500,7 @@ test("a bank's table whose last row writes off a 0.39 EUR rounding gap is kept, 
   const shown = await callTool(client, "accounts", { action: "show", name: ROUNDED_LOAN });
 
   expect(shown.text).toContain("The bank wrote off 0.39 EUR on 2026-03-05");
+  expect(shown.text).toMatch(/Capital left at the end of \d{4}-\d{2}-\d{2}: 0\.00 EUR\./);
   expect(shown.text).toContain("No instalment is left: the loan is repaid.");
 });
 

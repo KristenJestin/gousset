@@ -21,7 +21,14 @@ import type { LineAccount } from "../lines";
 import type { Money } from "../month";
 import { today } from "../today";
 import { MATCH_DAYS, matchInstalments } from "./matching";
-import { borrowedOf, instalmentOf, scheduleOf, scheduledBalanceAt, writtenOffOf } from "./schedule";
+import {
+  borrowedOf,
+  instalmentOf,
+  owed,
+  scheduleOf,
+  scheduledBalanceAt,
+  writtenOffOf,
+} from "./schedule";
 import type { ScheduleRow } from "./schedule";
 
 // A loan's amortization schedule as it is kept and read (#286; docs/data-model.md, "A loan's
@@ -573,7 +580,7 @@ async function loanScheduleIn(
     day,
     borrowed: money(borrowedOf(rows)),
     writtenOff: writtenOffGap(rows, loan.currency),
-    capitalLeft: money(-scheduledBalanceAt(rows, day)),
+    capitalLeft: money(owed(scheduledBalanceAt(rows, day))),
     paid: {
       count: paid.length,
       interest: money(sumOf(paid.map((row) => row.interestMinor))),

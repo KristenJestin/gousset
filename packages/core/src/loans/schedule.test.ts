@@ -8,6 +8,7 @@ import {
   fieldsOf,
   instalmentOf,
   MAX_WRITTEN_OFF_MINOR,
+  owed,
   readSchedule,
   scheduleDayOf,
   scheduleOf,
@@ -255,6 +256,12 @@ describe("a last row that writes off a rounding gap", () => {
     expect(writtenOffOf(rows)).toEqual({ dueOn: "2034-06-05", minor: 39 });
     expect(scheduledBalanceAt(rows, "2034-05-05")).toBe(-9147);
     expect(scheduledBalanceAt(rows, "2034-06-05")).toBe(0);
+  });
+
+  test("says 0, never -0, for a balance of 0 (a loan that owes nothing shows 0.00 EUR)", () => {
+    expect(Object.is(owed(0), 0)).toBe(true);
+    expect(owed(-9147)).toBe(9147);
+    expect(owed(9147)).toBe(-9147);
   });
 
   test("is no gap when the table chains to the cent", () => {
