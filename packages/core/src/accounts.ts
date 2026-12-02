@@ -47,7 +47,7 @@ import {
 import type { DayBalance, InstitutionGroup } from "./balances";
 import { creditsLeft, expiringOf } from "./credits";
 import { capMeasureOf, envelopeDefaults, envelopeFigures } from "./envelopes";
-import type { EnvelopeFigures } from "./envelopes";
+import type { EnvelopeFacts, EnvelopeFigures } from "./envelopes";
 import {
   AccountAlreadyClosed,
   AccountKeptByLines,
@@ -272,23 +272,38 @@ export function statementsUntil(
   return latest === undefined ? null : { day: latest.day, from: "statement_balance" };
 }
 
+/** What counts against an account's cap, and since when when its deposits may not all be known. */
+type Counted = Pick<EnvelopeFacts, "countedMinor" | "knownSince">;
+
 /**
  * What counts against an account's cap: its balance on a savings account; on an investment account
- * what was paid in, its opening balance counted as paid in (at most: it may hold gains), unknown
- * when it is kept by its balance, whose deposits nothing says.
+ * what was paid in, its opening balance counted as paid in (at most: it may hold gains). Kept by
+ * its balance (#397), what was paid in is the money in among the lines its net contributions count,
+ * the transfers paired to it: unknown with none; known since the first of them only when it was
+ * opened before it, or on a day unknown, whose deposits before it may not have been imported.
  */
-function countedAgainstCap(facts: AccountFacts, balanceMinor: number): number | null {
-  const { account } = facts;
+function countedAgainstCap(facts: AccountFacts, balanceMinor: number): Counted {
+  const { account, contributions } = facts;
+  const opening = Math.max(account.openingBalanceMinor, 0);
 
   if (capMeasureOf(account.kind) === "balance") {
-    return balanceMinor;
+    return { countedMinor: balanceMinor, knownSince: null };
   }
 
-  if (account.mode === "balance") {
-    return null;
+  if (account.mode === "lines") {
+    return { countedMinor: opening + facts.depositsMinor, knownSince: null };
   }
 
-  return Math.max(account.openingBalanceMinor, 0) + facts.depositsMinor;
+  if (contributions.since === null) {
+    return { countedMinor: null, knownSince: null };
+  }
+
+  const complete = account.openedOn !== null && account.openedOn >= contributions.since;
+
+  return {
+    countedMinor: opening + contributions.inMinor,
+    knownSince: complete ? null : contributions.since,
+  };
 }
 
 /**
@@ -315,7 +330,7 @@ function envelopeFiguresOf(
     capMinor: account.contributionCapMinor ?? rule.capMinor,
     keyDate: account.envelopeKeyDate ?? rule.keyDate,
     openedOn: account.openedOn,
-    countedMinor: countedAgainstCap(facts, balanceMinor),
+    ...countedAgainstCap(facts, balanceMinor),
     day,
   });
 }

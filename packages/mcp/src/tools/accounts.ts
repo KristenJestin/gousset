@@ -396,14 +396,34 @@ function capText(figures: EnvelopeFigures, currency: string): string {
   if (figures.countedMinor === null) {
     const capped = cap === null ? "no cap" : `a cap of ${cap}`;
 
-    return `${capped}; room left unknown: kept by its balance, what was paid in is not known`;
+    return `${capped}; room left unknown: kept by its balance, no transfer is paired to it, so what was paid in is not known (pair its deposits with lines pair)`;
   }
 
-  const counted = `${figures.measure === "deposits" ? "paid in" : "balance"} ${amount({ minor: figures.countedMinor, currency })}`;
+  const counted = `${figures.measure === "deposits" ? "paid in" : "balance"} ${amount({ minor: figures.countedMinor, currency })}${knownSinceText(figures)}`;
 
-  return cap === null || figures.roomMinor === null
-    ? `no cap (${counted})`
-    : `${amount({ minor: figures.roomMinor, currency })} left under its cap of ${cap} (${counted})`;
+  if (cap === null || figures.roomMinor === null) {
+    return `no cap (${counted})`;
+  }
+
+  const atMost = figures.knownSince === null ? "" : "at most ";
+
+  return `${atMost}${amount({ minor: figures.roomMinor, currency })} left under its cap of ${cap} (${counted})`;
+}
+
+/**
+ * Why what was paid in may miss deposits (#397): an account kept by its balance knows them from
+ * the transfers paired to it, whose first came after its opening, or after a day not given.
+ */
+function knownSinceText(figures: EnvelopeFigures): string {
+  if (figures.knownSince === null) {
+    return "";
+  }
+
+  const since = ` since ${figures.knownSince}, its first transfer paired`;
+
+  return figures.openedOn === null
+    ? `${since}; its opening day is unknown, so earlier deposits may not be imported: give its opened_on to tell`
+    : `${since}; opened on ${figures.openedOn}, its deposits before that transfer may not be imported`;
 }
 
 /** An envelope's key date, how long until it, and how far its age is from the opening to it. */

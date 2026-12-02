@@ -122,6 +122,19 @@ test.describe("EnvelopeRules", () => {
     await expect(page.getByRole("meter", { name: "Paid in" })).toHaveCount(0);
   });
 
+  test("deposits known since a transfer only: the room left is at most, and says why", async ({
+    page,
+  }) => {
+    await page.goto(rules("paid-in-known-since"));
+    await expect(page.locator('[data-slot="envelope-cap"]')).toContainText("€525 of €150,000");
+    await expect(
+      page.getByText(
+        "At most €149,475 left · Paid in since 3 October 2025, its first transfer: earlier deposits may be missing",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
   test("a key date reached says so, its bar full", async ({ page }) => {
     await page.goto(rules("key-date-reached"));
     await expect(page.getByText("Reached · Opened on 30 June 2015")).toBeVisible();

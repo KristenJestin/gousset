@@ -22,6 +22,7 @@ const PEA: EnvelopeFacts = {
   keyDate: "2031-02-03",
   openedOn: "2026-02-03",
   countedMinor: 14_200_000,
+  knownSince: null,
   day: "2026-11-15",
 };
 
@@ -140,6 +141,7 @@ describe("envelopeFigures", () => {
       name: null,
       measure: "deposits",
       countedMinor: 14_200_000,
+      knownSince: null,
       capMinor: 15_000_000,
       roomMinor: 800_000,
       openedOn: "2026-02-03",
@@ -184,6 +186,12 @@ describe("envelopeFigures", () => {
     const figures = envelopeFigures({ ...PEA, countedMinor: null });
 
     expect(figures).toMatchObject({ countedMinor: null, capMinor: 15_000_000, roomMinor: null });
+  });
+
+  test("deposits known since a day only: the room is the cap less them, at most, and says since when", () => {
+    const figures = envelopeFigures({ ...PEA, countedMinor: 52_500, knownSince: "2025-10-03" });
+
+    expect(figures).toMatchObject({ roomMinor: 14_947_500, knownSince: "2025-10-03" });
   });
 
   test("no cap: no room", () => {

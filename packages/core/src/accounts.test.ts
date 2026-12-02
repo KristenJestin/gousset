@@ -5,7 +5,7 @@ import { describe, expect, test } from "vite-plus/test";
 
 import type { AccountRecord } from "./account-store";
 import { memoryAccountStore, memoryId } from "./account-store-memory";
-import type { MemoryRows } from "./account-store-memory";
+import type { MemoryLine, MemoryRows } from "./account-store-memory";
 import type { AccountStore } from "./account-store";
 import { ACCOUNT_CHOICES, AccountInput, choiceOf, storedAs } from "./account-values";
 import type { AccountChoice } from "./account-values";
@@ -81,6 +81,19 @@ const line = (
   memo: null,
   counterpartyName: null,
 });
+
+/** A transfer's side on an account kept by its balance, as pairing a line with it makes it. */
+const transferSide = (accountId: string, bookedOn: string, amountMinor: number): MemoryLine => ({
+  ...line(accountId, bookedOn, amountMinor, "TRANSFER WITH CURRENT"),
+  source: "counterpart",
+});
+
+/** The invented PEA's three transfers (#397): 525.00 EUR paid in from 3 October 2025. */
+const peaTransfers = (accountId: string) => [
+  transferSide(accountId, "2025-10-03", 30_000),
+  transferSide(accountId, "2026-02-05", 15_000),
+  transferSide(accountId, "2026-05-07", 7500),
+];
 
 const input = (choice: AccountChoice, change: Partial<typeof AccountInput.Encoded> = {}) =>
   Schema.decodeUnknownSync(AccountInput)({
@@ -1023,6 +1036,81 @@ describe("benefit accounts", () => {
       expect(await outcome(memoryId(), "2027-01-31")).toBe("LineNotFound");
       expect(await outcome(topUp.id, "2027-01-31", "grace")).toBe("LineNotFound");
     });
+  });
+});
+
+describe("envelopes kept by their balance (#397)", () => {
+  test("a PEA kept by its balance counts its room from the transfers paired to it (#397)", async () => {
+    const pea = accountOf("Northbank PEA", "pea", { mode: "balance", openedOn: "2025-10-03" });
+
+    const rows: MemoryRows = {
+      accounts: [pea],
+      lines: peaTransfers(pea.id),
+      balances: [{ accountId: pea.id, day: "2026-06-30", minor: 55_000, source: "noted" }],
+    };
+
+    const listed = (await inOrder(rows, listAccounts(ADA))).groups
+      .flatMap((group) => group.accounts)
+      .find((account) => account.id === pea.id);
+
+    const shown = await inOrder(rows, showAccount(ADA, pea.id));
+
+    for (const figures of [listed?.envelopeFigures, shown.account.envelopeFigures]) {
+      expect(figures?.countedMinor).toBe(52_500);
+      expect(figures?.roomMinor).toBe(14_947_500);
+      // Opened the day of its first transfer: every deposit is there.
+      expect(figures?.knownSince).toBeNull();
+    }
+  });
+
+  test("the same PEA opened before its first paired transfer has at most that room, and why (#397)", async () => {
+    const older = accountOf("Older PEA", "pea", { mode: "balance", openedOn: "2019-06-14" });
+    const undated = accountOf("Undated PEA", "pea", { mode: "balance", openedOn: null });
+
+    const rows: MemoryRows = {
+      accounts: [older, undated],
+      lines: [...peaTransfers(older.id), ...peaTransfers(undated.id)],
+    };
+
+    for (const pea of [older, undated]) {
+      const figures = (await inOrder(rows, showAccount(ADA, pea.id))).account.envelopeFigures;
+
+      // Its deposits before its first transfer may not be imported: the room is at most this.
+      expect(figures?.roomMinor).toBe(14_947_500);
+      expect(figures?.knownSince).toBe("2025-10-03");
+    }
+  });
+
+  test("a PEA kept by its balance: a withdrawal gives no room back, a line paired to nothing is no deposit (#397)", async () => {
+    const pea = accountOf("Withdrawn PEA", "pea", { mode: "balance", openedOn: "2025-10-03" });
+
+    const rows: MemoryRows = {
+      accounts: [pea],
+      lines: [
+        transferSide(pea.id, "2025-10-03", 30_000),
+        transferSide(pea.id, "2026-03-10", -10_000),
+        { ...line(pea.id, "2026-04-01", 2000, "ENTERED BY HAND"), source: "manual" },
+        // After today: not paid in yet.
+        transferSide(pea.id, "2026-12-15", 9000),
+      ],
+    };
+
+    const figures = (await inOrder(rows, showAccount(ADA, pea.id))).account.envelopeFigures;
+
+    expect(figures?.countedMinor).toBe(30_000);
+    expect(figures?.roomMinor).toBe(14_970_000);
+    expect(figures?.knownSince).toBeNull();
+  });
+
+  test("a PEA kept by its balance with no transfer paired to it still has its room unknown", async () => {
+    const pea = accountOf("Bare PEA", "pea", { mode: "balance", openedOn: "2025-10-03" });
+
+    const figures = (await inOrder({ accounts: [pea] }, showAccount(ADA, pea.id))).account
+      .envelopeFigures;
+
+    expect(figures?.countedMinor).toBeNull();
+    expect(figures?.roomMinor).toBeNull();
+    expect(figures?.knownSince).toBeNull();
   });
 });
 
