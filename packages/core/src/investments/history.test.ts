@@ -200,3 +200,32 @@ describe("over all accounts of a currency", () => {
     expect(overallHistory("EUR", [pea, none]).points).toEqual(pea.points);
   });
 });
+
+describe("an account kept by its lines, from its own first day", () => {
+  test("draws no day before it was opened, though its security was priced long before", () => {
+    // Prices are shared: another account held the same ISIN since 2024.
+    const priced = {
+      ...LINES,
+      held: LINES.held.map((each) => ({
+        ...each,
+        fetched: [
+          { day: "2024-03-01", price: "90", currency: "EUR" },
+          { day: "2025-06-02", price: "110", currency: "EUR" },
+          ...each.fetched,
+        ],
+      })),
+    };
+
+    expect(accountHistory(priced).points.map((each) => each.day)).toEqual([
+      "2026-11-01",
+      "2026-11-02",
+      "2026-11-03",
+    ]);
+  });
+
+  test("starts on its first line when that comes before the day it says it was opened", () => {
+    const early = { ...LINES, opening: { day: "2026-11-02", minor: 0 } };
+
+    expect(accountHistory(early).points[0]?.day).toBe("2026-11-01");
+  });
+});

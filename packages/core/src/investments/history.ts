@@ -10,7 +10,8 @@ import type { DayPrice } from "./value";
 // read, never stored (docs/data-model.md, v0.6, "Value over time").
 //
 // Kept by its balance, an account's value is read on each day a balance was noted, the last of the
-// day; kept by its lines, on each day something moved (a line, an operation, a price): its cash and
+// day; kept by its lines, on each day something moved (a line, an operation, a price) from its own
+// first day (its opening day, or its first line if earlier; prices are shared by ISIN): its cash and
 // its open positions at their price of that day, as `positionValue` reads it; not read while a
 // position has no price in the account's currency or more was sold than held, a day it leaves out.
 // Its points run from the first day its value is read to the last, as its figures do; a day between
@@ -110,6 +111,13 @@ function readValues(facts: HistoryFacts): ReadonlyMap<string, number> {
     );
   }
 
+  // Its own first day: prices are shared with whoever held the same ISIN before it.
+  const first = [
+    facts.opening.day,
+    ...facts.cash.map((each) => each.day),
+    ...facts.held.flatMap((held) => held.operations.map((each) => each.bookedOn)),
+  ].reduce((earliest, each) => (each < earliest ? each : earliest));
+
   const days = new Set([
     facts.opening.day,
     facts.day,
@@ -123,7 +131,7 @@ function readValues(facts: HistoryFacts): ReadonlyMap<string, number> {
 
   const values = new Map<string, number>();
 
-  for (const day of [...days].filter((each) => each <= facts.day).toSorted()) {
+  for (const day of [...days].filter((each) => each >= first && each <= facts.day).toSorted()) {
     const value = linesValueOn(facts, day);
 
     if (value !== undefined) {
