@@ -79,6 +79,12 @@ const MerchantsInput = Schema.Struct({
         "list, search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
     }),
   ),
+  lineless: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "list, search: true gives only the merchants no line names (marked no line), to tidy up: delete or merge them.",
+    }),
+  ),
   merchant: Schema.optional(
     Schema.String.annotate({
       description:
@@ -230,8 +236,8 @@ const labels = (count: number) => (count === 1 ? "1 cleaned label" : `${count} c
 /** The list's own arguments, as the caller gave them: the next call repeats them. */
 function pageArguments(input: MerchantsInput): Encoded {
   return input.action === "search"
-    ? { action: "search", text: input.text, limit: input.limit }
-    : { action: "list", limit: input.limit };
+    ? { action: "search", text: input.text, lineless: input.lineless, limit: input.limit }
+    : { action: "list", lineless: input.lineless, limit: input.limit };
 }
 
 /** A payment intermediary (#30) is said so wherever a merchant is named in a list. */
@@ -255,26 +261,36 @@ function lookText(look: Look): string {
     : `Shown with its logo (edit with clear_logo removes it); its initials' colour: ${color}.`;
 }
 
+/** What a list says of a merchant no line names (#403). */
+const linelessNote = (merchant: { readonly lineless: boolean }) =>
+  merchant.lineless ? ", no line" : "";
+
 /** A page of merchants: how many match, the merchants by name, and the call that reads on. */
 function pageText(page: MerchantPage, input: MerchantsInput): string {
   const text = input.text?.trim() ?? "";
+  const lineless = input.lineless === true;
+  const which = lineless ? " that no line names" : "";
 
   const header =
     input.action === "search"
-      ? `${page.total} merchant(s) whose name or a cleaned label contains "${text}".`
-      : `${page.total} merchant(s) in all.`;
+      ? `${page.total} merchant(s)${which} whose name or a cleaned label contains "${text}".`
+      : `${page.total} merchant(s)${lineless ? which : " in all"}.`;
 
   if (page.merchants.length === 0) {
-    return page.total === 0 && input.action === "list"
-      ? "The user has no merchant yet: merchants are recognised from the lines each import adds."
-      : `${header}\n\nNo merchant on this page.`;
+    if (page.total === 0 && input.action === "list") {
+      return lineless
+        ? "Every merchant has at least one line: none to tidy up."
+        : "The user has no merchant yet: merchants are recognised from the lines each import adds.";
+    }
+
+    return `${header}\n\nNo merchant on this page.`;
   }
 
   const rows = [
     `These ${page.merchants.length}, by name (name: how many cleaned labels; show gives them):`,
     ...page.merchants.map(
       (merchant) =>
-        `- ${merchant.name}${marked(merchant)}: ${labels(merchant.aliases)}${lookNote(merchant.look)}`,
+        `- ${merchant.name}${marked(merchant)}: ${labels(merchant.aliases)}${lookNote(merchant.look)}${linelessNote(merchant)}`,
     ),
   ];
 
@@ -1202,8 +1218,8 @@ export const merchantsTool = defineTool<
   help: {
     actions: {
       list: {
-        line: "the merchants by name (reads).",
-        example: { action: "list" },
+        line: "the merchants by name; lineless: true gives only those no line names (reads).",
+        example: { action: "list", lineless: true },
       },
       search: {
         line: "finds merchants by a piece of a name or of a cleaned label (reads).",
@@ -1255,6 +1271,7 @@ export const merchantsTool = defineTool<
           text: input.action === "search" ? input.text : undefined,
           after: input.after,
           limit: input.limit ?? DEFAULT_MERCHANTS,
+          lineless: input.lineless,
         }).pipe(
           Effect.map((page) => pageText(page, input)),
           Effect.catchTags({ QueryFailed: Effect.die }),

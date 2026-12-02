@@ -79,6 +79,8 @@ type StoredMerchant = {
   logo?: MerchantLogo;
   /** The rules that name it (#333), which refuse its deletion. */
   rules?: ReadonlyArray<RuleNamed>;
+  /** No line names it (#403). */
+  lineless?: boolean;
 };
 
 /** A line paid through an intermediary (#30), as core reads it: its intermediary and who was paid. */
@@ -306,9 +308,10 @@ function merchantsOf(state: Store) {
       const matching = state.merchants
         .filter(
           (each) =>
-            text === "" ||
-            each.name.toLowerCase().includes(text) ||
-            each.aliases.some((alias) => alias.toLowerCase().includes(text)),
+            (text === "" ||
+              each.name.toLowerCase().includes(text) ||
+              each.aliases.some((alias) => alias.toLowerCase().includes(text))) &&
+            (!query.lineless || each.lineless === true),
         )
         .toSorted((a, b) => (a.name < b.name ? -1 : 1));
 
@@ -317,7 +320,7 @@ function merchantsOf(state: Store) {
       const page = rest.slice(0, query.limit);
 
       return Effect.succeed({
-        merchants: page.map(summaryOf),
+        merchants: page.map((each) => ({ ...summaryOf(each), lineless: each.lineless === true })),
         next: rest.length > query.limit ? (page.at(-1)?.name ?? null) : null,
         total: matching.length,
       });
@@ -730,6 +733,57 @@ describe("merchants list and search", () => {
     for (const each of state.merchants) {
       expect(text).not.toContain(each.id);
     }
+  });
+
+  test("says which merchant no line names, and lists only those with lineless", async () => {
+    const state = store();
+    const left = merchant("Alex Martin", ["ALEX MARTIN", "MARTIN ALEX"]);
+
+    state.merchants.push({ ...left, lineless: true });
+
+    const listed = await merchants(state, { action: "list" });
+
+    expect(listed.isError).toBe(false);
+    expect(listed.text).toContain("- Alex Martin: 2 cleaned labels, no line");
+    expect(listed.text).toContain("- Fuelstop: 1 cleaned label\n");
+
+    const only = await merchants(state, { action: "list", lineless: true });
+
+    expect(only.isError).toBe(false);
+    expect(only.text).toContain("1 merchant(s) that no line names.");
+    expect(only.text).toContain("- Alex Martin: 2 cleaned labels, no line");
+    expect(only.text).not.toContain("Fuelstop");
+
+    const searched = await merchants(state, { action: "search", text: "green", lineless: true });
+
+    expect(searched.text).toContain(
+      '0 merchant(s) that no line names whose name or a cleaned label contains "green".',
+    );
+  });
+
+  test("lineless with none left says every merchant has a line", async () => {
+    const { text, isError } = await merchants(store(), { action: "list", lineless: true });
+
+    expect(isError).toBe(false);
+    expect(text).toContain("Every merchant has at least one line");
+  });
+
+  test("the next page of a lineless list stays lineless", async () => {
+    const state: Store = {
+      merchants: Array.from({ length: 12 }, (_, index) => ({
+        ...merchant(`Shop ${String(index).padStart(2, "0")}`, [`SHOP ${index}`]),
+        lineless: true,
+      })),
+      lines: new Map(),
+    };
+
+    const { text } = await merchants(state, { action: "list", lineless: true, limit: 10 });
+
+    expect(writtenCall(text, "Read them with: ")).toMatchObject({
+      action: "list",
+      lineless: true,
+      limit: 10,
+    });
   });
 
   test("says when the user has no merchant yet", async () => {
