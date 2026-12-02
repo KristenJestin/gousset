@@ -1034,6 +1034,7 @@ describe("monthReview", () => {
       envelopeKeyDate: null,
       envelopeName: null,
       issuerAliases: [],
+      borrowedMinor: null,
     };
 
     const other = {

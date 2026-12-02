@@ -423,6 +423,7 @@ function toReview(current: MonthAccount): MemoryLineRows {
     envelopeKeyDate: null,
     envelopeName: null,
     issuerAliases: [],
+    borrowedMinor: null,
   };
 
   return {

@@ -253,12 +253,19 @@ export const account = pgTable.withRLS(
     contributionCapMinor: minor("contribution_cap_minor"),
     envelopeKeyDate: day("envelope_key_date"),
     envelopeName: text("envelope_name"),
+    // Added by v0.6.1 (#396), read for a loan only: what was borrowed, as the user enters it, null
+    // when unknown; and whether its schedule starts mid-loan (its first row not the first
+    // instalment), set with the schedule, so that the capital its first row starts from is never
+    // named borrowed.
+    borrowedMinor: minor("borrowed_minor"),
+    scheduleStartsMidLoan: boolean("schedule_starts_mid_loan").default(false).notNull(),
   },
   (table) => [
     unique("account_user_id_id_key").on(table.userId, table.id),
     check("account_top_up_days_range", sql`${table.topUpDays} between 0 and 7`),
     check("account_top_up_cap_positive", sql`${table.topUpCapMinor} > 0`),
     check("account_contribution_cap_positive", sql`${table.contributionCapMinor} > 0`),
+    check("account_borrowed_positive", sql`${table.borrowedMinor} > 0`),
     check(
       "account_envelope_values_need_one",
       sql`${table.envelope} is not null

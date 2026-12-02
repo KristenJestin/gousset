@@ -107,6 +107,7 @@ const record = (row: AccountRow, institutions: InstitutionsById): AccountRecord 
   envelopeKeyDate: row.envelopeKeyDate,
   envelopeName: row.envelopeName,
   issuerAliases: row.issuerAliases,
+  borrowedMinor: row.borrowedMinor,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */

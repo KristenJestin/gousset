@@ -3,16 +3,19 @@ import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
 import {
-  borrowedOf,
   checkSchedule,
+  dayBeforeFirst,
   fieldsOf,
   instalmentOf,
   MAX_WRITTEN_OFF_MINOR,
   owed,
+  owedBeforeFirst,
   readSchedule,
   scheduleDayOf,
   scheduleOf,
   scheduledBalanceAt,
+  startsMidLoan,
+  tableOf,
   writtenOffOf,
 } from "./schedule";
 import type { ScheduleRow, WrittenRow } from "./schedule";
@@ -211,7 +214,7 @@ describe("checking a schedule", () => {
   });
 
   test("the loan's balance is the capital left of the latest instalment due, what was borrowed before", () => {
-    expect(borrowedOf(rows)).toBe(12_000_000);
+    expect(owedBeforeFirst(rows)).toBe(12_000_000);
     expect(scheduledBalanceAt(rows, "2026-01-31")).toBe(-12_000_000);
     expect(scheduledBalanceAt(rows, "2026-03-09")).toBe(-11_959_271);
     expect(scheduledBalanceAt(rows, "2026-03-10")).toBe(-11_918_471);
@@ -368,7 +371,7 @@ describe("a schedule that adds up", () => {
   test("owes, on each instalment's day, what was borrowed less the capital repaid so far", () => {
     fc.assert(
       fc.property(anySchedule, (rows) => {
-        const borrowed = borrowedOf(rows);
+        const borrowed = owedBeforeFirst(rows);
         let repaid = 0;
 
         for (const row of rows) {
@@ -444,7 +447,9 @@ describe("a schedule that writes off a rounding gap on its last row", () => {
           const checked = checkSchedule(rows);
           const kept = Result.isSuccess(checked) ? checked.success : [];
           const last = rows.at(-1);
-          const gap = borrowedOf(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
+
+          const gap =
+            owedBeforeFirst(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
 
           expect(kept.map((row) => row.capitalLeftMinor)).toEqual(
             rows.map((row) => row.capitalLeftMinor),
@@ -495,5 +500,115 @@ describe("a schedule that writes off a rounding gap on its last row", () => {
         },
       ),
     );
+  });
+});
+
+// The invented table of #396: a home loan of 150,000.00 EUR taken in 2023, whose bank hands out in
+// 2026 the instalments still to come, from the 38th.
+const MID_LOAN = [
+  "N°;Date;Mensualité;Intérêts;Assurance;Capital amorti;Capital restant dû",
+  "38;05/09/2026;720,00;376,56;42,00;301,44;132 418,70",
+  "39;05/10/2026;720,00;375,71;42,00;302,29;132 116,41",
+].join("\n");
+
+const tableRead = (text: string) => Effect.runSync(tableOf(text, "EUR"));
+
+/** The first row's number of a one-row table whose number column is named `header`. */
+const named = (header: string, first = "7") =>
+  tableRead(
+    [`${header};date;interest;capital;capital left`, `${first};2026-09-05;1;1;9`].join("\n"),
+  ).firstNumber;
+
+describe("a table that starts mid-loan (#396)", () => {
+  test("its number column says which instalment the first row is", () => {
+    expect(tableRead(MID_LOAN).firstNumber).toBe(38);
+    expect(tableRead(BANK_CSV).firstNumber).toBe(1);
+    expect(tableRead(PASTED).firstNumber).toBeNull();
+  });
+
+  test("the number column goes by its English and French names, and a number unread is none", () => {
+    expect(
+      ["No.", "Number", "Instalment no", "Numéro", "Échéance n°", "Rang"].map((header) =>
+        named(header),
+      ),
+    ).toEqual([7, 7, 7, 7, 7, 7]);
+
+    expect(named("N°", "")).toBeNull();
+    expect(named("N°", "7a")).toBeNull();
+  });
+
+  test("starts mid-loan when its first row is not instalment 1, or when the user says so", () => {
+    expect(startsMidLoan(38, false)).toBe(true);
+    expect(startsMidLoan(1, false)).toBe(false);
+    expect(startsMidLoan(null, false)).toBe(false);
+    expect(startsMidLoan(null, true)).toBe(true);
+    expect(startsMidLoan(1, true)).toBe(true);
+  });
+
+  test("owes before its first row the capital that row starts from, never called borrowed", () => {
+    const { rows } = tableRead(MID_LOAN);
+
+    expect(owedBeforeFirst(rows)).toBe(13_272_014);
+    expect(scheduledBalanceAt(rows, "2026-09-04")).toBe(-13_272_014);
+    expect(scheduledBalanceAt(rows, "2026-09-05")).toBe(-13_241_870);
+  });
+
+  test("dates that capital the instalment before its first: a period earlier, the period its rows keep", () => {
+    expect(dayBeforeFirst(tableRead(MID_LOAN).rows)).toBe("2026-08-05");
+
+    const row = { interestMinor: 0, insuranceMinor: 0, capitalMinor: 1, capitalLeftMinor: 1 };
+
+    // One row: a month before. Quarterly rows: three. The day held to the month's last.
+    expect(dayBeforeFirst([{ ...row, dueOn: "2026-09-05" }])).toBe("2026-08-05");
+    expect(
+      dayBeforeFirst([
+        { ...row, dueOn: "2026-01-10" },
+        { ...row, dueOn: "2026-04-10" },
+      ]),
+    ).toBe("2025-10-10");
+    expect(dayBeforeFirst([{ ...row, dueOn: "2026-03-31" }])).toBe("2026-02-28");
+    expect(dayBeforeFirst([])).toBeNull();
+  });
+
+  test("dates it on a day of the calendar before the first row's, whatever the rows' days", () => {
+    const anyDay = fc
+      .date({
+        min: new Date(Date.UTC(1990, 0, 1)),
+        max: new Date(Date.UTC(2090, 11, 31)),
+        noInvalidDate: true,
+      })
+      .map((date) => date.toISOString().slice(0, 10));
+
+    fc.assert(
+      fc.property(fc.array(anyDay, { minLength: 1, maxLength: 4 }), (days) => {
+        const sorted = [...new Set(days)].toSorted();
+
+        const rows = sorted.map((dueOn) => ({
+          dueOn,
+          interestMinor: 0,
+          insuranceMinor: 0,
+          capitalMinor: 0,
+          capitalLeftMinor: 0,
+        }));
+
+        const before = dayBeforeFirst(rows);
+
+        expect(before).not.toBeNull();
+        expect(scheduleDayOf(before ?? "")).toBe(before);
+        expect((before ?? "") < (sorted[0] ?? "")).toBe(true);
+      }),
+    );
+  });
+
+  test("still writes off the rounding gap of its last row, from the capital owed before its first", () => {
+    const { rows } = tableRead(
+      [
+        "no;date;interest;capital;capital left",
+        "239;05/05/2034;0,00;91,05;91,47",
+        "240;05/06/2034;0,00;91,08;0,00",
+      ].join("\n"),
+    );
+
+    expect(writtenOffOf(rows)).toEqual({ dueOn: "2034-06-05", minor: 39 });
   });
 });

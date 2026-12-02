@@ -45,6 +45,7 @@ export {
 export { READ_ROWS_SHOWN, loanSchedule, readLoanSchedule, setLoanSchedule } from "./loans/loans";
 
 export type {
+  CapitalBefore,
   FreedLine,
   InstalmentLine,
   LineInstalment,

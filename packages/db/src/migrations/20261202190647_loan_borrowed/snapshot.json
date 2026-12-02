@@ -1,0 +1,132 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "82f6412e-5b3c-45bd-a2e4-06d464bd3487",
+  "prevIds": ["c71f4a0e-92b3-4d58-8e16-3a9b5d2f7c04"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "borrowed_minor"],
+      "writes": [
+        "s|col|public.account.borrowed_minor",
+        "n|col|public.account.borrowed_minor",
+        "e|col|public.account.borrowed_minor"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account", "schedule_starts_mid_loan"],
+      "writes": [
+        "s|col|public.account.schedule_starts_mid_loan",
+        "n|col|public.account.schedule_starts_mid_loan",
+        "e|col|public.account.schedule_starts_mid_loan"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public"]
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": ["index", "public", "account_balance", "account_balance_one_noted_a_day"],
+      "writes": [
+        "s|idx|public.account_balance_one_noted_a_day",
+        "n|idx|public.account_balance_one_noted_a_day",
+        "e|idx|public.account_balance_one_noted_a_day",
+        "n|rel|public.account_balance_one_noted_a_day"
+      ],
+      "reads": [
+        "n|tbl|public.account_balance",
+        "n|sch|public",
+        "n|col|public.account_balance.account_id",
+        "n|col|public.account_balance.day",
+        "n|col|public.account_balance.cash_only"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "167d0dcb188a1df2"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "account"],
+      "writes": [
+        "s|ck|public.account.account_borrowed_positive",
+        "n|ck|public.account.account_borrowed_positive",
+        "e|ck|public.account.account_borrowed_positive",
+        "n|con|public.account.account_borrowed_positive"
+      ],
+      "reads": ["n|tbl|public.account", "n|sch|public", "n|col|public.account.borrowed_minor"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "borrowed_minor",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "schedule_starts_mid_loan",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account",
+        "name": "account_borrowed_positive",
+        "value": "\"borrowed_minor\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"account_balance_one_noted_a_day\"]",
+      "set": {
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "day",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "cash_only",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ]
+      }
+    }
+  ]
+}

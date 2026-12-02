@@ -77,6 +77,7 @@ const NEW_ACCOUNT: Omit<AccountFormValues, "currency"> = {
   ownEnvelope: null,
   contributionCapMinor: null,
   envelopeKeyDate: null,
+  borrowedMinor: null,
 };
 
 /** An account's bank as its row draws it; undefined for none. */

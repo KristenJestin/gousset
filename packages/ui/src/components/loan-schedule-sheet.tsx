@@ -2,6 +2,7 @@ import { useUiMessages } from "../hooks/use-ui-messages";
 import type { Money } from "../lib/money";
 import { Amount } from "./amount";
 import { Button } from "./button";
+import { Checkbox } from "./checkbox";
 import { FileDrop } from "./file-drop";
 import { Sheet } from "./sheet";
 import { TextAreaField } from "./text-area-field";
@@ -37,6 +38,12 @@ export type LoanScheduleSheetProps = {
   onTextChange: (text: string) => void;
   /** A file dropped or picked: the page reads it into the text. */
   onFile: (file: File) => void;
+  /**
+   * The user's word that the table starts mid-loan (#396), for a table with no number column; a
+   * change asks for it to be read again, as the text's does.
+   */
+  midLoan: boolean;
+  onMidLoanChange: (midLoan: boolean) => void;
   /** What the text gave, once read; the sheet then saves it. */
   read?: LoanRead;
   /** Why the text was refused, naming its row. */
@@ -103,10 +110,11 @@ function ReadOut({ read }: { read: LoanRead }) {
 /**
  * The sheet that takes a loan's amortization schedule (#286): the bank's table pasted, or its CSV
  * file dropped, read first and shown (its span, totals and first rows) before it is saved; a table
- * refused says why under the text, naming its row, and nothing is saved. Changing the text asks for
- * it to be read again (the page drops `read`).
+ * refused says why under the text, naming its row, and nothing is saved. Changing the text, or
+ * saying the table starts mid-loan, asks for it to be read again (the page drops `read`).
  *
- * Motion: it slides in and out as every `Sheet` does; the reading appears at once.
+ * Motion: it slides in and out as every `Sheet` does; the reading appears at once, and the
+ * checkbox ticks as every `Checkbox` does.
  */
 export function LoanScheduleSheet({
   open,
@@ -116,6 +124,8 @@ export function LoanScheduleSheet({
   text,
   onTextChange,
   onFile,
+  midLoan,
+  onMidLoanChange,
   read,
   error,
   busy,
@@ -163,6 +173,13 @@ export function LoanScheduleSheet({
             onFile(file);
           }
         }}
+      />
+      <Checkbox
+        label={messages.midLoan}
+        description={messages.midLoanHint}
+        checked={midLoan}
+        onCheckedChange={onMidLoanChange}
+        disabled={busy}
       />
       {read === undefined ? null : <ReadOut read={read} />}
     </Sheet>

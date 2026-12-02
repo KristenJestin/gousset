@@ -17,8 +17,14 @@ export type ScheduleRow = {
   readonly capitalLeftMinor: number;
 };
 
-/** A row as the table writes it: its instalment too, when the table has the column. */
-export type WrittenRow = ScheduleRow & { readonly instalmentMinor: number | null };
+/**
+ * A row as the table writes it: its instalment too, when the table has the column, and its number
+ * (`38` for the 38th instalment, #396) when the table has a number column and the row writes one.
+ */
+export type WrittenRow = ScheduleRow & {
+  readonly instalmentMinor: number | null;
+  readonly number?: number | undefined;
+};
 
 /** The most rows a schedule holds: fifty years of monthly instalments. */
 export const MAX_SCHEDULE_ROWS = 600;
@@ -42,11 +48,55 @@ export function instalmentOf(row: ScheduleRow): number {
   return row.interestMinor + row.insuranceMinor + row.capitalMinor;
 }
 
-/** What was borrowed, as the first row says: its capital and the capital left after it. */
-export function borrowedOf(rows: ReadonlyArray<ScheduleRow>): number {
+/**
+ * The capital owed before the table's first row, as that row says: its capital and the capital left
+ * after it. What was borrowed when the table starts at the loan's first instalment; the capital left
+ * on the instalment before when it starts mid-loan (#396), never named borrowed then.
+ */
+export function owedBeforeFirst(rows: ReadonlyArray<ScheduleRow>): number {
   const [first] = rows;
 
   return first === undefined ? 0 : first.capitalMinor + first.capitalLeftMinor;
+}
+
+/**
+ * Whether a table starts mid-loan (#396): its first row's number is past 1, or the user says so (a
+ * table with no number column). Neither: the table is the whole loan, as it always was read.
+ */
+export function startsMidLoan(firstNumber: number | null, userSays: boolean): boolean {
+  return userSays || (firstNumber !== null && firstNumber > 1);
+}
+
+/** `YYYY-MM-DD` as months since year 0, and its day of the month. */
+function monthOf(day: string) {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+
+  return { months: year * 12 + month - 1, day: date };
+}
+
+/**
+ * The day of the instalment before a table's first row (#396), which the capital owed before that
+ * row is left on: a period earlier, the period being the whole months between its first two rows
+ * (one at least), or a month for a lone row; the day held to that month's last. Null for no row.
+ */
+export function dayBeforeFirst(rows: ReadonlyArray<ScheduleRow>): string | null {
+  const [first, second] = rows;
+
+  if (first === undefined) {
+    return null;
+  }
+
+  const start = monthOf(first.dueOn);
+
+  const period =
+    second === undefined ? 1 : Math.max(1, monthOf(second.dueOn).months - start.months);
+
+  const months = start.months - period;
+  const year = Math.floor(months / 12);
+  const month = months - year * 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  return calendarDayOf(year, month + 1, Math.min(start.day, last)) ?? null;
 }
 
 /**
@@ -61,15 +111,23 @@ export function writtenOffOf(rows: ReadonlyArray<ScheduleRow>): WrittenOff | nul
     return null;
   }
 
-  const gap = borrowedOf(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
+  const gap = owedBeforeFirst(rows) - rows.reduce((total, row) => total + row.capitalMinor, 0);
 
   return gap > 0 ? { dueOn: last.dueOn, minor: gap } : null;
 }
 
 /** The columns a schedule's header may name, each by what it holds. */
-export type ScheduleColumn = "day" | "instalment" | "interest" | "insurance" | "capital" | "left";
+export type ScheduleColumn =
+  | "number"
+  | "day"
+  | "instalment"
+  | "interest"
+  | "insurance"
+  | "capital"
+  | "left";
 
 const COLUMNS: ReadonlyArray<ScheduleColumn> = [
+  "number",
   "day",
   "instalment",
   "interest",
@@ -80,9 +138,32 @@ const COLUMNS: ReadonlyArray<ScheduleColumn> = [
 
 /**
  * The names a bank gives each column, in English and in French, compared without case, accents nor
- * punctuation. A column of no such name (an instalment's number) is read past.
+ * punctuation. A column of no such name is read past. The instalment's number (#396: `N°`, `No.`,
+ * `Numéro`, `Échéance n°`) tells a table that starts mid-loan; `échéance` alone is the instalment's
+ * amount, as French banks write it.
  */
 export const COLUMN_NAMES = {
+  number: [
+    "n",
+    "no",
+    "nr",
+    "num",
+    "number",
+    "instalment no",
+    "instalment number",
+    "installment no",
+    "installment number",
+    "payment no",
+    "payment number",
+    "numero",
+    "numero echeance",
+    "numero d echeance",
+    "numero de l echeance",
+    "echeance n",
+    "n echeance",
+    "n d echeance",
+    "rang",
+  ],
   day: [
     "date",
     "day",
@@ -260,6 +341,13 @@ const amountOf = (text: string, currency: string, row: number, column: string) =
   );
 };
 
+/** An instalment's number as its column writes it, a whole number; none for anything else. */
+function numberOf(text: string): number | undefined {
+  const written = text.trim();
+
+  return /^\d{1,4}$/.test(written) ? Number(written) : undefined;
+}
+
 /** Where each column stands in the header, and the header's own names for the refusals. */
 type HeaderPlace = {
   readonly at: { readonly [Column in ScheduleColumn]?: number };
@@ -325,6 +413,8 @@ export const readSchedule = (text: string, currency: string) =>
         return yield* new ScheduleRefused({ reason: "day", row, detail: excerpt(cell("day")) });
       }
 
+      const number = place.at.number === undefined ? undefined : numberOf(cell("number"));
+
       const instalment =
         place.at.instalment === undefined || cell("instalment") === ""
           ? null
@@ -340,6 +430,7 @@ export const readSchedule = (text: string, currency: string) =>
             : yield* amountOf(cell("insurance"), currency, row, name("insurance")),
         capitalMinor: yield* amountOf(cell("capital"), currency, row, name("capital")),
         capitalLeftMinor: yield* amountOf(cell("left"), currency, row, name("left")),
+        number,
       });
     }
 
@@ -349,8 +440,8 @@ export const readSchedule = (text: string, currency: string) =>
 /**
  * A schedule's rows checked against each other, kept as they come: days that follow one another,
  * each instalment (when the table gives it) its interest, insurance and capital to the cent, and
- * each capital left the one before less this row's capital, what was borrowed (`borrowedOf`) never
- * passed. The last row alone may close the debt at 0 with a rounding gap of `MAX_WRITTEN_OFF_MINOR`
+ * each capital left the one before less this row's capital, the capital owed before the first row
+ * (`owedBeforeFirst`) never passed. The last row alone may close the debt at 0 with a rounding gap of `MAX_WRITTEN_OFF_MINOR`
  * at most (`writtenOffOf`). The first refusal names its row.
  */
 export function checkSchedule(
@@ -364,7 +455,7 @@ export function checkSchedule(
     return Result.fail(new ScheduleRefused({ reason: "too_many" }));
   }
 
-  const borrowed = borrowedOf(rows);
+  const borrowed = owedBeforeFirst(rows);
   let before: WrittenRow | undefined;
   let repaid = 0;
 
@@ -418,11 +509,25 @@ export function checkSchedule(
   );
 }
 
-/** A schedule read from its text, then checked (`readSchedule`, `checkSchedule`). */
-export const scheduleOf = (text: string, currency: string) =>
+/** A table read and checked: its rows, and its first row's number when it writes one (#396). */
+export type ReadTable = {
+  readonly rows: ReadonlyArray<ScheduleRow>;
+  readonly firstNumber: number | null;
+};
+
+/** A schedule read from its text, then checked (`readSchedule`, `checkSchedule`), with its start. */
+export const tableOf = (text: string, currency: string) =>
   readSchedule(text, currency).pipe(
-    Effect.flatMap((rows) => Effect.fromResult(checkSchedule(rows))),
+    Effect.flatMap((written) =>
+      Effect.fromResult(checkSchedule(written)).pipe(
+        Effect.map((rows): ReadTable => ({ rows, firstNumber: written[0]?.number ?? null })),
+      ),
+    ),
   );
+
+/** A schedule read from its text, then checked: its rows alone (`tableOf`). */
+export const scheduleOf = (text: string, currency: string) =>
+  tableOf(text, currency).pipe(Effect.map((table) => table.rows));
 
 /**
  * The negation of a balance, so that a balance of 0 stays 0: `-0` would print as `-0.00 EUR`
@@ -434,11 +539,13 @@ export function owed(balance: number): number {
 
 /**
  * What a loan owes at the end of `day`, as its schedule says: the capital left after the latest
- * instalment due on or before it, or, before the first, what was borrowed. Negative, as a loan's
+ * instalment due on or before it, or, before the first, the capital owed before it (`owedBeforeFirst`:
+ * what was borrowed, or, for a table that starts mid-loan, what was left then, the table telling
+ * nothing earlier, #396). Negative, as a loan's
  * balance is (docs/data-model.md, "Money").
  */
 export function scheduledBalanceAt(rows: ReadonlyArray<ScheduleRow>, day: string): number {
-  let left = borrowedOf(rows);
+  let left = owedBeforeFirst(rows);
 
   for (const row of rows) {
     if (row.dueOn > day) {
