@@ -110,7 +110,7 @@ const NEXT_WITHIN_DAYS = 13 * 31 * 12;
 
 const parent = alias(category, "parent");
 
-const rowsOf = (transaction: UserTransaction) =>
+export const rowsOf = (transaction: UserTransaction) =>
   transaction
     .select({
       id: plannedPayment.id,
@@ -145,9 +145,9 @@ const rowsOf = (transaction: UserTransaction) =>
     .leftJoin(parent, eq(parent.id, category.parentId))
     .leftJoin(merchant, eq(merchant.id, plannedPayment.merchantId));
 
-type Row = Awaited<ReturnType<typeof rowsOf>>[number];
+export type Row = Awaited<ReturnType<typeof rowsOf>>[number];
 
-function paymentOf(row: Row): PlannedPayment {
+export function paymentOf(row: Row): PlannedPayment {
   return {
     id: row.id,
     name: row.name,
@@ -285,7 +285,7 @@ async function referencesRefused(
 }
 
 /** The user's holidays' country, France for a code Gousset does not know. */
-const countryOf = (owner: string) =>
+export const countryOf = (owner: string) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
     const country = yield* userData.holidayCountryOf(owner);
@@ -296,7 +296,7 @@ const countryOf = (owner: string) =>
   });
 
 /** The user's country and its public holidays. */
-const holidaysOfUser = (owner: string) =>
+export const holidaysOfUser = (owner: string) =>
   Effect.gen(function* () {
     const country = yield* countryOf(owner);
 
@@ -330,7 +330,7 @@ export const setHolidayCountry = (owner: string, country: string) =>
   });
 
 /** A match as it is read: its payment, its occurrence's own day and its line. */
-type MatchRow = {
+export type MatchRow = {
   readonly paymentId: string;
   readonly occursOn: string;
   readonly lineId: string;
@@ -341,7 +341,10 @@ type MatchRow = {
 };
 
 /** The matches of the payments `where` selects (all of the user's for none), with their lines. */
-function matchesIn(transaction: UserTransaction, where?: SQL): Promise<ReadonlyArray<MatchRow>> {
+export function matchesIn(
+  transaction: UserTransaction,
+  where?: SQL,
+): Promise<ReadonlyArray<MatchRow>> {
   return transaction
     .select({
       paymentId: plannedPaymentMatch.plannedPaymentId,
@@ -373,7 +376,7 @@ function paidLineOf(payment: PlannedPayment, row: MatchRow): PaidLine {
 }
 
 /** The occurrences of a payment due in a span, each with its state on `day` and its line. */
-function occurrencesOf(
+export function occurrencesOf(
   payment: PlannedPayment,
   skipped: ReadonlySet<string>,
   matches: ReadonlyArray<MatchRow>,
