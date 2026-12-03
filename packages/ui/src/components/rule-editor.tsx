@@ -7,6 +7,7 @@ import { formatCount } from "../lib/count";
 import type { RuleConditions, RuleConditionsDraft } from "../lib/rule-fields";
 import { ruleDay } from "../lib/rule-sentence";
 import type { RuleAccountName } from "../lib/rule-sentence";
+import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { CategoryPicker } from "./category-picker";
 import type { CategoryChoice } from "./category-picker";
@@ -578,31 +579,44 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** How many lines already there the rule applies to, and how many were classified by hand. */
+/**
+ * How many lines already there the rule applies to, and how many were classified by hand. Its room
+ * is always that of the message said while a condition is incomplete, which is the longest on a
+ * phone: reading, then knowing, never make the box shorter, so nothing above it moves under a tap
+ * (#424). The message is laid under the others, hidden, to size the cell.
+ */
 function Reach({ reach, locale }: { reach: RuleReachView; locale: string }) {
   const messages = useUiMessages();
   const rules = messages.rules;
+  const incomplete = reach.state === "incomplete";
 
-  switch (reach.state) {
-    case "incomplete":
-      return <p className="text-sm text-muted-foreground">{rules.reachIncomplete}</p>;
-    case "loading":
-      return (
-        <p className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
+  return (
+    <div className="grid">
+      <p
+        aria-hidden={incomplete ? undefined : true}
+        className={cn(
+          "col-start-1 row-start-1 text-sm text-muted-foreground",
+          incomplete ? null : "invisible",
+        )}
+      >
+        {rules.reachIncomplete}
+      </p>
+      {reach.state === "loading" ? (
+        <p className="col-start-1 row-start-1 flex h-5 items-center gap-2 text-sm text-muted-foreground">
           <Loader size="sm" />
           {messages.loading}
         </p>
-      );
-    case "known":
-      return (
-        <p data-slot="rule-reach" className="text-sm text-foreground">
+      ) : null}
+      {reach.state === "known" ? (
+        <p data-slot="rule-reach" className="col-start-1 row-start-1 text-sm text-foreground">
           {rules.reach(reach.lines, formatCount(reach.lines, locale))}
           {reach.byHand > 0 ? (
             <> {rules.byHand(reach.byHand, formatCount(reach.byHand, locale))}</>
           ) : null}
         </p>
-      );
-  }
+      ) : null}
+    </div>
+  );
 }
 
 /** "Apply to the past" and where it stands: under way, the lines changed, or a failure. */

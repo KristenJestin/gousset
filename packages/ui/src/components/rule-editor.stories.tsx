@@ -160,6 +160,17 @@ export const New: Story = {
   },
 };
 
+/** A new rule whose effect is being read: the box keeps the room of the message it replaces. */
+export const NewReadingEffect: Story = {
+  args: {
+    rule: null,
+    conditions: labelContains("CORNER BISTRO"),
+    merchantId: null,
+    category: null,
+    reach: { state: "loading" },
+  },
+};
+
 /** A new rule whose effect is known: it offers to apply it once made. */
 export const NewWithEffect: Story = {
   args: {

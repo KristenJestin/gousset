@@ -191,6 +191,29 @@ test.describe("RuleEditor", () => {
     await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
   });
 
+  test("the effect box keeps its height while it reads and once it is known (#424)", async ({
+    page,
+  }) => {
+    // A phone: the message of an incomplete rule runs over two lines, the longest of the three.
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const heights: Array<number> = [];
+
+    for (const name of ["new", "new-reading-effect", "new-with-effect"]) {
+      await page.goto(story("ruleeditor", name));
+
+      const box = await page.locator('[data-slot="rule-effect"]').boundingBox();
+
+      heights.push(box?.height ?? 0);
+    }
+
+    const [incomplete, reading, known] = heights;
+
+    expect(incomplete).toBeGreaterThan(0);
+    expect(reading).toBeGreaterThanOrEqual(incomplete ?? 0);
+    expect(known).toBeGreaterThanOrEqual(incomplete ?? 0);
+  });
+
   test("an archived category is named, and kept", async ({ page }) => {
     await page.goto(story("ruleeditor", "archived-category"));
     await expect(page.getByRole("combobox", { name: "Category" })).toHaveValue(
