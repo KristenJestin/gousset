@@ -1,0 +1,618 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "59b6a5eb-0431-4146-acb2-d562bba93612",
+  "prevIds": ["8431370c-ddcf-4ed7-b797-b24e2a7070f8"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "planned_payment_match"],
+      "writes": [
+        "s|tbl|public.planned_payment_match",
+        "n|tbl|public.planned_payment_match",
+        "e|tbl|public.planned_payment_match",
+        "n|rel|public.planned_payment_match",
+        "n|type|public.planned_payment_match",
+        "n|rel|public.planned_payment_match_pkey",
+        "n|rel|public.planned_payment_match_line_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "planned_payment_refusal"],
+      "writes": [
+        "s|tbl|public.planned_payment_refusal",
+        "n|tbl|public.planned_payment_refusal",
+        "e|tbl|public.planned_payment_refusal",
+        "n|rel|public.planned_payment_refusal",
+        "n|type|public.planned_payment_refusal",
+        "n|rel|public.planned_payment_refusal_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "planned_payment", "label_pattern"],
+      "writes": [
+        "s|col|public.planned_payment.label_pattern",
+        "n|col|public.planned_payment.label_pattern",
+        "e|col|public.planned_payment.label_pattern"
+      ],
+      "reads": ["n|tbl|public.planned_payment", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "planned_payment_refusal",
+        "planned_payment_refusal_line_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.planned_payment_refusal_line_id_idx",
+        "n|idx|public.planned_payment_refusal_line_id_idx",
+        "e|idx|public.planned_payment_refusal_line_id_idx",
+        "n|rel|public.planned_payment_refusal_line_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_refusal",
+        "n|sch|public",
+        "n|col|public.planned_payment_refusal.line_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_match"],
+      "writes": [
+        "s|fk|public.planned_payment_match.planned_payment_match_user_id_auth_user_id_fkey",
+        "n|fk|public.planned_payment_match.planned_payment_match_user_id_auth_user_id_fkey",
+        "e|fk|public.planned_payment_match.planned_payment_match_user_id_auth_user_id_fkey",
+        "n|con|public.planned_payment_match.planned_payment_match_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_match",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.planned_payment_match.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_match"],
+      "writes": [
+        "s|fk|public.planned_payment_match.planned_payment_match_planned_payment_fk",
+        "n|fk|public.planned_payment_match.planned_payment_match_planned_payment_fk",
+        "e|fk|public.planned_payment_match.planned_payment_match_planned_payment_fk",
+        "n|con|public.planned_payment_match.planned_payment_match_planned_payment_fk"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_match",
+        "n|sch|public",
+        "n|tbl|public.planned_payment",
+        "n|sch|public",
+        "n|col|public.planned_payment_match.user_id",
+        "n|col|public.planned_payment_match.planned_payment_id",
+        "n|col|public.planned_payment.user_id",
+        "n|col|public.planned_payment.id",
+        "e|uniqueness|public.planned_payment.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_match"],
+      "writes": [
+        "s|fk|public.planned_payment_match.planned_payment_match_line_fk",
+        "n|fk|public.planned_payment_match.planned_payment_match_line_fk",
+        "e|fk|public.planned_payment_match.planned_payment_match_line_fk",
+        "n|con|public.planned_payment_match.planned_payment_match_line_fk"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_match",
+        "n|sch|public",
+        "n|tbl|public.statement_line",
+        "n|sch|public",
+        "n|col|public.planned_payment_match.user_id",
+        "n|col|public.planned_payment_match.line_id",
+        "n|col|public.statement_line.user_id",
+        "n|col|public.statement_line.id",
+        "e|uniqueness|public.statement_line.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_refusal"],
+      "writes": [
+        "s|fk|public.planned_payment_refusal.planned_payment_refusal_user_id_auth_user_id_fkey",
+        "n|fk|public.planned_payment_refusal.planned_payment_refusal_user_id_auth_user_id_fkey",
+        "e|fk|public.planned_payment_refusal.planned_payment_refusal_user_id_auth_user_id_fkey",
+        "n|con|public.planned_payment_refusal.planned_payment_refusal_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_refusal",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.planned_payment_refusal.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_refusal"],
+      "writes": [
+        "s|fk|public.planned_payment_refusal.planned_payment_refusal_planned_payment_fk",
+        "n|fk|public.planned_payment_refusal.planned_payment_refusal_planned_payment_fk",
+        "e|fk|public.planned_payment_refusal.planned_payment_refusal_planned_payment_fk",
+        "n|con|public.planned_payment_refusal.planned_payment_refusal_planned_payment_fk"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_refusal",
+        "n|sch|public",
+        "n|tbl|public.planned_payment",
+        "n|sch|public",
+        "n|col|public.planned_payment_refusal.user_id",
+        "n|col|public.planned_payment_refusal.planned_payment_id",
+        "n|col|public.planned_payment.user_id",
+        "n|col|public.planned_payment.id",
+        "e|uniqueness|public.planned_payment.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_refusal"],
+      "writes": [
+        "s|fk|public.planned_payment_refusal.planned_payment_refusal_line_fk",
+        "n|fk|public.planned_payment_refusal.planned_payment_refusal_line_fk",
+        "e|fk|public.planned_payment_refusal.planned_payment_refusal_line_fk",
+        "n|con|public.planned_payment_refusal.planned_payment_refusal_line_fk"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_refusal",
+        "n|sch|public",
+        "n|tbl|public.statement_line",
+        "n|sch|public",
+        "n|col|public.planned_payment_refusal.user_id",
+        "n|col|public.planned_payment_refusal.line_id",
+        "n|col|public.statement_line.user_id",
+        "n|col|public.statement_line.id",
+        "e|uniqueness|public.statement_line.id.user_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "planned_payment"],
+      "writes": [
+        "s|ck|public.planned_payment.planned_payment_label_pattern",
+        "n|ck|public.planned_payment.planned_payment_label_pattern",
+        "e|ck|public.planned_payment.planned_payment_label_pattern",
+        "n|con|public.planned_payment.planned_payment_label_pattern"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment",
+        "n|sch|public",
+        "n|col|public.planned_payment.label_pattern"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "planned_payment_match"],
+      "writes": [
+        "s|pol|public.planned_payment_match.planned_payment_match_own_rows_only",
+        "n|pol|public.planned_payment_match.planned_payment_match_own_rows_only",
+        "e|pol|public.planned_payment_match.planned_payment_match_own_rows_only"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_match",
+        "n|sch|public",
+        "e|rls|public.planned_payment_match"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "planned_payment_refusal"],
+      "writes": [
+        "s|pol|public.planned_payment_refusal.planned_payment_refusal_own_rows_only",
+        "n|pol|public.planned_payment_refusal.planned_payment_refusal_own_rows_only",
+        "e|pol|public.planned_payment_refusal.planned_payment_refusal_own_rows_only"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_refusal",
+        "n|sch|public",
+        "e|rls|public.planned_payment_refusal"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "planned_payment_match",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "planned_payment_refusal",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment",
+        "name": "label_pattern",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "occurs_on",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "line_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "by_user",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "line_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_line_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "line_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_planned_payment_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "planned_payment_id"],
+        "schemaTo": "public",
+        "tableTo": "planned_payment",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_line_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "line_id"],
+        "schemaTo": "public",
+        "tableTo": "statement_line",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_planned_payment_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "planned_payment_id"],
+        "schemaTo": "public",
+        "tableTo": "planned_payment",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_line_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "line_id"],
+        "schemaTo": "public",
+        "tableTo": "statement_line",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_pkey",
+        "columns": ["planned_payment_id", "occurs_on"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_pkey",
+        "columns": ["planned_payment_id", "line_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_line_id_key",
+        "nameExplicit": true,
+        "columns": ["line_id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment",
+        "name": "planned_payment_label_pattern",
+        "value": "\"label_pattern\" is null or char_length(\"label_pattern\") between 1 and 120",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_match",
+        "name": "planned_payment_match_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_refusal",
+        "name": "planned_payment_refusal_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { NavLink, SectionLink, TabLink } from "@gousset/ui/components/app-shell"
 import { ButtonLink } from "@gousset/ui/components/button-link";
 import { ListLinkItem } from "@gousset/ui/components/list";
 import { PaybackWaitingItem } from "@gousset/ui/components/payback-waiting";
+import { PlannedListItem } from "@gousset/ui/components/planned-list";
 import { SubjectGroupItem } from "@gousset/ui/components/subject-group";
 import { PaybackThroughItem } from "@gousset/ui/components/subject-payback";
 import { SubjectTreeItem } from "@gousset/ui/components/subject-tree";
@@ -40,3 +41,6 @@ export const PaybackWaitingLink = createLink(PaybackWaitingItem);
 
 /** One subject within a paid-back one that what came back went through (#357), to its page. */
 export const PaybackThroughLink = createLink(PaybackThroughItem);
+
+/** One planned payment of their list (#282), a router link to its page. */
+export const PlannedRowLink = createLink(PlannedListItem);

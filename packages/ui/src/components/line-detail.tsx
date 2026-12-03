@@ -82,6 +82,11 @@ export type LineDetailProps = {
    * no expense of its own (an income, a transfer, a held or split line).
    */
   subjects?: ReactNode;
+  /**
+   * The planned payment's occurrence the line paid (`LinePlanned`, #282), under what it is for;
+   * left out for a line that paid none.
+   */
+  planned?: ReactNode;
   /** The line's transfer or its candidates (`LineTransfer`), after its account and days. */
   transfer?: ReactNode;
   /**
@@ -177,6 +182,7 @@ export function LineDetail({
   merchant,
   restOf,
   subjects,
+  planned,
   transfer,
   expense,
   receipts,
@@ -244,6 +250,7 @@ export function LineDetail({
         </p>
       )}
       {subjects}
+      {planned}
       {looksLike === undefined ? null : (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">
           {words.looksLike(looksLike)}

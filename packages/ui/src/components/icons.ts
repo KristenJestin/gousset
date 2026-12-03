@@ -22,6 +22,7 @@ import {
   IconBuildingStore,
   IconBus,
   IconCalendar,
+  IconCalendarDue,
   IconCar,
   IconCarrot,
   IconCash,
@@ -34,6 +35,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconClockExclamation,
   IconCode,
   IconCoffee,
   IconCoins,
@@ -172,6 +174,9 @@ export const interfaceIcons = {
   // The recurring payments' calendar: a payment that recurs, a credit's last day.
   recurring: IconRepeat,
   expiring: IconHourglass,
+  // A planned payment's occurrence still to come, and one whose window passed with no line (#281).
+  planned: IconCalendarDue,
+  late: IconClockExclamation,
 } as const;
 
 /**

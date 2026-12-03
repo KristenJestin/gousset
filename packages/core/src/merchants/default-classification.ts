@@ -136,6 +136,12 @@ const CHUNK = 500;
  */
 const paysNoInstalment = sql`not exists (select 1 from entry_part p inner join loan_instalment i on i.line_id = p.line_id where p.entry_id = ${entry.id})`;
 
+/**
+ * An entry no line paying a planned payment's occurrence pays, when that payment has a category
+ * that is not archived (#279, as `payablesIn` reads it): the match placed it, as a rule would, and no default moves it while the line pays.
+ */
+const paysNoPlanned = sql`not exists (select 1 from entry_part p inner join planned_payment_match m on m.line_id = p.line_id inner join planned_payment pp on pp.id = m.planned_payment_id inner join category pc on pc.id = pp.category_id and pc.archived_at is null where p.entry_id = ${entry.id})`;
+
 /** An entry a line paying a loan's instalment pays (#286). */
 const paysAnInstalment = sql<boolean>`exists (select 1 from entry_part p inner join loan_instalment i on i.line_id = p.line_id where p.entry_id = ${entry.id})`;
 
@@ -186,7 +192,11 @@ export async function followMark(
       .update(entry)
       .set({ categoryId: mark.into })
       .where(
-        and(inArray(entry.id, ids.slice(start, start + CHUNK)), eq(entry.classifiedBy, "default")),
+        and(
+          inArray(entry.id, ids.slice(start, start + CHUNK)),
+          eq(entry.classifiedBy, "default"),
+          paysNoPlanned,
+        ),
       );
   }
 
@@ -324,6 +334,7 @@ async function classifyByDefaults(
             inArray(entry.id, ids.slice(start, start + CHUNK)),
             eq(entry.classifiedBy, "default"),
             paysNoInstalment,
+            paysNoPlanned,
           ),
         );
     }

@@ -448,3 +448,69 @@ export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSerie
     days: Schema.Array(Schema.String),
   },
 ) {}
+
+/**
+ * No subscription of the merchant's was paid on the day given, to make planned (#280), or, with no
+ * day, the merchant has none or several. `days` gives the newest payment of each of its
+ * subscriptions, to choose from.
+ */
+export class SubscriptionSeriesNotFound extends Schema.TaggedError<SubscriptionSeriesNotFound>()(
+  "SubscriptionSeriesNotFound",
+  {
+    merchantId: Schema.String,
+    day: Schema.NullOr(Schema.String),
+    days: Schema.Array(Schema.String),
+  },
+) {}
+
+/** No planned payment of the user's has this id (#278). */
+export class PlannedPaymentNotFound extends Schema.TaggedError<PlannedPaymentNotFound>()(
+  "PlannedPaymentNotFound",
+  { plannedPaymentId: Schema.String },
+) {}
+
+/**
+ * A planned payment cannot be kept as declared, or changed as asked (#278): a name empty or past
+ * 120 characters (`name`) or another planned payment's already (`name_taken`), an amount of nothing
+ * or less (`amount`), a tolerance that is neither a percentage from 1 to 100 nor an amount of more
+ * than nothing (`tolerance`), a rhythm every 0 or more than 12 (`every`), a weekly one on a month's
+ * last day (`day_rule`), a shift on the last business day, which is one already (`shift`), an end
+ * before the start, a count from 1 to 1,200 and an end both given (`end`), an account (`account`)
+ * or a category of the other kind (`category`) that is not the user's. A planned payment ended
+ * (`ended`), paused already (`paused`), not paused (`not_paused`), a day before its start
+ * (`day`), a day that is no occurrence of it (`no_occurrence`), a country whose holidays Gousset
+ * does not know (`country`). A label pattern past 120 characters (`label_pattern`, #279). A line to
+ * link that is not the user's, not on the payment's account or not going its kind's way (`line`),
+ * that pays another occurrence or a loan's instalment already (`line_taken`), an occurrence a line
+ * paid already (`occurrence_paid`), or none paid to unlink (`not_paid`).
+ */
+export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefused>()(
+  "PlannedPaymentRefused",
+  {
+    reason: Schema.Literals([
+      "name",
+      "name_taken",
+      "amount",
+      "tolerance",
+      "every",
+      "day_rule",
+      "shift",
+      "end",
+      "account",
+      "category",
+      "ended",
+      "paused",
+      "not_paused",
+      "day",
+      "no_occurrence",
+      "country",
+      "currency",
+      "start",
+      "label_pattern",
+      "line",
+      "line_taken",
+      "occurrence_paid",
+      "not_paid",
+    ]),
+  },
+) {}

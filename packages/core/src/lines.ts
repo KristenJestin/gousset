@@ -9,6 +9,7 @@ import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
 import type { LineInstalment } from "./loans/loans";
+import type { LinePlanned } from "./planned/paying";
 import type { Money } from "./month";
 import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
@@ -142,6 +143,8 @@ export type LineDetail = LineRow & {
    * expense, the capital the debt going down; null or left out for most lines.
    */
   readonly instalment?: LineInstalment | null;
+  /** The planned payment's occurrence it paid (#279): null or left out for most lines. */
+  readonly planned?: LinePlanned | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   /** A held line: the line it looks like. */
   readonly duplicateOf: {
@@ -472,6 +475,7 @@ export const showLine = (owner: string, lineId: string) =>
       expiresOn: line.expiresOn,
       receipts: line.receipts,
       instalment: line.instalment ?? null,
+      planned: line.planned ?? null,
       source: line.source,
       duplicateOf:
         line.duplicateOf === null

@@ -7,6 +7,7 @@ import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
 import type { LineInstalment } from "./loans/loans";
+import type { LinePlanned } from "./planned/paying";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { SubjectName } from "./subjects/counting";
 
@@ -106,6 +107,8 @@ export type FoundLine = {
 export type FoundLineDetail = FoundLine & {
   /** The loan's instalment it pays (#286), which splits it; none when left out. */
   readonly instalment?: LineInstalment | null;
+  /** The planned payment's occurrence it paid (#279); none when left out. */
+  readonly planned?: LinePlanned | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly originalAmountMinor: number | null;
   readonly originalCurrency: string | null;

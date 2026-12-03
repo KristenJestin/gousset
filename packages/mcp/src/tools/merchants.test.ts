@@ -27,6 +27,7 @@ import {
   MerchantNotFound,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -642,6 +643,7 @@ function runnerOf(state: Store): Runner<GoussetServices> {
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(PlannedFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
     Layer.mock(Institutions, {}),
@@ -2010,6 +2012,7 @@ describe("the merchants tool", () => {
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Merchants");
     expect(tool?.annotations).toEqual({

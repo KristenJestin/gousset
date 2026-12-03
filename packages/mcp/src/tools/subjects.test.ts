@@ -8,6 +8,7 @@ import {
   Investments,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -53,6 +54,7 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(PlannedFacts, {}),
     Layer.mock(ReceiptStorage, {}),
     Layer.mock(Expenses, {}),
     Layer.mock(Institutions, {}),
@@ -96,7 +98,12 @@ describe("the subjects tool", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "subjects");
 
-    expect(tools.map((each) => each.name).slice(-3)).toEqual(["review", "subjects", "investments"]);
+    expect(tools.map((each) => each.name).slice(-4)).toEqual([
+      "review",
+      "subjects",
+      "investments",
+      "planned",
+    ]);
     expect(tool?.title).toBe("Subjects");
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,
