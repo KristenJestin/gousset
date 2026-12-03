@@ -28,6 +28,16 @@ One `Dockerfile`, at the root of the repository, makes one image for everything 
   (`docs/data-model.md`, "Ownership and isolation"): no superuser, it owns no table and cannot
   step past row-level security. Its password is derived from the owner's, so `migrate` and the app
   are given the same URL and nothing else.
+- **`/app/THIRD-PARTY-NOTICES.txt`**: the notices of the software the image includes: each
+  production dependency of the app and of the workspace packages it is built from, its version,
+  its licence and the licence and notice files its package ships (the traced `.output` leaves them
+  behind), which MIT, ISC, Apache-2.0, CC-BY-4.0 or CC-BY-SA-4.0 (the holiday data of `date-holidays`, from v0.7) ask to be
+  kept wherever the software is distributed. `tools/write-licence-notices.ts` writes it in the
+  build stage, from the installed tree (`pnpm --filter 'web...' licenses`). It lists a little
+  more than runs (the build tools Vite names as production dependencies), never less. **A
+  dependency whose licence is not in `RECOGNISED` (`tools/licence-notices.ts`, the SPDX
+  identifiers someone has read) fails the build, and `vp test`, so `verify`, before it:** the
+  licence is read, then added there, or the dependency dropped.
 - **`GET /health`**: the container's health check. It answers 200 only when the app can serve
   someone: the auth configuration loaded (in production better-auth refuses to start without
   `BETTER_AUTH_SECRET`) and the database answers `select 1` with the credentials given; 503
@@ -54,7 +64,8 @@ volume, with secrets made for the run (the database password holds `/ # ? @ : % 
 space), checks that `migrate` succeeded, that `/health` answers 200 and that the app serves its
 page (`tools/check-page.sh`: without a session nor an administrator yet, `/` redirects to `/setup`,
 which answers Gousset's page), then that the image is not healthy without `BETTER_AUTH_SECRET`,
-nor with a wrong database password; it removes everything it started, whatever happened. CI runs
+nor with a wrong database password, and that `/app/THIRD-PARTY-NOTICES.txt` is there and names a
+dependency every build holds; it removes everything it started, whatever happened. CI runs
 it on every image it builds (`ci.yml`, `image`), so on every beta before it is published.
 
 ## Installing
@@ -99,6 +110,8 @@ Variables, from the shell or a `.env` file beside `docker-compose.yml`:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | a collector of yours                                       | unset: no telemetry     |
 | `RECEIPT_MAX_MB`              | the largest receipt a user may attach, in megabytes (a million bytes) | `50`         |
 | `RECEIPT_TYPES`               | the kinds a receipt may be, among `pdf,jpeg,png,heic`      | all four                |
+| `RECEIPT_QUOTA_COUNT`         | how many receipts one user may keep (#394)                 | `2000`                  |
+| `RECEIPT_QUOTA_MB`            | how many megabytes of receipts one user may keep (#394)    | `2000` (2 GB)           |
 
 **Receipts are files** (#217): the photos and PDFs users attach to lines are kept on disk, in the
 image's `/var/lib/gousset/receipts` (`RECEIPTS_DIRECTORY`), which `docker-compose.yml` mounts as
@@ -106,6 +119,10 @@ the volume `gousset_receipts`; never in the database, so a dump alone does not h
 ([Backing up and restoring](#backing-up-and-restoring)). The limits are read when the app starts:
 change one, then `docker compose up -d` again. A file's kind is read from its first bytes, never
 from its name; a word of `RECEIPT_TYPES` that is none of the four stops the app at its start.
+**A user's quota** (#394) is the two `RECEIPT_QUOTA_*` variables: one unset, empty or `0` takes its
+default, never "unlimited", so one user, or an agent that loops, cannot fill the volume the others
+share. Lowering a quota deletes nothing: a user over it keeps their receipts and attaches no more
+until they delete enough ([`data-model.md`](data-model.md#receipts)).
 
 **Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set** (`docs/architecture.md`,
 "Telemetry"): Compose passes it to the app only when it is set. The image also turns off the usage

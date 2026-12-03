@@ -19,6 +19,9 @@ RUN pnpm exec rolldown packages/db/src/migrate.ts --platform node -f esm -o /out
   && cp -r packages/db/src/migrations /out/db/migrations \
   && mkdir -p /out/auth && cp packages/auth/dist/recover-admin.mjs /out/auth/recover-admin.mjs \
   && cp -r apps/web/.output/. /out/
+# The third-party notices (#427): the licence and text of every production dependency, which the
+# traced `.output` leaves behind. The build fails on a dependency whose licence is not recognised.
+RUN node tools/write-licence-notices.ts /out/THIRD-PARTY-NOTICES.txt
 # The server loads and checks its environment at start with Varlock's CLI and the app's schema
 # (`ssrInjectMode: "auto-load"`): both ship, the CLI having no dependency of its own.
 RUN mkdir -p /out/node_modules/.bin \

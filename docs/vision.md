@@ -114,7 +114,7 @@ The balance of a benefit account is not traced euro by euro, even when personal 
 
 ### Top-ups beyond the cap
 
-Some meal-voucher cards have a payment cap: beyond it, the issuer charges the rest to a linked bank card. The app matches the bank line and the benefit-account line (same moment, same issuer) and makes them **one expense**: groceries at Greenmarket, €80 = €28 on the MealCard + €52 by card.
+Some meal-voucher cards have a payment cap: beyond it, the issuer charges the rest to a linked bank card. The app matches the bank line and the benefit-account line (same moment, same issuer) and makes them **one expense**: groceries at Greenmarket, €80 = €28 on the MealCard + €52 by card. The bank line is then read as paid to Greenmarket, "Rest of Greenmarket" beside its label: the issuer stands between, as a payment intermediary does.
 
 Without the benefit account's history (balance mode), the match is impossible: the top-up goes to the account's overall category.
 

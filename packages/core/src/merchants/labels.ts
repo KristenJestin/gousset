@@ -2,8 +2,13 @@
 // cleaned into a key, the words that name who was paid, and keys are matched to the user's
 // merchants. Pure: no I/O. The README beside this file gives each rule, why, and its limits.
 
-import { OPERATION_MERCHANT, OPERATION_PREFIXES } from "./operations";
-import type { Operation } from "./operations";
+import {
+  INSTANT_WORD,
+  OPERATION_MERCHANT,
+  OPERATION_PREFIXES,
+  TRANSFER_SCHEMES,
+} from "./operations";
+import type { Operation, OperationPrefix } from "./operations";
 
 /** A cleaned label: upper-case ASCII words separated by one space. */
 export type MerchantKey = string;
@@ -428,13 +433,44 @@ export const MAX_KEY_LENGTH = 100;
  * prefix is matched whole at the label's start, followed by a space or the label's end.
  */
 export function operationOf(label: string): Operation | null {
-  const text = normalized(label).replaceAll(/\s+/g, " ").trim();
+  return prefixOf(normalizedWords(label))?.operation ?? null;
+}
 
-  const found = OPERATION_PREFIXES.find(
-    ({ prefix }) => text === prefix || text.startsWith(`${prefix} `),
+/** A label upper-cased and cleaned of accents, its spaces made one. */
+function normalizedWords(label: string): string {
+  return normalized(label).replaceAll(/\s+/g, " ").trim();
+}
+
+/** The operation prefix a normalized label starts with, whole, longest first. */
+function prefixOf(text: string): OperationPrefix | null {
+  return (
+    OPERATION_PREFIXES.find(({ prefix }) => text === prefix || text.startsWith(`${prefix} `)) ??
+    null
   );
+}
 
-  return found?.operation ?? null;
+/**
+ * What a transfer's label says after a person-to-person scheme's word (#410): `VIR INST WERO WERO
+ * MARTIN D` → `MARTIN D`, as a party marker would name it. Null when the label is no transfer, has
+ * no scheme's word straight after the prefix and an optional `INST`, or names nobody after it.
+ */
+function afterScheme(label: string): string | null {
+  const text = normalizedWords(label);
+  const found = prefixOf(text);
+
+  if (found === null || found.operation !== "transfer") {
+    return null;
+  }
+
+  const words = text.slice(found.prefix.length).trim().split(" ");
+  const start = words[0] === INSTANT_WORD ? 1 : 0;
+  let end = start;
+
+  while (TRANSFER_SCHEMES.includes(words[end] ?? "")) {
+    end += 1;
+  }
+
+  return end === start ? null : words.slice(end).join(" ");
 }
 
 /** How many tokens a phrase of `phrases` takes at `start` with a break after it, 0 when none. */
@@ -549,7 +585,8 @@ export function isCardPayment(label: string): boolean {
 
 /**
  * The key of a label: for a transfer, only the party a marker names (`VIR SEPA RECU /DE ACME
- * CONSEIL` → `ACME CONSEIL`; `VIR DE EPARGNE` gives none); else its key, whose operation prefix, a
+ * CONSEIL` → `ACME CONSEIL`; `VIR DE EPARGNE` gives none) or a scheme's word precedes (`VIR INST
+ * WERO MARTIN D` → `MARTIN D`, #410); else its key, whose operation prefix, a
  * payment phrase, was skipped. A key that would start with a prefix naming no one (`CB F SHOPLY`)
  * is none: read again, it would give none.
  */
@@ -557,7 +594,11 @@ function labelKey(text: string, reading: Reading): MerchantKey | null {
   const operation = operationOf(text);
 
   if (operation !== null && OPERATION_MERCHANT[operation] === "party" && !namesParty(text)) {
-    return null;
+    // An instant payment through a scheme names the person after the scheme's word (#410).
+    const person = afterScheme(text);
+    const named = person === null ? null : keyOf(person, reading);
+
+    return named === null || operationOf(named) !== null ? null : named;
   }
 
   const key = keyOf(text, reading);

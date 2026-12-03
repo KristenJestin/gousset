@@ -127,6 +127,8 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     },
     category: line.category ?? null,
     merchant: line.merchant ?? null,
+    // The memory store keeps no top-ups (#417).
+    restOf: null,
     fromBalance: sourceOf(line) === "balance",
     valueChange: isValueMovement(sourceOf(line), owned.kind),
     subjects: line.subjects ?? [],

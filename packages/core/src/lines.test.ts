@@ -434,6 +434,7 @@ describe("showLine", () => {
       // Held, it has no entry yet: no category.
       category: null,
       merchant: null,
+      restOf: null,
       fromBalance: false,
       valueChange: false,
       maybeRefund: false,

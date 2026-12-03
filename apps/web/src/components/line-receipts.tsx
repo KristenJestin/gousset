@@ -5,7 +5,13 @@ import { notify } from "@gousset/ui/lib/notify";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { removeReceipt } from "@/functions/receipts";
-import { receiptAccept, receiptHint, receiptRefusalMessage, receiptSize } from "@/i18n/receipts";
+import {
+  receiptAccept,
+  receiptHint,
+  receiptRefusalMessage,
+  receiptRoom,
+  receiptSize,
+} from "@/i18n/receipts";
 import { receiptPath, uploadReceipt } from "@/lib/receipts";
 import { invalidateReceipts, receiptQueries } from "@/queries/receipts";
 
@@ -23,6 +29,7 @@ export function LineReceiptsOf({
 }) {
   const queryClient = useQueryClient();
   const { data: limits } = useQuery(receiptQueries.limits());
+  const { data: room } = useQuery(receiptQueries.room());
 
   if (limits === undefined) {
     return null;
@@ -72,7 +79,7 @@ export function LineReceiptsOf({
         detail: receiptSize(receipt),
       }))}
       accept={receiptAccept(known)}
-      hint={receiptHint(known)}
+      hint={room === undefined ? receiptHint(known) : `${receiptHint(known)} ${receiptRoom(room)}`}
       onAttach={attach}
       onDelete={remove}
     />

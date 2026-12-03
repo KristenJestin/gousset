@@ -5,7 +5,7 @@ import {
   TYPE_NAMES,
   megabytes,
 } from "@gousset/core/attachments";
-import type { ReceiptLimits } from "@gousset/core/attachments";
+import type { ReceiptLimits, ReceiptUsage } from "@gousset/core/attachments";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
 import type { Locale } from "@gousset/i18n/runtime";
@@ -33,6 +33,21 @@ const megabytesText = (bytes: number) => sizes[getLocale()].format(megabytes(byt
 /** What the installation takes, as the attach dialog says it: "PDF and PNG, 50 MB at most." */
 export const receiptHint = (limits: ReceiptLimits) =>
   m.receiptsHint({ types: typesText(limits.types), limit: megabytesText(limits.maxBytes) });
+
+/**
+ * What a user may still attach (#394), in one line: "Receipts left: 1,998, space left: 1,900 MB.",
+ * or that there is none. The size is rounded down to a tenth, never more than is left.
+ */
+export function receiptRoom(room: ReceiptUsage): string {
+  if (room.count === 0 || room.bytes === 0) {
+    return m.receiptsRoomNone();
+  }
+
+  return m.receiptsRoom({
+    count: sizes[getLocale()].format(room.count),
+    size: sizes[getLocale()].format(Math.floor((room.bytes / MEGABYTE) * 10) / 10),
+  });
+}
 
 /** A kilobyte, as a file manager shows it: a thousand bytes, as `MEGABYTE` is a million. */
 const KILOBYTE = 1000;
@@ -76,6 +91,10 @@ export function receiptRefusalMessage(refusal: ReceiptRefusal): string {
         : m.receiptRefusalTooLarge({ size: megabytesText(refusal.bytes), limit });
     }
 
+    case "RECEIPT_QUOTA":
+      return refusal.kind === "bytes"
+        ? m.receiptRefusalQuotaBytes({ limit: megabytesText(refusal.limit ?? 0) })
+        : m.receiptRefusalQuotaCount({ limit: sizes[getLocale()].format(refusal.limit ?? 0) });
     case "RECEIPT_TYPE":
       return m.receiptRefusalType({ types: typesText(refusal.allowed ?? []) });
     case "RECEIPT_EMPTY":

@@ -180,7 +180,7 @@ async function matchingLinesOf(
   transaction: UserTransaction,
   lines: ReadonlyArray<PayableLine>,
 ): Promise<ReadonlyArray<MatchingLine>> {
-  const merchants = await merchantsOfLines(transaction, lines);
+  const { merchants } = await merchantsOfLines(transaction, lines);
 
   return lines.map((line) => ({
     id: line.id,
@@ -497,7 +497,7 @@ export async function dropStaleMatches(
     ),
   );
 
-  const merchants = await merchantsOfLines(
+  const { merchants } = await merchantsOfLines(
     transaction,
     held.map((match) => ({ ...match, id: match.lineId })),
   );

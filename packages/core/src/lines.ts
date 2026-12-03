@@ -3,7 +3,7 @@ import { Effect, Result } from "effect";
 
 import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
-import type { NamedMerchant } from "./merchants/line-merchant";
+import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
 import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
@@ -86,6 +86,11 @@ export type LineRow = {
    * that is no payment intermediary; null for none known.
    */
   readonly merchant: NamedMerchant | null;
+  /**
+   * The purchase it paid the rest of (#417): a meal card's top-up on the bank card, read as paid to
+   * the purchase's merchant; null for every other line.
+   */
+  readonly restOf: RestOf | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
   /**
@@ -336,6 +341,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     toReview: line.state === "held" || reviewing,
     category: line.valueChange ? null : line.category,
     merchant: line.merchant,
+    restOf: line.restOf,
     fromBalance: line.fromBalance,
     valueChange: line.valueChange,
     subjects: line.subjects,

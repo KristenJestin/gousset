@@ -681,7 +681,12 @@ export { KNOWN_INTERMEDIARIES, isKnownIntermediary } from "./merchants/intermedi
 
 export { ruleWords } from "./merchants/rule-words";
 
-export type { LineMerchant, LineMerchantAssigned, NamedMerchant } from "./merchants/line-merchant";
+export type {
+  LineMerchant,
+  LineMerchantAssigned,
+  NamedMerchant,
+  RestOf,
+} from "./merchants/line-merchant";
 
 export {
   DEFAULT_MERCHANTS_LISTED,
@@ -1046,6 +1051,7 @@ export {
   lineReceipts,
   openReceipt,
   readReceipt,
+  receiptRoom,
   subjectReceipts,
   subjectReceiptsZip,
   sweepReceipts,
@@ -1064,6 +1070,7 @@ export {
   ReceiptEmpty,
   ReceiptNotFound,
   ReceiptOnMovement,
+  ReceiptQuotaReached,
   ReceiptStorageFailed,
   ReceiptTooLarge,
   ReceiptTypeRefused,

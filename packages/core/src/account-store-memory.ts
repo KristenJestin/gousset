@@ -205,15 +205,15 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
             : { id: bank.id, name: bank.name, look: lookOf(bank.color, bank.logoSha) },
         balanceCategory: null,
         countedMinor: sum(lines.filter((line) => line.bookedOn <= day)),
-        // The memory store holds no operation: every positive line but a movement is paid in.
-        depositsMinor: sum(
-          lines.filter(
-            (line) => line.bookedOn <= day && line.amountMinor > 0 && line.source !== "balance",
-          ),
-        ),
-        // Nor any transfer: a line made as the side of one (`counterpart`) is what is contributed.
+        // The memory store holds no operation nor transfer: what is contributed is a line made as
+        // the side of one (`counterpart`), and money in paired to nothing but a movement (#404).
         contributions: contributionsOf(
-          lines.filter((line) => line.bookedOn <= day && line.source === "counterpart"),
+          lines.filter(
+            (line) =>
+              line.bookedOn <= day &&
+              (line.source === "counterpart" ||
+                (line.amountMinor > 0 && line.source !== "balance")),
+          ),
         ),
         noted: balances
           .filter((balance) => balance.source === "noted")

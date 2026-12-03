@@ -32,7 +32,7 @@ import { moveMerchantConditionsIn } from "../rules/rules";
 import { classifyByMerchants } from "./default-classification";
 import { isKnownIntermediary } from "./intermediaries";
 import { giveKnownDefaultsIn } from "./known-merchants";
-import { assignLineMerchantIn, lineMerchantIn } from "./line-merchant";
+import { assignLineMerchantIn, lineMerchantIn, restLinesOf } from "./line-merchant";
 import type { LineMerchant, LineMerchantAssigned } from "./line-merchant";
 import type { Money } from "../month";
 import { today } from "../today";
@@ -749,17 +749,19 @@ async function linesOf(
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
     .where(and(eq(entry.merchantId, merchantId), ne(statementLine.state, "discarded")));
 
+  // The top-ups of its purchases (#417) are its own too, read as paid to it.
+  const rests = await restLinesOf(transaction, aliases);
   let others = 0;
 
   for (const row of given) {
     const key = merchantKey(row.label, row.counterpartyName);
 
-    if (key === null || !aliases.has(key)) {
+    if ((key === null || !aliases.has(key)) && !rests.has(row.id)) {
       others += 1;
     }
   }
 
-  return { labels, count: named + others };
+  return { labels, count: named + others + rests.size };
 }
 
 async function show(
@@ -804,12 +806,14 @@ async function show(
           .orderBy(...NEWEST_FIRST)
           .limit(MERCHANT_LINES_SCANNED);
 
+  // The rest of a purchase of its, paid by a meal card's issuer on the bank card, is its (#417).
+  const rests = await restLinesOf(transaction, names);
   const own: Array<(typeof scanned)[number]> = [];
 
   for (const line of scanned) {
     const key = merchantKey(line.label, line.counterpartyName);
 
-    if (key !== null && names.has(key)) {
+    if ((key !== null && names.has(key)) || rests.has(line.id)) {
       own.push(line);
     }
 

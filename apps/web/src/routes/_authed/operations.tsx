@@ -10,6 +10,7 @@ import type {
   LineRow,
   LineTransfer as Transfer,
   QueuedLine,
+  RestOf,
   SubjectList,
   TransferFunding,
   TransferSide,
@@ -639,6 +640,7 @@ function toRow(
     account: nameOf(line.account),
     amount: line.amount,
     toReview: line.toReview,
+    restOf: line.restOf === null ? undefined : restOfText(line.restOf, dayOf),
     // A payback line is classified by its subject (#217), as a transfer's side by its transfer.
     category:
       line.payback !== null
@@ -659,6 +661,15 @@ function toRow(
 /** Every subject, archived ones too, to keep one's lines (#37), by its path in tree order. */
 function filterSubjects(list: SubjectList | undefined) {
   return subjectChoices(list, false).map((each) => ({ value: each.id, label: each.name }));
+}
+
+/** The purchase a meal card's top-up paid the rest of (#417): "Rest of Riverside Market, May 6". */
+function restOfText(restOf: RestOf, dayOf: (day: string) => string): string {
+  const day = dayOf(restOf.bookedOn);
+
+  return restOf.merchant === null
+    ? m.operationsRestOfPurchase({ day })
+    : m.operationsRestOf({ merchant: restOf.merchant.name, day });
 }
 
 /** A line's label; the movement a noted balance makes has none of its own: the app names it. */
@@ -1725,6 +1736,11 @@ function OpenLine({
         )
       }
       merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
+      restOf={
+        line.restOf === null
+          ? undefined
+          : restOfText(line.restOf, (day) => shortDay(day, locale, currentMonth))
+      }
       subjects={<LineSubjectsOf expenses={expenses} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       label={lineLabel(line)}
