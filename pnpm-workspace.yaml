@@ -29,13 +29,17 @@ minimumReleaseAgeExclude:
   - "@tanstack/react-hotkeys@0.27.2"
   - "@tanstack/hotkeys-devtools@1.11.4"
   - "@tanstack/react-hotkeys-devtools@0.14.14"
+  - "@ui-sdk/core@0.1.0-beta.24"
+  - "@ui-sdk/react@0.1.0-beta.24"
 # Exact versions only. motion-dom@14.14.0: its WAAPI start times are put on the animation's
 # timeline, which in Firefox can trail performance.now() by seconds and delay every fade (#167).
 # A Renovate bump of motion or motion-dom must re-apply this patch to the new version, or drop it
 # once upstream fixes it; until then it applies to 14.14.0 alone.
-# @ui-sdk/core@0.1.0-beta.13: while a sheet or a dialog closes, a press where its backdrop was is
-# eaten only when a press on that backdrop closed it, less than a double click ago (#259); a bump
-# of @ui-sdk/core or @ui-sdk/react must re-apply it the same way, or drop it once upstream fixes it.
+# @ui-sdk/core@0.1.0-beta.24: since beta.20 a press where a closing sheet's or dialog's backdrop was
+# is eaten only when a press on that backdrop closed it, as the patch for #259 did; what ui-sdk
+# still lacks is the double click's second press that comes once the exit ended (or at once under
+# reduced motion), which the patch keeps eating for half a second. A bump of @ui-sdk/core or
+# @ui-sdk/react must re-apply it the same way, or drop it once upstream fixes it.
 patchedDependencies:
-  "@ui-sdk/core@0.1.0-beta.13": patches/@ui-sdk__core@0.1.0-beta.13.patch
+  "@ui-sdk/core@0.1.0-beta.24": patches/@ui-sdk__core@0.1.0-beta.24.patch
   motion-dom@14.14.0: patches/motion-dom@14.14.0.patch
