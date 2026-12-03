@@ -1406,6 +1406,7 @@ describe("the lines tool", () => {
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Lines");
 

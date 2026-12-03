@@ -29,6 +29,7 @@ import { investmentsTool } from "./tools/investments";
 import { linesTool } from "./tools/lines";
 import { merchantsTool } from "./tools/merchants";
 import { monthTool } from "./tools/month";
+import { plannedTool } from "./tools/planned";
 import { reviewTool } from "./tools/review";
 import { rulesTool } from "./tools/rules";
 import { subjectsTool } from "./tools/subjects";
@@ -75,6 +76,7 @@ export const goussetTools: ReadonlyArray<Tool<GoussetServices>> = [
   reviewTool,
   subjectsTool,
   investmentsTool,
+  plannedTool,
 ];
 
 export const goussetServer: ServerDefinition<GoussetServices> = {

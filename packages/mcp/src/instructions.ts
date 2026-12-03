@@ -31,5 +31,6 @@ Which tool answers what (each tool's description says its actions):
 - \`review\`: what imports left undecided, line by line, each proposal to accept or correct. Any other change to a line: \`lines\`.
 - \`subjects\`: what the money was spent for, nested, with its cost and who pays it back. For "what did the van cost this year?".
 - \`investments\`: the positions of each investment account by ISIN, at cost and at value (the latest daily price, or one entered by hand), the net contributions (what came out of the user's pocket), gain and annualised return of each account and position, each account's value over time, and their operations, entered, corrected or deleted by hand; a broker's operations file comes in through \`imports\`.
+- \`planned\`: payments known in advance (a salary, a bill), their occurrences and the holidays' country. For "what is still due?".
 
 Results are text, with names rather than ids. A long result comes in parts, its last line the next call to make: the cursor argument every tool takes is only for reading on, given as that call writes it. Every tool answers {"action":"help"} with its actions, one line each, and, with about set to an action or a field, its detail and a call to make. An error says what to do and gives a valid call. A write needs a connection allowed to write; a refusal says how to get it.`;

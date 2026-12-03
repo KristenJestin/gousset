@@ -138,11 +138,12 @@ describe("the rules tool", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "rules");
 
-    expect(tools.map((each) => each.name).slice(-4)).toEqual([
+    expect(tools.map((each) => each.name).slice(-5)).toEqual([
       "rules",
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Rules");
     expect(tool?.annotations).toEqual({
