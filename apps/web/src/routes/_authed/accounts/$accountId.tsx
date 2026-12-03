@@ -1,4 +1,5 @@
 import type { AccountDetail, AccountLine, DayBalance } from "@gousset/core";
+import { listedBy } from "@gousset/core/planned-values";
 import { m } from "@gousset/i18n/messages";
 import { AccountFigures, AccountFiguresSkeleton } from "@gousset/ui/components/account-figures";
 import { AccountLines, AccountLinesSkeleton } from "@gousset/ui/components/account-lines";
@@ -956,14 +957,7 @@ function AccountPlanned({ accountId }: { accountId: string }) {
   const { data: list } = useQuery(plannedQueries.list());
   const locale = usePageLanguage();
 
-  const active = (list?.payments ?? [])
-    .filter(
-      ({ payment }) =>
-        payment.account.id === accountId &&
-        payment.endedOn === null &&
-        payment.pausedSince === null,
-    )
-    .toSorted((a, b) => (a.next?.dueOn ?? "9999").localeCompare(b.next?.dueOn ?? "9999"));
+  const active = listedBy(list?.payments ?? [], { status: "active", accountId });
 
   if (list === undefined || active.length === 0) {
     return null;

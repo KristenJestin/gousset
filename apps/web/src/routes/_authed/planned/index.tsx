@@ -1,4 +1,4 @@
-import type { PlannedList as Planned } from "@gousset/core";
+import { listedBy } from "@gousset/core/planned-values";
 import { m } from "@gousset/i18n/messages";
 import { Block, Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
@@ -19,9 +19,6 @@ import { shortDay } from "@/lib/account-day";
 import { amountWords, latestDetail, rhythmWords, stateWords } from "@/lib/planned-words";
 import { plannedQueries } from "@/queries/planned";
 
-/** Which planned payments the list shows: those running, paused, or ended. */
-type Shown = "active" | "paused" | "ended";
-
 /** A search value that cannot be read is left out, rather than refusing the page. */
 const lenient = <S extends Schema.Top>(schema: S) =>
   Schema.optional(
@@ -38,11 +35,6 @@ const PlannedSearch = Schema.Struct({
   shown: lenient(Schema.Literals(["active", "paused", "ended"])),
   account: lenient(Schema.String),
 });
-
-/** The state a planned payment is in: ended once ended, else paused while paused. */
-function shownOf(payment: Planned["payments"][number]["payment"]): Shown {
-  return payment.endedOn === null ? (payment.pausedSince === null ? "active" : "paused") : "ended";
-}
 
 /**
  * The planned payments (#282; docs/wireframes, screen 12): what the user knows in advance, by the
@@ -81,14 +73,12 @@ function PlannedPage() {
 
   const counts = { active: 0, paused: 0, ended: 0 };
 
-  for (const { payment } of onAccount) {
-    counts[shownOf(payment)] += 1;
+  for (const { status } of onAccount) {
+    counts[status] += 1;
   }
 
   // By the next occurrence, those with none (ended, or nothing to come) last, by name.
-  const rows = onAccount
-    .filter(({ payment }) => shownOf(payment) === shown)
-    .toSorted((a, b) => (a.next?.dueOn ?? "9999").localeCompare(b.next?.dueOn ?? "9999"));
+  const rows = listedBy(list.payments, { status: shown, accountId: search.account });
 
   const newButton = (
     <Button icon="add" onClick={() => setSheet({ key: sheet.key + 1, open: true })}>

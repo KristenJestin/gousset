@@ -1,3 +1,4 @@
+import { MAX_COUNT, MAX_EVERY } from "@gousset/core/planned-values";
 import type { PlannedDeclaration, PlannedPayment, PlannedPreview } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { PlannedEditor } from "@gousset/ui/components/planned-editor";
@@ -181,10 +182,10 @@ function scheduleOf(draft: PlannedDraft): PreviewSchedule | null {
   if (
     every === null ||
     every < 1 ||
-    every > 12 ||
+    every > MAX_EVERY ||
     draft.startsOn === null ||
     (draft.ends === "on" && (draft.endsOn === null || draft.endsOn < draft.startsOn)) ||
-    (draft.ends === "count" && (count === null || count < 1 || count > 1200))
+    (draft.ends === "count" && (count === null || count < 1 || count > MAX_COUNT))
   ) {
     return null;
   }
@@ -225,7 +226,7 @@ function inputOf(
   if (schedule === null) {
     const every = wholeOf(draft.every);
 
-    return every === null || every < 1 || every > 12
+    return every === null || every < 1 || every > MAX_EVERY
       ? { ok: false, errors: { every: m.plannedRefusalEvery() } }
       : draft.startsOn === null
         ? { ok: false, errors: { startsOn: m.plannedRefusalStart() } }
