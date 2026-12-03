@@ -20,9 +20,12 @@ import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
+import type { PlannedList } from "@gousset/core";
 import { goussetServer } from "../gousset";
+import { RESULT_LIMIT, pageOf } from "../results";
 import { callText, connectInProcess } from "../test-client";
 import type { Caller } from "../tool";
+import { listText, spanOf } from "./planned";
 
 // The planned tool through the official client (#278): its help, its refusals before anything is
 // read, and the holidays' country, on a `UserData` that keeps the country alone. Planned payments
@@ -172,5 +175,76 @@ describe("planned", () => {
     expect(unknown.text).toContain("Gousset knows no public holidays for that code");
     expect(unknown.text).toContain('planned {"action":"set_country","country":"FR"}');
     expect(countries.get("ada")).toBe("BE");
+  });
+
+  test("show with only `to` reads the year before it, as `from` alone reads the year after", () => {
+    expect(spanOf(undefined, undefined)).toBeUndefined();
+    expect(spanOf(undefined, "2026-03-31")).toEqual({ from: "2025-03-31", to: "2026-03-31" });
+    expect(spanOf("2026-03-01", undefined)).toEqual({ from: "2026-03-01", to: "2027-03-01" });
+    expect(spanOf("2026-03-01", "2026-03-31")).toEqual({ from: "2026-03-01", to: "2026-03-31" });
+  });
+
+  test("show says what only `to` reads in its help", async () => {
+    const { client } = await connect(reader);
+    const { text } = await callText(client, "planned", { action: "help", about: "show" });
+
+    expect(text).toContain("a year before to");
+  });
+
+  test("a list over the limit is paged, each page with the next call written, nothing lost", () => {
+    const payments: PlannedList["payments"] = Array.from({ length: 300 }, (_, index) => ({
+      payment: {
+        id: `0190a7f0-0000-7000-8000-${String(index).padStart(12, "0")}`,
+        name: `Payment ${String(index + 1).padStart(4, "0")} - Mobileco`,
+        kind: "expense",
+        amount: { minor: 999, currency: "EUR" },
+        tolerance: { kind: "exact" },
+        account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
+        category: null,
+        merchant: null,
+        schedule: {
+          rhythm: "monthly",
+          every: 1,
+          dayRule: "start_day",
+          shift: "none",
+          startsOn: "2026-01-01",
+          endsOn: null,
+          count: null,
+          endedOn: null,
+        },
+        pausedSince: null,
+        endedOn: null,
+      },
+      next: null,
+    }));
+
+    const text = listText({ today: "2026-12-03", country: "FR", payments });
+
+    expect(text.length).toBeGreaterThan(RESULT_LIMIT);
+
+    const named = new Set<string>();
+    let cursor: string | undefined;
+
+    for (let turn = 0; turn < 20; turn += 1) {
+      const page = pageOf(text, cursor, (next) => `planned {"action":"list","cursor":"${next}"}`);
+
+      if ("outOfRange" in page) {
+        break;
+      }
+
+      expect(page.text.length).toBeLessThanOrEqual(RESULT_LIMIT);
+
+      for (const [name] of page.text.matchAll(/Payment \d{4} - Mobileco/g)) {
+        named.add(name);
+      }
+
+      cursor = /Read on with: planned \{"action":"list","cursor":"(\d+)"\}/.exec(page.text)?.[1];
+
+      if (cursor === undefined) {
+        break;
+      }
+    }
+
+    expect(named.size).toBe(300);
   });
 });

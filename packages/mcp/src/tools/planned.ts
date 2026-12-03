@@ -20,6 +20,7 @@ import type {
   CategoryStore,
   Merchants,
   PlannedChange,
+  PlannedList,
   PlannedOccurrence,
   PlannedPayment,
   PlannedPaymentRefused,
@@ -153,6 +154,25 @@ const PlannedInput = Schema.Struct({
 type PlannedInput = typeof PlannedInput.Type;
 
 type Encoded = typeof PlannedInput.Encoded;
+
+/** `day` moved by that many days. */
+const shiftedBy = (day: string, days: number) =>
+  new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The span `show` reads: none when neither end is given, else the one given and a year on the side
+ * left out (after `from` alone, before `to` alone).
+ */
+export function spanOf(
+  from: string | undefined,
+  to: string | undefined,
+): { readonly from: string; readonly to: string } | undefined {
+  if (from === undefined) {
+    return to === undefined ? undefined : { from: shiftedBy(to, -365), to };
+  }
+
+  return { from, to: to ?? shiftedBy(from, 365) };
+}
 
 const call = (input: Encoded) => `planned ${JSON.stringify(input)}`;
 
@@ -450,6 +470,10 @@ const REFUSALS = {
   no_occurrence:
     "No occurrence of this planned payment falls on that day: show it to see its days, then give one of them.",
   country: "Gousset knows no public holidays for that code: it is an ISO 3166-1 alpha-2 code.",
+  currency:
+    "That account is in another currency than the planned payment's: the amount (and approx, when it is an amount) are in the account's currency, so give them again in the new one.",
+  start:
+    "starts_on is after the day this planned payment was paused or ended: choose an earlier day, or create another planned payment.",
 } as const;
 
 /** A planned payment found by name a moment before, then gone. */
@@ -465,25 +489,28 @@ const refusedWith = (example: Encoded) => ({
   QueryFailed: Effect.die,
 });
 
+/** The user's planned payments as the list tells them; the framework pages what is long. */
+export function listText(list: PlannedList): string {
+  if (list.payments.length === 0) {
+    return `The user has no planned payment yet. Declare one with ${call(CREATE_EXAMPLE)}.`;
+  }
+
+  return [
+    `${list.payments.length} planned payment(s), as of ${list.today}; public holidays of ${list.country}:`,
+    ...list.payments.map(({ payment, next }) => {
+      const nextText = next === null ? " Nothing to come." : ` Next: ${next.dueOn}.`;
+
+      return `- ${paymentText(payment)}${nextText}`;
+    }),
+    `Its occurrences: ${call({ action: "show", name: list.payments[0]?.payment.name ?? "" })}`,
+  ].join("\n");
+}
+
 function listRun(
   owner: string,
 ): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
   return plannedPayments(owner).pipe(
-    Effect.map((list) => {
-      if (list.payments.length === 0) {
-        return `The user has no planned payment yet. Declare one with ${call(CREATE_EXAMPLE)}.`;
-      }
-
-      return [
-        `${list.payments.length} planned payment(s), as of ${list.today}; public holidays of ${list.country}:`,
-        ...list.payments.map(({ payment, next }) => {
-          const nextText = next === null ? " Nothing to come." : ` Next: ${next.dueOn}.`;
-
-          return `- ${paymentText(payment)}${nextText}`;
-        }),
-        `Its occurrences: ${call({ action: "show", name: list.payments[0]?.payment.name ?? "" })}`,
-      ].join("\n");
-    }),
+    Effect.map(listText),
     Effect.catchTags({ QueryFailed: Effect.die }),
   );
 }
@@ -511,15 +538,7 @@ function showRun(
       }
     }
 
-    const span =
-      input.from === undefined && input.to === undefined
-        ? undefined
-        : {
-            from: input.from ?? input.to ?? "",
-            to:
-              input.to ??
-              new Date(Date.parse(input.from ?? "") + 365 * 86_400_000).toISOString().slice(0, 10),
-          };
+    const span = spanOf(input.from, input.to);
 
     const shown = yield* showPlannedPayment(owner, id, span);
     const past = shown.occurrences.filter((each) => each.dueOn < shown.today);
@@ -592,7 +611,11 @@ function editRun(
   owner: string,
   input: PlannedInput,
 ): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
-  const retry: Encoded = { action: "edit", name: input.name ?? "", amount: "9.99" };
+  // With the account the call names, so that a move to another currency is shown with its amount.
+  const retry: Encoded =
+    input.account === undefined
+      ? { action: "edit", name: input.name ?? "", amount: "9.99" }
+      : { action: "edit", name: input.name ?? "", account: input.account, amount: "9.99" };
 
   return Effect.gen(function* () {
     const id = yield* foundNamed(owner, input, "edit");
@@ -647,12 +670,17 @@ function stateRun(
       }
 
       case "end": {
-        const on = yield* endPlannedPayment(owner, id, input.on);
+        const { on, skipped } = yield* endPlannedPayment(owner, id, input.on);
+
+        const covered =
+          skipped.length === 0
+            ? ""
+            : `; the occurrences of its pause are skipped: ${skipped.join(", ")}`;
 
         return yield* shownAfter(
           owner,
           name,
-          `is ended on ${on}: nothing after it, its past occurrences kept`,
+          `is ended on ${on}: nothing after it, its past occurrences kept${covered}`,
         );
       }
 
@@ -751,7 +779,7 @@ export const plannedTool = defineTool<
       },
       show: {
         line: "one planned payment and its occurrences with their state (reads).",
-        detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (from today on), due (passed: matching it to a line comes later), skipped, paused.`,
+        detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them; with from alone, the year after it, with to alone, a year before to. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (from today on), due (passed: matching it to a line comes later), skipped, paused.`,
         example: { action: "show", name: "Phone - Mobileco", from: "2026-03-01", to: "2026-03-31" },
       },
       create: {
@@ -772,7 +800,7 @@ export const plannedTool = defineTool<
       edit: {
         line: "changes the fields given of a planned payment (writes).",
         detail:
-          'rename changes its name; category and merchant take "none" to clear; ends_on "none" makes it go on; a count clears ends_on, an ends_on clears the count. Its occurrences follow at once: they are computed, never stored.',
+          'rename changes its name; category and merchant take "none" to clear; ends_on "none" makes it go on; a count clears ends_on, an ends_on clears the count. Its occurrences follow at once: they are computed, never stored. Moving it to an account of another currency needs the new amount (and approx when it is an amount), which are in that currency: a call without them is refused. Changing the first day, the rhythm, every or day_rule drops the skips that fall on no occurrence of the new days (a skip that still does stays); an end or a shift drops none. starts_on cannot come after the day it was paused or ended.',
         example: { action: "edit", name: "Home loan", ends_on: "2045-06-10" },
       },
       pause: {
@@ -785,6 +813,8 @@ export const plannedTool = defineTool<
       },
       end: {
         line: "ends it on on, today by default; its past occurrences stay (writes).",
+        detail:
+          "A pause ends with it: the occurrences it covered, up to on, are skipped (the result lists them), so that they never come back late. Nothing after on is expected.",
         example: { action: "end", name: "Phone - Mobileco", on: "2026-06-30" },
       },
       skip: {
