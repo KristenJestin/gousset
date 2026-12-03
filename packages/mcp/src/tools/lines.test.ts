@@ -210,13 +210,30 @@ const WITH_PAYPAL: MemoryLineRows = {
   lines: [salary, fuel, cafe, heldCafe, interest, deposit, future, paypal],
 };
 
-/** Every line pays no one known but `paypal`, whose merchant is asked of the user. */
+// A line of a merchant the user tidied up (#413): the merchant reads first, the bank's words beside.
+const bakery = line(current.id, "2026-11-06", -460, "SARL ABC BOULANGE", {
+  category: lineCategory(otherExpense),
+});
+
+const BAKERY = { id: memoryId(), name: "Riverside Bakery", look: { color: null, logo: null } };
+
+const WITH_BAKERY: MemoryLineRows = {
+  ...ROWS,
+  lines: [salary, fuel, cafe, heldCafe, interest, deposit, future, { ...bakery, merchant: BAKERY }],
+};
+
+/**
+ * Every line pays no one known but `paypal`, whose merchant is asked of the user, and `bakery`,
+ * which paid the bakery.
+ */
 const PAID = Layer.mock(Merchants, {
   ofLine: (_owner, lineId) =>
     Effect.succeed(
       lineId === paypal.id
         ? { merchant: null, intermediary: PAYPAL, asks: true }
-        : { merchant: null, intermediary: null, asks: false },
+        : lineId === bakery.id
+          ? { merchant: BAKERY, intermediary: null, asks: false }
+          : { merchant: null, intermediary: null, asks: false },
     ),
 });
 
@@ -355,6 +372,20 @@ describe("lines search", () => {
     expect(text).not.toContain("More lines remain");
   });
 
+  test("reads a line of a merchant by its name, the bank's label beside it, and finds it by the label", async () => {
+    const all = await lines({ action: "search" }, WITH_BAKERY);
+
+    expect(all.text).toContain(
+      `- 2026-11-06, Current account (Riverside Bank): -4.60 EUR, "Riverside Bakery" (bank label "SARL ABC BOULANGE"), in Other; line: ${bakery.id}`,
+    );
+    // A line with no merchant reads by its label, as before.
+    expect(all.text).toContain(`"CB CORNER CAFE"; line: ${cafe.id}`);
+
+    const found = await lines({ action: "search", text: "abc boulange" }, WITH_BAKERY);
+
+    expect(handlesOf(found.text)).toEqual([bakery.id]);
+  });
+
   test("finds by text and account, and says the filters it understood", async () => {
     const { text, isError } = await lines({
       action: "search",
@@ -487,9 +518,37 @@ describe("lines search", () => {
 
     expect(isError).toBe(false);
     expect(text.length).toBeLessThan(RESULT_LIMIT);
+    expect(text.length).toBeLessThan(RESULT_LIMIT);
     expect(text).not.toContain("Part 1 of");
     expect(handlesOf(text)).toHaveLength(100);
     expect(text).toContain("More lines remain. Read them with:");
+  });
+
+  // The worst case above, labels of 60 characters on every one of 100 lines, already fills the
+  // budget: with a merchant's name added too, a result that long is split by the framework in parts.
+  test("stays in one part at 100 lines that name a merchant beside an ordinary card label", async () => {
+    const busy = account("Joint current account", { institution: "Riverside Cooperative Bank" });
+    const greenmarket = { id: memoryId(), name: "Greenmarket", look: BAKERY.look };
+
+    const many = Array.from({ length: 150 }, (_, index) => ({
+      ...line(
+        busy.id,
+        `2026-${String(1 + (index % 10)).padStart(2, "0")}-15`,
+        -(index + 1) * 100_000,
+        "CB GREENMARKET 2110 RIVERTON 15/10",
+      ),
+      merchant: greenmarket,
+    }));
+
+    const { text, isError } = await lines(
+      { action: "search", limit: 100 },
+      { accounts: [busy], lines: many },
+    );
+
+    expect(isError).toBe(false);
+    expect(text.length).toBeLessThan(RESULT_LIMIT);
+    expect(text).not.toContain("Part 1 of");
+    expect(handlesOf(text)).toHaveLength(100);
   });
 
   test("refuses more lines than it gives, with a valid call", async () => {
@@ -628,6 +687,15 @@ describe("lines show", () => {
     expect(isError).toBe(true);
     expect(text).toContain("show needs the line's handle");
     await expectValidExample(text);
+  });
+
+  test("gives the merchant before the bank's label", async () => {
+    const { text, isError } = await lines({ action: "show", line: bakery.id }, WITH_BAKERY);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      ["Merchant: Riverside Bakery.", 'Label: "SARL ABC BOULANGE"'].join("\n"),
+    );
   });
 
   test("an intermediary's line says through whom it was paid, and the call that sets who", async () => {

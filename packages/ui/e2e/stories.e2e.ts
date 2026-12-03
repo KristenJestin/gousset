@@ -239,6 +239,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-loanschedulesheet--phone", width: 390 },
   { id: "forms-textareafield--error" },
   { id: "operations-operationslist--default" },
+  // A line reads by its merchant's name, the bank's label under it (#413).
+  { id: "operations-operationslist--with-merchants" },
+  { id: "operations-operationslist--with-merchants-on-phone", width: 390 },
+  { id: "operations-linedetail--read-by-merchant-name" },
+  { id: "money-review-lines--with-merchants" },
+  { id: "money-review-lines--with-merchants-phone", width: 390 },
   { id: "operations-operationslist--with-avatars" },
   { id: "operations-linedetail--to-review" },
   // "To review only" off, then pressed with the others set (#184).

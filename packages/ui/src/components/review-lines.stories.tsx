@@ -124,6 +124,46 @@ export const ReadOnly: Story = {
   ),
 };
 
+/**
+ * A line with a merchant (#413) reads by its name, the bank's label under it, smaller; its
+ * category joins the tags. A line with none reads as before, the label over its title.
+ */
+const WITH_MERCHANT: ReadonlyArray<ReviewLine> = [
+  {
+    id: "bakery",
+    label: "SARL ABC BOULANGE",
+    title: "Groceries",
+    merchant: "Riverside Bakery",
+    tags: ["Current account", "Nov 23"],
+    amount: eur(-460),
+  },
+  {
+    id: "unknown",
+    label: "PRLV SEPA 88213 REF 4471",
+    title: "PRLV SEPA 88213 REF 4471",
+    tags: ["Current account"],
+    amount: eur(-4200),
+  },
+];
+
+export const WithMerchants: Story = {
+  render: () => (
+    <div className="max-w-2xl">
+      <ReviewLines
+        lines={WITH_MERCHANT}
+        label="To review"
+        locale="en"
+        footer={<TextLink href="#review">Review the month&rsquo;s lines</TextLink>}
+      />
+    </div>
+  ),
+};
+
+export const WithMerchantsPhone: Story = {
+  ...WithMerchants,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** A line coming back that may cancel a purchase (#208): flagged, no category as its title. */
 const MAYBE_REFUND: ReviewLine = {
   id: "pixelplay-back",

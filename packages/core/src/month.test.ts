@@ -1046,6 +1046,8 @@ describe("monthReview", () => {
       color: null,
     };
 
+    const bakery = { id: "bakery", name: "Riverside Bakery", look: { color: null, logo: null } };
+
     const line = (
       id: string,
       bookedOn: string,
@@ -1063,6 +1065,7 @@ describe("monthReview", () => {
       classifiedBy,
       category: other,
       maybeRefund,
+      merchant: id === "early" ? bakery : undefined,
     });
 
     const lines: MemoryLineRows = {
@@ -1086,12 +1089,20 @@ describe("monthReview", () => {
         id: "late",
         day: "2026-10-20",
         label: "CARD LATE",
+        // A line that paid no one known reads by its label (#413).
+        merchant: null,
         category: other,
         account: expect.objectContaining({ name: "Current account" }),
         amount: { minor: -1500, currency: "EUR" },
         maybeRefund: false,
       },
-      expect.objectContaining({ id: "early", day: "2026-10-02", maybeRefund: true }),
+      // Who it paid is given, for the review to read the line by its name (#413).
+      expect.objectContaining({
+        id: "early",
+        day: "2026-10-02",
+        maybeRefund: true,
+        merchant: bakery,
+      }),
     ]);
   });
 });

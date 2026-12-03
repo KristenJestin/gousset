@@ -44,6 +44,9 @@ const PURCHASE_DAY = `${LAST_MONTH}-03`;
 const BACK_DAY = `${LAST_MONTH}-04`;
 const LABEL = "CARD PIXELPLAY STORE";
 
+/** The merchant the import makes of it, which a row of the search reads by (#413). */
+const MERCHANT = "Card Pixelplay Store";
+
 /** How a line that may be a refund, not answered yet, is flagged wherever it is listed. */
 const FLAG = "maybe a refund, not counted as income until the user answers";
 
@@ -154,9 +157,11 @@ test("before confirmation, the month's received excludes the likely refund and s
   expect(summary.text).not.toContain(", income: ");
 
   // The search flags the line coming back, not the purchase.
-  expect(rowOf(found.text, back)).toContain(`30.00 EUR, "${LABEL}"`);
+  expect(rowOf(found.text, back)).toContain(`30.00 EUR, "${MERCHANT}" (bank label "${LABEL}")`);
   expect(rowOf(found.text, back)).toContain(FLAG);
-  expect(rowOf(found.text, purchase)).toContain(`-90.00 EUR, "${LABEL}"`);
+  expect(rowOf(found.text, purchase)).toContain(
+    `-90.00 EUR, "${MERCHANT}" (bank label "${LABEL}")`,
+  );
   expect(rowOf(found.text, purchase)).not.toContain("maybe a refund");
 
   // Its detail says it is no income until answered, and writes both answers.

@@ -168,7 +168,8 @@ const row = (page: Page, label: string) => rows(page).filter({ hasText: label })
 const count = (page: Page) => page.locator('[data-slot="operations-count"]');
 
 // A line's detail: a sheet over the list on every screen (#182).
-const detail = (page: Page, label: string) => page.getByRole("dialog", { name: label });
+// Found by the bank's label, which sits under the title of a line with a merchant (#413).
+const detail = (page: Page, label: string) => page.getByRole("dialog").filter({ hasText: label });
 
 /**
  * Runs `act` on the filters' fields: on a wide screen, those of the filter row; on a phone, those of
@@ -796,7 +797,7 @@ test("a line opened from its address leaves the list whole under its sheet, whic
   await signedInAs(page, oriane);
   await page.goto(address);
 
-  const sheet = page.getByRole("dialog", { name: GREENMARKET });
+  const sheet = page.getByRole("dialog").filter({ hasText: GREENMARKET });
 
   await expect(sheet).toContainText(FILE_NAME);
   // Nothing moves it: each animation found is named, so that a failure says what moved.

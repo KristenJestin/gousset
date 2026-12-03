@@ -1029,6 +1029,7 @@ function ToReview({ month }: { month: string }) {
         lines={linesToReview.lines.map((line) => ({
           id: line.id,
           label: line.label,
+          merchant: line.merchant?.name,
           // Maybe a refund (#208) is no income of its category until answered.
           title:
             line.category === null || line.maybeRefund ? line.label : categoryPath(line.category),

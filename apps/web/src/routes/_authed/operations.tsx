@@ -636,7 +636,7 @@ function toRow(
     id: line.id,
     day: dayOf(line.bookedOn),
     year: otherYear(line.bookedOn, currentMonth),
-    label: lineLabel(line),
+    ...readingOf(line),
     account: nameOf(line.account),
     amount: line.amount,
     toReview: line.toReview,
@@ -661,6 +661,16 @@ function toRow(
 /** Every subject, archived ones too, to keep one's lines (#37), by its path in tree order. */
 function filterSubjects(list: SubjectList | undefined) {
   return subjectChoices(list, false).map((each) => ({ value: each.id, label: each.name }));
+}
+
+/**
+ * What a line reads by (#413): its merchant's name, with the bank's label to put under it; a line
+ * with no merchant (a transfer, a fee), or the movement a noted balance makes, by its label alone.
+ */
+function readingOf(line: LineRow): { label: string; bankLabel?: string } {
+  return line.merchant === null || line.fromBalance
+    ? { label: lineLabel(line) }
+    : { label: line.merchant.name, bankLabel: line.label };
 }
 
 /** The purchase a meal card's top-up paid the rest of (#417): "Rest of Riverside Market, May 6". */
@@ -1743,7 +1753,7 @@ function OpenLine({
       }
       subjects={<LineSubjectsOf expenses={expenses} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
-      label={lineLabel(line)}
+      {...readingOf(line)}
       amount={line.amount}
       account={nameOf(line.account)}
       bookedOn={longDay(line.bookedOn, locale)}

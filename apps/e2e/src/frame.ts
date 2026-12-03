@@ -10,11 +10,13 @@ export function onPhone(page: Page): boolean {
 }
 
 /**
- * A line's open detail on the operations page, named by its label: a sheet (a dialog) over the
- * list on every screen (#182), from the right edge on a wide screen, from the bottom on a phone.
+ * A line's open detail on the operations page, found by the bank's label: a sheet (a dialog) over
+ * the list on every screen (#182), from the right edge on a wide screen, from the bottom on a
+ * phone. A line with a merchant is titled by its name, the bank's label under the title (#413), so
+ * the sheet is found by the words it holds rather than by its title alone.
  */
 export function lineDetail(page: Page, label: string): Locator {
-  return page.getByRole("dialog", { name: label });
+  return page.getByRole("dialog").filter({ hasText: label });
 }
 
 /**
