@@ -25,7 +25,7 @@ import { goussetServer } from "../gousset";
 import { RESULT_LIMIT, pageOf } from "../results";
 import { callText, connectInProcess } from "../test-client";
 import type { Caller } from "../tool";
-import { listText, spanOf } from "./planned";
+import { listText, occurrenceText, spanOf } from "./planned";
 
 // The planned tool through the official client (#278): its help, its refusals before anything is
 // read, and the holidays' country, on a `UserData` that keeps the country alone. Planned payments
@@ -113,6 +113,8 @@ describe("planned", () => {
       "end",
       "skip",
       "unskip",
+      "link",
+      "unlink",
       "country",
       "set_country",
     ]) {
@@ -202,6 +204,7 @@ describe("planned", () => {
         account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
         category: null,
         merchant: null,
+        labelPattern: null,
         schedule: {
           rhythm: "monthly",
           every: 1,
@@ -246,5 +249,67 @@ describe("planned", () => {
     }
 
     expect(named.size).toBe(300);
+  });
+
+  test("link names what it lacks: the occurrence's day and the line, with a valid call", async () => {
+    const { client } = await connect(writer);
+
+    const { text, isError } = await callText(client, "planned", {
+      action: "link",
+      name: "Phone - Mobileco",
+      on: "2026-03-01",
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("link needs line");
+    expect(text).toContain(
+      'planned {"action":"link","name":"Phone - Mobileco","on":"2026-03-01","line":',
+    );
+  });
+
+  test("help says how a line pays an occurrence, and how to unlink it", async () => {
+    const { client } = await connect(reader);
+    const link = await callText(client, "planned", { action: "help", about: "link" });
+    const show = await callText(client, "planned", { action: "help", about: "show" });
+
+    expect(link.text).toContain("lines");
+    expect(show.text).toContain("late");
+    expect(show.text).toContain("amount changed");
+  });
+});
+
+// An occurrence in `show`'s words (#279): its state, and the line that paid it, by its label.
+const euros = (minor: number) => ({ minor, currency: "EUR" });
+
+describe("an occurrence, in words", () => {
+  test("paid of another amount: the difference, the line's day, amount and label", () => {
+    expect(
+      occurrenceText({
+        index: 0,
+        occursOn: "2026-03-15",
+        dueOn: "2026-03-16",
+        state: "changed",
+        paidBy: {
+          id: "0190a7f0-0000-7000-8000-000000000001",
+          label: "DIRECT DEBIT CAR INSURANCE",
+          bookedOn: "2026-03-16",
+          amount: euros(65_210),
+          difference: euros(1210),
+          byUser: false,
+        },
+      }),
+    ).toBe(
+      '- 2026-03-16 (its own day 2026-03-15): paid, amount changed by +12.10 EUR, by 652.10 EUR on 2026-03-16, "DIRECT DEBIT CAR INSURANCE" (line: 0190a7f0-0000-7000-8000-000000000001)',
+    );
+  });
+
+  test("late and still to come say so, with no line", () => {
+    const phone = { index: 2, occursOn: "2026-03-01", dueOn: "2026-03-01", paidBy: null };
+
+    expect(occurrenceText({ ...phone, state: "late" })).toBe(
+      "- 2026-03-01: late (its window passed with no line)",
+    );
+
+    expect(occurrenceText({ ...phone, state: "to_come" })).toBe("- 2026-03-01: to come");
   });
 });

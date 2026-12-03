@@ -7,6 +7,7 @@ import {
   endPlannedPayment,
   holidayCountries,
   holidayCountry,
+  linkOccurrence,
   pausePlannedPayment,
   plannedPaymentNamed,
   plannedPayments,
@@ -14,6 +15,7 @@ import {
   setHolidayCountry,
   showPlannedPayment,
   skipOccurrence,
+  unlinkOccurrence,
 } from "@gousset/core";
 import type {
   AccountStore,
@@ -39,7 +41,7 @@ import { merchantNamed } from "./merchants";
 
 // The planned family (docs/mcp.md, "Tools"; #278, gathered by #283): the payments the user declares
 // in advance and their occurrences, computed on read, moved off weekends and the public holidays of
-// the user's country. The month's occurrences and their matching to lines come with #279 and #281.
+// the user's country, and the lines that paid them (#279). The month's occurrences come with #281.
 
 /** The occurrences `show` gives still to come, at most. */
 const NEXT_SHOWN = 6;
@@ -57,6 +59,8 @@ const ACTIONS = [
   "end",
   "skip",
   "unskip",
+  "link",
+  "unlink",
   "country",
   "set_country",
 ] as const;
@@ -101,6 +105,12 @@ const PlannedInput = Schema.Struct({
       description: 'create, edit: who is paid or pays, a merchant\'s name; edit: "none" clears it.',
     }),
   ),
+  label: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit: a text the line\'s label contains to pay it, read when no merchant is set; edit: "none" clears it.',
+    }),
+  ),
   rhythm: Schema.optional(
     Schema.Literals(["weekly", "monthly", "yearly"]).annotate({
       description: "create, edit: how often.",
@@ -139,8 +149,11 @@ const PlannedInput = Schema.Struct({
   on: Schema.optional(
     Day.annotate({
       description:
-        "pause: from that day; end: on that day (both today if left out); skip, unskip: the occurrence's day.",
+        "pause: from that day; end: on that day (both today if left out); skip, unskip, link, unlink: the occurrence's day.",
     }),
+  ),
+  line: Schema.optional(
+    Schema.String.annotate({ description: "link: the line, by its handle as lines gives it." }),
   ),
   from: Schema.optional(Day.annotate({ description: "show: the first day read." })),
   to: Schema.optional(Day.annotate({ description: "show: the last day read." })),
@@ -190,8 +203,9 @@ const CREATE_EXAMPLE: Encoded = {
 
 const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a yearly insurance, an instalment), declared once, and their occurrences, computed from the declaration: never lines, which only imports make. Use it for "what is due this month?", "when is my salary expected?", or to declare, change, pause or end one. A detected subscription is \`month\`'s; a loan with an amortization schedule is \`accounts\`', not declared here.
 
-- \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, due (passed; matching to lines comes later), skipped, paused.
-- \`create\` needs name, account, kind, amount, rhythm, starts_on; optional approx (exact, "5%", "20.00"), category, merchant, every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
+- \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, paid (the line that paid it), paid with the amount changed, late (its window passed with no line), skipped, paused.
+- \`create\` needs name, account, kind, amount, rhythm, starts_on; optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
+- Each import, a create and an edit link the lines that pay an occurrence: its account, amount, merchant or label, near its day. \`link\` a line by hand (on, line), \`unlink\` it (on): never linked again by itself.
 - A day: day_rule start_day is starts_on's day of the month, held to a shorter month's last (a 31st is 30 April, 02-29 is 02-28 in a common year), or its weekday weekly; last_day; last_business_day. shift moves a weekend or a public holiday to the business day before or after.
 - \`pause\` (from on, today by default) stops expecting it; \`resume\` expects it again from today, the occurrences of the pause skipped. \`end\` (on, today by default) keeps its past occurrences, ends it for good. \`skip\` and \`unskip\`: an occurrence, by its day.
 - Public holidays are those of the user's country (France by default): \`country\` reads it, \`set_country\` changes it.
@@ -270,16 +284,33 @@ function toleranceText(tolerance: Tolerance, currency: string): string {
 
 const STATE_WORDS = {
   to_come: "to come",
-  due: "due (passed)",
+  late: "late (its window passed with no line)",
+  paid: "paid",
+  changed: "paid, amount changed",
   skipped: "skipped",
   paused: "paused",
 } as const;
 
-function occurrenceText(occurrence: PlannedOccurrence): string {
+/** A difference of amounts, signed: "+12.10 EUR". */
+const signed = (money: { readonly minor: number; readonly currency: string }) =>
+  `${money.minor > 0 ? "+" : "-"}${amount({ ...money, minor: Math.abs(money.minor) })}`;
+
+/** One occurrence of `show`: its due day, its state, and the line that paid it, by its label. */
+export function occurrenceText(occurrence: PlannedOccurrence): string {
   const own =
     occurrence.occursOn === occurrence.dueOn ? "" : ` (its own day ${occurrence.occursOn})`;
 
-  return `- ${occurrence.dueOn}${own}: ${STATE_WORDS[occurrence.state]}`;
+  const line = occurrence.paidBy;
+  const state = STATE_WORDS[occurrence.state];
+
+  if (line === null) {
+    return `- ${occurrence.dueOn}${own}: ${state}`;
+  }
+
+  const changed = line.difference.minor === 0 ? "" : ` by ${signed(line.difference)}`;
+  const hand = line.byUser ? ", linked by hand" : "";
+
+  return `- ${occurrence.dueOn}${own}: ${state}${changed}, by ${amount(line.amount)} on ${line.bookedOn}, ${JSON.stringify(line.label)}${hand} (line: ${line.id})`;
 }
 
 function statusText(payment: PlannedPayment): string {
@@ -294,7 +325,13 @@ function statusText(payment: PlannedPayment): string {
 function paymentText(payment: PlannedPayment): string {
   const direction = payment.kind === "expense" ? "expense from" : "income into";
   const category = payment.category === null ? "" : `, ${pathText(payment.category)}`;
-  const merchant = payment.merchant === null ? "" : `, ${payment.merchant.name}`;
+
+  const merchant =
+    payment.merchant === null
+      ? payment.labelPattern === null
+        ? ""
+        : `, label holding ${JSON.stringify(payment.labelPattern)}`
+      : `, ${payment.merchant.name}`;
 
   return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(payment.amount)} ${toleranceText(payment.tolerance, payment.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}`;
 }
@@ -414,6 +451,12 @@ const changeOf = (
         written.toLowerCase() === "none" ? null : (yield* merchantNamed(owner, written)).id;
     }
 
+    if (input.label !== undefined) {
+      const written = input.label.trim();
+
+      change.labelPattern = written.toLowerCase() === "none" ? null : written;
+    }
+
     if (input.rhythm !== undefined) {
       change.rhythm = input.rhythm;
     }
@@ -474,6 +517,12 @@ const REFUSALS = {
     "That account is in another currency than the planned payment's: the amount (and approx, when it is an amount) are in the account's currency, so give them again in the new one.",
   start:
     "starts_on is after the day this planned payment was paused or ended: choose an earlier day, or create another planned payment.",
+  label_pattern: `label is ${MAX_NAME} characters at most.`,
+  line: "That line cannot pay this planned payment: it is the user's counted line on the payment's account, money out for an expense, in for an income. Find it with lines.",
+  line_taken:
+    "That line pays another planned occurrence or a loan's instalment already: unlink it there first.",
+  occurrence_paid: "A line paid that occurrence already: unlink it first, then link the other.",
+  not_paid: "No line paid that occurrence: there is nothing to unlink.",
 } as const;
 
 /** A planned payment found by name a moment before, then gone. */
@@ -586,6 +635,7 @@ function createRun(
       tolerance: change.tolerance ?? { kind: "exact" },
       categoryId: change.categoryId ?? null,
       merchantId: change.merchantId ?? null,
+      labelPattern: change.labelPattern ?? null,
       rhythm: change.rhythm ?? "monthly",
       every: change.every ?? 1,
       dayRule: change.dayRule ?? "start_day",
@@ -710,6 +760,51 @@ function stateRun(
   }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith({ action: "show", name }) }));
 }
 
+function linkRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  const name = input.name ?? "";
+  const on = input.on ?? "2026-03-01";
+  const example: Encoded = { action: "link", name, on, line: "<the line's handle>" };
+
+  return Effect.gen(function* () {
+    const missing = [
+      input.on === undefined ? "on (the occurrence's day, as show gives it)" : null,
+      input.action === "link" && input.line === undefined
+        ? "line (the line's handle, as lines gives it)"
+        : null,
+    ].filter((field) => field !== null);
+
+    if (input.on === undefined || missing.length > 0) {
+      return yield* refused(
+        `${input.action} needs ${missing.join(" and ")}.`,
+        input.action === "link" ? example : { action: "unlink", name, on },
+      );
+    }
+
+    const id = yield* foundNamed(owner, input, input.action);
+
+    if (input.action === "link") {
+      const linked = yield* linkOccurrence(owner, id, input.on, input.line?.trim() ?? "");
+
+      return yield* shownAfter(
+        owner,
+        name,
+        `is paid on ${linked.occurrence.dueOn} by the line linked`,
+      );
+    }
+
+    const unlinked = yield* unlinkOccurrence(owner, id, input.on);
+
+    return yield* shownAfter(
+      owner,
+      name,
+      `is no longer paid on ${unlinked.occurrence.dueOn}: the line ${unlinked.lineId} is unlinked and never linked to it again by itself`,
+    );
+  }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith(example) }));
+}
+
 function countryRun(
   owner: string,
   input: PlannedInput,
@@ -768,6 +863,8 @@ export const plannedTool = defineTool<
     end: "write",
     skip: "write",
     unskip: "write",
+    link: "write",
+    unlink: "write",
     country: "read",
     set_country: "write",
   },
@@ -779,7 +876,7 @@ export const plannedTool = defineTool<
       },
       show: {
         line: "one planned payment and its occurrences with their state (reads).",
-        detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them; with from alone, the year after it, with to alone, a year before to. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (from today on), due (passed: matching it to a line comes later), skipped, paused.`,
+        detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them; with from alone, the year after it, with to alone, a year before to. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (until its window has passed: 2 days around its due day weekly, 7 monthly, 15 yearly), paid (the line that paid it: its amount, day, label and handle), paid, amount changed (an approximate amount matched, or a line linked by hand, of another amount: the difference), late (its window passed with no line), skipped, paused. A line paid wins over a skip or a pause.`,
         example: { action: "show", name: "Phone - Mobileco", from: "2026-03-01", to: "2026-03-31" },
       },
       create: {
@@ -825,6 +922,23 @@ export const plannedTool = defineTool<
         line: "expects a skipped occurrence again (writes).",
         example: { action: "unskip", name: "Phone - Mobileco", on: "2026-08-01" },
       },
+      link: {
+        line: "links a line to an occurrence by hand: it is paid (writes).",
+        detail:
+          "on: the occurrence's day, as show gives it; line: the line's handle, as lines gives it (lines {\"action\":\"list\"}). The line is a counted line of the payment's account, money out for an expense, in for an income, paying no other occurrence nor a loan's instalment; any amount or day: the user knows. An occurrence paid already is refused: unlink it first. The line takes the payment's category unless the user or a rule classified it. Lines are matched by themselves at each import, at a create and at an edit: on the payment's account, of its amount within approx (exact: to the cent), its merchant's (with no merchant, a label holding label), within the window around the due day; of two lines, the nearest day, then the nearest amount, and no guess on a tie.",
+        example: {
+          action: "link",
+          name: "Phone - Mobileco",
+          on: "2026-03-01",
+          line: "0190a7f0-0000-7000-8000-000000000001",
+        },
+      },
+      unlink: {
+        line: "unlinks the line that paid an occurrence; never matched to it again (writes).",
+        detail:
+          "The occurrence is to come again, or late once its window has passed; the line goes back to the category its defaults give it, and no import or edit links it to this payment again (link it by hand to take that back).",
+        example: { action: "unlink", name: "Phone - Mobileco", on: "2026-03-01" },
+      },
       country: {
         line: "the country whose public holidays move the days (reads).",
         example: { action: "country" },
@@ -861,6 +975,11 @@ export const plannedTool = defineTool<
       case "skip":
       case "unskip": {
         return stateRun(caller.userId, input);
+      }
+
+      case "link":
+      case "unlink": {
+        return linkRun(caller.userId, input);
       }
 
       case "country":
