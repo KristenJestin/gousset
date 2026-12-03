@@ -136,6 +136,32 @@ export const WithAssignedMerchant: Story = {
   },
 };
 
+/**
+ * A meal card's top-up on the bank card (#417): its label names the issuer, but who it paid is the
+ * shop, and under it the purchase it paid the rest of.
+ */
+export const TopUpRest: Story = {
+  args: {
+    label: "CARTE 07/05 MEALPASS PARIS",
+    rawLabel: "CARTE 07/05 MEALPASS PARIS",
+    amount: eur(-3830),
+    bookedOn: "8 May 2026",
+    valueOn: undefined,
+    memo: undefined,
+    counterparty: undefined,
+    merchant: (
+      <LineMerchant
+        merchant="Riverside Market"
+        intermediary={null}
+        asks={false}
+        merchants={["Greenmarket", "Riverside Market"]}
+        onAssign={() => Promise.resolve(true)}
+      />
+    ),
+    restOf: "Rest of Riverside Market, May 6",
+  },
+};
+
 /** An expense's subjects under its category: a chip each, each removable, and "+ Add" (#37). */
 export const WithSubjects: Story = {
   args: {
