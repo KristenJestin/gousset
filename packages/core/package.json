@@ -27,6 +27,7 @@
     "@gousset/fixture": "workspace:*",
     "@gousset/import": "workspace:*",
     "@qnot/core": "0.1.0",
+    "date-holidays": "3.39.2",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
     "fflate": "0.8.3"

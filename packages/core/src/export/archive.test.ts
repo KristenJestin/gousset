@@ -34,6 +34,8 @@ import {
   INVESTMENT_OPERATIONS,
   LINE_ATTACHMENTS,
   LOAN_INSTALMENTS,
+  PLANNED_PAYMENTS,
+  PLANNED_PAYMENT_SKIPS,
   MERCHANTS,
   MERCHANT_ALIASES,
   RULES,
@@ -488,6 +490,44 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // A planned payment of #277's invented four (#278), and an occurrence of it the user skipped.
+  const plannedId = nextId();
+
+  const planned = [
+    row(PLANNED_PAYMENTS, {
+      id: plannedId,
+      user_id: OWNER,
+      name: "Phone - Mobileco",
+      account_id: accounts[0]?.id ?? null,
+      kind: "expense",
+      amount_minor: 999,
+      tolerance_percent: null,
+      tolerance_minor: null,
+      category_id: null,
+      merchant_id: null,
+      rhythm: "monthly",
+      every: 1,
+      day_rule: "start_day",
+      business_day_shift: "none",
+      starts_on: "2026-01-01",
+      ends_on: null,
+      occurrence_count: null,
+      paused_since: null,
+      ended_on: null,
+      created_at: "2026-10-07T10:00:00+00:00",
+      updated_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
+  const plannedSkips = [
+    row(PLANNED_PAYMENT_SKIPS, {
+      user_id: OWNER,
+      planned_payment_id: plannedId,
+      occurs_on: "2026-11-01",
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
   // The van's loan (#295), the first account standing for it.
   const subjectLoans = [
     row(SUBJECT_LOANS, {
@@ -523,6 +563,8 @@ function madeUpExport(): ExportData {
     [SECURITIES, securities],
     [INVESTMENT_OPERATIONS, operations],
     [SECURITY_MANUAL_PRICES, handPrices],
+    [PLANNED_PAYMENTS, planned],
+    [PLANNED_PAYMENT_SKIPS, plannedSkips],
   ]);
 
   return {

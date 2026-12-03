@@ -34,6 +34,8 @@ export {
   NotFunding,
   NotHeld,
   NotLinked,
+  PlannedPaymentNotFound,
+  PlannedPaymentRefused,
   ProposalChanged,
   RefundNotProposed,
   ScheduleRefused,
@@ -71,6 +73,39 @@ export {
 export type { ScheduleColumn, ScheduleRow, WrittenRow } from "./loans/schedule";
 
 export { MATCH_DAYS } from "./loans/matching";
+
+export {
+  createPlannedPayment,
+  editPlannedPayment,
+  endPlannedPayment,
+  holidayCountry,
+  pausePlannedPayment,
+  plannedPaymentNamed,
+  plannedPayments,
+  resumePlannedPayment,
+  setHolidayCountry,
+  showPlannedPayment,
+  skipOccurrence,
+} from "./planned/planned";
+
+export type {
+  PlannedAccount,
+  PlannedChange,
+  PlannedList,
+  PlannedOccurrence,
+  PlannedPayment,
+  PlannedShown,
+} from "./planned/planned";
+
+export { MAX_COUNT, MAX_EVERY, MAX_NAME } from "./planned/declaration";
+
+export type { PlannedDeclaration, Tolerance } from "./planned/declaration";
+
+export { DEFAULT_HOLIDAY_COUNTRY, holidayCountries, isHolidayCountry } from "./planned/holidays";
+
+export { MAX_OCCURRENCES } from "./planned/occurrences";
+
+export type { DayRule, OccurrenceState, Rhythm, Schedule, Shift } from "./planned/occurrences";
 
 export {
   Expenses,
