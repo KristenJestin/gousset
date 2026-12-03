@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e8dc3d9b-ac1d-439c-9de2-52a7c2004973",
+  "prevIds": ["82f6412e-5b3c-45bd-a2e4-06d464bd3487"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "merchant", "made_by_hand"],
+      "writes": [
+        "s|col|public.merchant.made_by_hand",
+        "n|col|public.merchant.made_by_hand",
+        "e|col|public.merchant.made_by_hand"
+      ],
+      "reads": ["n|tbl|public.merchant", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "merchant",
+        "name": "made_by_hand",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

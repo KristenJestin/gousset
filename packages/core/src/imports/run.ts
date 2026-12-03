@@ -35,6 +35,7 @@ import type { ImportedOperation } from "../investments/import-operations";
 import { checkOperation } from "../investments/operation-input";
 import { investmentAccountIn } from "../investments/rows";
 import { matchLoanInstalments } from "../loans/loans";
+import { forgetLinelessIn } from "../merchants/lineless";
 import { recogniseIn } from "../merchants/merchants";
 import { applyRulesToImport } from "../rules/rules";
 import { ImportFailed } from "./errors";
@@ -655,6 +656,9 @@ export function runImport(
       yield* saveOperations(operations, target.id);
     }
 
+    // The user's name: a cleaned label naming them makes no merchant (#403).
+    const name = yield* userData.nameOf(owner);
+
     yield* whileRunning(async (transaction) => {
       // The user's turn first, before this transaction locks any row its recognition's
       // classification may meet (`../category-turn`): a default set meanwhile waits for it.
@@ -714,9 +718,12 @@ export function runImport(
         .where(eq(statementLine.importId, importId))
         .groupBy(statementLine.state);
 
-      // The merchants of the lines just added, and of any line whose label names none yet (the
-      // lines of v0.2, kept before merchants existed, at the first import after the update).
-      await recogniseIn(transaction, owner);
+      // The merchants no line names any longer that recognition made and the user set nothing on
+      // (#403), then the merchants of the lines just added, and of any line whose label names none
+      // yet (the lines of v0.2, kept before merchants existed, at the first import after the
+      // update).
+      await forgetLinelessIn(transaction);
+      await recogniseIn(transaction, owner, name);
 
       // The user's rules classify the lines it added (#25), after their merchants' defaults.
       await applyRulesToImport(transaction, owner, importId);

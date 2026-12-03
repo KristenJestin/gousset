@@ -625,6 +625,11 @@ export const merchant = pgTable.withRLS(
     // on (packages/core, `look.ts`); null for the automatic one, which its name chooses. A key, not
     // an enum: the palette is Gousset's, and a key it no longer knows reads as automatic.
     color: text("color"),
+    // Added with #403: made by the user (by hand, a cleaned label moved to a new one, who was paid
+    // on an intermediary's line), never by recognition. A merchant recognition made goes once no
+    // line names it, if the user set nothing on it; one made by hand stays. False on the rows made
+    // before, which nothing tells apart (docs/data-model.md, v0.3, "Merchants no line names").
+    madeByHand: boolean("made_by_hand").default(false).notNull(),
   },
   (table) => [
     unique("merchant_user_id_id_key").on(table.userId, table.id),

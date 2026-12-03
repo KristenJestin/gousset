@@ -12,7 +12,8 @@ export type Operation =
   | "fee"
   | "interest"
   | "cheque_deposit"
-  | "withdrawal";
+  | "withdrawal"
+  | "closure";
 
 /**
  * What an operation says of the line's merchant: the rest of the label names it (`rest`), only a
@@ -32,6 +33,8 @@ export const OPERATION_MERCHANT = {
   interest: "none",
   cheque_deposit: "none",
   withdrawal: "none",
+  // An account's closure (#403): the user's own account, closed, its balance moved to another.
+  closure: "none",
 } as const satisfies { readonly [operation in Operation]: OperationMerchant };
 
 /** A prefix, in upper-case ASCII words separated by one space, and what it says. */
@@ -55,6 +58,7 @@ const FRENCH: ReadonlyArray<OperationPrefix> = [
   { prefix: "INTERETS", operation: "interest" },
   { prefix: "REMISE CHEQUE", operation: "cheque_deposit" },
   { prefix: "RETRAIT", operation: "withdrawal" },
+  { prefix: "CLOTURE", operation: "closure" },
 ];
 
 /**
