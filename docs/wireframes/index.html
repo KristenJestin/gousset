@@ -495,6 +495,281 @@ tr.open td{background:#efefef}
 </div>
 </section>
 
+<!-- ============ 12. PLANNED PAYMENTS (#282, proposal) ============ -->
+<section class="screen" id="planned">
+<h1>12 · Planned payments (proposal, #282)</h1>
+<div class="frame">
+  <div class="nav"><b>Gousset</b><span>Monthly review</span><span>Operations</span><span>Accounts</span><span class="on">Planned</span><span>Investments</span><span>Subjects</span><span>Import</span><span style="margin-top:auto">Settings</span></div>
+  <div class="main">
+    <div class="row"><span class="big">Planned payments</span><span class="grow"></span><span class="btn p" style="position:relative"><span class="n" style="left:-28px;top:2px">3</span>New planned payment</span></div>
+    <div class="row" style="position:relative"><span class="n" style="left:-28px;top:2px">1</span><span class="chip" style="background:#3a3a3a;color:#fff">Active 4</span><span class="chip">Paused 1</span><span class="chip">Ended 2</span><span class="grow"></span><span class="sel">All accounts</span></div>
+    <div class="box" style="padding:0"><span class="n" style="left:-10px;top:-10px">2</span>
+      <table><tr><th>Name</th><th>Account</th><th>Rhythm</th><th>Next</th><th class="num">Amount</th><th>Latest</th></tr>
+      <tr><td><b>Salary - Example Corp</b> <span class="chip">income</span></td><td>Current account</td><td>monthly, last business day</td><td>31 Mar.</td><td class="num">about +€2,150 <span class="muted small">±5%</span></td><td>paid 27 Feb. · +€2,148.60</td></tr>
+      <tr><td><b>Phone - Mobileco</b></td><td>Current account</td><td>monthly, on the 1st</td><td>1 Apr.</td><td class="num">€9.99</td><td><b>late ⚠</b> · expected 1 Mar.</td></tr>
+      <tr><td><b>Home loan</b></td><td>Current account</td><td>monthly, on the 10th · until 10 Jun. 2045</td><td>10 Apr.</td><td class="num">€612.40</td><td>paid 10 Mar. · €612.40</td></tr>
+      <tr><td><b>Car insurance</b></td><td>Current account</td><td>yearly, on 15 Mar.</td><td>15 Mar. 2027</td><td class="num">about €640</td><td><b>changed</b> · €652.10 on 16 Mar. (+€12.10)</td></tr></table>
+    </div>
+    <div class="muted small">Sorted by the next occurrence. A row opens the planned payment's page.</div>
+  </div>
+</div>
+<div class="notes">
+  <p><b class="k">1</b><b>Filters</b>: active, paused, ended, with their counts; the account filter as on the other lists. Ended ones keep their past and stay findable here.</p>
+  <p><b class="k">2</b><b>One row per planned payment</b>: name, account, rhythm in words, next occurrence, amount ("about" and its tolerance when approximate; a + for an income), and the state of the latest occurrence due (paid, late, changed, skipped).</p>
+  <p><b class="k">3</b><b>Create</b> beside the page's title, as the screen's main action: it opens the side sheet (screen 13).</p>
+  <p><b>Where it lives</b>: an entry of its own, "Planned", after Accounts (under "More" on a phone). It is a list the user keeps, like accounts and subjects, and is opened outside the monthly review; the review only reads it (screen 18).</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>Its own entry "Planned", or a tab inside Accounts?</li><li>Filters as chips (drawn), or one list grouped active / paused / ended?</li><li>Show a monthly total of what is planned in and out above the list, or nothing (drawn)?</li></ul>
+</div>
+</section>
+
+<!-- ============ 13. NEW PLANNED PAYMENT ============ -->
+<section class="screen" id="planned-new">
+<h1>13 · Creating a planned payment (side sheet, proposal, #282)</h1>
+<div class="frame" style="grid-template-columns:180px 1fr 460px">
+  <div class="nav"><b>Gousset</b><span>Monthly review</span><span>Operations</span><span>Accounts</span><span class="on">Planned</span><span>Investments</span><span>Subjects</span><span>Import</span></div>
+  <div class="main" style="opacity:.35"><div class="row"><span class="big">Planned payments</span></div><div class="list"><div>Salary - Example Corp</div><div>Phone - Mobileco</div><div>Car insurance</div></div></div>
+  <div class="drawer">
+    <div class="row"><span class="big">New planned payment</span><span class="grow"></span><span class="btn">✕</span></div>
+    <div class="box"><span class="n" style="left:-10px;top:-10px">1</span><h3>What</h3>
+      <dl class="kv" style="grid-template-columns:100px 1fr">
+        <dt>Name</dt><dd><span class="sel" style="display:block">Home loan</span><div class="small" style="margin-top:3px"><b>⚠ A planned payment is already named "Home loan".</b> <span class="muted">(example of a refusal)</span></div></dd>
+        <dt>Kind</dt><dd><span class="chip" style="background:#3a3a3a;color:#fff">Expense</span> <span class="chip">Income</span></dd>
+        <dt>Account</dt><dd><span class="sel">Current account</span></dd>
+        <dt>Amount</dt><dd><div class="row"><span class="sel" style="width:110px">€612.40</span><span class="chip" style="background:#3a3a3a;color:#fff">Exact</span><span class="chip">About</span></div></dd>
+        <dt class="muted">if about</dt><dd class="muted small">within <span class="sel">5</span> <span class="sel">%</span> (or an amount)</dd>
+        <dt>Category</dt><dd><span class="sel">Loan</span></dd>
+        <dt>Merchant</dt><dd><span class="sel">Harbor Savings</span></dd>
+      </dl></div>
+    <div class="box"><span class="n" style="left:-10px;top:-10px">2</span><h3>When</h3>
+      <dl class="kv" style="grid-template-columns:100px 1fr">
+        <dt>Every</dt><dd><span class="sel">1</span> <span class="sel">month</span> <span class="muted small">(week, month, year)</span></dd>
+        <dt>On</dt><dd><span class="sel">the start's day (10th)</span> <span class="muted small">or the last day, or the last business day</span></dd>
+        <dt>Starts on</dt><dd><span class="sel">10 Apr. 2026</span></dd>
+        <dt>Ends</dt><dd><span class="chip">Never</span> <span class="chip" style="background:#3a3a3a;color:#fff">On a day</span> <span class="chip">After a number of times</span><div style="margin-top:4px"><span class="sel">10 Jun. 2045</span></div></dd>
+        <dt>Weekend, holiday</dt><dd><span class="sel">stays on that day</span> <span class="muted small">or moves before, or after</span></dd>
+      </dl></div>
+    <div class="box"><span class="n" style="left:-10px;top:-10px">3</span><h3>Next occurrences<small>as set above</small></h3>
+      <div class="list small">
+        <div><span class="grow">Fri. 10 Apr. 2026</span><span class="num">€612.40</span></div>
+        <div><span class="grow">Sun. 10 May 2026 <span class="muted">· a Sunday: stays</span></span><span class="num">€612.40</span></div>
+        <div><span class="grow">Wed. 10 Jun. 2026</span><span class="num">€612.40</span></div>
+        <div class="muted">… the last on 10 Jun. 2045 · 231 in all</div></div></div>
+    <div class="box muted" style="border-style:dashed"><span class="n" style="left:-10px;top:-10px">4</span><h3>Matching</h3><div class="small">Label contains <span class="sel">HARBOR SAVINGS</span> (optional): left to #279.</div></div>
+    <div class="row" style="margin-top:auto"><span class="grow"></span><span class="btn">Cancel</span><span class="btn p">Create the planned payment</span></div>
+  </div>
+</div>
+<div class="notes">
+  <p><b class="k">1</b><b>What is paid</b>: name, kind, account (its currency is the amount's), amount exact or about with its tolerance (a percentage or an amount), category of that kind, merchant.</p>
+  <p><b class="k">2</b><b>When</b>, in a sentence's order: every N weeks, months or years; on which day; from when; until when (never, a day, a number of times); what a weekend or a public holiday does. A weekly one has no "On" (its start's weekday).</p>
+  <p><b class="k">3</b><b>The next three occurrences</b>, redrawn as each field changes, with the day moved by the weekend rule written beside it, then the last one and the count when it ends. Read from today, or from the start when it is later.</p>
+  <p><b class="k">4</b><b>Matching</b>, drawn dashed: the data model has no label pattern yet; #279 decides whether one is needed.</p>
+  <p><b>Refusals</b> sit under the field at fault, the sheet staying open (design.md, "Actions and forms"). Editing is the same sheet, titled with the name, "Save" instead of "Create".</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>Three occurrences in the preview (drawn), or a whole year?</li><li>"Exact / About" as two chips (drawn), or a single "about" checkbox?</li><li>The weekend rule always shown (drawn), or folded under "More options"?</li></ul>
+</div>
+</section>
+
+<!-- ============ 14. PLANNED PAYMENT ON A PHONE ============ -->
+<section class="screen" id="planned-mobile">
+<h1>14 · Editing a planned payment on a phone (bottom sheet, proposal, #282)</h1>
+<div style="display:flex;gap:28px;align-items:flex-start">
+<div style="width:390px;height:844px;background:#fff;border:1px solid #9a9a9a;display:flex;flex-direction:column;position:relative;overflow:hidden">
+  <div style="opacity:.35;padding:12px 14px"><b>Planned payments</b><div class="list small"><div>Salary - Example Corp</div><div>Phone - Mobileco</div></div></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;top:72px;border-top:1px solid #9a9a9a;border-radius:10px 10px 0 0;background:#fcfcfc;display:flex;flex-direction:column">
+    <div style="width:40px;height:4px;border-radius:2px;background:#bbb;margin:8px auto 0"></div>
+    <div class="row" style="padding:8px 14px;border-bottom:1px solid #ddd;position:relative"><span class="n" style="left:-28px;top:8px">1</span><b class="grow">Salary - Example Corp</b><span class="btn">✕</span></div>
+    <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;flex:1;overflow:hidden">
+      <div class="box" style="position:relative"><span class="n" style="left:-10px;top:-10px">2</span><h3>What</h3>
+        <div class="small muted">Name</div><span class="sel" style="display:block">Salary - Example Corp</span>
+        <div class="row" style="margin-top:6px"><span class="chip">Expense</span><span class="chip" style="background:#3a3a3a;color:#fff">Income</span><span class="grow"></span><span class="sel">Current account</span></div>
+        <div class="row" style="margin-top:6px"><span class="sel grow">€2,150.00</span><span class="chip">Exact</span><span class="chip" style="background:#3a3a3a;color:#fff">About</span><span class="sel">±5%</span></div>
+        <div class="muted small" style="margin-top:6px">Category, merchant ›</div></div>
+      <div class="box"><h3>When</h3>
+        <div class="row small"><span class="sel">every 1 month</span><span class="sel grow">last business day</span></div>
+        <div class="row small" style="margin-top:6px"><span class="sel grow">from 31 Jan. 2026</span><span class="sel grow">never ends</span></div>
+        <div class="muted small" style="margin-top:6px">Weekend, holiday: already a business day</div></div>
+      <div class="box" style="position:relative"><span class="n" style="left:-10px;top:-10px">3</span><h3>Next occurrences</h3><div class="list small">
+        <div><span class="grow">Tue. 31 Mar.</span><span class="num">about +€2,150</span></div>
+        <div><span class="grow">Thu. 30 Apr.</span><span class="num">about +€2,150</span></div>
+        <div><span class="grow">Fri. 29 May <span class="muted">· 31st is a Sunday</span></span><span class="num">about +€2,150</span></div></div></div>
+    </div>
+    <div class="row" style="padding:10px 14px;border-top:1px solid #ddd;position:relative"><span class="n" style="left:-28px;top:10px">4</span><span class="btn grow" style="text-align:center">Cancel</span><span class="btn p grow" style="text-align:center">Save</span></div>
+  </div>
+</div>
+<div class="notes" style="columns:1;border-top:1px solid #c9c9c9;flex:1">
+  <p><b class="k">1</b><b>The same form</b>, risen from the bottom edge to under the top of the screen, its whole width (design.md: below 768 px the side sheet is a bottom sheet). The list stays dimmed above it.</p>
+  <p><b class="k">2</b><b>The fields stacked</b>, two per row where they are short (kind and account, amount and tolerance). Category and merchant fold into one line that opens them: they are optional and the phone is for quick changes.</p>
+  <p><b class="k">3</b><b>The preview</b> stays in the form, under the rhythm it reads, so changing the rhythm shows its effect without scrolling.</p>
+  <p><b class="k">4</b><b>The actions</b> stay pinned at the bottom; the fields scroll between the title and them.</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px"><li>Category and merchant folded (drawn), or shown like the rest?</li><li>Creating on a phone at all, or editing only (the review is done at a desk)?</li></ul>
+</div>
+</div>
+</section>
+
+<!-- ============ 15. A PLANNED PAYMENT'S PAGE ============ -->
+<section class="screen" id="planned-payment">
+<h1>15 · A planned payment's page: Phone - Mobileco (proposal, #282)</h1>
+<div class="frame">
+  <div class="nav"><b>Gousset</b><span>Monthly review</span><span>Operations</span><span>Accounts</span><span class="on">Planned</span><span>Investments</span><span>Subjects</span><span>Import</span><span style="margin-top:auto">Settings</span></div>
+  <div class="main">
+    <div class="row" style="position:relative"><span class="n" style="left:-28px;top:6px">1</span><span class="big">Phone - Mobileco</span><span class="chip">expense</span><span class="chip">Current account</span><span class="chip">Subscriptions</span><span class="grow"></span><span class="btn">Edit</span><span class="btn">Pause</span><span class="btn">End</span></div>
+    <div class="eq" style="position:relative"><span class="n" style="left:-28px;top:14px">2</span>
+      <div class="t"><span class="muted small">amount</span><strong>€9.99</strong><span class="muted small">exact</span></div><div class="t"><span class="muted small">rhythm</span><strong>monthly, the 1st</strong><span class="muted small">since 1 Sept. 2025, no end</span></div><div class="t"><span class="muted small">next</span><strong>1 Apr.</strong></div><div class="t"><span class="muted small">paid in 2026</span><strong>€22.98</strong><span class="muted small">2 of 3</span></div>
+    </div>
+    <div class="cols" style="grid-template-columns:1.6fr 1fr">
+      <div class="box" style="padding:0"><span class="n" style="left:-10px;top:-10px">3</span>
+        <table><tr><th>Occurrence</th><th>State</th><th>Line</th><th class="num">Amount</th><th></th></tr>
+        <tr><td>1 Jun.</td><td class="muted">to come</td><td></td><td class="num muted">€9.99</td><td class="num"><span class="btn">Skip</span></td></tr>
+        <tr><td>1 May</td><td class="muted">to come</td><td></td><td class="num muted">€9.99</td><td class="num"><span class="btn">Skip</span></td></tr>
+        <tr><td>1 Apr.</td><td class="muted">to come</td><td></td><td class="num muted">€9.99</td><td class="num"><span class="btn">Skip</span></td></tr>
+        <tr class="open"><td>1 Mar.</td><td><b>late ⚠</b></td><td class="muted">nothing matched</td><td class="num">€9.99</td><td class="num"><span class="btn">Link a line</span> <span class="btn">Skip</span></td></tr>
+        <tr><td>1 Feb.</td><td>paid</td><td><span class="mono">PRLV MOBILECO 0226</span> · 2 Feb.</td><td class="num">€9.99</td><td class="num"><span class="btn">Unlink</span></td></tr>
+        <tr><td>1 Jan.</td><td><b>changed</b> +€3.00</td><td><span class="mono">PRLV MOBILECO 0126</span> · 2 Jan.</td><td class="num">€12.99</td><td class="num"><span class="btn">Unlink</span></td></tr>
+        <tr class="dim"><td>1 Dec. 2025</td><td>skipped</td><td></td><td class="num">—</td><td class="num"><span class="btn">Take back</span></td></tr>
+        <tr><td>1 Nov. 2025</td><td>paid</td><td><span class="mono">PRLV MOBILECO 1125</span> · 3 Nov.</td><td class="num">€9.99</td><td class="num"><span class="btn">Unlink</span></td></tr></table>
+        <div class="muted small" style="padding:7px 8px">+ 2 earlier</div></div>
+      <div class="cols">
+        <div class="box"><span class="n" style="left:-10px;top:-10px">4</span><h3>Paused (the same page)</h3>
+          <div class="row small"><b class="grow">Paused since 1 Feb.</b><span class="btn p">Resume</span></div>
+          <div class="small muted" style="margin-top:6px">Its occurrences from then on are shown "paused". Resuming skips them, so none comes back late.</div></div>
+        <div class="box"><span class="n" style="left:-10px;top:-10px">5</span><h3>End (dialog)</h3>
+          <dl class="kv" style="grid-template-columns:70px 1fr"><dt>Ends on</dt><dd><span class="sel">20 Mar. 2026</span></dd></dl>
+          <div class="small" style="margin-top:6px">No occurrence after that day. Its 7 past occurrences and their lines stay. It moves to "Ended".</div>
+          <div class="row" style="margin-top:8px"><span class="grow"></span><span class="btn">Cancel</span><span class="btn p">End it</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="notes">
+  <p><b class="k">1</b><b>The header</b>: the name, what it is (kind, account, category), and its own actions alone (design.md, "A page about one thing"): Edit opens the sheet of screen 13, Pause and End act on it. No way back: "Planned" stays current in the navigation.</p>
+  <p><b class="k">2</b><b>Four figures</b>: the amount (exact or about), the rhythm and its span, the next occurrence, what was paid this year.</p>
+  <p><b class="k">3</b><b>Its occurrences</b>, newest first, the next three to come on top: the state of each (to come, paid, changed with the gap, late, skipped, paused), the line that paid it, and one action: Skip one to come or late, Link a line to a late one, Unlink a paid one, Take back a skip.</p>
+  <p><b class="k">4</b><b>Paused</b>: the same page, its header saying since when, Resume in place of Pause.</p>
+  <p><b class="k">5</b><b>Ending</b> asks for its day in a dialog (today by default) and says what stays.</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>A page of its own (drawn, like an account), or a side sheet over the list?</li><li>How many occurrences to come at the top: three (drawn), or up to the end of the year?</li><li>"Link a line" on a late one: pick among the account's lines near the day, in a dialog?</li></ul>
+</div>
+</section>
+
+<!-- ============ 16. A LINE THAT PAID A PLANNED PAYMENT ============ -->
+<section class="screen" id="planned-line">
+<h1>16 · A line's detail: what it paid (proposal, #282)</h1>
+<div class="frame" style="grid-template-columns:180px 1fr 340px">
+  <div class="nav"><b>Gousset</b><span>Monthly review</span><span class="on">Operations</span><span>Accounts</span><span>Planned</span><span>Investments</span><span>Subjects</span><span>Import</span></div>
+  <div class="main">
+    <div class="row"><span class="sel">March 2026</span><span class="sel">All accounts</span><span class="sel">Category</span><span class="sel">Subject</span><span class="sel">Kind: all</span><span class="grow"></span><span class="sel" style="width:200px">🔍 Search</span></div>
+    <div class="box" style="padding:0">
+      <table>
+        <tr><th>Date</th><th>Merchant</th><th>Category</th><th>Subjects</th><th>Paid with</th><th class="num">Amount</th></tr>
+        <tr class="open"><td>16 Mar.</td><td><b>Shieldline</b> <span class="chip">planned</span></td><td>Insurance</td><td><span class="chip">Car</span></td><td>Current account</td><td class="num">€652.10</td></tr>
+        <tr><td>10 Mar.</td><td><b>Harbor Savings</b> <span class="chip">planned</span></td><td>Loan</td><td><span class="chip">House</span></td><td>Current account</td><td class="num">€612.40</td></tr>
+        <tr><td>9 Mar.</td><td><b>Greenmarket</b></td><td>Groceries</td><td></td><td>Current account</td><td class="num">€64.30</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="drawer">
+    <div class="row"><span class="big">Shieldline</span><span class="grow"></span><span class="btn">✕</span></div>
+    <div class="muted">16 March 2026 · expense</div>
+    <dl class="kv"><dt>Category</dt><dd><span class="sel">Insurance</span></dd><dt>Subjects</dt><dd><span class="chip">Car</span></dd></dl>
+    <div class="box" style="position:relative"><span class="n" style="left:-10px;top:-10px">1</span><h3>Planned</h3>
+      <div>Pays <u>Car insurance</u>, planned on 15 Mar.</div>
+      <div class="small muted" style="margin-top:4px">about €640 expected · <b>changed +€12.10</b></div>
+      <div style="margin-top:6px"><span class="btn">Unlink</span></div></div>
+    <div class="box"><h3>Refunds</h3><div class="muted">None</div></div>
+    <div class="row"><b>Net cost</b><span class="grow"></span><b class="num">€652.10</b></div>
+  </div>
+</div>
+<div class="notes">
+  <p><b class="k">1</b><b>The planned payment the line paid</b>, a block of the detail: its name (a link to its page), the occurrence's day, and the gap when the amount changed. Unlink leaves the occurrence late (or to come) and the line as it was. A line that paid none shows no block; linking from a line is not drawn (it is done from the occurrence, screen 15).</p>
+  <p><b>In the list</b>, a "planned" chip beside the merchant, as "subscription" is.</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>The "planned" chip in the list (drawn), or only in the detail?</li><li>Also "Link to a planned payment" from a line with none, or only from the occurrence (drawn)?</li></ul>
+</div>
+</section>
+
+<!-- ============ 17. AN ACCOUNT'S PLANNED PAYMENTS ============ -->
+<section class="screen" id="planned-account">
+<h1>17 · An account's page: its planned payments (proposal, #282)</h1>
+<div class="frame">
+  <div class="nav"><b>Gousset</b><span>Monthly review</span><span>Operations</span><span class="on">Accounts</span><span>Planned</span><span>Investments</span><span>Subjects</span><span>Import</span><span style="margin-top:auto">Settings</span></div>
+  <div class="main">
+    <div class="row"><span class="big">Current account</span><span class="chip">Northbank</span><span class="chip">available</span><span class="grow"></span><span class="btn">Edit</span><span class="btn p">Import a statement</span></div>
+    <div class="eq"><div class="t"><span class="muted small">balance on 20 Mar.</span><strong>€1,410</strong></div><div class="t"><span class="muted small">in, March</span><strong>€0</strong></div><div class="t"><span class="muted small">out, March</span><strong>€1,329</strong></div></div>
+    <div class="cols" style="grid-template-columns:1.2fr 1fr 1fr">
+      <div class="box"><h3>Balance<small>6 m · 1 yr · all</small></h3><div class="ph" style="height:150px">month-end balance over 12 months</div></div>
+      <div class="box"><span class="n" style="left:-10px;top:-10px">1</span><h3>Planned payments<small>See all</small></h3><div class="list small">
+        <div><span class="grow">Salary - Example Corp</span><span class="muted">31 Mar.</span><span class="num">about +€2,150</span></div>
+        <div><span class="grow">Phone - Mobileco <b>⚠</b></span><span class="muted">1 Apr.</span><span class="num">€9.99</span></div>
+        <div><span class="grow">Home loan</span><span class="muted">10 Apr.</span><span class="num">€612.40</span></div>
+        <div><span class="grow">Car insurance</span><span class="muted">15 Mar. 2027</span><span class="num">about €640</span></div></div></div>
+      <div class="box"><h3>Account settings</h3><dl class="kv" style="grid-template-columns:90px 1fr"><dt>Kind</dt><dd>Available</dd><dt>Tracking</dt><dd>Imported lines</dd><dt>Currency</dt><dd>EUR</dd></dl></div>
+    </div>
+    <div class="box" style="padding:0">
+      <table><tr><th>Date</th><th>Merchant</th><th>Category</th><th>Subjects</th><th class="num">Amount</th><th class="num">Balance</th></tr>
+      <tr><td>16 Mar.</td><td><b>Shieldline</b> <span class="chip">planned</span></td><td>Insurance</td><td><span class="chip">Car</span></td><td class="num">−€652.10</td><td class="num">€1,410</td></tr>
+      <tr><td>10 Mar.</td><td><b>Harbor Savings</b> <span class="chip">planned</span></td><td>Loan</td><td><span class="chip">House</span></td><td class="num">−€612.40</td><td class="num">€2,062</td></tr></table></div>
+  </div>
+</div>
+<div class="notes">
+  <p><b class="k">1</b><b>The account's planned payments</b>, a small block beside its balance: the active ones, by next occurrence, name, day and amount; ⚠ beside one whose latest occurrence is late or changed. A row opens its page; "See all" opens the list filtered on the account. No block when the account has none.</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>A "+ New" in the block, already set on this account, or only from the list (drawn)?</li><li>The block beside the balance (drawn), or under the lines?</li></ul>
+</div>
+</section>
+
+<!-- ============ 18. THE REVIEW WITH PLANNED PAYMENTS ============ -->
+<section class="screen" id="review-planned">
+<h1>18 · Monthly review: where planned payments sit (proposal for Kris, #281)</h1>
+<div class="frame">
+  <div class="nav"><b>Gousset</b><span class="on">Monthly review</span><span>Operations</span><span>Accounts</span><span>Planned</span><span>Investments</span><span>Subjects</span><span>Import</span><span style="margin-top:auto">Settings</span></div>
+  <div class="main">
+    <div class="row">
+      <span class="btn">‹</span><span class="big">March 2026</span><span class="btn">›</span>
+      <span class="muted" style="margin-left:12px">5 of 5 accounts imported up to 20 Mar.</span>
+      <span class="grow"></span><span class="btn p">Import statements</span>
+    </div>
+    <div class="box">
+      <div class="row" style="margin-bottom:8px"><b>€220 received</b><span class="muted small">so far</span><span class="grow"></span>
+        <span style="border:2px dashed #888;border-radius:3px;padding:4px 8px;position:relative"><span class="n" style="left:-12px;top:-12px">1</span>expected on 31 Mar.: <b>€3,560 available</b> <span class="muted small">· €1,410 today + €2,150 to come</span></span></div>
+      <div style="display:flex;height:22px;border-radius:3px;overflow:hidden;border:1px solid #999">
+        <div style="width:60%;background:#7a7a7a"></div><div style="width:15%;background:#b5b5b5;border-left:1px solid #fff"></div><div style="width:25%;background:repeating-linear-gradient(45deg,#e2e2e2 0 6px,#fff 6px 12px);border-left:1px solid #fff"></div>
+      </div>
+      <div style="display:flex;gap:24px;margin-top:6px" class="small">
+        <div><b>€1,329</b> spent</div><div><b>€250</b> set aside</div><div class="muted"><b>about €2,150</b> still to come (hatched)</div>
+      </div>
+    </div>
+    <div class="cols" style="grid-template-columns:1.2fr 1fr">
+      <div class="box"><h3>Where the money goes</h3><div class="ph" style="height:150px">as screen 1</div></div>
+      <div class="cols">
+        <div class="box" style="border:2px dashed #888"><span class="n" style="left:-10px;top:-10px">2</span>
+          <h3>Still to come this month<small>Planned ›</small></h3>
+          <div class="list">
+            <div><span class="muted" style="width:50px">31 Mar.</span><span class="grow">Salary - Example Corp</span><span class="num">about +€2,150</span></div>
+            <div class="muted small">Nothing else expected before 1 Apr.</div></div></div>
+        <div class="box"><h3>Movements between your accounts</h3><div class="ph" style="height:50px">as screen 1</div></div>
+      </div>
+      <div class="box"><h3>To review <span class="chip">2</span></h3><div class="ph" style="height:50px">as screen 1</div></div>
+      <div class="box" style="border:2px dashed #888"><span class="n" style="left:-10px;top:-10px">3</span>
+        <h3>Flagged</h3>
+        <div class="list">
+          <div><b>Phone - Mobileco late</b>: expected 1 Mar., nothing matched <span class="grow"></span><span class="btn">Link a line</span><span class="btn">Skip</span></div>
+          <div><b>Car insurance changed</b>: €652.10 paid on 16 Mar., +€12.10 <span class="grow"></span><span class="btn">Update the amount</span></div>
+          <div class="muted">Streamly goes from €8.99 to €9.49</div></div></div>
+    </div>
+  </div>
+</div>
+<div class="notes">
+  <p><b>Everything dashed is the proposal for Kris</b>; the rest is screen 1 as it stands. A parallel thread builds #281 from the existing review: these are only the places proposed.</p>
+  <p><b class="k">1</b><b>The expected end-of-month balance</b> of the available accounts, on the month bar's line: today's balance plus what is still to come, in and out. The bar gains a hatched part for what is still to come. Only on the current month.</p>
+  <p><b class="k">2</b><b>Still to come this month</b>: the occurrences whose due day is after the last import, by day, with "about" for approximate ones. In the app, they also take their place in the review's calendar of subscriptions, with their state.</p>
+  <p><b class="k">3</b><b>Late and changed</b> join "Flagged", each with its one action: link a line or skip it; update the declared amount.</p>
+  <p><b>Open choices for Kris</b></p>
+  <ul class="small" style="margin:0 0 8px;padding-left:18px;break-inside:avoid"><li>The expected balance on the month bar's line (drawn), or a figure of its own?</li><li>A hatched "still to come" part in the bar, or the bar unchanged?</li><li>"Still to come" a block of its own (drawn), or only in the calendar?</li><li>Paid occurrences: silent (drawn), or listed as "done" in the block?</li></ul>
+</div>
+</section>
+
 <script>
 const s=new URLSearchParams(location.search).get("s");
 if(s){const el=document.getElementById(s);if(el){document.body.classList.add("solo");el.classList.add("show")}}
