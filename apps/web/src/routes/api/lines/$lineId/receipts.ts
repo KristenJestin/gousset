@@ -33,7 +33,7 @@ function declaredSize(headers: Headers): number | null {
  * or a refusal's code (`SIGN_IN_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `UPLOAD_FAILED`,
  * `LINE_NOT_FOUND`, `LINE_FROM_BALANCE` (a noted balance's movement takes none, #347),
  * `RECEIPT_EMPTY`, `RECEIPT_TOO_LARGE` with `bytes` and `limit`, `RECEIPT_TYPE` with `allowed`,
- * `RECEIPT_UNAVAILABLE`).
+ * `RECEIPT_QUOTA` with `kind` and `limit` (#394), `RECEIPT_UNAVAILABLE`).
  */
 export const Route = createFileRoute("/api/lines/$lineId/receipts")({
   server: {
@@ -78,6 +78,10 @@ export const Route = createFileRoute("/api/lines/$lineId/receipts")({
                     { refused: "RECEIPT_TOO_LARGE", bytes: tooLarge.bytes, limit: tooLarge.limit },
                     413,
                   ),
+                ),
+              ReceiptQuotaReached: (full) =>
+                Effect.succeed(
+                  refused({ refused: "RECEIPT_QUOTA", kind: full.kind, limit: full.limit }, 413),
                 ),
               ReceiptTypeRefused: (wrong) =>
                 Effect.succeed(refused({ refused: "RECEIPT_TYPE", allowed: wrong.allowed }, 415)),

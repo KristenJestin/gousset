@@ -21,7 +21,8 @@ export const subjectReceiptsPath = (subjectId: string) =>
  * Why a receipt's route refused, as a code the page translates (`i18n/receipts.ts`):
  * `RECEIPT_TOO_LARGE` comes with the file's size when known and the limit, both in bytes;
  * `RECEIPT_TYPE` with the kinds the installation takes. `LINE_FROM_BALANCE`: a noted balance's
- * movement takes no receipt (#347).
+ * movement takes no receipt (#347). `RECEIPT_QUOTA` (#394): the user keeps as many receipts, or as
+ * many bytes, as is allowed: `kind` says which, `limit` the limit, a count or bytes.
  */
 export type ReceiptRefusalCode =
   | "SIGN_IN_REQUIRED"
@@ -34,6 +35,7 @@ export type ReceiptRefusalCode =
   | "RECEIPT_EMPTY"
   | "RECEIPT_TOO_LARGE"
   | "RECEIPT_TYPE"
+  | "RECEIPT_QUOTA"
   | "RECEIPT_UNAVAILABLE";
 
 const ReceiptType = Schema.Literals(RECEIPT_TYPES);
@@ -51,11 +53,13 @@ export const ReceiptRefusal = Schema.Struct({
     "RECEIPT_EMPTY",
     "RECEIPT_TOO_LARGE",
     "RECEIPT_TYPE",
+    "RECEIPT_QUOTA",
     "RECEIPT_UNAVAILABLE",
   ]),
   bytes: Schema.optional(Schema.NullOr(Schema.Number)),
   limit: Schema.optional(Schema.Number),
   allowed: Schema.optional(Schema.Array(ReceiptType)),
+  kind: Schema.optional(Schema.Literals(["count", "bytes"])),
 });
 
 export type ReceiptRefusal = typeof ReceiptRefusal.Type;

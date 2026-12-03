@@ -20,6 +20,8 @@
 #   OTEL_EXPORTER_OTLP_ENDPOINT  a collector of yours: telemetry is off while it is not set
 #   RECEIPT_MAX_MB               the largest receipt a user may attach, in megabytes (50)
 #   RECEIPT_TYPES                the kinds a receipt may be, among pdf,jpeg,png,heic (all four)
+#   RECEIPT_QUOTA_COUNT          how many receipts one user may keep (2000)
+#   RECEIPT_QUOTA_MB             how many megabytes of receipts one user may keep (2000)
 #
 # The receipts attached to lines are files, in the volume `receipts`: back it up beside the
 # database's dump (docs/releases.md, "Backing up and restoring").
@@ -77,6 +79,9 @@ services:
       # Passed on only when set: unset, a receipt is 50 MB at most, of any of the four kinds.
       RECEIPT_MAX_MB:
       RECEIPT_TYPES:
+      # Unset or 0: a user keeps 2000 receipts and 2000 MB at most, never unlimited.
+      RECEIPT_QUOTA_COUNT:
+      RECEIPT_QUOTA_MB:
     secrets:
       - better_auth_secret
       - postgres_password
