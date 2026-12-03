@@ -1,7 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { getExportReceipts, getReceiptLimits, getSubjectReceipts } from "@/functions/receipts";
+import {
+  getExportReceipts,
+  getReceiptLimits,
+  getReceiptRoom,
+  getSubjectReceipts,
+} from "@/functions/receipts";
 
 import { lineKeys } from "./line-keys";
 import { subjectKeys } from "./subject-keys";
@@ -14,6 +19,12 @@ export const receiptQueries = {
       queryKey: ["receipts", "limits"] as const,
       queryFn: () => getReceiptLimits(),
       staleTime: Number.POSITIVE_INFINITY,
+    }),
+  /** What the user may still attach (#394): read again once a receipt is attached or deleted. */
+  room: () =>
+    queryOptions({
+      queryKey: ["receipts", "room"] as const,
+      queryFn: () => getReceiptRoom(),
     }),
   /** Whether the export leaves the receipts' files out, past what a zip holds. */
   inExport: () =>
@@ -39,5 +50,6 @@ export async function invalidateReceipts(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: lineKeys.all }),
     queryClient.invalidateQueries({ queryKey: subjectKeys.all }),
     queryClient.invalidateQueries({ queryKey: receiptQueries.inExport().queryKey }),
+    queryClient.invalidateQueries({ queryKey: receiptQueries.room().queryKey }),
   ]);
 }

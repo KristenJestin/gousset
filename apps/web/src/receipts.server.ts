@@ -11,6 +11,8 @@ import { ENV } from "./env.server";
 type ReceiptEnvironment = {
   readonly RECEIPTS_DIRECTORY?: string;
   readonly RECEIPT_MAX_MB?: number;
+  readonly RECEIPT_QUOTA_COUNT?: number;
+  readonly RECEIPT_QUOTA_MB?: number;
   readonly RECEIPT_TYPES?: string;
 };
 
@@ -18,7 +20,12 @@ type ReceiptEnvironment = {
 const DEFAULT_DIRECTORY = "receipts";
 
 function receiptLimitsFrom(env: ReceiptEnvironment): ReceiptLimits {
-  const read = receiptLimitsOf({ maxMegabytes: env.RECEIPT_MAX_MB, types: env.RECEIPT_TYPES });
+  const read = receiptLimitsOf({
+    maxMegabytes: env.RECEIPT_MAX_MB,
+    types: env.RECEIPT_TYPES,
+    quotaCount: env.RECEIPT_QUOTA_COUNT,
+    quotaMegabytes: env.RECEIPT_QUOTA_MB,
+  });
 
   if ("unknownTypes" in read) {
     throw new Error(
