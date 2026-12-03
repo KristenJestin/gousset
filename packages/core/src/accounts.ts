@@ -280,10 +280,11 @@ type Counted = Pick<EnvelopeFacts, "countedMinor" | "knownSince">;
 
 /**
  * What counts against an account's cap: its balance on a savings account; on an investment account
- * what was paid in, its opening balance counted as paid in (at most: it may hold gains). Kept by
- * its balance (#397), what was paid in is the money in among the lines its net contributions count,
- * the transfers paired to it: unknown with none; known since the first of them only when it was
- * opened before it, or on a day unknown, whose deposits before it may not have been imported.
+ * what was paid in, its opening balance counted as paid in (at most: it may hold gains), and the
+ * money in among the lines its net contributions count (#397, #404), whatever its mode. Kept by its
+ * balance, those are the transfers paired to it: unknown with none; known since the first of them
+ * only when it was opened before it, or on a day unknown, whose deposits before it may not have
+ * been imported. Kept by its lines, its opening balance holds what came before its first line.
  */
 function countedAgainstCap(facts: AccountFacts, balanceMinor: number): Counted {
   const { account, contributions } = facts;
@@ -294,7 +295,7 @@ function countedAgainstCap(facts: AccountFacts, balanceMinor: number): Counted {
   }
 
   if (account.mode === "lines") {
-    return { countedMinor: opening + facts.depositsMinor, knownSince: null };
+    return { countedMinor: opening + contributions.inMinor, knownSince: null };
   }
 
   if (contributions.since === null) {

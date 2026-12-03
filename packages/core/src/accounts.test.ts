@@ -6,7 +6,7 @@ import { describe, expect, test } from "vite-plus/test";
 import type { AccountRecord } from "./account-store";
 import { memoryAccountStore, memoryId } from "./account-store-memory";
 import type { MemoryLine, MemoryRows } from "./account-store-memory";
-import type { AccountStore } from "./account-store";
+import { AccountStore } from "./account-store";
 import { ACCOUNT_CHOICES, AccountInput, choiceOf, storedAs } from "./account-values";
 import type { AccountChoice } from "./account-values";
 import { InstitutionNameRefused } from "./institutions/errors";
@@ -1164,7 +1164,7 @@ describe("envelopes kept by their balance (#397)", () => {
     }
   });
 
-  test("a PEA kept by its balance: a withdrawal gives no room back, a line paired to nothing is no deposit (#397)", async () => {
+  test("a PEA kept by its balance: a withdrawal gives no room back, money in paired to nothing is paid in (#397, #404)", async () => {
     const pea = accountOf("Withdrawn PEA", "pea", { mode: "balance", openedOn: "2025-10-03" });
 
     const rows: MemoryRows = {
@@ -1180,8 +1180,8 @@ describe("envelopes kept by their balance (#397)", () => {
 
     const figures = (await inOrder(rows, showAccount(ADA, pea.id))).account.envelopeFigures;
 
-    expect(figures?.countedMinor).toBe(30_000);
-    expect(figures?.roomMinor).toBe(14_970_000);
+    expect(figures?.countedMinor).toBe(32_000);
+    expect(figures?.roomMinor).toBe(14_968_000);
     expect(figures?.knownSince).toBeNull();
   });
 
@@ -1193,6 +1193,43 @@ describe("envelopes kept by their balance (#397)", () => {
 
     expect(figures?.countedMinor).toBeNull();
     expect(figures?.roomMinor).toBeNull();
+    expect(figures?.knownSince).toBeNull();
+  });
+});
+
+describe("envelopes kept by their lines (#404)", () => {
+  test("the invented PEA kept by its lines counts one paid-in figure for its room and its net contributions (#404)", async () => {
+    const pea = accountOf("Northbank PEA", "pea", { institution: "Northbank" });
+
+    const rows: MemoryRows = {
+      accounts: [pea],
+      lines: [
+        // Paired as a transfer from the current account.
+        transferSide(pea.id, "2026-03-02", 50_000),
+        // Imported from the PEA's own statement, paired to nothing: paid in all the same.
+        line(pea.id, "2026-04-06", 20_000, "VERSEMENT"),
+        // A charge paired to nothing is no contribution, nor gives room back.
+        line(pea.id, "2026-05-04", -500, "FRAIS"),
+      ],
+    };
+
+    const facts = await inOrder(
+      rows,
+      Effect.gen(function* () {
+        const store = yield* AccountStore;
+
+        return yield* store.facts(ADA, TODAY);
+      }),
+    );
+
+    const figures = (await inOrder(rows, showAccount(ADA, pea.id))).account.envelopeFigures;
+
+    expect(facts.find((each) => each.account.id === pea.id)?.contributions).toEqual({
+      inMinor: 70_000,
+      since: "2026-03-02",
+    });
+    expect(figures?.countedMinor).toBe(70_000);
+    expect(figures?.roomMinor).toBe(14_930_000);
     expect(figures?.knownSince).toBeNull();
   });
 });

@@ -1,4 +1,3 @@
-import { investmentOperation } from "@gousset/db/schema/investments";
 import {
   account,
   accountBalance,
@@ -12,20 +11,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  gt,
-  inArray,
-  lt,
-  lte,
-  ne,
-  notExists,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -181,33 +167,8 @@ async function readFacts(transaction: UserTransaction, day: string) {
     .where(and(eq(statementLine.state, "counted"), lte(statementLine.bookedOn, day)))
     .groupBy(statementLine.accountId);
 
-  // What was paid in (#253): money coming in that is neither a noted balance's movement nor the
-  // cash of a trade, a dividend or a fee, which move money inside an investment account.
-  const depositSums = await transaction
-    .select({ accountId: statementLine.accountId, minor: summed() })
-    .from(statementLine)
-    .where(
-      and(
-        eq(statementLine.state, "counted"),
-        lte(statementLine.bookedOn, day),
-        gt(statementLine.amountMinor, 0),
-        ne(statementLine.source, "balance"),
-        notExists(
-          transaction
-            .select({ one: sql`1` })
-            .from(investmentOperation)
-            .where(
-              and(
-                eq(investmentOperation.lineId, statementLine.id),
-                inArray(investmentOperation.kind, ["purchase", "sale", "dividend", "fee"]),
-              ),
-            ),
-        ),
-      ),
-    )
-    .groupBy(statementLine.accountId);
-
-  // What the net contributions count (#397): the money in among those lines, and the first's day.
+  // What the net contributions and an investment account's cap count (#397, #404): the money in
+  // among those lines, and the first's day.
   const contributionSums = await transaction
     .select({
       accountId: statementLine.accountId,
@@ -273,7 +234,6 @@ async function readFacts(transaction: UserTransaction, day: string) {
     : new Map<string, ReadonlyArray<ScheduleRow>>();
 
   const countedOf = new Map(countedSums.map((row) => [row.accountId, row.minor]));
-  const depositsOf = new Map(depositSums.map((row) => [row.accountId, row.minor]));
   const contributionsOf = new Map(contributionSums.map((row) => [row.accountId, row]));
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const notedOf = new Map<string, Array<DayBalance>>();
@@ -330,7 +290,6 @@ async function readFacts(transaction: UserTransaction, day: string) {
     balanceCategory:
       row.balanceCategoryId === null ? null : (categories.get(row.balanceCategoryId) ?? null),
     countedMinor: countedOf.get(row.id) ?? 0,
-    depositsMinor: depositsOf.get(row.id) ?? 0,
     contributions: {
       inMinor: contributionsOf.get(row.id)?.inMinor ?? 0,
       since: contributionsOf.get(row.id)?.since ?? null,
