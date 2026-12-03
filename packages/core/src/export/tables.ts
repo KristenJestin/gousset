@@ -751,11 +751,6 @@ export const PLANNED_PAYMENTS: ExportTable = {
     },
     { name: "category_id", holds: "its category (categories.id); empty for none" },
     { name: "merchant_id", holds: "who is paid or pays (merchants.id); empty for none" },
-    {
-      name: "label_pattern",
-      holds:
-        "a text a line's label contains to pay it, read when no merchant is set; empty for none",
-    },
     { name: "rhythm", holds: "weekly, monthly or yearly" },
     { name: "every", holds: "every that many weeks, months or years" },
     {
@@ -775,6 +770,12 @@ export const PLANNED_PAYMENTS: ExportTable = {
     { name: "ended_on", holds: "the day you ended it; empty when you did not" },
     CREATED_AT,
     UPDATED_AT,
+    // Last, as the migration that added it left it: the manifest follows the table.
+    {
+      name: "label_pattern",
+      holds:
+        "a text a line's label contains to pay it, read when no merchant is set; empty for none",
+    },
   ],
 };
 
