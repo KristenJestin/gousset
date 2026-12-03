@@ -347,3 +347,24 @@ export async function hasUniqueIndex(database: string, name: string): Promise<bo
     await client.end();
   }
 }
+
+/** The country whose public holidays move the planned payments of the user of `email` (#278). */
+export async function holidayCountryOf(
+  database: string,
+  email: string,
+): Promise<string | undefined> {
+  const client = new pg.Client({ connectionString: databaseUrl(database) });
+
+  await client.connect();
+
+  try {
+    const result = await client.query<{ holiday_country: string }>(
+      'SELECT holiday_country FROM "auth_user" WHERE email = $1',
+      [email],
+    );
+
+    return result.rows[0]?.holiday_country;
+  } finally {
+    await client.end();
+  }
+}
