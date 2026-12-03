@@ -1726,9 +1726,7 @@ function OpenLine({
       }
       merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
       subjects={<LineSubjectsOf expenses={expenses} />}
-      planned={
-        (line.planned ?? null) === null ? undefined : <LinePlannedOf line={line} locale={locale} />
-      }
+      planned={<LinePlannedOf line={line} locale={locale} />}
       label={lineLabel(line)}
       amount={line.amount}
       account={nameOf(line.account)}
