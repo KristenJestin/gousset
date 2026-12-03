@@ -8,7 +8,16 @@ import { Effect } from "effect";
 import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  expect,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  slowServerFunctions,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #25's screens: Settings › Rules and the rule a correction proposes on the operations page,
@@ -159,6 +168,61 @@ function rowLabelled(page: Page, label: string) {
 
   return page.locator('[data-slot="operation-row"]').filter({ has: exactLabel });
 }
+
+test("the sheet's effect box keeps its height while it reads (#424)", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person } = await personFor(app, user, "rules-effect-height");
+
+  // A phone, whatever the project: the message of an incomplete rule runs over two lines there,
+  // and the sheet scrolls, so a shorter box pulls what is above it down.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await as(page, person, "/settings/rules");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "New rule" });
+  const transfer = sheet.getByRole("radio", { name: "Transfer" });
+  const effect = sheet.locator('[data-slot="rule-effect"]');
+
+  // The category is set first: with no effect the read comes back refused and the box only says
+  // "incomplete", and while the value is empty no read starts, so the first one has nothing to
+  // keep on screen and says "Loading".
+  await sheet
+    .getByRole("combobox", { name: "Category", exact: true })
+    .pressSequentially("Groceries");
+  await page.getByRole("option", { name: "Groceries", exact: true }).click();
+
+  // The read is held, so that "Loading" stays on screen to be measured.
+  const release = await slowServerFunctions(page, 1500);
+
+  const toBottom = () =>
+    sheet.locator('[data-slot="sheet-body"]').evaluate((body) => {
+      body.scrollTop = body.scrollHeight;
+    });
+
+  await toBottom();
+
+  const before = await transfer.boundingBox();
+
+  // Typing brings the field back into view: the sheet is scrolled down again once it is read.
+  await sheet.getByRole("textbox", { name: "Value of condition 1" }).fill("E2E OAKLEAF");
+  await expect(effect).toContainText("Loading");
+  await toBottom();
+
+  const reading = await transfer.boundingBox();
+
+  await release();
+  await expect(sheet.locator('[data-slot="rule-reach"]')).toBeVisible();
+  await toBottom();
+
+  const after = await transfer.boundingBox();
+
+  expect(before).not.toBeNull();
+  expect(reading?.y).toBe(before?.y);
+  expect(after?.y).toBe(before?.y);
+});
 
 test("creating a rule from its screen", async ({ page, app, user }) => {
   const { person, owner } = await personFor(app, user, "rules-create");

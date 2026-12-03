@@ -57,3 +57,7 @@ people and agents alike, is in [`AGENTS.md`](AGENTS.md).
 ## Licence
 
 [AGPL-3.0-only](LICENSE).
+
+The image carries the licences of the software it includes, with their texts, in
+`/app/THIRD-PARTY-NOTICES.txt`. It is made at build time from the production dependencies
+(`tools/write-licence-notices.ts`), which the build refuses if one has no recognised licence.
