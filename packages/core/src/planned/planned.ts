@@ -1,8 +1,13 @@
-import { account, category, merchant } from "@gousset/db/schema/ledger";
-import { plannedPayment, plannedPaymentSkip } from "@gousset/db/schema/planned";
+import { account, category, merchant, statementLine } from "@gousset/db/schema/ledger";
+import {
+  plannedPayment,
+  plannedPaymentMatch,
+  plannedPaymentSkip,
+} from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
 
@@ -19,11 +24,13 @@ import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
 import { coveredByPause, occurrencesBetween, staleSkips, stateOf } from "./occurrences";
 import type { IsHoliday, Occurrence, OccurrenceState, Schedule } from "./occurrences";
+import { dropStaleMatches, linkLineIn, matchPlannedIn, toleranceOf, unlinkLineIn } from "./paying";
+import type { MatchingDay } from "./paying";
 
 // Planned payments as they are kept and read (#278; docs/data-model.md, "v0.7: Planned payments"):
 // the user's declarations, their occurrences computed on read in the user's holidays' country, a
-// pause, an end and the occurrences skipped. Every row is the user's, through `UserData`. The
-// matching of an occurrence to the line that paid it is #279's.
+// pause, an end and the occurrences skipped, and the line that paid each occurrence (#279). Every
+// row is the user's, through `UserData`.
 
 /** A planned payment's account: its name, its bank and its currency, the amount's. */
 export type PlannedAccount = LineAccount & { readonly currency: string };
@@ -42,13 +49,31 @@ export type PlannedPayment = {
     readonly parentName: string | null;
   } | null;
   readonly merchant: { readonly id: string; readonly name: string } | null;
+  /** A text a line's label contains to pay it, read when no merchant is set (#279). */
+  readonly labelPattern: string | null;
   readonly schedule: Schedule;
   readonly pausedSince: string | null;
   readonly endedOn: string | null;
 };
 
-/** An occurrence and its state on the day read. */
-export type PlannedOccurrence = Occurrence & { readonly state: OccurrenceState };
+/** The line that paid an occurrence (#279). */
+export type PaidLine = {
+  readonly id: string;
+  readonly label: string;
+  readonly bookedOn: string;
+  /** What the line brought to the payment's kind, positive. */
+  readonly amount: Money;
+  /** The line's amount less the planned one: nothing when they are the same. */
+  readonly difference: Money;
+  /** Linked by the user, rather than matched. */
+  readonly byUser: boolean;
+};
+
+/** An occurrence, its state on the day read, and the line that paid it, if any. */
+export type PlannedOccurrence = Occurrence & {
+  readonly state: OccurrenceState;
+  readonly paidBy: PaidLine | null;
+};
 
 /** The user's planned payments, each with its next occurrence still to come, if any. */
 export type PlannedList = {
@@ -96,6 +121,7 @@ const rowsOf = (transaction: UserTransaction) =>
       parentName: parent.name,
       merchantId: merchant.id,
       merchantName: merchant.name,
+      labelPattern: plannedPayment.labelPattern,
       rhythm: plannedPayment.rhythm,
       every: plannedPayment.every,
       dayRule: plannedPayment.dayRule,
@@ -113,19 +139,6 @@ const rowsOf = (transaction: UserTransaction) =>
     .leftJoin(merchant, eq(merchant.id, plannedPayment.merchantId));
 
 type Row = Awaited<ReturnType<typeof rowsOf>>[number];
-
-function toleranceOf(row: {
-  readonly tolerancePercent: number | null;
-  readonly toleranceMinor: number | null;
-}): Tolerance {
-  if (row.tolerancePercent !== null) {
-    return { kind: "percent", percent: row.tolerancePercent };
-  }
-
-  return row.toleranceMinor === null
-    ? { kind: "exact" }
-    : { kind: "amount", minor: row.toleranceMinor };
-}
 
 function paymentOf(row: Row): PlannedPayment {
   return {
@@ -148,6 +161,7 @@ function paymentOf(row: Row): PlannedPayment {
       row.merchantId === null || row.merchantName === null
         ? null
         : { id: row.merchantId, name: row.merchantName },
+    labelPattern: row.labelPattern,
     schedule: {
       rhythm: row.rhythm,
       every: row.every,
@@ -172,6 +186,7 @@ const declarationOf = (payment: PlannedPayment): PlannedDeclaration => ({
   tolerance: payment.tolerance,
   categoryId: payment.category?.id ?? null,
   merchantId: payment.merchant?.id ?? null,
+  labelPattern: payment.labelPattern,
   rhythm: payment.schedule.rhythm,
   every: payment.schedule.every,
   dayRule: payment.schedule.dayRule,
@@ -191,6 +206,7 @@ const columnsOf = (declared: PlannedDeclaration) => ({
   toleranceMinor: declared.tolerance.kind === "amount" ? declared.tolerance.minor : null,
   categoryId: declared.categoryId,
   merchantId: declared.merchantId,
+  labelPattern: declared.labelPattern,
   rhythm: declared.rhythm,
   every: declared.every,
   dayRule: declared.dayRule,
@@ -280,6 +296,15 @@ const holidaysOfUser = (owner: string) =>
     return { country, isHoliday: yield* holidaysOf(country) };
   });
 
+/** Today and the user's public holidays, which the matching of planned payments reads (#279). */
+export const matchingDayOf = (owner: string) =>
+  Effect.gen(function* () {
+    const day = yield* today;
+    const { isHoliday } = yield* holidaysOfUser(owner);
+
+    return { day, isHoliday } satisfies MatchingDay;
+  });
+
 /** The country whose public holidays move the user's planned payments' days. */
 export const holidayCountry = (owner: string) => countryOf(owner);
 
@@ -297,19 +322,74 @@ export const setHolidayCountry = (owner: string, country: string) =>
     return country;
   });
 
-/** The occurrences of a payment due in a span, each with its state on `day`. */
+/** A match as it is read: its payment, its occurrence's own day and its line. */
+type MatchRow = {
+  readonly paymentId: string;
+  readonly occursOn: string;
+  readonly lineId: string;
+  readonly byUser: boolean;
+  readonly label: string;
+  readonly bookedOn: string;
+  readonly amountMinor: number;
+};
+
+/** The matches of the payments `where` selects (all of the user's for none), with their lines. */
+function matchesIn(transaction: UserTransaction, where?: SQL): Promise<ReadonlyArray<MatchRow>> {
+  return transaction
+    .select({
+      paymentId: plannedPaymentMatch.plannedPaymentId,
+      occursOn: plannedPaymentMatch.occursOn,
+      lineId: plannedPaymentMatch.lineId,
+      byUser: plannedPaymentMatch.byUser,
+      label: statementLine.label,
+      bookedOn: statementLine.bookedOn,
+      amountMinor: statementLine.amountMinor,
+    })
+    .from(plannedPaymentMatch)
+    .innerJoin(statementLine, eq(statementLine.id, plannedPaymentMatch.lineId))
+    .where(where);
+}
+
+/** The line that paid an occurrence of `payment`, as an occurrence names it. */
+function paidLineOf(payment: PlannedPayment, row: MatchRow): PaidLine {
+  const { currency } = payment.amount;
+  const value = Math.abs(row.amountMinor);
+
+  return {
+    id: row.lineId,
+    label: row.label,
+    bookedOn: row.bookedOn,
+    amount: { minor: value, currency },
+    difference: { minor: value - payment.amount.minor, currency },
+    byUser: row.byUser,
+  };
+}
+
+/** The occurrences of a payment due in a span, each with its state on `day` and its line. */
 function occurrencesOf(
   payment: PlannedPayment,
   skipped: ReadonlySet<string>,
+  matches: ReadonlyArray<MatchRow>,
   span: { readonly from: string; readonly to: string },
   isHoliday: IsHoliday,
   day: string,
 ): ReadonlyArray<PlannedOccurrence> {
-  const marks = { skipped, pausedSince: payment.pausedSince };
+  const paidBy = new Map(
+    matches.flatMap((match) =>
+      match.paymentId === payment.id ? [[match.occursOn, paidLineOf(payment, match)] as const] : [],
+    ),
+  );
+
+  const marks = {
+    skipped,
+    pausedSince: payment.pausedSince,
+    paid: new Map([...paidBy].map(([occursOn, line]) => [occursOn, line.difference.minor])),
+  };
 
   return occurrencesBetween(payment.schedule, span.from, span.to, isHoliday).map((occurrence) => ({
     ...occurrence,
-    state: stateOf(occurrence, marks, day),
+    state: stateOf(occurrence, marks, day, payment.schedule.rhythm),
+    paidBy: paidBy.get(occurrence.occursOn) ?? null,
   }));
 }
 
@@ -320,11 +400,12 @@ export const plannedPayments = (owner: string) =>
     const day = yield* today;
     const { country, isHoliday } = yield* holidaysOfUser(owner);
 
-    const { rows, skips } = yield* userData.transaction(owner, async (transaction) => ({
+    const { rows, skips, matches } = yield* userData.transaction(owner, async (transaction) => ({
       rows: await rowsOf(transaction).orderBy(asc(plannedPayment.name), asc(plannedPayment.id)),
       skips: await transaction
         .select({ id: plannedPaymentSkip.plannedPaymentId, occursOn: plannedPaymentSkip.occursOn })
         .from(plannedPaymentSkip),
+      matches: await matchesIn(transaction, gte(plannedPaymentMatch.occursOn, addDays(day, -31))),
     }));
 
     const span = { from: day, to: addDays(day, NEXT_WITHIN_DAYS) };
@@ -337,7 +418,7 @@ export const plannedPayments = (owner: string) =>
       );
 
       const next =
-        occurrencesOf(payment, skipped, span, isHoliday, day).find(
+        occurrencesOf(payment, skipped, matches, span, isHoliday, day).find(
           (occurrence) => occurrence.state === "to_come",
         ) ?? null;
 
@@ -384,7 +465,13 @@ export const showPlannedPayment = (
     const read = yield* userData.transaction(owner, async (transaction) => {
       const payment = await foundIn(transaction, id);
 
-      return payment === null ? null : { payment, skipped: await skippedOf(transaction, id) };
+      return payment === null
+        ? null
+        : {
+            payment,
+            skipped: await skippedOf(transaction, id),
+            matches: await matchesIn(transaction, eq(plannedPaymentMatch.plannedPaymentId, id)),
+          };
     });
 
     if (read === null) {
@@ -400,7 +487,14 @@ export const showPlannedPayment = (
       payment: read.payment,
       from,
       to,
-      occurrences: occurrencesOf(read.payment, read.skipped, { from, to }, isHoliday, day),
+      occurrences: occurrencesOf(
+        read.payment,
+        read.skipped,
+        read.matches,
+        { from, to },
+        isHoliday,
+        day,
+      ),
     } satisfies PlannedShown;
   });
 
@@ -432,11 +526,16 @@ const onPayment = <A>(
     return yield* Effect.fromResult(done);
   });
 
-/** Keeps a new planned payment, checked first; its id. */
+/**
+ * Keeps a new planned payment, checked first, and matches its past occurrences to the lines already
+ * there (#279); its id.
+ */
 export const createPlannedPayment = (owner: string, declared: PlannedDeclaration) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
     const checked = yield* Effect.fromResult(checkDeclaration(declared));
+    const day = yield* today;
+    const { isHoliday } = yield* holidaysOfUser(owner);
 
     const made = yield* userData.transaction(owner, async (transaction) => {
       const refusal = await referencesRefused(transaction, checked, null);
@@ -454,6 +553,8 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
         throw new Error("The insert returned no row.");
       }
 
+      await matchPlannedIn(transaction, owner, { day, isHoliday }, row.id);
+
       return Result.succeed(row.id);
     });
 
@@ -464,82 +565,92 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
  * Changes a planned payment: the fields given, the others kept, the whole checked again. Moved to an
  * account of another currency, it needs a new amount (the held one is in the old currency's minor
  * units); its first day cannot come after the day it was paused or ended; and the skips the new
- * days leave pointing at no occurrence are dropped (`staleSkips`).
+ * days leave pointing at no occurrence are dropped (`staleSkips`). Its occurrences are then matched
+ * again (#279): the matches the edit leaves stale are dropped (`dropStaleMatches`), the lines the
+ * user linked kept while their occurrence still is one, and the past lines matched anew.
  */
 export const editPlannedPayment = (owner: string, id: string, change: PlannedChange) =>
-  onPayment(owner, id, async (transaction, payment) => {
-    const checked = checkDeclaration({ ...declarationOf(payment), ...change });
+  Effect.gen(function* () {
+    const day = yield* today;
+    const { isHoliday } = yield* holidaysOfUser(owner);
 
-    if (Result.isFailure(checked)) {
-      return Result.fail(checked.failure);
-    }
+    return yield* onPayment(owner, id, async (transaction, payment) => {
+      const checked = checkDeclaration({ ...declarationOf(payment), ...change });
 
-    const refusal = await referencesRefused(transaction, checked.success, id);
-
-    if (refusal !== null) {
-      return Result.fail(new PlannedPaymentRefused({ reason: refusal }));
-    }
-
-    const late = checkStart(checked.success.startsOn, payment);
-
-    if (late !== null) {
-      return refuse(late);
-    }
-
-    if (checked.success.accountId !== payment.account.id) {
-      const [moved] = await transaction
-        .select({ currency: account.currency })
-        .from(account)
-        .where(eq(account.id, checked.success.accountId));
-
-      const unchanged =
-        moved === undefined
-          ? null
-          : checkAccountChange(
-              { currency: payment.account.currency, tolerance: payment.tolerance },
-              moved.currency,
-              change,
-            );
-
-      if (unchanged !== null) {
-        return refuse(unchanged);
+      if (Result.isFailure(checked)) {
+        return Result.fail(checked.failure);
       }
-    }
 
-    await transaction
-      .update(plannedPayment)
-      .set(columnsOf(checked.success))
-      .where(eq(plannedPayment.id, id));
+      const refusal = await referencesRefused(transaction, checked.success, id);
 
-    const declared = checked.success;
+      if (refusal !== null) {
+        return Result.fail(new PlannedPaymentRefused({ reason: refusal }));
+      }
 
-    const stale = staleSkips(
-      payment.schedule,
-      {
-        ...payment.schedule,
-        rhythm: declared.rhythm,
-        every: declared.every,
-        dayRule: declared.dayRule,
-        shift: declared.shift,
-        startsOn: declared.startsOn,
-        endsOn: declared.endsOn,
-        count: declared.count,
-      },
-      await skippedOf(transaction, id),
-    );
+      const late = checkStart(checked.success.startsOn, payment);
 
-    if (stale.length > 0) {
+      if (late !== null) {
+        return refuse(late);
+      }
+
+      if (checked.success.accountId !== payment.account.id) {
+        const [moved] = await transaction
+          .select({ currency: account.currency })
+          .from(account)
+          .where(eq(account.id, checked.success.accountId));
+
+        const unchanged =
+          moved === undefined
+            ? null
+            : checkAccountChange(
+                { currency: payment.account.currency, tolerance: payment.tolerance },
+                moved.currency,
+                change,
+              );
+
+        if (unchanged !== null) {
+          return refuse(unchanged);
+        }
+      }
+
       await transaction
-        .delete(plannedPaymentSkip)
-        .where(
-          and(
-            eq(plannedPaymentSkip.plannedPaymentId, id),
-            inArray(plannedPaymentSkip.occursOn, [...stale]),
-          ),
-        );
-    }
+        .update(plannedPayment)
+        .set(columnsOf(checked.success))
+        .where(eq(plannedPayment.id, id));
 
-    return Result.succeed(id);
+      const declared = checked.success;
+
+      const stale = staleSkips(
+        payment.schedule,
+        {
+          ...payment.schedule,
+          rhythm: declared.rhythm,
+          every: declared.every,
+          dayRule: declared.dayRule,
+          shift: declared.shift,
+          startsOn: declared.startsOn,
+          endsOn: declared.endsOn,
+          count: declared.count,
+        },
+        await skippedOf(transaction, id),
+      );
+
+      if (stale.length > 0) {
+        await transaction
+          .delete(plannedPaymentSkip)
+          .where(
+            and(
+              eq(plannedPaymentSkip.plannedPaymentId, id),
+              inArray(plannedPaymentSkip.occursOn, [...stale]),
+            ),
+          );
+      }
+
+      await dropStaleMatches(transaction, id, isHoliday);
+      await matchPlannedIn(transaction, owner, { day, isHoliday }, id);
+
+      return Result.succeed(id);
+    });
   });
 
 /** Pauses a planned payment from `day` (today by default): nothing is expected from then on. */
@@ -694,5 +805,75 @@ export const skipOccurrence = (owner: string, id: string, day: string, skip: boo
             ));
 
       return Result.succeed(occurrence);
+    });
+  });
+
+/** What an occurrence's link or unlink did: the occurrence, and the line. */
+export type OccurrenceLinked = { readonly occurrence: Occurrence; readonly lineId: string };
+
+/**
+ * Links a line by hand to the occurrence a day names (its own day or its due day), whatever its
+ * amount or day: the user's link wins over the matching, which never moves it. Refused when the
+ * occurrence is paid already (unlink it first), or the line cannot pay it (`linkLineIn`).
+ */
+export const linkOccurrence = (owner: string, id: string, day: string, lineId: string) =>
+  Effect.gen(function* () {
+    const { isHoliday } = yield* holidaysOfUser(owner);
+
+    return yield* onPayment(owner, id, async (transaction, payment) => {
+      const occurrence = occurrenceOn(payment, day, isHoliday);
+
+      if (occurrence === undefined) {
+        return refuse("no_occurrence");
+      }
+
+      const [paid] = await transaction
+        .select({ lineId: plannedPaymentMatch.lineId })
+        .from(plannedPaymentMatch)
+        .where(
+          and(
+            eq(plannedPaymentMatch.plannedPaymentId, id),
+            eq(plannedPaymentMatch.occursOn, occurrence.occursOn),
+          ),
+        );
+
+      if (paid !== undefined) {
+        return refuse("occurrence_paid");
+      }
+
+      const refusal = await linkLineIn(
+        transaction,
+        owner,
+        { id, accountId: payment.account.id, kind: payment.kind },
+        occurrence.occursOn,
+        lineId,
+      );
+
+      return refusal === null
+        ? Result.succeed<OccurrenceLinked>({ occurrence, lineId })
+        : refuse(refusal);
+    });
+  });
+
+/**
+ * Unlinks the line that paid the occurrence a day names: the occurrence is unpaid again, late once
+ * its window has passed, and the matching never links that line to this payment again.
+ */
+export const unlinkOccurrence = (owner: string, id: string, day: string) =>
+  Effect.gen(function* () {
+    const { isHoliday } = yield* holidaysOfUser(owner);
+
+    return yield* onPayment(owner, id, async (transaction, payment) => {
+      const occurrence = occurrenceOn(payment, day, isHoliday);
+
+      if (occurrence === undefined) {
+        return refuse("no_occurrence");
+      }
+
+      const lineId = await unlinkLineIn(transaction, owner, id, occurrence.occursOn);
+
+      return lineId === null
+        ? refuse("not_paid")
+        : Result.succeed<OccurrenceLinked>({ occurrence, lineId });
     });
   });

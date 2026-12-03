@@ -458,8 +458,9 @@ describe("showLine", () => {
       },
       subjects: [],
       payback: null,
-      // It pays no loan's instalment (#286).
+      // It pays no loan's instalment (#286), nor a planned payment's occurrence (#279).
       instalment: null,
+      planned: null,
     });
   });
 

@@ -751,6 +751,11 @@ export const PLANNED_PAYMENTS: ExportTable = {
     },
     { name: "category_id", holds: "its category (categories.id); empty for none" },
     { name: "merchant_id", holds: "who is paid or pays (merchants.id); empty for none" },
+    {
+      name: "label_pattern",
+      holds:
+        "a text a line's label contains to pay it, read when no merchant is set; empty for none",
+    },
     { name: "rhythm", holds: "weekly, monthly or yearly" },
     { name: "every", holds: "every that many weeks, months or years" },
     {
@@ -789,6 +794,37 @@ export const PLANNED_PAYMENT_SKIPS: ExportTable = {
   orderedBy: ["planned_payment_id", "occurs_on"],
 };
 
+export const PLANNED_PAYMENT_MATCHES: ExportTable = {
+  table: "planned_payment_match",
+  file: "planned-payment-matches",
+  holds: "the line that paid each occurrence of your planned payments",
+  columns: [
+    OWNER,
+    { name: "planned_payment_id", holds: "its planned payment (planned-payments.id)" },
+    {
+      name: "occurs_on",
+      holds: "the occurrence's own day, before any move off a weekend or a holiday",
+    },
+    { name: "line_id", holds: "the line that paid it (statement-lines.id)" },
+    { name: "by_user", holds: "true when you linked it by hand, false when it was matched" },
+    CREATED_AT,
+  ],
+  orderedBy: ["planned_payment_id", "occurs_on"],
+};
+
+export const PLANNED_PAYMENT_REFUSALS: ExportTable = {
+  table: "planned_payment_refusal",
+  file: "planned-payment-refusals",
+  holds: "the lines you unlinked from a planned payment, which are never matched to it again",
+  columns: [
+    OWNER,
+    { name: "planned_payment_id", holds: "the planned payment (planned-payments.id)" },
+    { name: "line_id", holds: "the line unlinked (statement-lines.id)" },
+    CREATED_AT,
+  ],
+  orderedBy: ["planned_payment_id", "line_id"],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -818,6 +854,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SECURITY_MANUAL_PRICES,
   PLANNED_PAYMENTS,
   PLANNED_PAYMENT_SKIPS,
+  PLANNED_PAYMENT_MATCHES,
+  PLANNED_PAYMENT_REFUSALS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

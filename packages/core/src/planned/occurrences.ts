@@ -42,10 +42,22 @@ export type Occurrence = {
 };
 
 /**
- * What an occurrence is on a day read: skipped by the user, paused, due (passed: #279 tells paid,
- * late and changed from there) or still to come.
+ * What an occurrence is on a day read (#279): paid by a line, paid of another amount than planned
+ * (changed), skipped by the user, paused, late (its window passed with no line) or still to come.
  */
-export type OccurrenceState = "to_come" | "due" | "skipped" | "paused";
+export type OccurrenceState = "to_come" | "late" | "paid" | "changed" | "skipped" | "paused";
+
+/**
+ * How many days before or after its due day a line may pay an occurrence, by rhythm (#279): a bank
+ * books a debit on its day or the next working day, a salary comes a few days early, a yearly bill
+ * may wait for a reminder. Each is under half the shortest gap between two occurrences of the
+ * rhythm (7 days, 28, 365), so that two occurrences of one payment never share a line's day.
+ */
+export const WINDOW_DAYS = {
+  weekly: 2,
+  monthly: 7,
+  yearly: 15,
+} as const satisfies { readonly [rhythm in Rhythm]: number };
 
 /** At most this many occurrences per declaration: two centuries of weekly payments. */
 export const MAX_OCCURRENCES = 10_000;
@@ -161,15 +173,37 @@ export function occurrencesBetween(
   return found;
 }
 
-/** What the user said of a planned payment's occurrences: those skipped, and a pause. */
+/**
+ * What is known of a planned payment's occurrences: those the user skipped, a pause, and those a
+ * line paid.
+ */
 export type UserMarks = {
   /** The own days of the occurrences the user skipped. */
   readonly skipped: ReadonlySet<string>;
   readonly pausedSince: string | null;
+  /**
+   * The own days of the occurrences a line paid, each with the line's amount less the planned one,
+   * in minor units (0 when they are the same).
+   */
+  readonly paid?: ReadonlyMap<string, number>;
 };
 
-/** An occurrence's state on the day read (today). */
-export function stateOf(occurrence: Occurrence, marks: UserMarks, today: string): OccurrenceState {
+/**
+ * An occurrence's state on the day read (today). A line that paid it wins over a skip or a pause:
+ * the money moved. Else it is still to come until its window has passed (`WINDOW_DAYS`), late after.
+ */
+export function stateOf(
+  occurrence: Occurrence,
+  marks: UserMarks,
+  today: string,
+  rhythm: Rhythm,
+): OccurrenceState {
+  const difference = marks.paid?.get(occurrence.occursOn);
+
+  if (difference !== undefined) {
+    return difference === 0 ? "paid" : "changed";
+  }
+
   if (marks.skipped.has(occurrence.occursOn)) {
     return "skipped";
   }
@@ -178,7 +212,7 @@ export function stateOf(occurrence: Occurrence, marks: UserMarks, today: string)
     return "paused";
   }
 
-  return occurrence.dueOn >= today ? "to_come" : "due";
+  return addDays(occurrence.dueOn, WINDOW_DAYS[rhythm]) >= today ? "to_come" : "late";
 }
 
 /**

@@ -258,17 +258,21 @@ describe("rhythms", () => {
 describe("states", () => {
   const [first, second, third] = occurrencesBetween(MONTHLY, "2026-01-01", "2026-03-31", NONE);
 
-  test("to come from the day read on, due before it, skipped or paused as the user said", () => {
+  test("to come until its window passed, late after, skipped or paused as the user said", () => {
     if (first === undefined || second === undefined || third === undefined) {
       throw new Error("Three occurrences were expected.");
     }
 
     const plan = { skipped: new Set(["2026-02-01"]), pausedSince: "2026-03-01" };
 
-    expect(stateOf(first, plan, "2026-02-15")).toBe("due");
-    expect(stateOf(second, plan, "2026-01-15")).toBe("skipped");
-    expect(stateOf(third, plan, "2026-01-15")).toBe("paused");
-    expect(stateOf(third, { skipped: new Set(), pausedSince: null }, "2026-03-01")).toBe("to_come");
+    expect(stateOf(first, plan, "2026-02-15", "monthly")).toBe("late");
+    expect(stateOf(first, plan, "2026-01-08", "monthly")).toBe("to_come");
+    expect(stateOf(second, plan, "2026-01-15", "monthly")).toBe("skipped");
+    expect(stateOf(third, plan, "2026-01-15", "monthly")).toBe("paused");
+
+    expect(stateOf(third, { skipped: new Set(), pausedSince: null }, "2026-03-01", "monthly")).toBe(
+      "to_come",
+    );
   });
 });
 

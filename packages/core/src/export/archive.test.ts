@@ -35,6 +35,8 @@ import {
   LINE_ATTACHMENTS,
   LOAN_INSTALMENTS,
   PLANNED_PAYMENTS,
+  PLANNED_PAYMENT_MATCHES,
+  PLANNED_PAYMENT_REFUSALS,
   PLANNED_PAYMENT_SKIPS,
   MERCHANTS,
   MERCHANT_ALIASES,
@@ -505,6 +507,7 @@ function madeUpExport(): ExportData {
       tolerance_minor: null,
       category_id: null,
       merchant_id: null,
+      label_pattern: "MOBILECO",
       rhythm: "monthly",
       every: 1,
       day_rule: "start_day",
@@ -524,6 +527,27 @@ function madeUpExport(): ExportData {
       user_id: OWNER,
       planned_payment_id: plannedId,
       occurs_on: "2026-11-01",
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
+  // The line that paid its March (#279), and a line the user unlinked from it.
+  const plannedMatches = [
+    row(PLANNED_PAYMENT_MATCHES, {
+      user_id: OWNER,
+      planned_payment_id: plannedId,
+      occurs_on: "2026-03-01",
+      line_id: lines[0]?.id ?? null,
+      by_user: false,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
+  const plannedRefusals = [
+    row(PLANNED_PAYMENT_REFUSALS, {
+      user_id: OWNER,
+      planned_payment_id: plannedId,
+      line_id: lines[1]?.id ?? null,
       created_at: "2026-10-07T10:00:00+00:00",
     }),
   ];
@@ -565,6 +589,8 @@ function madeUpExport(): ExportData {
     [SECURITY_MANUAL_PRICES, handPrices],
     [PLANNED_PAYMENTS, planned],
     [PLANNED_PAYMENT_SKIPS, plannedSkips],
+    [PLANNED_PAYMENT_MATCHES, plannedMatches],
+    [PLANNED_PAYMENT_REFUSALS, plannedRefusals],
   ]);
 
   return {

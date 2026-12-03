@@ -79,6 +79,7 @@ export {
   editPlannedPayment,
   endPlannedPayment,
   holidayCountry,
+  linkOccurrence,
   pausePlannedPayment,
   plannedPaymentNamed,
   plannedPayments,
@@ -86,9 +87,12 @@ export {
   setHolidayCountry,
   showPlannedPayment,
   skipOccurrence,
+  unlinkOccurrence,
 } from "./planned/planned";
 
 export type {
+  OccurrenceLinked,
+  PaidLine,
   PlannedAccount,
   PlannedChange,
   PlannedList,
@@ -103,7 +107,9 @@ export type { PlannedDeclaration, Tolerance } from "./planned/declaration";
 
 export { DEFAULT_HOLIDAY_COUNTRY, holidayCountries, isHolidayCountry } from "./planned/holidays";
 
-export { MAX_OCCURRENCES } from "./planned/occurrences";
+export { MAX_OCCURRENCES, WINDOW_DAYS } from "./planned/occurrences";
+
+export type { LinePlanned } from "./planned/paying";
 
 export type { DayRule, OccurrenceState, Rhythm, Schedule, Shift } from "./planned/occurrences";
 
