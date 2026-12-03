@@ -1,4 +1,4 @@
-import type { Money, MonthOccurrence, MonthPlanned } from "@gousset/core";
+import type { Money, MonthOccurrence, PlannedInMonth } from "@gousset/core";
 
 import { amount } from "./accounts";
 
@@ -51,7 +51,7 @@ export function monthOccurrenceText(each: MonthOccurrence): string {
  * What is still to come in the month, each occurrence to come, and each account's expected end of
  * month; a sentence when nothing is.
  */
-export function toComeText(planned: MonthPlanned): string {
+export function toComeText(planned: PlannedInMonth): string {
   const { toCome, month } = planned;
 
   const coming = planned.occurrences.filter(
@@ -91,7 +91,7 @@ export function toComeText(planned: MonthPlanned): string {
 }
 
 /** `planned` `month`: the month's occurrences by due day, then what is still to come. */
-export function plannedMonthText(planned: MonthPlanned): string {
+export function plannedMonthText(planned: PlannedInMonth): string {
   const inMonth = planned.occurrences.filter((each) => each.dueOn.startsWith(`${planned.month}-`));
 
   if (inMonth.length === 0) {

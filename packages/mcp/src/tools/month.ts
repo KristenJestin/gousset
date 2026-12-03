@@ -4,7 +4,7 @@ import {
   currentMonth,
   lastDayOf,
   monthBenchmarks,
-  monthPlanned,
+  plannedInMonth,
   monthReview,
   monthSpending,
   monthSubjectSpending,
@@ -28,7 +28,7 @@ import type {
   MonthBenchmarks,
   MonthFacts,
   MonthFlag,
-  MonthPlanned,
+  PlannedInMonth,
   MonthReview,
   MonthSpending,
   MonthSubscriptionsRead,
@@ -161,7 +161,7 @@ function subscriptionsText(read: MonthSubscriptionsRead): string {
 
   const [first] = [...read.recurring, ...read.stopped];
 
-  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay.`;
+  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay. One made a planned payment, its past lines paying its occurrences, shows in planned and no longer here: planned ${JSON.stringify({ action: "create", from_subscription: first?.merchant ?? "Streamly" })}.`;
 
   return [
     header,
@@ -532,7 +532,7 @@ function importedOf(review: MonthReview): string {
   ].join("\n");
 }
 
-function summaryText(review: MonthReview, planned: MonthPlanned): string {
+function summaryText(review: MonthReview, planned: PlannedInMonth): string {
   // The late planned payments and the amounts changed after the subscriptions' (#281).
   const { flags } = withPlannedFlags(review.flags, planned.flags);
 
@@ -708,7 +708,7 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
 
     return summaryText(
       yield* monthReview(owner, month, currency),
-      yield* monthPlanned(owner, month, currency),
+      yield* plannedInMonth(owner, month, currency),
     );
   }).pipe(Effect.catchTags({ FutureMonthRefused: toCome(input), QueryFailed: Effect.die }));
 

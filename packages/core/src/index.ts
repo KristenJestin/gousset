@@ -41,6 +41,7 @@ export {
   ScheduleRefused,
   SettlementRefused,
   SplitRefused,
+  SubscriptionSeriesNotFound,
   TransferRefused,
 } from "./errors";
 
@@ -80,6 +81,7 @@ export {
   endPlannedPayment,
   holidayCountry,
   linkOccurrence,
+  monthPlanned,
   pausePlannedPayment,
   plannedPaymentNamed,
   plannedPayments,
@@ -91,6 +93,7 @@ export {
 } from "./planned/planned";
 
 export type {
+  MonthPlanned,
   OccurrenceLinked,
   PaidLine,
   PlannedAccount,
@@ -101,15 +104,15 @@ export type {
   PlannedShown,
 } from "./planned/planned";
 
-export { PlannedFacts, monthPlanned, plannedFactsLayer } from "./planned/month";
+export { PlannedFacts, plannedFactsLayer, plannedInMonth } from "./planned/month";
 
 export { withPlannedFlags } from "./planned/flags";
 
 export type {
   AccountToCome,
   MonthOccurrence,
-  MonthPlanned,
   MonthToCome,
+  PlannedInMonth,
   PlannedRows,
 } from "./planned/month";
 
@@ -1005,9 +1008,11 @@ export {
   clearInstalmentPlan,
   expiringCreditsOf,
   followsCredits,
+  makeSubscriptionPlanned,
   markInstalmentPlan,
   monthSubscriptions,
   subscriptionCalendar,
+  subscriptionToPlan,
   subscriptionsLayer,
 } from "./subscriptions/subscriptions";
 
@@ -1017,6 +1022,8 @@ export type {
   MonthSubscription,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
+  SubscriptionPlanned,
+  SubscriptionToPlan,
 } from "./subscriptions/subscriptions";
 
 export {

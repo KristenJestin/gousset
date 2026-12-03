@@ -85,7 +85,7 @@ export type MonthToCome = {
 };
 
 /** The month's planned payments as the review reads them. */
-export type MonthPlanned = {
+export type PlannedInMonth = {
   readonly month: string;
   readonly today: string;
   /** Due from the month's first day to the next month's last, the calendar's days, by due day. */
@@ -413,7 +413,7 @@ const openAccounts = (owner: string) =>
  * expected end of month in today's month; the month's late and changed occurrences. A month to come
  * is refused (`FutureMonthRefused`).
  */
-export const monthPlanned = (owner: string, month: string, currency: string) =>
+export const plannedInMonth = (owner: string, month: string, currency: string) =>
   Effect.gen(function* () {
     const day = yield* checkedToday(month);
     const facts = yield* PlannedFacts;
@@ -437,7 +437,7 @@ export const monthPlanned = (owner: string, month: string, currency: string) =>
     const inMonth = occurrences.filter((each) => each.dueOn.startsWith(`${month}-`));
     const balances = month === day.slice(0, 7) ? yield* openAccounts(owner) : null;
 
-    const shown: MonthPlanned = {
+    const shown: PlannedInMonth = {
       month,
       today: day,
       occurrences,

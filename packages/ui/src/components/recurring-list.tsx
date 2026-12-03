@@ -41,7 +41,7 @@ export type RecurringRow = {
   amount: Money;
   /** After its name: "Proposed", "Stopped", "Not a plan". */
   chip?: string;
-  /** Its menu, in order. */
+  /** Its menu, in order; none, no menu. */
   actions: ReadonlyArray<RecurringAction>;
 };
 
@@ -211,21 +211,23 @@ function Row({
         <span className="truncate text-xs text-muted-foreground">{row.line}</span>
       </div>
       <Amount value={row.amount} size="sm" />
-      <Menu
-        align="end"
-        trigger={<IconButton icon="more" size="sm" label={messages.actionsFor(row.name)} />}
-      >
-        {row.actions.map((action) => (
-          <MenuItem
-            key={action.label}
-            onSelect={() => {
-              onAction(row, action);
-            }}
-          >
-            {action.label}
-          </MenuItem>
-        ))}
-      </Menu>
+      {row.actions.length === 0 ? null : (
+        <Menu
+          align="end"
+          trigger={<IconButton icon="more" size="sm" label={messages.actionsFor(row.name)} />}
+        >
+          {row.actions.map((action) => (
+            <MenuItem
+              key={action.label}
+              onSelect={() => {
+                onAction(row, action);
+              }}
+            >
+              {action.label}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
     </div>
   );
 }

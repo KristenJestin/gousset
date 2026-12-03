@@ -9,7 +9,7 @@ import { Today } from "../today";
 import {
   PlannedFacts,
   instalmentOccurrenceOf,
-  monthPlanned,
+  plannedInMonth,
   plannedFlagsOf,
   plannedOccurrenceOf,
   toComeOf,
@@ -359,7 +359,7 @@ const CURRENT_RECORD: AccountRecord = {
   borrowedMinor: null,
 };
 
-describe("monthPlanned", () => {
+describe("plannedInMonth", () => {
   const rows: PlannedRows = {
     country: "FR",
     payments: [
@@ -385,7 +385,7 @@ describe("monthPlanned", () => {
   /** Reads `month` on `day`, the planned rows above and Ada's current account. */
   function read(month: string, day: string) {
     return Effect.runPromise(
-      monthPlanned("ada", month, "EUR").pipe(
+      plannedInMonth("ada", month, "EUR").pipe(
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(PlannedFacts, { read: () => Effect.succeed(rows) }),

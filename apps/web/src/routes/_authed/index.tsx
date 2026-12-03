@@ -5,7 +5,7 @@ import type {
   Money,
   MonthFlag,
   MonthOccurrence,
-  MonthPlanned,
+  PlannedInMonth,
   MonthReview,
   Movement,
   SubjectSpending,
@@ -305,8 +305,8 @@ function useCalendar(month: string): SubscriptionCalendar {
 }
 
 /** The month's planned payments (#281): their occurrences, what is still to come, their flags. */
-function usePlanned(month: string): MonthPlanned {
-  return useSuspenseQuery(monthQueries.review(month)).data.planned;
+function usePlanned(month: string): PlannedInMonth {
+  return useSuspenseQuery(monthQueries.review(month)).data.plannedMonth;
 }
 
 /** The state line: how far the statements go, and the link down to the lines to review. */
@@ -930,8 +930,8 @@ function plannedKind(occurrence: MonthOccurrence): RecurringItem["kind"] | null 
 
 /**
  * A planned occurrence as the calendar draws it (#281): on its due day, at what paid it once paid,
- * else at what is planned. A planned payment that is also a detected subscription is drawn by both
- * until #280 links them: no guess tells them apart.
+ * else at what is planned. A subscription made planned is no detected one any more (its lines pay
+ * the planned occurrences, #280), so it is drawn once.
  */
 function plannedItem(occurrence: MonthOccurrence): ReadonlyArray<RecurringItem> {
   const kind = plannedKind(occurrence);
@@ -992,19 +992,26 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
 
 /**
  * The month's subscriptions and instalment plans (#324), each answered from its menu: no
- * subscription, paid in instalments, no plan, the answer taken back.
+ * subscription, paid in instalments, no plan, the answer taken back, made planned (#280); and the
+ * planned expenses beside them.
  */
 function Recurring({ month }: { month: string }) {
   const locale = getLocale();
   const read = useSuspenseQuery(monthQueries.review(month)).data;
-  const { subscriptions, mostInstalments: most } = read;
+  const { subscriptions, planned, mostInstalments: most } = read;
   const { today } = useMonthReview(month);
   const { recurring, stopped, instalments } = subscriptions;
-  const count = recurring.length + stopped.length + instalments.length;
+  const count = recurring.length + stopped.length + planned.length + instalments.length;
 
   return (
     <Folded title={m.reviewRecurringTitle()} summary={<Count value={count} locale={locale} />}>
-      <RecurringAnswers read={subscriptions} today={today} locale={locale} most={most} />
+      <RecurringAnswers
+        read={subscriptions}
+        planned={planned}
+        today={today}
+        locale={locale}
+        most={most}
+      />
     </Folded>
   );
 }
