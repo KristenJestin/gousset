@@ -186,23 +186,36 @@ test("the sheet's effect box keeps its height while it reads (#424)", async ({
   const transfer = sheet.getByRole("radio", { name: "Transfer" });
   const effect = sheet.locator('[data-slot="rule-effect"]');
 
-  await sheet.getByRole("textbox", { name: "Value of condition 1" }).fill("E2E OAKLEAF");
+  // The category is set first: with no effect the read comes back refused and the box only says
+  // "incomplete", and while the value is empty no read starts, so the first one has nothing to
+  // keep on screen and says "Loading".
+  await sheet
+    .getByRole("combobox", { name: "Category", exact: true })
+    .pressSequentially("Groceries");
+  await page.getByRole("option", { name: "Groceries", exact: true }).click();
 
   // The read is held, so that "Loading" stays on screen to be measured.
   const release = await slowServerFunctions(page, 1500);
 
-  await sheet.locator('[data-slot="sheet-body"]').evaluate((body) => {
-    body.scrollTop = body.scrollHeight;
-  });
+  const toBottom = () =>
+    sheet.locator('[data-slot="sheet-body"]').evaluate((body) => {
+      body.scrollTop = body.scrollHeight;
+    });
+
+  await toBottom();
 
   const before = await transfer.boundingBox();
 
+  // Typing brings the field back into view: the sheet is scrolled down again once it is read.
+  await sheet.getByRole("textbox", { name: "Value of condition 1" }).fill("E2E OAKLEAF");
   await expect(effect).toContainText("Loading");
+  await toBottom();
 
   const reading = await transfer.boundingBox();
 
   await release();
   await expect(sheet.locator('[data-slot="rule-reach"]')).toBeVisible();
+  await toBottom();
 
   const after = await transfer.boundingBox();
 
