@@ -74,6 +74,9 @@ export const authUser = pgTable("auth_user", {
   // user made before, until the next boot's merchants job gives theirs, once (packages/core,
   // merchants/known-merchants.ts).
   knownMerchantDefaultsGiven: boolean("known_merchant_defaults_given").default(true).notNull(),
+  // The country whose public holidays move a planned payment's day off a holiday (#278), ISO 3166-1
+  // alpha-2, among those packages/core knows; France unless the user chose another.
+  holidayCountry: text("holiday_country").default("FR").notNull(),
 });
 
 export const authSession = pgTable(
