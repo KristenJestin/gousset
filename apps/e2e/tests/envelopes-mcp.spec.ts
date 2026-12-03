@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { linesPea } from "../src/lines-pea";
 import { FIRST_TRANSFER_ON, pairedPea } from "../src/paired-pea";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -510,4 +511,36 @@ test("the same PEA opened before its first paired transfer gives at most 149,475
     expect(listed.isError, listed.text).toBe(false);
     expect(listed.text).toContain(envelope);
   }
+});
+
+// Issue #404, "How to verify": a PEA kept by its lines (`../src/lines-pea`: 500.00 EUR paired as a
+// transfer, 200.00 EUR from its own statement paired to nothing) counts the same 700.00 EUR paid in
+// for its room and for its net contributions, in `accounts list` and in `investments list`.
+
+test("the invented PEA kept by its lines gives the same paid-in figure to its room and to its net contributions in MCP", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const { owner, call } = await saver({ app, user, page, mcpClientId }, "envelope-lines");
+
+  await linesPea(data, owner);
+
+  const envelope =
+    "Envelope: PEA; 149,300.00 EUR left under its cap of 150,000.00 EUR (paid in 700.00 EUR); key date 2031-03-02, in ";
+
+  const accounts = await call("accounts", { action: "list" });
+
+  expect(accounts.isError, accounts.text).toBe(false);
+  expect(accounts.text).toContain(envelope);
+
+  const investments = await call("investments", { action: "list" });
+
+  expect(investments.isError, investments.text).toBe(false);
+  expect(investments.text).toContain(envelope);
+  // Its 700.00 EUR of cash is what was paid in: no gain.
+  expect(investments.text).toContain(
+    "Net contributions 700.00 EUR (2026: 700.00 EUR); gain 0.00 EUR",
+  );
 });
