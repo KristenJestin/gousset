@@ -5,6 +5,7 @@ import {
   deleteInvestmentOperation,
   enterHandPrice,
   enterInvestmentOperation,
+  investmentHistories,
   investmentOperations,
   investmentsOverview,
 } from "@gousset/core";
@@ -12,6 +13,7 @@ import type {
   AccountTotal,
   Annualised,
   Gain,
+  HistoryPoint,
   InvestmentAccount,
   Money,
   OperationRead,
@@ -103,9 +105,13 @@ const writeRefusals = {
     refused("INVALID_QUANTITY", refusal.text),
 };
 
-/** An investment account as the page shows it: with its total value, or what keeps it from one. */
+/**
+ * An investment account as the page shows it: with its total value, or what keeps it from one, and
+ * its value over time with its net contributions beneath it (#399).
+ */
 export type ShownInvestmentAccount = InvestmentAccount & {
   readonly total: AccountTotal<PositionRead>;
+  readonly history: ReadonlyArray<HistoryPoint>;
 };
 
 /** The returns over the investment accounts of one currency, naming those left out (#252). */
@@ -116,13 +122,16 @@ export type ShownOverall = {
   readonly annualised: Annualised;
   /** The names of the accounts of the currency whose gain is not told. */
   readonly leftOut: ReadonlyArray<string>;
+  /** The value over time of every account of the currency, their contributions beneath (#399). */
+  readonly history: ReadonlyArray<HistoryPoint>;
 };
 
 /**
  * The investments page: the user's investment accounts, open and closed, each with its cash, its
  * open positions at cost and at their latest price, its total value (#251), its net contributions,
- * gain and annualised return (#252); the returns over them, per currency; and today, the day every
- * figure is read on and an operation or a price entered starts from.
+ * gain and annualised return (#252), its value over time (#399); the returns over them and their
+ * value over time, per currency; and today, the day every figure is read on and an operation or a
+ * price entered starts from.
  */
 export const getInvestments = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -130,10 +139,13 @@ export const getInvestments = createServerFn({ method: "GET" })
     runCore(
       Effect.gen(function* () {
         const overview = yield* investmentsOverview(context.owner);
+        const histories = yield* investmentHistories(context.owner);
 
         const shown = overview.accounts.map((account): ShownInvestmentAccount => ({
           ...account,
           total: accountTotal(account),
+          history:
+            histories.accounts.find((each) => each.accountId === account.id)?.history.points ?? [],
         }));
 
         const overall = overview.overall.map((each): ShownOverall => ({
@@ -142,6 +154,7 @@ export const getInvestments = createServerFn({ method: "GET" })
           gain: each.gain,
           annualised: each.annualised,
           leftOut: each.leftOut.map((account) => account.name),
+          history: histories.overall.find((one) => one.currency === each.currency)?.points ?? [],
         }));
 
         return { day: overview.day, accounts: shown, overall };

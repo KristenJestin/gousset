@@ -6,6 +6,7 @@ import { useUiMessages } from "../hooks/use-ui-messages";
 import type { UiMessages } from "../lib/messages";
 import { formatMoney } from "../lib/money";
 import type { Money } from "../lib/money";
+import { cn } from "../lib/utils";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
 /** Which tax envelope an account is under: what it implies is written from it. */
@@ -42,8 +43,11 @@ export type EnvelopeRulesProps = {
 
 type EnvelopeMessages = UiMessages["envelopes"];
 
-/** A row of the block, every text written: its label and figure, a share to fill, a line. */
-type GaugeRow = { label: string; figure: string; share: number | null; line: string };
+/**
+ * A row of the block, every text written: its label and figure, a share to fill (or `"unknown"`:
+ * an empty bar), a line.
+ */
+type GaugeRow = { label: string; figure: string; share: number | "unknown" | null; line: string };
 
 /**
  * The cap's row: what counts against it and the cap, a bar of the cap used, the room left (and
@@ -64,10 +68,12 @@ function capRowOf(
       : { label, figure: written(counted), share: null, line: messages.noCap };
   }
 
+  // Unknown, it says so beside the cap, over an empty bar of its own: never a bar of another row
+  // under it to read as the share paid in (#399).
   if (counted === null) {
-    const figure = messages.capOf(written(cap));
+    const figure = messages.unknownOfCap(written(cap));
 
-    return { label, figure, share: null, line: messages.roomUnknown };
+    return { label, figure, share: "unknown", line: messages.roomUnknown };
   }
 
   const over = counted.minor - cap.minor;
@@ -158,14 +164,39 @@ function Bar({ row, share }: { row: GaugeRow; share: number }) {
   );
 }
 
-function Gauge({ slot, row }: { slot: string; row: GaugeRow }) {
+/** What counts, not known: the bar's track alone, dashed, which no screen reader reads as a value. */
+function UnknownBar() {
   return (
-    <div data-slot={slot} className="flex flex-col gap-1.5">
+    <div
+      aria-hidden="true"
+      data-slot="envelope-bar-unknown"
+      className="h-2 rounded-full border border-dashed"
+    />
+  );
+}
+
+/** A row's bar: filled to its share, empty when what it measures is unknown, none without one. */
+function RowBar({ row }: { row: GaugeRow }) {
+  if (row.share === null) {
+    return null;
+  }
+
+  if (row.share === "unknown") {
+    return <UnknownBar />;
+  }
+
+  return <Bar row={row} share={row.share} />;
+}
+
+/** One row with its bar; `apart`, a rule above it: the second bar never reads as the first's. */
+function Gauge({ slot, row, apart }: { slot: string; row: GaugeRow; apart: boolean }) {
+  return (
+    <div data-slot={slot} className={cn("flex flex-col gap-1.5", apart && "border-t pt-4")}>
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="text-muted-foreground">{row.label}</span>
         <span className="text-end font-medium tabular-nums text-foreground">{row.figure}</span>
       </div>
-      {row.share === null ? null : <Bar row={row} share={row.share} />}
+      <RowBar row={row} />
       <p className="text-xs text-muted-foreground">{row.line}</p>
     </div>
   );
@@ -177,9 +208,11 @@ function Gauge({ slot, row }: { slot: string; row: GaugeRow }) {
  * the room left, then its key date with a bar of the time gone since the opening and the time
  * left, and last what the envelope implies. A row without its object goes: with no cap, what
  * counts shows without a bar; with no key date, its row is not drawn. What counts unknown (an
- * investment account kept by its balance that no transfer is paired to) says the room left is
- * unknown; known since a day only (its deposits before its first transfer may be missing, #397),
- * the room left is at most what it says, and the line says since when.
+ * investment account kept by its balance that no transfer is paired to) says so beside the cap,
+ * over an empty dashed bar, and that the room left is unknown; known since a day only (its
+ * deposits before its first transfer may be missing, #397), the room left is at most what it says,
+ * and the line says since when. The two rows stand apart, a rule between them (#399): the key
+ * date's bar, the time gone, never reads as the cap's.
  *
  * Motion: each bar fills from zero when the block appears, in 200 ms, ease-out, and moves to a new
  * value the same way; cut under reduced motion (the bars are drawn at their value at once).
@@ -194,8 +227,10 @@ export function EnvelopeRules(props: EnvelopeRulesProps) {
   return (
     <div data-slot="envelope-rules" className="flex flex-col gap-4">
       <p className="text-lg font-semibold text-foreground">{props.name}</p>
-      {capRow === null ? null : <Gauge slot="envelope-cap" row={capRow} />}
-      {keyRow === null ? null : <Gauge slot="envelope-key-date" row={keyRow} />}
+      {capRow === null ? null : <Gauge slot="envelope-cap" row={capRow} apart={false} />}
+      {keyRow === null ? null : (
+        <Gauge slot="envelope-key-date" row={keyRow} apart={capRow !== null} />
+      )}
       <p className="border-t pt-3 text-sm text-foreground">{messages.implies[props.envelope]}</p>
     </div>
   );

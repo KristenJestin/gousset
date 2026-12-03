@@ -6,9 +6,11 @@ import { DAILY_SPENDING, MONTHLY_SPENDING } from "../src/stories/made-up";
 
 const spending = (name: string) => `/iframe.html?id=charts-spending-chart--${name}&viewMode=story`;
 const bars = (name: string) => `/iframe.html?id=charts-bar-chart--${name}&viewMode=story`;
+const values = (name: string) => `/iframe.html?id=charts-value-chart--${name}&viewMode=story`;
 
 const SPENDING = "Spending in October, against September";
 const BARS = "Spending of the last six months";
+const VALUE = "Value of Northbank PEA over time, with its net contributions";
 
 /** Bklit's reveal: the width of the clip that uncovers the lines from left to right. */
 function revealClip(figure: Locator) {
@@ -344,5 +346,96 @@ test.describe("the bar chart", () => {
     await expect(figure.locator('span:text-is("Oct")')).toBeVisible();
     // The closed table is out of the accessibility tree: its rows are counted in the DOM.
     await expect(figure.locator("table tr")).toHaveCount(2);
+  });
+});
+
+test.describe("the value chart (#399)", () => {
+  test("draws the value as a line and the net contributions as steps beneath it", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("default"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+    const legend = figure.getByRole("list");
+
+    await expect(legend.getByText("Value")).toBeVisible();
+    await expect(legend.getByText("Net contributions")).toBeVisible();
+    // Two lines: the value's, and the contributions' steps in the muted series colour.
+    await expect(figure.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
+    await expect(figure.locator('path[stroke="var(--chart-5)"]').first()).toBeVisible();
+  });
+
+  test("hovering shows the day's value, net contributions and gain", async ({ page }) => {
+    await page.goto(values("default"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+    const tooltip = figure.locator('[data-slot="value-tooltip"]');
+
+    await expect(revealClip(figure)).toHaveCount(1);
+    await expect(async () => {
+      await hoverPlot(page, figure, 0.98);
+      await expect(tooltip).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    await expect(tooltip).toContainText("Nov 20");
+    await expect(tooltip).toContainText("€812.30");
+    await expect(tooltip).toContainText("€750.00");
+    await expect(tooltip).toContainText("+€62.30");
+  });
+
+  test("the lines are uncovered from the left within 300 ms, and drawn at once under reduced motion", async ({
+    page,
+  }) => {
+    await openWatchingReveal(page, values("default"));
+
+    const samples = await revealSamples(page, page.getByRole("figure", { name: VALUE }));
+
+    expect(samples.some((sample) => sample.fraction < 0.95)).toBe(true);
+    expect(samples.filter((sample) => sample.fraction < 0.999 && sample.at > 450)).toEqual([]);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("default"));
+
+    const still = await revealFractions(page, page.getByRole("figure", { name: VALUE }));
+
+    expect(still.filter((fraction) => fraction !== 1)).toEqual([]);
+  });
+
+  test("its figures open as a table from the keyboard", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("default"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+    const table = figure.getByRole("table", { name: VALUE });
+
+    await figure.getByRole("button", { name: "Show the figures" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(table).toBeVisible();
+    await expect(table.getByRole("columnheader")).toHaveText(["Day", "Value", "Net contributions"]);
+    await expect(table.getByRole("row").last()).toContainText("€812.30");
+    await expect(table.getByRole("row").last()).toContainText("€750.00");
+  });
+
+  test("the skeleton is as tall as the chart", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("loading-beside-loaded"));
+
+    const skeleton = page.getByTestId("skeleton").locator('[data-slot="value-chart-skeleton"]');
+    const loaded = page.getByRole("figure", { name: VALUE });
+
+    await expect(revealClip(loaded)).toHaveCount(1);
+    expect((await skeleton.boundingBox())?.height).toBeCloseTo(
+      (await loaded.boundingBox())?.height ?? 0,
+      0,
+    );
+  });
+
+  test("with no value told yet, the frame says why", async ({ page }) => {
+    await page.goto(values("empty"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+
+    await expect(figure.getByText(/^No balance noted yet/u)).toBeVisible();
+    await expect(figure.locator("svg path")).toHaveCount(0);
   });
 });
