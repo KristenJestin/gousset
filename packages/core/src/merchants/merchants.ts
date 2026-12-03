@@ -11,6 +11,7 @@ import {
   rule,
   statementLine,
 } from "@gousset/db/schema/ledger";
+import { plannedPayment } from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
 import { and, asc, count, eq, exists, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
@@ -1473,6 +1474,12 @@ export const merchantsLayer = Layer.effect(
                 .update(entry)
                 .set({ merchantId: into.id })
                 .where(eq(entry.merchantId, from.id));
+
+              // A planned payment's merchant too (#278): its deletion would clear it.
+              await transaction
+                .update(plannedPayment)
+                .set({ merchantId: into.id })
+                .where(eq(plannedPayment.merchantId, from.id));
 
               await transaction.delete(merchant).where(eq(merchant.id, from.id));
 

@@ -1,0 +1,872 @@
+import {
+  MAX_COUNT,
+  MAX_EVERY,
+  MAX_NAME,
+  createPlannedPayment,
+  editPlannedPayment,
+  endPlannedPayment,
+  holidayCountries,
+  holidayCountry,
+  pausePlannedPayment,
+  plannedPaymentNamed,
+  plannedPayments,
+  resumePlannedPayment,
+  setHolidayCountry,
+  showPlannedPayment,
+  skipOccurrence,
+} from "@gousset/core";
+import type {
+  AccountStore,
+  CategoryStore,
+  Merchants,
+  PlannedChange,
+  PlannedList,
+  PlannedOccurrence,
+  PlannedPayment,
+  PlannedPaymentRefused,
+  Schedule,
+  Tolerance,
+} from "@gousset/core";
+import { Day } from "@gousset/core/account-values";
+import type { UserData } from "@gousset/db/user-data";
+import { readAmount } from "@gousset/import";
+import { Effect, Schema } from "effect";
+
+import { ToolRefusal, defineTool } from "../tool";
+import { accountToWrite, amount, named } from "./accounts";
+import { namedCategory, pathText } from "./categories";
+import { merchantNamed } from "./merchants";
+
+// The planned family (docs/mcp.md, "Tools"; #278, gathered by #283): the payments the user declares
+// in advance and their occurrences, computed on read, moved off weekends and the public holidays of
+// the user's country. The month's occurrences and their matching to lines come with #279 and #281.
+
+/** The occurrences `show` gives still to come, at most. */
+const NEXT_SHOWN = 6;
+
+/** The longest span `show` reads, in days: two years. */
+const MAX_SPAN_DAYS = 732;
+
+const ACTIONS = [
+  "list",
+  "show",
+  "create",
+  "edit",
+  "pause",
+  "resume",
+  "end",
+  "skip",
+  "unskip",
+  "country",
+  "set_country",
+] as const;
+
+const PlannedInput = Schema.Struct({
+  action: Schema.Literals(ACTIONS).annotate({ description: "See the description." }),
+  name: Schema.optional(
+    Schema.String.annotate({
+      description: "The planned payment, by its name (any case); create: its name.",
+    }),
+  ),
+  rename: Schema.optional(Schema.String.annotate({ description: "edit: its new name." })),
+  account: Schema.optional(
+    Schema.String.annotate({ description: "create, edit: the account, by name." }),
+  ),
+  institution: Schema.optional(
+    Schema.String.annotate({ description: "With account, when two accounts share its name." }),
+  ),
+  kind: Schema.optional(
+    Schema.Literals(["expense", "income"]).annotate({
+      description: "create, edit: expense (money out) or income (money in).",
+    }),
+  ),
+  amount: Schema.optional(
+    Schema.String.annotate({
+      description:
+        'create, edit: what is expected, a positive decimal in the account\'s currency ("9.99").',
+    }),
+  ),
+  approx: Schema.optional(
+    Schema.String.annotate({
+      description: 'create, edit: "exact" (default), a percentage ("5%") or an amount ("20.00").',
+    }),
+  ),
+  category: Schema.optional(
+    Schema.String.annotate({
+      description: 'create, edit: its category ("Parent > Child"); edit: "none" clears it.',
+    }),
+  ),
+  merchant: Schema.optional(
+    Schema.String.annotate({
+      description: 'create, edit: who is paid or pays, a merchant\'s name; edit: "none" clears it.',
+    }),
+  ),
+  rhythm: Schema.optional(
+    Schema.Literals(["weekly", "monthly", "yearly"]).annotate({
+      description: "create, edit: how often.",
+    }),
+  ),
+  every: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_EVERY })).annotate({
+      description: `create, edit: every that many weeks, months or years, 1 to ${MAX_EVERY}; 1 if left out.`,
+    }),
+  ),
+  day_rule: Schema.optional(
+    Schema.Literals(["start_day", "last_day", "last_business_day"]).annotate({
+      description:
+        "create, edit: the day of starts_on (default), the month's last day, or its last business day.",
+    }),
+  ),
+  shift: Schema.optional(
+    Schema.Literals(["none", "before", "after"]).annotate({
+      description:
+        "create, edit: a day that is a weekend or a public holiday stays (none, default) or moves to the business day before or after.",
+    }),
+  ),
+  starts_on: Schema.optional(
+    Day.annotate({ description: "create, edit: its first day, YYYY-MM-DD." }),
+  ),
+  ends_on: Schema.optional(
+    Schema.String.annotate({
+      description: 'create, edit: its last day, YYYY-MM-DD; edit: "none" makes it go on.',
+    }),
+  ),
+  count: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_COUNT })).annotate({
+      description: `create, edit: or how many times it comes, 1 to ${MAX_COUNT}.`,
+    }),
+  ),
+  on: Schema.optional(
+    Day.annotate({
+      description:
+        "pause: from that day; end: on that day (both today if left out); skip, unskip: the occurrence's day.",
+    }),
+  ),
+  from: Schema.optional(Day.annotate({ description: "show: the first day read." })),
+  to: Schema.optional(Day.annotate({ description: "show: the last day read." })),
+  country: Schema.optional(
+    Schema.String.annotate({
+      description: "set_country: an ISO 3166-1 alpha-2 code (FR, BE, DE…).",
+    }),
+  ),
+});
+
+type PlannedInput = typeof PlannedInput.Type;
+
+type Encoded = typeof PlannedInput.Encoded;
+
+/** `day` moved by that many days. */
+const shiftedBy = (day: string, days: number) =>
+  new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The span `show` reads: none when neither end is given, else the one given and a year on the side
+ * left out (after `from` alone, before `to` alone).
+ */
+export function spanOf(
+  from: string | undefined,
+  to: string | undefined,
+): { readonly from: string; readonly to: string } | undefined {
+  if (from === undefined) {
+    return to === undefined ? undefined : { from: shiftedBy(to, -365), to };
+  }
+
+  return { from, to: to ?? shiftedBy(from, 365) };
+}
+
+const call = (input: Encoded) => `planned ${JSON.stringify(input)}`;
+
+const LIST: Encoded = { action: "list" };
+
+const CREATE_EXAMPLE: Encoded = {
+  action: "create",
+  name: "Phone - Mobileco",
+  account: "Everyday account",
+  kind: "expense",
+  amount: "9.99",
+  rhythm: "monthly",
+  starts_on: "2026-01-01",
+};
+
+const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a yearly insurance, an instalment), declared once, and their occurrences, computed from the declaration: never lines, which only imports make. Use it for "what is due this month?", "when is my salary expected?", or to declare, change, pause or end one. A detected subscription is \`month\`'s; a loan with an amortization schedule is \`accounts\`', not declared here.
+
+- \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, due (passed; matching to lines comes later), skipped, paused.
+- \`create\` needs name, account, kind, amount, rhythm, starts_on; optional approx (exact, "5%", "20.00"), category, merchant, every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
+- A day: day_rule start_day is starts_on's day of the month, held to a shorter month's last (a 31st is 30 April, 02-29 is 02-28 in a common year), or its weekday weekly; last_day; last_business_day. shift moves a weekend or a public holiday to the business day before or after.
+- \`pause\` (from on, today by default) stops expecting it; \`resume\` expects it again from today, the occurrences of the pause skipped. \`end\` (on, today by default) keeps its past occurrences, ends it for good. \`skip\` and \`unskip\`: an occurrence, by its day.
+- Public holidays are those of the user's country (France by default): \`country\` reads it, \`set_country\` changes it.
+
+Writes need the write scope. Refusals name the field to fix and give a valid call. Nothing is deleted.
+
+Examples: ${call(CREATE_EXAMPLE)} · {"action":"create","name":"Salary - Example Corp","account":"Everyday account","kind":"income","amount":"2150","approx":"5%","rhythm":"monthly","day_rule":"last_business_day","starts_on":"2026-01-31"} · {"action":"show","name":"Phone - Mobileco"}`;
+
+const refused = (message: string, example: Encoded = LIST) =>
+  Effect.fail(new ToolRefusal({ message, example: call(example) }));
+
+const DAY_WORDS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const ordinal = (day: number) => {
+  const tens = day % 100;
+
+  if (tens >= 11 && tens <= 13) {
+    return `${day}th`;
+  }
+
+  return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;
+};
+
+const UNITS = { weekly: "week", monthly: "month", yearly: "year" } as const;
+
+/** "every month on the 10th", "every 3 months on the last business day", "every week on Monday". */
+function rhythmText(schedule: Schedule): string {
+  const unit = UNITS[schedule.rhythm];
+  const every = schedule.every === 1 ? `every ${unit}` : `every ${schedule.every} ${unit}s`;
+  const startDay = Number(schedule.startsOn.slice(8));
+
+  const day =
+    schedule.rhythm === "weekly"
+      ? `on ${DAY_WORDS[new Date(`${schedule.startsOn}T00:00:00Z`).getUTCDay()] ?? ""}`
+      : schedule.dayRule === "last_business_day"
+        ? "on the last business day"
+        : schedule.dayRule === "last_day"
+          ? "on the last day"
+          : `on the ${ordinal(startDay)}`;
+
+  const month =
+    schedule.rhythm === "yearly"
+      ? ` of ${new Date(`${schedule.startsOn}T00:00:00Z`).toLocaleString("en", { month: "long", timeZone: "UTC" })}`
+      : "";
+
+  const shift =
+    schedule.shift === "none"
+      ? ""
+      : `, moved to the business day ${schedule.shift} a weekend or a holiday`;
+
+  const end =
+    schedule.endsOn === null
+      ? schedule.count === null
+        ? ""
+        : `, ${schedule.count} time(s)`
+      : `, until ${schedule.endsOn}`;
+
+  return `${every} ${day}${month}${shift}, from ${schedule.startsOn}${end}`;
+}
+
+function toleranceText(tolerance: Tolerance, currency: string): string {
+  switch (tolerance.kind) {
+    case "exact": {
+      return "exact";
+    }
+
+    case "percent": {
+      return `about, ±${tolerance.percent}%`;
+    }
+
+    case "amount": {
+      return `about, ±${amount({ minor: tolerance.minor, currency })}`;
+    }
+  }
+}
+
+const STATE_WORDS = {
+  to_come: "to come",
+  due: "due (passed)",
+  skipped: "skipped",
+  paused: "paused",
+} as const;
+
+function occurrenceText(occurrence: PlannedOccurrence): string {
+  const own =
+    occurrence.occursOn === occurrence.dueOn ? "" : ` (its own day ${occurrence.occursOn})`;
+
+  return `- ${occurrence.dueOn}${own}: ${STATE_WORDS[occurrence.state]}`;
+}
+
+function statusText(payment: PlannedPayment): string {
+  if (payment.endedOn !== null) {
+    return ` Ended on ${payment.endedOn}.`;
+  }
+
+  return payment.pausedSince === null ? "" : ` Paused since ${payment.pausedSince}.`;
+}
+
+/** What a planned payment is, in one paragraph. */
+function paymentText(payment: PlannedPayment): string {
+  const direction = payment.kind === "expense" ? "expense from" : "income into";
+  const category = payment.category === null ? "" : `, ${pathText(payment.category)}`;
+  const merchant = payment.merchant === null ? "" : `, ${payment.merchant.name}`;
+
+  return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(payment.amount)} ${toleranceText(payment.tolerance, payment.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}`;
+}
+
+/** The payment a call names, or the refusal with the user's names. */
+const foundNamed = (owner: string, input: PlannedInput, action: (typeof ACTIONS)[number]) =>
+  Effect.gen(function* () {
+    const name = input.name?.trim() ?? "";
+
+    if (name === "") {
+      return yield* refused(`${action} needs name: the planned payment, as list gives it.`);
+    }
+
+    const { found, names } = yield* plannedPaymentNamed(owner, name);
+
+    if (found === null) {
+      const [first] = names;
+
+      return yield* first === undefined
+        ? refused("The user has no planned payment yet: create one first.", CREATE_EXAMPLE)
+        : refused(
+            `No planned payment of the user's is named "${name.slice(0, 80)}". Theirs: ${names.join(", ")}.`,
+            { action: "show", name: first },
+          );
+    }
+
+    return found;
+  });
+
+/** An amount the caller writes, in minor units of `currency`, more than nothing. */
+const minorOf = (field: string, written: string, currency: string) =>
+  readAmount({ field, text: written.trim(), line: 0 }, currency, "decimal-point").pipe(
+    Effect.catchTag("InvalidField", () => Effect.succeed(Number.NaN)),
+    Effect.flatMap((minor) =>
+      Number.isFinite(minor) && minor > 0
+        ? Effect.succeed(minor)
+        : refused(
+            `${field} must be a positive decimal in ${currency}, with a point for decimals ("9.99"), without sign: kind says which way it goes.`,
+            CREATE_EXAMPLE,
+          ),
+    ),
+  );
+
+/** "exact", "5%" or an amount. */
+function toleranceOf(written: string, currency: string) {
+  const text = written.trim();
+
+  if (text.toLowerCase() === "exact") {
+    return Effect.succeed<Tolerance>({ kind: "exact" });
+  }
+
+  const percent = /^(\d{1,3})\s*%$/.exec(text);
+
+  if (percent?.[1] !== undefined) {
+    return Effect.succeed<Tolerance>({ kind: "percent", percent: Number(percent[1]) });
+  }
+
+  return minorOf("approx", text, currency).pipe(
+    Effect.map((minor): Tolerance => ({ kind: "amount", minor })),
+  );
+}
+
+/** A day the caller writes, or "none" when `clearable`. */
+function endOf(written: string) {
+  const text = written.trim();
+
+  if (text.toLowerCase() === "none") {
+    return Effect.succeed(null);
+  }
+
+  return Schema.is(Day)(text)
+    ? Effect.succeed(text)
+    : refused(`ends_on is a day, YYYY-MM-DD ("2045-06-10"), or "none" to make it go on.`, {
+        action: "edit",
+        name: "Home loan",
+        ends_on: "2045-06-10",
+      });
+}
+
+/** The fields a call gives, read into a change of the declaration. */
+const changeOf = (
+  owner: string,
+  input: PlannedInput,
+  currency: string,
+  kind: "expense" | "income",
+) =>
+  Effect.gen(function* () {
+    const change: { -readonly [K in keyof PlannedChange]: PlannedChange[K] } = {};
+
+    if (input.kind !== undefined) {
+      change.kind = input.kind;
+    }
+
+    if (input.amount !== undefined) {
+      change.amountMinor = yield* minorOf("amount", input.amount, currency);
+    }
+
+    if (input.approx !== undefined) {
+      change.tolerance = yield* toleranceOf(input.approx, currency);
+    }
+
+    if (input.category !== undefined) {
+      const written = input.category.trim();
+
+      change.categoryId =
+        written.toLowerCase() === "none"
+          ? null
+          : (yield* namedCategory(owner, written, kind, (other) =>
+              call({ action: input.action === "create" ? "create" : "edit", category: other }),
+            )).id;
+    }
+
+    if (input.merchant !== undefined) {
+      const written = input.merchant.trim();
+
+      change.merchantId =
+        written.toLowerCase() === "none" ? null : (yield* merchantNamed(owner, written)).id;
+    }
+
+    if (input.rhythm !== undefined) {
+      change.rhythm = input.rhythm;
+    }
+
+    if (input.every !== undefined) {
+      change.every = input.every;
+    }
+
+    if (input.day_rule !== undefined) {
+      change.dayRule = input.day_rule;
+    }
+
+    if (input.shift !== undefined) {
+      change.shift = input.shift;
+    }
+
+    if (input.starts_on !== undefined) {
+      change.startsOn = input.starts_on;
+    }
+
+    // One end at most: a day given clears the count, a count clears the day.
+    if (input.ends_on !== undefined) {
+      change.endsOn = yield* endOf(input.ends_on);
+      change.count = null;
+    }
+
+    if (input.count !== undefined) {
+      change.count = input.count;
+      change.endsOn = input.ends_on === undefined ? null : change.endsOn;
+    }
+
+    return change;
+  });
+
+const REFUSALS = {
+  name: `name is 1 to ${MAX_NAME} characters.`,
+  name_taken:
+    "Another planned payment of the user's has this name: choose another, or edit that one.",
+  amount: "amount is a positive decimal.",
+  tolerance:
+    'approx is "exact", a percentage from 1 to 100 ("5%"), or a positive amount ("20.00").',
+  every: `every is 1 to ${MAX_EVERY}.`,
+  day_rule: "A weekly one comes on starts_on's weekday: day_rule is start_day.",
+  shift: "last_business_day is a business day already: shift is none with it.",
+  end: `ends_on is from starts_on on, count from 1 to ${MAX_COUNT}, never both.`,
+  account: "The account is gone: list the accounts again.",
+  category:
+    "The category is not of the payment's kind: choose an expense category for an expense, an income one for an income.",
+  ended:
+    "This planned payment is ended: it cannot be paused, resumed or ended again. Create another for what comes now.",
+  paused: "This planned payment is paused already: resume it first.",
+  not_paused: "This planned payment is not paused.",
+  day: "That day is before the planned payment starts.",
+  no_occurrence:
+    "No occurrence of this planned payment falls on that day: show it to see its days, then give one of them.",
+  country: "Gousset knows no public holidays for that code: it is an ISO 3166-1 alpha-2 code.",
+  currency:
+    "That account is in another currency than the planned payment's: the amount (and approx, when it is an amount) are in the account's currency, so give them again in the new one.",
+  start:
+    "starts_on is after the day this planned payment was paused or ended: choose an earlier day, or create another planned payment.",
+} as const;
+
+/** A planned payment found by name a moment before, then gone. */
+const NOT_FOUND = {
+  PlannedPaymentNotFound: () => refused("This planned payment is gone: list them again."),
+  QueryFailed: Effect.die,
+};
+
+/** The core's refusals of a write, each with a valid call. */
+const refusedWith = (example: Encoded) => ({
+  PlannedPaymentRefused: (refusal: PlannedPaymentRefused) =>
+    refused(REFUSALS[refusal.reason], example),
+  QueryFailed: Effect.die,
+});
+
+/** The user's planned payments as the list tells them; the framework pages what is long. */
+export function listText(list: PlannedList): string {
+  if (list.payments.length === 0) {
+    return `The user has no planned payment yet. Declare one with ${call(CREATE_EXAMPLE)}.`;
+  }
+
+  return [
+    `${list.payments.length} planned payment(s), as of ${list.today}; public holidays of ${list.country}:`,
+    ...list.payments.map(({ payment, next }) => {
+      const nextText = next === null ? " Nothing to come." : ` Next: ${next.dueOn}.`;
+
+      return `- ${paymentText(payment)}${nextText}`;
+    }),
+    `Its occurrences: ${call({ action: "show", name: list.payments[0]?.payment.name ?? "" })}`,
+  ].join("\n");
+}
+
+function listRun(
+  owner: string,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  return plannedPayments(owner).pipe(
+    Effect.map(listText),
+    Effect.catchTags({ QueryFailed: Effect.die }),
+  );
+}
+
+function showRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  return Effect.gen(function* () {
+    const id = yield* foundNamed(owner, input, "show");
+
+    if (input.from !== undefined && input.to !== undefined) {
+      const span = (Date.parse(input.to) - Date.parse(input.from)) / 86_400_000;
+
+      if (span < 0 || span > MAX_SPAN_DAYS) {
+        return yield* refused(
+          `from comes before to, and they are ${MAX_SPAN_DAYS} days apart at most.`,
+          {
+            action: "show",
+            name: input.name,
+            from: "2026-03-01",
+            to: "2026-03-31",
+          },
+        );
+      }
+    }
+
+    const span = spanOf(input.from, input.to);
+
+    const shown = yield* showPlannedPayment(owner, id, span);
+    const past = shown.occurrences.filter((each) => each.dueOn < shown.today);
+    const coming = shown.occurrences.filter((each) => each.dueOn >= shown.today);
+
+    const listed =
+      span === undefined ? [...past, ...coming.slice(0, NEXT_SHOWN)] : shown.occurrences;
+
+    return [
+      paymentText(shown.payment),
+      `Occurrences from ${shown.from} to ${shown.to}, as of ${shown.today}, public holidays of ${shown.country} (due day: state):`,
+      ...(listed.length === 0 ? ["- none"] : listed.map(occurrenceText)),
+      `Skip one with ${call({ action: "skip", name: shown.payment.name, on: listed[0]?.dueOn ?? shown.today })}.`,
+    ].join("\n");
+  }).pipe(Effect.catchTags(NOT_FOUND));
+}
+
+function createRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  return Effect.gen(function* () {
+    const missing = (["name", "account", "kind", "amount", "rhythm", "starts_on"] as const).filter(
+      (field) => input[field] === undefined,
+    );
+
+    if (missing.length > 0 || input.kind === undefined || input.starts_on === undefined) {
+      return yield* refused(
+        `create needs ${missing.join(", ")}: name, account, kind, amount, rhythm and starts_on.`,
+        CREATE_EXAMPLE,
+      );
+    }
+
+    const found = yield* accountToWrite(owner, input.account ?? "", input.institution, (one) =>
+      call({ ...CREATE_EXAMPLE, account: one.name, institution: one.institution ?? undefined }),
+    );
+
+    const change = yield* changeOf(owner, input, found.currency, input.kind);
+
+    yield* createPlannedPayment(owner, {
+      name: input.name ?? "",
+      accountId: found.id,
+      kind: input.kind,
+      amountMinor: change.amountMinor ?? 0,
+      tolerance: change.tolerance ?? { kind: "exact" },
+      categoryId: change.categoryId ?? null,
+      merchantId: change.merchantId ?? null,
+      rhythm: change.rhythm ?? "monthly",
+      every: change.every ?? 1,
+      dayRule: change.dayRule ?? "start_day",
+      shift: change.shift ?? "none",
+      startsOn: input.starts_on,
+      endsOn: change.endsOn ?? null,
+      count: change.count ?? null,
+    });
+
+    return yield* shownAfter(owner, input.name?.trim() ?? "", "is declared");
+  }).pipe(Effect.catchTags(refusedWith(CREATE_EXAMPLE)));
+}
+
+/** What a write answers: what it did, and the payment's occurrences now. */
+const shownAfter = (owner: string, name: string, done: string) =>
+  Effect.gen(function* () {
+    const shown = yield* showRun(owner, { action: "show", name });
+
+    return `"${name}" ${done}.\n${shown}`;
+  });
+
+function editRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  // With the account the call names, so that a move to another currency is shown with its amount.
+  const retry: Encoded =
+    input.account === undefined
+      ? { action: "edit", name: input.name ?? "", amount: "9.99" }
+      : { action: "edit", name: input.name ?? "", account: input.account, amount: "9.99" };
+
+  return Effect.gen(function* () {
+    const id = yield* foundNamed(owner, input, "edit");
+    const current = yield* showPlannedPayment(owner, id);
+
+    const account =
+      input.account === undefined
+        ? current.payment.account
+        : yield* accountToWrite(owner, input.account, input.institution, (one) =>
+            call({ ...retry, account: one.name, institution: one.institution ?? undefined }),
+          );
+
+    const kind = input.kind ?? current.payment.kind;
+    const change = yield* changeOf(owner, input, account.currency, kind);
+    const name = input.rename?.trim() ?? current.payment.name;
+
+    yield* editPlannedPayment(owner, id, { ...change, accountId: account.id, name });
+
+    return yield* shownAfter(owner, name, "is changed");
+  }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith(retry) }));
+}
+
+function stateRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  const name = input.name ?? "";
+
+  return Effect.gen(function* () {
+    const id = yield* foundNamed(owner, input, input.action);
+
+    switch (input.action) {
+      case "pause": {
+        const since = yield* pausePlannedPayment(owner, id, input.on);
+
+        return yield* shownAfter(
+          owner,
+          name,
+          `is paused from ${since}: nothing is expected until it is resumed`,
+        );
+      }
+
+      case "resume": {
+        const skipped = yield* resumePlannedPayment(owner, id);
+
+        const covered =
+          skipped.length === 0
+            ? ""
+            : `; the occurrences of the pause are skipped: ${skipped.join(", ")}`;
+
+        return yield* shownAfter(owner, name, `is resumed${covered}`);
+      }
+
+      case "end": {
+        const { on, skipped } = yield* endPlannedPayment(owner, id, input.on);
+
+        const covered =
+          skipped.length === 0
+            ? ""
+            : `; the occurrences of its pause are skipped: ${skipped.join(", ")}`;
+
+        return yield* shownAfter(
+          owner,
+          name,
+          `is ended on ${on}: nothing after it, its past occurrences kept${covered}`,
+        );
+      }
+
+      default: {
+        if (input.on === undefined) {
+          return yield* refused(
+            `${input.action} needs on: the occurrence's day, as show gives it.`,
+            {
+              action: "show",
+              name,
+            },
+          );
+        }
+
+        const skip = input.action === "skip";
+        const occurrence = yield* skipOccurrence(owner, id, input.on, skip);
+
+        return yield* shownAfter(
+          owner,
+          name,
+          skip
+            ? `will not be expected on ${occurrence.dueOn}`
+            : `is expected again on ${occurrence.dueOn}`,
+        );
+      }
+    }
+  }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith({ action: "show", name }) }));
+}
+
+function countryRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  if (input.action === "country") {
+    return holidayCountry(owner).pipe(
+      Effect.map(
+        (country) =>
+          `Planned payments move off the public holidays of ${country}. Change it with ${call({ action: "set_country", country: "BE" })}.`,
+      ),
+      Effect.catchTags({ QueryFailed: Effect.die }),
+    );
+  }
+
+  const country = input.country?.trim().toUpperCase() ?? "";
+
+  return setHolidayCountry(owner, country).pipe(
+    Effect.map((kept) => `Planned payments now move off the public holidays of ${kept}.`),
+    Effect.catchTags({
+      // Its only refusal: a code unknown, answered with every code known.
+      PlannedPaymentRefused: () =>
+        Effect.flatMap(holidayCountries, (known) =>
+          refused(`${REFUSALS.country} One of: ${known.join(", ")}.`, {
+            action: "set_country",
+            country: "FR",
+          }),
+        ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+/**
+ * The planned family (docs/mcp.md, "Tools"; #278): the payments the user declares in advance, and
+ * their occurrences computed on read.
+ */
+export const plannedTool = defineTool<
+  PlannedInput,
+  Encoded,
+  AccountStore | CategoryStore | Merchants | UserData
+>({
+  name: "planned",
+  title: "Planned payments",
+  description: DESCRIPTION,
+  // A repeat of a write finds it done (paused, ended, skipped) or refused: nothing more changes.
+  idempotent: false,
+  input: PlannedInput,
+  example: LIST,
+  access: {
+    list: "read",
+    show: "read",
+    create: "write",
+    edit: "write",
+    pause: "write",
+    resume: "write",
+    end: "write",
+    skip: "write",
+    unskip: "write",
+    country: "read",
+    set_country: "write",
+  },
+  help: {
+    actions: {
+      list: {
+        line: "every planned payment, its amount, rhythm and next occurrence (reads).",
+        example: LIST,
+      },
+      show: {
+        line: "one planned payment and its occurrences with their state (reads).",
+        detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them; with from alone, the year after it, with to alone, a year before to. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (from today on), due (passed: matching it to a line comes later), skipped, paused.`,
+        example: { action: "show", name: "Phone - Mobileco", from: "2026-03-01", to: "2026-03-31" },
+      },
+      create: {
+        line: "declares a planned payment (writes).",
+        detail: `Needs name (unique), account, kind, amount, rhythm, starts_on. approx: "exact" (default), "5%" or "20.00". every: 1 to ${MAX_EVERY} (every 3 months: rhythm monthly, every 3). day_rule start_day takes starts_on's day of the month, held to a shorter month's last day, or its weekday when weekly; last_day; last_business_day (never weekly, never with a shift). Yearly comes in starts_on's month. End: ends_on, or count (1 to ${MAX_COUNT}), or neither.`,
+        example: {
+          action: "create",
+          name: "Car insurance",
+          account: "Everyday account",
+          kind: "expense",
+          amount: "640.00",
+          approx: "5%",
+          rhythm: "yearly",
+          starts_on: "2024-03-15",
+          shift: "after",
+        },
+      },
+      edit: {
+        line: "changes the fields given of a planned payment (writes).",
+        detail:
+          'rename changes its name; category and merchant take "none" to clear; ends_on "none" makes it go on; a count clears ends_on, an ends_on clears the count. Its occurrences follow at once: they are computed, never stored. Moving it to an account of another currency needs the new amount (and approx when it is an amount), which are in that currency: a call without them is refused. Changing the first day, the rhythm, every or day_rule drops the skips that fall on no occurrence of the new days (a skip that still does stays); an end or a shift drops none. starts_on cannot come after the day it was paused or ended.',
+        example: { action: "edit", name: "Home loan", ends_on: "2045-06-10" },
+      },
+      pause: {
+        line: "stops expecting it from on, today by default (writes).",
+        example: { action: "pause", name: "Phone - Mobileco" },
+      },
+      resume: {
+        line: "expects it again from today; the occurrences of the pause are skipped (writes).",
+        example: { action: "resume", name: "Phone - Mobileco" },
+      },
+      end: {
+        line: "ends it on on, today by default; its past occurrences stay (writes).",
+        detail:
+          "A pause ends with it: the occurrences it covered, up to on, are skipped (the result lists them), so that they never come back late. Nothing after on is expected.",
+        example: { action: "end", name: "Phone - Mobileco", on: "2026-06-30" },
+      },
+      skip: {
+        line: "says an occurrence will not come, by its day (writes).",
+        example: { action: "skip", name: "Phone - Mobileco", on: "2026-08-01" },
+      },
+      unskip: {
+        line: "expects a skipped occurrence again (writes).",
+        example: { action: "unskip", name: "Phone - Mobileco", on: "2026-08-01" },
+      },
+      country: {
+        line: "the country whose public holidays move the days (reads).",
+        example: { action: "country" },
+      },
+      set_country: {
+        line: "changes that country, an ISO 3166-1 alpha-2 code (writes).",
+        detail:
+          "As FR, BE, DE or GB: a code whose holidays Gousset does not know is refused with every code it knows.",
+        example: { action: "set_country", country: "BE" },
+      },
+    },
+  },
+  run: (input, caller) => {
+    switch (input.action) {
+      case "list": {
+        return listRun(caller.userId);
+      }
+
+      case "show": {
+        return showRun(caller.userId, input);
+      }
+
+      case "create": {
+        return createRun(caller.userId, input);
+      }
+
+      case "edit": {
+        return editRun(caller.userId, input);
+      }
+
+      case "pause":
+      case "resume":
+      case "end":
+      case "skip":
+      case "unskip": {
+        return stateRun(caller.userId, input);
+      }
+
+      case "country":
+      case "set_country": {
+        return countryRun(caller.userId, input);
+      }
+    }
+  },
+});

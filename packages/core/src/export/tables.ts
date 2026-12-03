@@ -726,6 +726,69 @@ export const SECURITY_MANUAL_PRICES: ExportTable = {
   ],
 };
 
+export const PLANNED_PAYMENTS: ExportTable = {
+  table: "planned_payment",
+  file: "planned-payments",
+  holds: "the payments you declared in advance: what, from or into which account, how often",
+  columns: [
+    ID,
+    OWNER,
+    { name: "name", holds: "its name, as you wrote it" },
+    { name: "account_id", holds: "the account it is paid from or into (accounts.id)" },
+    { name: "kind", holds: "expense (money out) or income (money in)" },
+    {
+      name: "amount_minor",
+      holds: "what is expected, positive, in minor units of the account's currency",
+    },
+    {
+      name: "tolerance_percent",
+      holds: "approximate: within this percentage of the amount; empty otherwise",
+    },
+    {
+      name: "tolerance_minor",
+      holds:
+        "approximate: within this amount, in minor units of the account's currency; empty otherwise",
+    },
+    { name: "category_id", holds: "its category (categories.id); empty for none" },
+    { name: "merchant_id", holds: "who is paid or pays (merchants.id); empty for none" },
+    { name: "rhythm", holds: "weekly, monthly or yearly" },
+    { name: "every", holds: "every that many weeks, months or years" },
+    {
+      name: "day_rule",
+      holds:
+        "start_day (the day of starts_on), last_day (the month's last) or last_business_day (the month's last business day)",
+    },
+    {
+      name: "business_day_shift",
+      holds:
+        "where a day that is a weekend or a public holiday moves: none, before or after, to the nearest business day",
+    },
+    { name: "starts_on", holds: "the first day it can occur" },
+    { name: "ends_on", holds: "its last day, as declared; empty for none" },
+    { name: "occurrence_count", holds: "how many times it occurs; empty for no count" },
+    { name: "paused_since", holds: "paused from that day; empty when it is not" },
+    { name: "ended_on", holds: "the day you ended it; empty when you did not" },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
+export const PLANNED_PAYMENT_SKIPS: ExportTable = {
+  table: "planned_payment_skip",
+  file: "planned-payment-skips",
+  holds: "the occurrences of your planned payments you said will not come",
+  columns: [
+    OWNER,
+    { name: "planned_payment_id", holds: "its planned payment (planned-payments.id)" },
+    {
+      name: "occurs_on",
+      holds: "the occurrence's own day, before any move off a weekend or a holiday",
+    },
+    CREATED_AT,
+  ],
+  orderedBy: ["planned_payment_id", "occurs_on"],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -753,6 +816,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SECURITIES,
   INVESTMENT_OPERATIONS,
   SECURITY_MANUAL_PRICES,
+  PLANNED_PAYMENTS,
+  PLANNED_PAYMENT_SKIPS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

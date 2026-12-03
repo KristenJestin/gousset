@@ -762,6 +762,7 @@ describe("the categories tool", () => {
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Categories");
     expect(tool?.annotations).toEqual({

@@ -27,6 +27,7 @@ import {
 } from "@/functions/mcp";
 import type { ColorSchemeChoice } from "@/functions/color-scheme";
 import { setUserCurrency } from "@/functions/currency";
+import { getHolidayCountries, setUserHolidayCountry } from "@/functions/holiday-country";
 import { getPriceSettings, setPriceSettings } from "@/functions/prices";
 import { setSingleKeyShortcuts } from "@/functions/shortcuts";
 import { errorMessage } from "@/i18n/messages";
@@ -53,13 +54,14 @@ const SOURCE_NAMES = {
  */
 export const Route = createFileRoute("/_authed/settings/")({
   loader: async () => {
-    const [clients, door, prices] = await Promise.all([
+    const [clients, door, prices, countries] = await Promise.all([
       getConnectedClients(),
       getMcpDoor(),
       getPriceSettings(),
+      getHolidayCountries(),
     ]);
 
-    return { clients, door, prices };
+    return { clients, door, prices, countries };
   },
   component: GeneralSettings,
 });
@@ -99,6 +101,7 @@ function GeneralSettings() {
         />
       </Block>
       <CurrencySettings />
+      <HolidayCountrySettings />
       <ShortcutSettings />
       <PricesSettings />
       <McpSettings />
@@ -195,6 +198,65 @@ function CurrencySettings() {
         placeholder={m.fieldCurrencyPlaceholder()}
         items={CURRENCY_ITEMS}
         value={saving ?? user.currency}
+        pending={saving !== undefined}
+        onValueChange={(next) => {
+          if (next !== null) {
+            void choose(next);
+          }
+        }}
+        error={error}
+      />
+    </Block>
+  );
+}
+
+/**
+ * The country whose public holidays move a planned payment's day (#278), kept on the account, as
+ * the currency is: the choice shows at once and is saved without a button, one save at a time,
+ * pending until the save ends. Each country by its name in the interface's language, the browser's
+ * own. Nothing moves but the combobox's own list, as the currency's.
+ */
+function HolidayCountrySettings() {
+  const router = useRouter();
+  const { user } = Route.useRouteContext();
+  const { countries } = Route.useLoaderData();
+  const [saving, setSaving] = useState<string>();
+  const [error, setError] = useState<string>();
+  const names = new Intl.DisplayNames([getLocale()], { type: "region" });
+
+  const items = countries
+    .map((code) => ({ value: code, label: names.of(code) ?? code }))
+    .toSorted((one, other) => one.label.localeCompare(other.label, getLocale()));
+
+  async function choose(next: string) {
+    if (saving !== undefined || next === user.holidayCountry) {
+      return;
+    }
+
+    setSaving(next);
+
+    const refusal = await refusalOf(() => setUserHolidayCountry({ data: { country: next } }));
+
+    setError(refusal === undefined ? undefined : errorMessage(refusal));
+
+    if (refusal === undefined) {
+      await router.invalidate();
+    }
+
+    setSaving(undefined);
+  }
+
+  return (
+    <Block
+      title={m.settingsHolidayCountryTitle()}
+      description={m.settingsHolidayCountryDescription()}
+    >
+      <Combobox
+        label={m.settingsHolidayCountryTitle()}
+        hideLabel
+        placeholder={m.fieldCountryPlaceholder()}
+        items={items}
+        value={saving ?? user.holidayCountry}
         pending={saving !== undefined}
         onValueChange={(next) => {
           if (next !== null) {

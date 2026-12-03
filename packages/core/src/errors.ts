@@ -448,3 +448,47 @@ export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSerie
     days: Schema.Array(Schema.String),
   },
 ) {}
+
+/** No planned payment of the user's has this id (#278). */
+export class PlannedPaymentNotFound extends Schema.TaggedError<PlannedPaymentNotFound>()(
+  "PlannedPaymentNotFound",
+  { plannedPaymentId: Schema.String },
+) {}
+
+/**
+ * A planned payment cannot be kept as declared, or changed as asked (#278): a name empty or past
+ * 120 characters (`name`) or another planned payment's already (`name_taken`), an amount of nothing
+ * or less (`amount`), a tolerance that is neither a percentage from 1 to 100 nor an amount of more
+ * than nothing (`tolerance`), a rhythm every 0 or more than 12 (`every`), a weekly one on a month's
+ * last day (`day_rule`), a shift on the last business day, which is one already (`shift`), an end
+ * before the start, a count from 1 to 1,200 and an end both given (`end`), an account (`account`)
+ * or a category of the other kind (`category`) that is not the user's. A planned payment ended
+ * (`ended`), paused already (`paused`), not paused (`not_paused`), a day before its start
+ * (`day`), a day that is no occurrence of it (`no_occurrence`), a country whose holidays Gousset
+ * does not know (`country`).
+ */
+export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefused>()(
+  "PlannedPaymentRefused",
+  {
+    reason: Schema.Literals([
+      "name",
+      "name_taken",
+      "amount",
+      "tolerance",
+      "every",
+      "day_rule",
+      "shift",
+      "end",
+      "account",
+      "category",
+      "ended",
+      "paused",
+      "not_paused",
+      "day",
+      "no_occurrence",
+      "country",
+      "currency",
+      "start",
+    ]),
+  },
+) {}

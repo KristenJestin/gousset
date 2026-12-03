@@ -10,6 +10,7 @@ import { auth, runCore } from "@/services";
 
 import { ColorSchemeChoice } from "./color-scheme";
 import { UserCurrency } from "./currency";
+import { HolidayCountry } from "./holiday-country";
 
 /**
  * Who is looking, whether the installation has its administrator yet, and, signed in, the current
@@ -55,6 +56,11 @@ export const getViewer = createServerFn({ method: "GET" }).handler(() =>
             singleKeyShortcuts: user.singleKeyShortcuts !== false,
             // The currency fixed benchmarks are written in: euros if the column holds no code.
             currency: Schema.is(UserCurrency)(user.currency) ? user.currency : "EUR",
+            // The country whose holidays move planned payments' days: France if the column holds
+            // no code Gousset knows.
+            holidayCountry: Schema.is(HolidayCountry)(user.holidayCountry)
+              ? user.holidayCountry
+              : "FR",
           },
         };
       }
