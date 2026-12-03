@@ -84,6 +84,7 @@ better-auth's `auth_user` is the user; its tables keep their `auth_` prefix (its
 | `merchant_towns_merged` (#193) | `boolean` | | `true` | whether the merchants made one per town of a shop's card labels were merged: true for a user made since; its migration marks every user made before `false`, and the next boot's merchants job merges theirs, once ("The merchants made one per town are merged") |
 | `merchant_card_labels_reread` (#243) | `boolean` | | `true` | whether the merchants made from the start of an English card label (`CARD` of `CARD 12/03 PIZZA NOVA`) were read again: true for a user made since; its migration marks every user made before `false`, and the next boot's merchants job reads theirs again, once ("The merchants made from an English card label's start are forgotten") |
 | `known_merchant_defaults_given` (#196) | `boolean` | | `true` | whether the user's merchants of a well-known name were given their default category: true for a user made since, whose merchants get it as recognition makes them; its migration marks every user made before `false`, and the next boot's merchants job gives theirs, once ("Well-known merchants") |
+| `holiday_country` (#278) | `text` | | `'FR'` | ISO 3166-1 alpha-2: the country whose public holidays a planned payment's business-day shift reads ([v0.7](#v07-planned-payments)) |
 
 `auth_user` has no row-level security: better-auth reaches it as the app's role, and `gousset_user` has no grant on it. A query in a user's transaction that needs the user's currency is given it from the session. The interface's language stays the browser's, as in v0.1 (the language chosen in the settings, a cookie, else `Accept-Language`): no column for it.
 
@@ -701,6 +702,49 @@ Set aside: operations as their own ledger, the cash computed from them with no l
 - **Over all accounts**, one per currency, never converted: C, G, L and R summed over the accounts of that currency whose gain is told, the percent of those sums, and the annualised return of all their flows together. The accounts of the currency left out are named, each with its reason; a currency none of whose accounts has a gain has none.
 - **Speed**: three more short queries per read of the investments page and of the MCP door's `investments`: the investment accounts' opening balances, their counted lines up to the day read grouped by account and day, the contributions and the other lines summed apart, and their balances noted up to the day read (#370).
 
+### v0.7: Planned payments
+
+A planned payment is what the user knows in advance (#277): a salary on the last business day, a phone bill on the 1st, a yearly insurance. Gousset keeps the user's declaration; its **occurrences are computed on read, never stored**, as subscriptions are: a stored occurrence would go stale with every edit of the declaration and every change of the holidays' country. What is stored besides the declaration is an occurrence the user skipped, and, from #279, the match of an occurrence to the line that paid it (its table comes with #279, which is the first to need it). A loan with a schedule is no planned payment: its instalments are the schedule's own ([A loan's schedule](#a-loans-schedule)), which the review (#281) reads as planned occurrences.
+
+**`planned_payment`** (#278, `*_planned_payment`, Drizzle's: the enums, the table, its keys, the account's key `on delete cascade` and its `_own_rows_only` policy; `*_planned_payment_isolation`, by hand: forced row-level security, the grant to `gousset_user`, and the category's and merchant's keys, `on delete set null (<column>)`; additive, so the `upgrade` job expects both tables by name and no row changes):
+
+| Column | Type | Null | Default | What |
+|---|---|---|---|---|
+| `id`, `user_id` | | | | as every table; unique `(user_id, id)`, which the skipped occurrences refer to |
+| `name` | `text` | | | as the user writes it, 1 to 120 characters (check `planned_payment_name`): "Phone - Mobileco" |
+| `account_id` | `uuid` | | | the account it is paid from or into (`(user_id, account_id) → account`, `on delete cascade`): its currency is the amount's |
+| `kind` | `entry_kind` | | | `expense` (money out) or `income` (money in) |
+| `amount_minor` | `bigint` | | | what is expected, more than 0 (check `planned_payment_amount`), in minor units of the account's currency; the sign is the kind's |
+| `tolerance_percent` | `integer` | **null** | | approximate: within this percentage of the amount, 1 to 100 |
+| `tolerance_minor` | `bigint` | **null** | | approximate: within this amount, more than 0; neither: exact. Never both (check `planned_payment_tolerance`) |
+| `category_id` | `uuid` | **null** | | its category, of its kind (`packages/core` checks it), `on delete set null (category_id)` |
+| `merchant_id` | `uuid` | **null** | | who is paid or pays, `on delete set null (merchant_id)` |
+| `rhythm` | `planned_payment_rhythm` | | | `weekly`, `monthly` or `yearly` |
+| `every` | `integer` | | `1` | every that many weeks, months or years, 1 to 12 (check `planned_payment_every`): every 3 months is `monthly`, 3 |
+| `day_rule` | `planned_payment_day_rule` | | `'start_day'` | `start_day` (the day of `starts_on`: its weekday for a weekly one), `last_day` (the month's last) or `last_business_day` (the month's last business day); a weekly one is `start_day` only (check `planned_payment_day_rule`) |
+| `business_day_shift` | `planned_payment_shift` | | `'none'` | a day that falls on a weekend or a public holiday stays (`none`), moves `before` or `after` to the nearest business day; `none` for `last_business_day`, which is one already (check `planned_payment_shift_rule`) |
+| `starts_on` | `date` | | | the first day it can occur |
+| `ends_on` | `date` | **null** | | its last day, as declared, from `starts_on` on |
+| `occurrence_count` | `integer` | **null** | | or how many times it occurs, 1 to 1,200; never both (check `planned_payment_end`); neither: it goes on |
+| `paused_since` | `date` | **null** | | paused from that day: its occurrences from then on are not expected until it is resumed |
+| `ended_on` | `date` | **null** | | ended by the user on that day: no occurrence after it, its past ones and their matches kept |
+| `created_at`, `updated_at` | | | | |
+
+**`planned_payment_skip`** (the same migrations): an occurrence the user said will not come. `user_id`, `planned_payment_id uuid` (`(user_id, planned_payment_id) → planned_payment (user_id, id)`, `on delete cascade`), `occurs_on date` (the occurrence's own day, below), `created_at`; primary key `(planned_payment_id, occurs_on)`.
+
+The export carries both (`planned-payments`, `planned-payment-skips`); the holidays' country, a column of `auth_user` as the other settings, is not exported, as they are not.
+
+**The occurrences** (`packages/core/src/planned/occurrences.ts`, pure, unit- and property-tested; `planned.ts`, the reads and writes through `UserData`):
+
+- **Each occurrence has its own day and its due day.** Its own day (`occurs_on`) comes from the rhythm and the day rule alone: for the k-th, `starts_on` plus k × `every` weeks (weekly), or the month `starts_on`'s month plus k × `every` months (monthly) or years (yearly, in `starts_on`'s month) on its rule's day: `start_day` is `starts_on`'s day of the month, the month's last when the month is shorter (a 31st is 30 April and 28 or 29 February; a yearly one of 02-29 is 02-28 in a year that has none); `last_day` and `last_business_day` are that month's last day. An occurrence whose own day is before `starts_on` is none. Its **due day**, when it is expected, is its own day moved: by `business_day_shift` when its own day is no business day, to the nearest business day before or after; for `last_business_day`, to the month's last business day, before. A skip, an end and a pause are read on the own day, which the holidays' country never moves: one rule for all three.
+- **A business day** is neither a Saturday, nor a Sunday, nor a public holiday of the user's country (`auth_user.holiday_country`, below). The holidays come from the `date-holidays` package (ISC, its data CC BY-SA 4.0, which can be combined with AGPL code: CC BY-SA 4.0 is one-way compatible with the GPL v3), computed for any year, never typed by hand: its `public` and `bank` holidays, a holiday of several days counting each. A weekend other than Saturday and Sunday is not read (a later issue may).
+- **The end**: the first `occurrence_count` occurrences, or those whose own day is on or before `ends_on`; and none whose own day is after `ended_on`. An occurrence skipped still counts among the `occurrence_count`.
+- **A state per occurrence**, read on a day (today): `skipped` (a row of `planned_payment_skip` for its own day), `paused` (its own day on or after `paused_since`), else `to_come` (its due day on or after the day read) or `due` (before it: #279 tells paid, late and changed from there).
+- **Pause and resume**: pausing sets `paused_since` (the day given, today by default, on or after `starts_on`); resuming clears it and skips every occurrence whose own day is from `paused_since` to the day before the resume, so that what the pause covered never comes back late. Ending sets `ended_on` (today by default, on or after `starts_on`), and clears a pause; an ended one cannot be paused, resumed or ended again. Nothing is deleted: a skipped occurrence is taken back by deleting its row.
+- **Reading a span**: the occurrences whose due day falls in it, computed from the first one on (so that a count stays right), at most 10,000 per declaration (two centuries of weekly payments).
+
+**The user's country** is `auth_user.holiday_country text not null default 'FR'` (`*_user_holiday_country`, additive: the `upgrade` job expects the column by name, and every user made before is France, the default), an ISO 3166-1 alpha-2 code among those `date-holidays` knows (`packages/core` checks it), per user since one installation serves users who may live in different countries (Kris, 2026-12-03, #278). Chosen in the settings page and through MCP (`planned` `country`); `UserData` reads and writes it as the app's role (`holidayCountryOf`, `setHolidayCountry`), as it reads the user's name, since `gousset_user` has no grant on `auth_user`.
+
 ### Diagram: what later milestones add
 
 ```mermaid
@@ -739,6 +783,10 @@ erDiagram
   security }o--o{ security_price : "priced by ISIN"
   security }o--o{ security_symbol : "mapped by ISIN"
   security ||--o{ security_manual_price : "priced by hand"
+  account ||--o{ planned_payment : "expects"
+  category |o--o{ planned_payment : classifies
+  merchant |o--o{ planned_payment : "paid or pays"
+  planned_payment ||--o{ planned_payment_skip : "skips"
 ```
 
 ## Open choices
