@@ -7,6 +7,7 @@ import { byKey, byLineOrder, keyOf } from "./line-order";
 import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
 import type { NamedMerchant } from "./merchants/line-merchant";
+import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
 import type { SubjectName, SubjectNode } from "./subjects/counting";
 import { candidateFinder } from "./transfers/pairing";
@@ -127,6 +128,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     category: line.category ?? null,
     merchant: line.merchant ?? null,
     fromBalance: sourceOf(line) === "balance",
+    valueChange: isValueMovement(sourceOf(line), owned.kind),
     subjects: line.subjects ?? [],
     // The memory store keeps no subject's payback lines (#217).
     payback: null,

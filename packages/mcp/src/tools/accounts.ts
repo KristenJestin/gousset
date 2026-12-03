@@ -79,6 +79,7 @@ import {
   MAX_TOP_UP_DAYS,
   choiceOf,
 } from "@gousset/core/account-values";
+import { KEPT_APART, hasMovementCategory } from "@gousset/core/account-values";
 import type { AccountGroup, AccountHolding } from "@gousset/core/account-values";
 import type { UserData } from "@gousset/db/user-data";
 import { minorDigits, readAmount } from "@gousset/import";
@@ -234,7 +235,7 @@ const AccountsInput = Schema.Struct({
   category: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, an account kept by its balance: the category its movements go to, as categories list writes it ("Parent > Child" for a child); "" for none.',
+        'create, edit, an account kept by its balance: the category its movements go to, as categories list writes it ("Parent > Child" for a child); "" for none. Refused for an investment account or a loan: their movements are changes in value, with no category.',
     }),
   ),
   category_kind: Schema.optional(
@@ -554,9 +555,14 @@ export const MOVEMENT = "movement of the noted balance";
 const OTHER_KIND = { expense: "income", income: "expense" } as const;
 
 /** Where the movements of an account kept by its balance go, as its page says. */
-function movementsText(category: BalanceCategory | null): string {
+function movementsText(kind: string, category: BalanceCategory | null): string {
   const made =
     "Each noted balance makes one line, its movement: the noted balance less the one before and less the account's other lines booked between them.";
+
+  // A change in value (#411): the category an account may still hold is ignored on read.
+  if (KEPT_APART.some((kept) => kept === kind)) {
+    return `${made} It is a change in value, neither income nor expense: no category applies to it.`;
+  }
 
   if (category === null) {
     return `${made} No category is chosen for them: each goes to its kind's fallback.`;
@@ -731,7 +737,8 @@ function showText(
   const kept =
     account.mode === "balance" ? "kept by a balance noted each month" : "kept by its lines";
 
-  const movements = account.mode === "balance" ? [movementsText(account.balanceCategory)] : [];
+  const movements =
+    account.mode === "balance" ? [movementsText(account.kind, account.balanceCategory)] : [];
 
   const closed = account.closedOn === null ? "" : ` Closed on ${account.closedOn}.`;
 
@@ -1377,7 +1384,12 @@ const settlesIntoOf = (owner: string, input: AccountsInput, retry: Encoded) =>
  * The category an account kept by its balance sends its movements to, by the name `category` gives:
  * undefined when it gives none (an edit keeps the account's), null for "" (none).
  */
-const balanceCategoryOf = (owner: string, input: AccountsInput, retry: Encoded) => {
+const balanceCategoryOf = (
+  owner: string,
+  input: AccountsInput,
+  choice: AccountChoice,
+  retry: Encoded,
+) => {
   const written = input.category;
 
   if (written === undefined) {
@@ -1386,6 +1398,11 @@ const balanceCategoryOf = (owner: string, input: AccountsInput, retry: Encoded) 
 
   if (written.trim() === "") {
     return Effect.succeed(null);
+  }
+
+  // Before the name is looked up (#411): no name would do.
+  if (!hasMovementCategory(choice)) {
+    return categoryRefused("value_account", { ...retry, category: written });
   }
 
   return Effect.map(
@@ -1397,13 +1414,16 @@ const balanceCategoryOf = (owner: string, input: AccountsInput, retry: Encoded) 
 };
 
 /** A category `balanceCategoryOf` found, then gone or archived when the account was written. */
-const categoryRefused = (reason: "unknown" | "archived", retry: Encoded) =>
-  refuse(
-    reason === "archived"
-      ? `The category "${retry.category ?? ""}" is archived: choose another for the account's movements, or restore it with categories first.`
-      : `The category "${retry.category ?? ""}" is gone. List the categories again and name one of them.`,
-    { ...retry, category: "" },
-  );
+const categoryRefused = (reason: "unknown" | "archived" | "value_account", retry: Encoded) =>
+  refuse(CATEGORY_REFUSALS(retry.category ?? "")[reason], { ...retry, category: "" });
+
+const CATEGORY_REFUSALS = (name: string) =>
+  ({
+    archived: `The category "${name}" is archived: choose another for the account's movements, or restore it with categories first.`,
+    unknown: `The category "${name}" is gone. List the categories again and name one of them.`,
+    value_account:
+      'An investment account (kind securities, pea or life_insurance) or a loan has no category for its movements: each is a change in value, neither income nor expense. Leave category out, or send "" to clear one it still has.',
+  }) as const;
 
 const SETTLEMENT_REFUSALS = {
   required:
@@ -1457,7 +1477,7 @@ function settingsText(detail: AccountDetail): string {
           topUpText(account.topUpDays, account.topUpCap, account.issuerAliases),
         ]
       : []),
-    ...(account.mode === "balance" ? [movementsText(account.balanceCategory)] : []),
+    ...(account.mode === "balance" ? [movementsText(account.kind, account.balanceCategory)] : []),
     ...(account.envelopeFigures === null
       ? []
       : [envelopeText(account.envelopeFigures, account.currency)]),
@@ -1587,7 +1607,7 @@ const create = (owner: string, input: AccountsInput) =>
         openedOn: input.opened_on,
         settlesIntoAccountId: yield* settlesIntoOf(owner, input, retry),
         creditOrder: input.credit_order,
-        balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
+        balanceCategoryId: yield* balanceCategoryOf(owner, input, kind, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
         issuerAliases: input.issuer_aliases,
@@ -1720,7 +1740,7 @@ const edit = (owner: string, input: AccountsInput) =>
         creditOrder: input.credit_order,
         // Left out, the account keeps its category (#31), its top-up days and cap (#28), its
         // issuer's other names (#215).
-        balanceCategoryId: yield* balanceCategoryOf(owner, input, retry),
+        balanceCategoryId: yield* balanceCategoryOf(owner, input, choice, retry),
         topUpDays: input.top_up_days,
         topUpCapMinor: yield* topUpCapOf(input, currency, retry),
         issuerAliases: input.issuer_aliases,

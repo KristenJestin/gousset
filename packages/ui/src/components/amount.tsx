@@ -8,7 +8,7 @@ import { Skeleton } from "./skeleton";
 
 export type AmountSize = "sm" | "md" | "lg";
 
-export type AmountTone = "neutral" | "spent" | "saved" | "left" | "income" | "in";
+export type AmountTone = "neutral" | "spent" | "saved" | "left" | "income" | "in" | "value";
 
 export type AmountProps = {
   /** Integer minor units and a currency: `{ minor: 312000, currency: "EUR" }`. */
@@ -23,7 +23,8 @@ export type AmountProps = {
   size?: AmountSize;
   /**
    * A money role's colour, only where the design gives the figure that role; `in` for money in,
-   * in a list whose amounts are coloured by direction (the operations).
+   * in a list whose amounts are coloured by direction (the operations); `value` for a change in
+   * value (#411), which is money neither in nor out: the muted text's colour, its sign written.
    */
   tone?: AmountTone;
   /** The digits roll to the next value when it changes. Off for long static lists. */
@@ -41,6 +42,7 @@ function amountClasses(size: AmountSize, tone: AmountTone) {
     tone === "left" && "text-money-left",
     tone === "income" && "text-money-income",
     tone === "in" && "text-amount-in",
+    tone === "value" && "text-muted-foreground",
   );
 }
 
@@ -68,14 +70,14 @@ export function Amount({
 
   if (!roll) {
     return (
-      <span data-slot="amount" className={amountClasses(size, tone)}>
+      <span data-slot="amount" data-tone={tone} className={amountClasses(size, tone)}>
         {text}
       </span>
     );
   }
 
   return (
-    <span data-slot="amount" className={amountClasses(size, tone)}>
+    <span data-slot="amount" data-tone={tone} className={amountClasses(size, tone)}>
       <span className="sr-only">{text}</span>
       <span aria-hidden="true" className="inline-flex">
         <RollingDigits slots={rollSlots(parts)} trend={trend} />

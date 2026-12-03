@@ -538,8 +538,9 @@ describe("accounts edit", () => {
   });
 
   test('sets the category of an account kept by its balance by name, "" for none (#31)', async () => {
-    const call = await connect();
-    const cleared = await call({ action: "edit", name: "Mortgage", category: "" });
+    const book = account("Savings book", { kind: "savings", mode: "balance" });
+    const call = await connect({ accounts: [book] });
+    const cleared = await call({ action: "edit", name: "Savings book", category: "" });
 
     expect(cleared.isError, cleared.text).toBe(false);
     expect(cleared.text).toContain(
@@ -547,10 +548,29 @@ describe("accounts edit", () => {
     );
 
     // The categories tool lists the names an account's category is chosen from.
-    const refused = await call({ action: "edit", name: "Mortgage", category: "Nowhere" });
+    const refused = await call({ action: "edit", name: "Savings book", category: "Nowhere" });
 
     expect(refused.isError, refused.text).toBe(true);
     expect(refused.text).toMatch(/A valid call: categories \{"action":"list"\}$/);
+    expect(refused.text.length).toBeLessThan(2000);
+  });
+
+  test("an investment account or a loan takes no category for its movements (#411)", async () => {
+    const plan = account("Index plan", { kind: "investment", mode: "balance" });
+    const call = await connect({ accounts: [loan, plan] });
+
+    const cleared = await call({ action: "edit", name: "Mortgage", category: "" });
+
+    expect(cleared.isError, cleared.text).toBe(false);
+    expect(cleared.text).toContain("It is a change in value, neither income nor expense");
+
+    // Refused before the category is looked up: the name needs not exist, and the refusal gives a
+    // call that works.
+    const refused = await call({ action: "edit", name: "Index plan", category: "Anything" });
+
+    expect(refused.isError, refused.text).toBe(true);
+    expect(refused.text).toContain("is a change in value, neither income nor expense");
+    expect(refused.text).toContain('"category":""');
     expect(refused.text.length).toBeLessThan(2000);
   });
 

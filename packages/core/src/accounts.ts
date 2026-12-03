@@ -21,6 +21,7 @@ import {
   choiceOf,
   groupOf,
   storedAs,
+  hasMovementCategory,
 } from "./account-values";
 import type {
   AccountChoice,
@@ -645,7 +646,9 @@ function settlement(
 /**
  * The category an account kept by its balance sends its movement to: one of the user's, and not an
  * archived one unless the account already has it (an archived category keeps what it has). Left
- * out, the account's current one (none for a new account); `null`, none.
+ * out, the account's current one (none for a new account); `null`, none. Never one for an
+ * investment account or a loan (#411): its movement is a change in value, with no category. One an
+ * account already has stays, ignored on read, until an edit clears it.
  */
 function balanceCategoryOf(
   input: AccountInput,
@@ -660,6 +663,10 @@ function balanceCategoryOf(
 
   if (wanted === null) {
     return Result.succeed(null);
+  }
+
+  if (!hasMovementCategory(input.choice)) {
+    return Result.fail(new BalanceCategoryRefused({ categoryId: wanted, reason: "value_account" }));
   }
 
   const found = categories.find((each) => each.id === wanted);

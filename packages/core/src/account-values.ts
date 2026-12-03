@@ -30,6 +30,21 @@ export type AccountChoice = typeof AccountChoice.Type;
 /** How an account behaves: the database's `account_kind`. */
 export type AccountKind = "current" | "savings" | "card" | "investment" | "loan" | "benefit";
 
+/**
+ * The kinds of account whose noted balances' movements are neither income nor expense but a change
+ * in value (#270, #285, #411). Here, not with the queries that read it (`./value-entries`), so
+ * that the browser's forms read the same list.
+ */
+export const KEPT_APART = ["investment", "loan"] as const;
+
+/**
+ * Whether an account of this choice sends its balance's movements to a category of its own: a
+ * savings account's is interest, an income, and a benefit card's a spending; an investment
+ * account's or a loan's is a change in value, which has none (#411).
+ */
+export const hasMovementCategory = (choice: AccountChoice) =>
+  !KEPT_APART.some((kept) => kept === storedAs(choice).kind);
+
 /** Which tax rules an account is under: the database's `account_envelope`. */
 export type AccountEnvelope = "pea" | "life_insurance" | "livret_a" | "other";
 

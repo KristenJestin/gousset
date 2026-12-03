@@ -525,6 +525,9 @@ function uiMessages(locale: Locale) {
       maybeRefundDescription: m.uiOperationsMaybeRefundDescription({}, options),
       /** A line that counts as no income until the user answers (#208). */
       maybeRefundWaiting: m.uiOperationsMaybeRefundWaiting({}, options),
+      /** A noted balance's movement on an investment account or a loan (#411): no category. */
+      valueChange: m.uiOperationsValueChange({}, options),
+      valueChangeDescription: m.uiOperationsValueChangeDescription({}, options),
       notARefund: m.uiOperationsNotARefund({}, options),
       /** The other lines coming back proposed with this one as refunds of a purchase (#207). */
       refundsOfPurchase: m.uiOperationsRefundsOfPurchase({}, options),
