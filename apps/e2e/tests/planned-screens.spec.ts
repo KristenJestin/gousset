@@ -202,6 +202,84 @@ test("a line's detail names the planned payment it paid", async ({ page, app, us
   await expect(page.getByRole("heading", { level: 1, name: "Phone - Mobileco" })).toBeVisible();
 });
 
+test("a payment whose end has passed is listed among the ended, and not on the account's page", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { accountId } = await signedIn(page, app, user, "gaudence");
+  const sheet = await openNewSheet(page);
+
+  // Monthly on the 10th from January, ending on 10 February: nothing is left to come on 20 March.
+  await fillWhat(sheet, "Gym card", "30.00");
+  await typeDay(sheet, "Starts on", "01/10/2026");
+  await sheet.getByRole("radio", { name: "On a day" }).click();
+  await typeDay(sheet, "Ends on", "02/10/2026");
+  await sheet.getByRole("button", { name: "Create the planned payment", exact: true }).click();
+  await expect(sheet).toBeHidden();
+
+  await visit(page, "/planned");
+  await expect(page.getByRole("link", { name: /Gym card/ })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Active (0)" })).toBeChecked();
+  await page.getByRole("radio", { name: "Ended (1)" }).click();
+  await expect(page.getByRole("link", { name: /Gym card/ })).toBeVisible();
+
+  await visit(page, `/accounts/${accountId}`);
+  await expect(page.getByRole("region", { name: "Planned payments" })).toHaveCount(0);
+});
+
+test("a line's detail shows an income's expected amount with its plus", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "hermine");
+
+  await imports.importFile(
+    owner,
+    accountId,
+    statementFile("ofx", {
+      ...exampleStatement,
+      lines: [
+        {
+          bookedOn: "2026-03-02",
+          amountMinor: 250_000,
+          label: "VIR EXAMPLECORP SALAIRE 0326",
+          reference: "EXAMPLECORP0326",
+        },
+      ],
+    }),
+  );
+
+  const [line] = await data.asUser(owner, (transaction) =>
+    transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .where(eq(statementLine.accountId, accountId)),
+  );
+
+  if (line === undefined) {
+    throw new Error("The line was not imported.");
+  }
+
+  const sheet = await openNewSheet(page);
+
+  await fillWhat(sheet, "Salary - Example Corp", "2500.00");
+  await sheet.getByRole("radio", { name: "income", exact: true }).click();
+  await typeDay(sheet, "Starts on", "02/01/2026");
+  await sheet.getByRole("textbox", { name: "Label contains (optional)" }).fill("EXAMPLECORP");
+  await sheet.getByRole("button", { name: "Create the planned payment", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(occurrences(page).filter({ hasText: "Mar 1" })).toContainText("paid");
+
+  await visit(page, `/operations?line=${line.id}`);
+
+  const planned = page.getByRole("region", { name: "Planned" });
+
+  await expect(planned).toContainText("Pays Salary - Example Corp, planned on Mar 1.");
+  await expect(planned).toContainText("+€2,500.00 expected");
+});
+
 test("an account's page lists its planned payments, and See all opens the list on it", async ({
   page,
   app,
