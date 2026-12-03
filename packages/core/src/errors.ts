@@ -449,6 +449,20 @@ export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSerie
   },
 ) {}
 
+/**
+ * No subscription of the merchant's was paid on the day given, to make planned (#280), or, with no
+ * day, the merchant has none or several. `days` gives the newest payment of each of its
+ * subscriptions, to choose from.
+ */
+export class SubscriptionSeriesNotFound extends Schema.TaggedError<SubscriptionSeriesNotFound>()(
+  "SubscriptionSeriesNotFound",
+  {
+    merchantId: Schema.String,
+    day: Schema.NullOr(Schema.String),
+    days: Schema.Array(Schema.String),
+  },
+) {}
+
 /** No planned payment of the user's has this id (#278). */
 export class PlannedPaymentNotFound extends Schema.TaggedError<PlannedPaymentNotFound>()(
   "PlannedPaymentNotFound",
@@ -465,7 +479,10 @@ export class PlannedPaymentNotFound extends Schema.TaggedError<PlannedPaymentNot
  * or a category of the other kind (`category`) that is not the user's. A planned payment ended
  * (`ended`), paused already (`paused`), not paused (`not_paused`), a day before its start
  * (`day`), a day that is no occurrence of it (`no_occurrence`), a country whose holidays Gousset
- * does not know (`country`).
+ * does not know (`country`). A label pattern past 120 characters (`label_pattern`, #279). A line to
+ * link that is not the user's, not on the payment's account or not going its kind's way (`line`),
+ * that pays another occurrence or a loan's instalment already (`line_taken`), an occurrence a line
+ * paid already (`occurrence_paid`), or none paid to unlink (`not_paid`).
  */
 export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefused>()(
   "PlannedPaymentRefused",
@@ -489,6 +506,11 @@ export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefu
       "country",
       "currency",
       "start",
+      "label_pattern",
+      "line",
+      "line_taken",
+      "occurrence_paid",
+      "not_paid",
     ]),
   },
 ) {}

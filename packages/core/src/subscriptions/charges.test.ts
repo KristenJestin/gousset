@@ -41,6 +41,7 @@ function part(entryId: string, label: string, change: Partial<ChargePart> = {}):
     currency: "EUR",
     marked: null,
     refused: false,
+    planned: false,
     ...change,
   };
 }
@@ -114,6 +115,16 @@ describe("chargesOf", () => {
     );
 
     expect(charges).toEqual([]);
+  });
+
+  test("leaves out an expense whose line pays a planned occurrence (#280): it shows as planned", () => {
+    const charges = chargesOf(
+      [part("planned", "CB STREAMLY", { planned: true }), part("kept", "CB STREAMLY")],
+      ALIASES,
+      MERCHANTS,
+    );
+
+    expect(charges.map((each) => each.id)).toEqual(["kept"]);
   });
 
   test("a line split into shares of one merchant is one charge, a monthly subscription at its total", () => {

@@ -162,6 +162,7 @@ function connect(given: Connection = {}) {
                   }),
                 markInstalments: () => Effect.void,
                 clearInstalments: () => Effect.void,
+                accountOf: () => Effect.succeed(null),
               }),
               Layer.succeed(MonthFacts, {
                 read: (_owner, scope) =>

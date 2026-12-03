@@ -857,19 +857,26 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
 
 /**
  * The month's subscriptions and instalment plans (#324), each answered from its menu: no
- * subscription, paid in instalments, no plan, the answer taken back.
+ * subscription, paid in instalments, no plan, the answer taken back, made planned (#280); and the
+ * planned expenses beside them.
  */
 function Recurring({ month }: { month: string }) {
   const locale = getLocale();
   const read = useSuspenseQuery(monthQueries.review(month)).data;
-  const { subscriptions, mostInstalments: most } = read;
+  const { subscriptions, planned, mostInstalments: most } = read;
   const { today } = useMonthReview(month);
   const { recurring, stopped, instalments } = subscriptions;
-  const count = recurring.length + stopped.length + instalments.length;
+  const count = recurring.length + stopped.length + planned.length + instalments.length;
 
   return (
     <Folded title={m.reviewRecurringTitle()} summary={<Count value={count} locale={locale} />}>
-      <RecurringAnswers read={subscriptions} today={today} locale={locale} most={most} />
+      <RecurringAnswers
+        read={subscriptions}
+        planned={planned}
+        today={today}
+        locale={locale}
+        most={most}
+      />
     </Folded>
   );
 }

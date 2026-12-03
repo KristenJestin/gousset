@@ -15,6 +15,7 @@ const SALARY: PlannedDeclaration = {
   tolerance: { kind: "percent", percent: 5 },
   categoryId: null,
   merchantId: null,
+  labelPattern: null,
   rhythm: "monthly",
   every: 1,
   dayRule: "last_business_day",
@@ -31,6 +32,14 @@ const reasonOf = (declared: PlannedDeclaration) => {
 };
 
 describe("a declaration", () => {
+  test("keeps a label pattern trimmed, and an empty one as none", () => {
+    const pattern = checkDeclaration({ ...SALARY, labelPattern: "  Example Corp " });
+    const empty = checkDeclaration({ ...SALARY, labelPattern: "  " });
+
+    expect(Result.isSuccess(pattern) && pattern.success.labelPattern).toBe("Example Corp");
+    expect(Result.isSuccess(empty) && empty.success.labelPattern).toBe(null);
+  });
+
   test("is kept with its name trimmed", () => {
     const checked = checkDeclaration(SALARY);
 
@@ -44,6 +53,7 @@ describe("a declaration", () => {
     [{ tolerance: { kind: "percent", percent: 0 } }, "tolerance"],
     [{ tolerance: { kind: "amount", minor: 0 } }, "tolerance"],
     [{ every: 13 }, "every"],
+    [{ labelPattern: "x".repeat(121) }, "label_pattern"],
     [{ rhythm: "weekly" }, "day_rule"],
     [{ shift: "after" }, "shift"],
     [{ endsOn: "2025-12-31" }, "end"],

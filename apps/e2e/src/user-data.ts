@@ -27,7 +27,12 @@ import {
   subjectLoan,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
-import { plannedPayment, plannedPaymentSkip } from "@gousset/db/schema/planned";
+import {
+  plannedPayment,
+  plannedPaymentMatch,
+  plannedPaymentRefusal,
+  plannedPaymentSkip,
+} from "@gousset/db/schema/planned";
 import { securityManualPrice } from "@gousset/db/schema/prices";
 import { databasePriceStore, recogniseMerchants } from "@gousset/core";
 import { seedMadeUpData } from "@gousset/db/seed";
@@ -81,6 +86,8 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "security_manual_price", key: "id", rows: "prices entered by hand" },
   { name: "planned_payment", key: "id", rows: "planned payments" },
   { name: "planned_payment_skip", key: "planned_payment_id", rows: "planned payments' skips" },
+  { name: "planned_payment_match", key: "line_id", rows: "planned occurrences' lines" },
+  { name: "planned_payment_refusal", key: "line_id", rows: "lines unlinked from planned payments" },
 ];
 
 /**
@@ -644,8 +651,9 @@ export function openUserData(database: string) {
                 });
               });
 
-              // A planned payment (#278), one of #277's invented four, and an occurrence of it the
-              // user skipped: rows alone, which no figure reads (occurrences are matched by #279).
+              // A planned payment (#278), one of #277's invented four, an occurrence of it the user
+              // skipped, the line that paid another and a line unlinked from it (#279): rows alone,
+              // which no figure reads.
               yield* userData.transaction(owner, async (each) => {
                 const [first] = await each
                   .select({ id: account.id })
@@ -677,6 +685,29 @@ export function openUserData(database: string) {
                 await each
                   .insert(plannedPaymentSkip)
                   .values({ userId: owner, plannedPaymentId: phone.id, occursOn: "2026-08-01" });
+
+                const [paid, unlinked] = await each
+                  .select({ id: statementLine.id })
+                  .from(statementLine)
+                  .orderBy(statementLine.id)
+                  .limit(2);
+
+                if (paid === undefined || unlinked === undefined) {
+                  throw new Error("The seed wrote fewer than two lines.");
+                }
+
+                await each.insert(plannedPaymentMatch).values({
+                  userId: owner,
+                  plannedPaymentId: phone.id,
+                  occursOn: "2026-03-01",
+                  lineId: paid.id,
+                });
+
+                await each.insert(plannedPaymentRefusal).values({
+                  userId: owner,
+                  plannedPaymentId: phone.id,
+                  lineId: unlinked.id,
+                });
               });
             }),
           ),

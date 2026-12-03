@@ -41,6 +41,7 @@ export {
   ScheduleRefused,
   SettlementRefused,
   SplitRefused,
+  SubscriptionSeriesNotFound,
   TransferRefused,
 } from "./errors";
 
@@ -79,6 +80,8 @@ export {
   editPlannedPayment,
   endPlannedPayment,
   holidayCountry,
+  linkOccurrence,
+  monthPlanned,
   pausePlannedPayment,
   plannedPaymentNamed,
   plannedPayments,
@@ -86,9 +89,13 @@ export {
   setHolidayCountry,
   showPlannedPayment,
   skipOccurrence,
+  unlinkOccurrence,
 } from "./planned/planned";
 
 export type {
+  MonthPlanned,
+  OccurrenceLinked,
+  PaidLine,
   PlannedAccount,
   PlannedChange,
   PlannedList,
@@ -103,7 +110,9 @@ export type { PlannedDeclaration, Tolerance } from "./planned/declaration";
 
 export { DEFAULT_HOLIDAY_COUNTRY, holidayCountries, isHolidayCountry } from "./planned/holidays";
 
-export { MAX_OCCURRENCES } from "./planned/occurrences";
+export { MAX_OCCURRENCES, WINDOW_DAYS } from "./planned/occurrences";
+
+export type { LinePlanned } from "./planned/paying";
 
 export type { DayRule, OccurrenceState, Rhythm, Schedule, Shift } from "./planned/occurrences";
 
@@ -987,9 +996,11 @@ export {
   clearInstalmentPlan,
   expiringCreditsOf,
   followsCredits,
+  makeSubscriptionPlanned,
   markInstalmentPlan,
   monthSubscriptions,
   subscriptionCalendar,
+  subscriptionToPlan,
   subscriptionsLayer,
 } from "./subscriptions/subscriptions";
 
@@ -999,6 +1010,8 @@ export type {
   MonthSubscription,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
+  SubscriptionPlanned,
+  SubscriptionToPlan,
 } from "./subscriptions/subscriptions";
 
 export {
