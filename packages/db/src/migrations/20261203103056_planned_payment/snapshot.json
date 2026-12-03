@@ -2,69 +2,45 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "ec484ee6-78db-4256-bd74-d010deed9237",
-  "prevIds": [
-    "538754fb-0ee4-4ce1-acc7-34140685f610"
-  ],
+  "id": "432ce10d-b1bc-4c8c-b512-08cf7ae4e6a2",
+  "prevIds": ["538754fb-0ee4-4ce1-acc7-34140685f610"],
   "footprints": [
     {
       "statementType": "create_enum",
-      "statementTarget": [
-        "enum",
-        "public",
-        "planned_payment_day_rule"
-      ],
+      "statementTarget": ["enum", "public", "planned_payment_day_rule"],
       "writes": [
         "s|enum|public.planned_payment_day_rule",
         "n|enum|public.planned_payment_day_rule",
         "e|enum|public.planned_payment_day_rule",
         "n|type|public.planned_payment_day_rule"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_enum",
-      "statementTarget": [
-        "enum",
-        "public",
-        "planned_payment_rhythm"
-      ],
+      "statementTarget": ["enum", "public", "planned_payment_rhythm"],
       "writes": [
         "s|enum|public.planned_payment_rhythm",
         "n|enum|public.planned_payment_rhythm",
         "e|enum|public.planned_payment_rhythm",
         "n|type|public.planned_payment_rhythm"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_enum",
-      "statementTarget": [
-        "enum",
-        "public",
-        "planned_payment_shift"
-      ],
+      "statementTarget": ["enum", "public", "planned_payment_shift"],
       "writes": [
         "s|enum|public.planned_payment_shift",
         "n|enum|public.planned_payment_shift",
         "e|enum|public.planned_payment_shift",
         "n|type|public.planned_payment_shift"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment"
-      ],
+      "statementTarget": ["table", "public", "planned_payment"],
       "writes": [
         "s|tbl|public.planned_payment",
         "n|tbl|public.planned_payment",
@@ -72,7 +48,8 @@
         "n|rel|public.planned_payment",
         "n|type|public.planned_payment",
         "n|rel|public.planned_payment_pkey",
-        "n|rel|public.planned_payment_user_id_id_key"
+        "n|rel|public.planned_payment_user_id_id_key",
+        "n|rel|public.planned_payment_user_id_name_key"
       ],
       "reads": [
         "n|sch|public",
@@ -84,11 +61,7 @@
     },
     {
       "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment_skip"
-      ],
+      "statementTarget": ["table", "public", "planned_payment_skip"],
       "writes": [
         "s|tbl|public.planned_payment_skip",
         "n|tbl|public.planned_payment_skip",
@@ -97,17 +70,11 @@
         "n|type|public.planned_payment_skip",
         "n|rel|public.planned_payment_skip_pkey"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment"
-      ],
+      "statementTarget": ["table", "public", "planned_payment"],
       "writes": [
         "s|fk|public.planned_payment.planned_payment_user_id_auth_user_id_fkey",
         "n|fk|public.planned_payment.planned_payment_user_id_auth_user_id_fkey",
@@ -126,11 +93,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment"
-      ],
+      "statementTarget": ["table", "public", "planned_payment"],
       "writes": [
         "s|fk|public.planned_payment.planned_payment_account_fk",
         "n|fk|public.planned_payment.planned_payment_account_fk",
@@ -151,11 +114,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment_skip"
-      ],
+      "statementTarget": ["table", "public", "planned_payment_skip"],
       "writes": [
         "s|fk|public.planned_payment_skip.planned_payment_skip_user_id_auth_user_id_fkey",
         "n|fk|public.planned_payment_skip.planned_payment_skip_user_id_auth_user_id_fkey",
@@ -174,11 +133,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment_skip"
-      ],
+      "statementTarget": ["table", "public", "planned_payment_skip"],
       "writes": [
         "s|fk|public.planned_payment_skip.planned_payment_skip_planned_payment_fk",
         "n|fk|public.planned_payment_skip.planned_payment_skip_planned_payment_fk",
@@ -199,29 +154,17 @@
     },
     {
       "statementType": "create_policy",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment"
-      ],
+      "statementTarget": ["table", "public", "planned_payment"],
       "writes": [
         "s|pol|public.planned_payment.planned_payment_own_rows_only",
         "n|pol|public.planned_payment.planned_payment_own_rows_only",
         "e|pol|public.planned_payment.planned_payment_own_rows_only"
       ],
-      "reads": [
-        "n|tbl|public.planned_payment",
-        "n|sch|public",
-        "e|rls|public.planned_payment"
-      ]
+      "reads": ["n|tbl|public.planned_payment", "n|sch|public", "e|rls|public.planned_payment"]
     },
     {
       "statementType": "create_policy",
-      "statementTarget": [
-        "table",
-        "public",
-        "planned_payment_skip"
-      ],
+      "statementTarget": ["table", "public", "planned_payment_skip"],
       "writes": [
         "s|pol|public.planned_payment_skip.planned_payment_skip_own_rows_only",
         "n|pol|public.planned_payment_skip.planned_payment_skip_own_rows_only",
@@ -258,11 +201,7 @@
       "row": {
         "schema": "public",
         "name": "planned_payment_day_rule",
-        "values": [
-          "start_day",
-          "last_day",
-          "last_business_day"
-        ],
+        "values": ["start_day", "last_day", "last_business_day"],
         "entityType": "enums"
       }
     },
@@ -271,11 +210,7 @@
       "row": {
         "schema": "public",
         "name": "planned_payment_rhythm",
-        "values": [
-          "weekly",
-          "monthly",
-          "yearly"
-        ],
+        "values": ["weekly", "monthly", "yearly"],
         "entityType": "enums"
       }
     },
@@ -284,11 +219,7 @@
       "row": {
         "schema": "public",
         "name": "planned_payment_shift",
-        "values": [
-          "none",
-          "before",
-          "after"
-        ],
+        "values": ["none", "before", "after"],
         "entityType": "enums"
       }
     },
@@ -699,14 +630,10 @@
         "table": "planned_payment",
         "name": "planned_payment_user_id_auth_user_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "user_id"
-        ],
+        "columns": ["user_id"],
         "schemaTo": "public",
         "tableTo": "auth_user",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -719,16 +646,10 @@
         "table": "planned_payment",
         "name": "planned_payment_account_fk",
         "nameExplicit": true,
-        "columns": [
-          "user_id",
-          "account_id"
-        ],
+        "columns": ["user_id", "account_id"],
         "schemaTo": "public",
         "tableTo": "account",
-        "columnsTo": [
-          "user_id",
-          "id"
-        ],
+        "columnsTo": ["user_id", "id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -741,14 +662,10 @@
         "table": "planned_payment_skip",
         "name": "planned_payment_skip_user_id_auth_user_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "user_id"
-        ],
+        "columns": ["user_id"],
         "schemaTo": "public",
         "tableTo": "auth_user",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -761,16 +678,10 @@
         "table": "planned_payment_skip",
         "name": "planned_payment_skip_planned_payment_fk",
         "nameExplicit": true,
-        "columns": [
-          "user_id",
-          "planned_payment_id"
-        ],
+        "columns": ["user_id", "planned_payment_id"],
         "schemaTo": "public",
         "tableTo": "planned_payment",
-        "columnsTo": [
-          "user_id",
-          "id"
-        ],
+        "columnsTo": ["user_id", "id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -782,10 +693,7 @@
         "schema": "public",
         "table": "planned_payment_skip",
         "name": "planned_payment_skip_pkey",
-        "columns": [
-          "planned_payment_id",
-          "occurs_on"
-        ],
+        "columns": ["planned_payment_id", "occurs_on"],
         "nameExplicit": true,
         "entityType": "pks"
       }
@@ -796,9 +704,7 @@
         "schema": "public",
         "table": "planned_payment",
         "name": "planned_payment_pkey",
-        "columns": [
-          "id"
-        ],
+        "columns": ["id"],
         "nameExplicit": false,
         "entityType": "pks"
       }
@@ -810,10 +716,19 @@
         "table": "planned_payment",
         "name": "planned_payment_user_id_id_key",
         "nameExplicit": true,
-        "columns": [
-          "user_id",
-          "id"
-        ],
+        "columns": ["user_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment",
+        "name": "planned_payment_user_id_name_key",
+        "nameExplicit": true,
+        "columns": ["user_id", "name"],
         "nullsNotDistinct": false,
         "entityType": "uniques"
       }
@@ -896,9 +811,7 @@
         "name": "planned_payment_own_rows_only",
         "as": "PERMISSIVE",
         "for": "ALL",
-        "roles": [
-          "public"
-        ],
+        "roles": ["public"],
         "using": "\"user_id\" = current_setting('gousset.user_id', true)",
         "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
         "entityType": "policies"
@@ -912,9 +825,7 @@
         "name": "planned_payment_skip_own_rows_only",
         "as": "PERMISSIVE",
         "for": "ALL",
-        "roles": [
-          "public"
-        ],
+        "roles": ["public"],
         "using": "\"user_id\" = current_setting('gousset.user_id', true)",
         "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
         "entityType": "policies"

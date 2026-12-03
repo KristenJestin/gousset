@@ -28,6 +28,7 @@ CREATE TABLE "planned_payment" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "planned_payment_user_id_id_key" UNIQUE("user_id","id"),
+	CONSTRAINT "planned_payment_user_id_name_key" UNIQUE("user_id","name"),
 	CONSTRAINT "planned_payment_name" CHECK (char_length("name") between 1 and 120),
 	CONSTRAINT "planned_payment_amount" CHECK ("amount_minor" > 0),
 	CONSTRAINT "planned_payment_tolerance" CHECK (num_nonnulls("tolerance_percent", "tolerance_minor") <= 1 and ("tolerance_percent" is null or "tolerance_percent" between 1 and 100) and ("tolerance_minor" is null or "tolerance_minor" > 0)),

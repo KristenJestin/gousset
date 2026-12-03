@@ -184,6 +184,9 @@ export function createAuth(env: AuthConfig, database: Database) {
         // account's by default. The settings change it through the app's own server function
         // (apps/web, functions/currency.ts).
         currency: { type: "string", required: false, defaultValue: "EUR", input: false },
+        // The country whose public holidays move a planned payment's day (#278), ISO 3166-1
+        // alpha-2: the settings and MCP's `planned` change it through packages/core.
+        holidayCountry: { type: "string", required: false, defaultValue: "FR", input: false },
         // Whether the default categories are in the user's language (#195): true from sign-up;
         // for a user the administrator creates, set by their own first signed-in page, which
         // renames the defaults (packages/core, `settleDefaultNames`); the session carries it so

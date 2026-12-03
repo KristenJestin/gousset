@@ -711,7 +711,7 @@ A planned payment is what the user knows in advance (#277): a salary on the last
 | Column | Type | Null | Default | What |
 |---|---|---|---|---|
 | `id`, `user_id` | | | | as every table; unique `(user_id, id)`, which the skipped occurrences refer to |
-| `name` | `text` | | | as the user writes it, 1 to 120 characters (check `planned_payment_name`): "Phone - Mobileco" |
+| `name` | `text` | | | as the user writes it, 1 to 120 characters (check `planned_payment_name`), unique per user, since a call names it by it: "Phone - Mobileco" |
 | `account_id` | `uuid` | | | the account it is paid from or into (`(user_id, account_id) → account`, `on delete cascade`): its currency is the amount's |
 | `kind` | `entry_kind` | | | `expense` (money out) or `income` (money in) |
 | `amount_minor` | `bigint` | | | what is expected, more than 0 (check `planned_payment_amount`), in minor units of the account's currency; the sign is the kind's |
@@ -741,6 +741,7 @@ The export carries both (`planned-payments`, `planned-payment-skips`); the holid
 - **The end**: the first `occurrence_count` occurrences, or those whose own day is on or before `ends_on`; and none whose own day is after `ended_on`. An occurrence skipped still counts among the `occurrence_count`.
 - **A state per occurrence**, read on a day (today): `skipped` (a row of `planned_payment_skip` for its own day), `paused` (its own day on or after `paused_since`), else `to_come` (its due day on or after the day read) or `due` (before it: #279 tells paid, late and changed from there).
 - **Pause and resume**: pausing sets `paused_since` (the day given, today by default, on or after `starts_on`); resuming clears it and skips every occurrence whose own day is from `paused_since` to the day before the resume, so that what the pause covered never comes back late. Ending sets `ended_on` (today by default, on or after `starts_on`), and clears a pause; an ended one cannot be paused, resumed or ended again. Nothing is deleted: a skipped occurrence is taken back by deleting its row.
+- **A merge keeps the references**: a category merged into another moves its planned payments to it (`move_defaults`, with the merchants' defaults and the rules), and so does a merchant merged into another; a category or a merchant deleted leaves the planned payment with none.
 - **Reading a span**: the occurrences whose due day falls in it, computed from the first one on (so that a count stays right), at most 10,000 per declaration (two centuries of weekly payments).
 
 **The user's country** is `auth_user.holiday_country text not null default 'FR'` (`*_user_holiday_country`, additive: the `upgrade` job expects the column by name, and every user made before is France, the default), an ISO 3166-1 alpha-2 code among those `date-holidays` knows (`packages/core` checks it), per user since one installation serves users who may live in different countries (Kris, 2026-12-03, #278). Chosen in the settings page and through MCP (`planned` `country`); `UserData` reads and writes it as the app's role (`holidayCountryOf`, `setHolidayCountry`), as it reads the user's name, since `gousset_user` has no grant on `auth_user`.

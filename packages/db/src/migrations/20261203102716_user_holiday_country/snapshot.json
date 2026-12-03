@@ -3,27 +3,17 @@
   "version": "10",
   "dialect": "postgres",
   "id": "538754fb-0ee4-4ce1-acc7-34140685f610",
-  "prevIds": [
-    "e8dc3d9b-ac1d-439c-9de2-52a7c2004973"
-  ],
+  "prevIds": ["e8dc3d9b-ac1d-439c-9de2-52a7c2004973"],
   "footprints": [
     {
       "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "auth_user",
-        "holiday_country"
-      ],
+      "statementTarget": ["column", "public", "auth_user", "holiday_country"],
       "writes": [
         "s|col|public.auth_user.holiday_country",
         "n|col|public.auth_user.holiday_country",
         "e|col|public.auth_user.holiday_country"
       ],
-      "reads": [
-        "n|tbl|public.auth_user",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.auth_user", "n|sch|public"]
     }
   ],
   "deltas": [

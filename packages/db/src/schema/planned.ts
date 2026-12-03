@@ -87,6 +87,8 @@ export const plannedPayment = pgTable.withRLS(
   },
   (table) => [
     unique("planned_payment_user_id_id_key").on(table.userId, table.id),
+    // A planned payment is named by its name, through MCP as on its page.
+    unique("planned_payment_user_id_name_key").on(table.userId, table.name),
     foreignKey({
       name: "planned_payment_account_fk",
       columns: [table.userId, table.accountId],
