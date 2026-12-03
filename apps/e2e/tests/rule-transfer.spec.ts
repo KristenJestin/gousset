@@ -218,7 +218,19 @@ test("the rule's account comes in 150 ms when a transfer is chosen, and at once 
   await fullMotion(page);
   await peaHolder(page, app, user, "rule-transfer-motion");
 
-  const sheet = await writeTransferRule(page);
+  // No label is typed (#422): 300 ms after the typing stops, the effect reads again, and its box
+  // goes from two lines to "Loading". On a phone, with the sheet scrolled to its bottom to reach
+  // the kinds, the box getting shorter moves the kinds down 20 px. The sheet still sliding in, the
+  // tap on Transfer came just then and landed beside it. With no condition complete, no effect is
+  // read, and nothing moves under the tap but the sheet, which the click waits for.
+  await visit(page, "/settings/rules");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "New rule" });
+
+  await sheet.getByRole("radio", { name: "Transfer" }).click();
+  await expect(sheet.getByRole("radio", { name: "Transfer" })).toBeChecked();
+
   const field = sheet.locator('[data-slot="rule-transfer-account"]');
 
   await expect(field).toHaveCSS("animation-duration", "0.15s");
