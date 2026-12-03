@@ -21,7 +21,7 @@ import { isId } from "../imports/rows";
 import { classifyByMerchants } from "../merchants/default-classification";
 import { merchantsOfLines } from "../merchants/line-merchant";
 import type { Tolerance } from "./declaration";
-import { categoryOfMatch, matchOccurrences, mayPay } from "./matching";
+import { categoryOfMatch, matchOccurrences, mayBeLinked, mayPay } from "./matching";
 import type { ExpectedOccurrence, MatchingLine } from "./matching";
 import { WINDOW_DAYS, occurrencesBetween } from "./occurrences";
 import type { IsHoliday, Schedule } from "./occurrences";
@@ -224,6 +224,103 @@ async function takeCategory(
   }
 }
 
+/** The whole entry of each line among `lineIds`, as `payableLines` reads it; a split one has none. */
+async function entriesOfLines(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
+  if (lineIds.length === 0) {
+    return [];
+  }
+
+  return transaction
+    .select({ lineId: entryPart.lineId, entryId: entry.id, classifiedBy: entry.classifiedBy })
+    .from(entryPart)
+    .innerJoin(entry, eq(entry.id, entryPart.entryId))
+    .where(
+      and(
+        inArray(entryPart.lineId, [...lineIds]),
+        eq(entryPart.role, "payment"),
+        sql`not exists (select 1 from entry_part other where other.line_id = ${entryPart.lineId} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+      ),
+    );
+}
+
+/**
+ * Puts the lines among `lineIds` back where they would be without the category `taken` that a
+ * match gave their entries (#279): an entry still classified by default and still in `taken` goes
+ * to its kind's fallback, then the merchant's default and the operation's category (`classifyByMerchants`)
+ * take it from there; with none it stays uncategorised. An entry the user or a rule classified, or
+ * one that was never moved, is left as it is. The matches of the lines must be deleted already.
+ */
+async function giveBack(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+  taken: string | null,
+) {
+  if (lineIds.length === 0) {
+    return;
+  }
+
+  if (taken !== null) {
+    const entries = await entriesOfLines(transaction, lineIds);
+
+    if (entries.length > 0) {
+      await transaction
+        .update(entry)
+        .set({
+          categoryId: sql`coalesce((select c.id from category c where c.is_fallback and c.kind = ${entry.kind}), ${entry.categoryId})`,
+        })
+        .where(
+          and(
+            inArray(
+              entry.id,
+              entries.map((each) => each.entryId),
+            ),
+            eq(entry.classifiedBy, "default"),
+            eq(entry.categoryId, taken),
+          ),
+        );
+    }
+  }
+
+  await classifyByMerchants(transaction, { lineIds });
+}
+
+/** The category `paymentId` holds, archived or not: the one its matches gave their entries. */
+async function heldCategory(transaction: UserTransaction, paymentId: string) {
+  const [held] = await transaction
+    .select({ categoryId: plannedPayment.categoryId })
+    .from(plannedPayment)
+    .where(eq(plannedPayment.id, paymentId));
+
+  return held?.categoryId ?? null;
+}
+
+/**
+ * An edit changed `paymentId`'s category from `before`: each line it pays goes back where it would
+ * be without the old one, then takes the new one over a classification by default, never over the
+ * user's. `before` is read before the edit, the new one after.
+ */
+export async function retakeCategory(
+  transaction: UserTransaction,
+  paymentId: string,
+  before: string | null,
+): Promise<void> {
+  const matches = await transaction
+    .select({ lineId: plannedPaymentMatch.lineId })
+    .from(plannedPaymentMatch)
+    .where(eq(plannedPaymentMatch.plannedPaymentId, paymentId));
+
+  const lineIds = matches.map((match) => match.lineId);
+
+  await giveBack(transaction, lineIds, before);
+
+  const [payment] = await payablesIn(transaction, eq(plannedPayment.id, paymentId));
+
+  for (const own of await entriesOfLines(transaction, lineIds)) {
+    await takeCategory(transaction, own, payment?.categoryId ?? null);
+  }
+}
+
 /** What the matching of planned payments reads besides the database. */
 export type MatchingDay = {
   /** Today: an occurrence due up to its window after it may be paid early. */
@@ -359,7 +456,8 @@ export async function matchPlannedIn(
  * Drops the matches of `paymentId` its edit leaves stale, before it is matched again: a match whose
  * occurrence is no longer one of the payment's, and a match the matching made whose line can no
  * longer pay it (its account, amount, merchant, pattern or window changed). A line the user linked
- * is kept while its occurrence still is one. Each line freed goes back to its defaults. How many.
+ * is kept while its occurrence still is one and the line is still on the payment's account and goes
+ * its kind's way. Each line freed goes back where it would be without the match. How many.
  */
 export async function dropStaleMatches(
   transaction: UserTransaction,
@@ -411,19 +509,22 @@ export async function dropStaleMatches(
       return true;
     }
 
-    return (
-      !match.byUser &&
-      !mayPay(
-        {
-          id: match.lineId,
-          accountId: match.accountId,
-          bookedOn: match.bookedOn,
-          amountMinor: match.amountMinor,
-          merchantId: merchants.get(match.lineId)?.id ?? null,
-          label: match.label,
-        },
-        expectedOf(payment, occurrence),
-      )
+    // A link the user made stays while its occurrence is one and the line still fits the payment's
+    // account and way; a match the matching made, while the line may still pay.
+    if (match.byUser) {
+      return !mayBeLinked(match, payment);
+    }
+
+    return !mayPay(
+      {
+        id: match.lineId,
+        accountId: match.accountId,
+        bookedOn: match.bookedOn,
+        amountMinor: match.amountMinor,
+        merchantId: merchants.get(match.lineId)?.id ?? null,
+        label: match.label,
+      },
+      expectedOf(payment, occurrence),
     );
   });
 
@@ -442,13 +543,13 @@ export async function dropStaleMatches(
       ),
     );
 
-  await classifyByMerchants(transaction, { lineIds });
+  await giveBack(transaction, lineIds, await heldCategory(transaction, paymentId));
 
   return stale.length;
 }
 
 /** Why a line cannot be linked to an occurrence of a payment. */
-export type LinkRefusal = "line" | "line_taken";
+export type LinkRefusal = "line" | "line_taken" | "occurrence_paid";
 
 /**
  * Links the line `lineId` to the occurrence of `paymentId` on `occursOn`, by the user's hand: the
@@ -481,15 +582,7 @@ export async function linkLineIn(
     .from(statementLine)
     .where(eq(statementLine.id, lineId));
 
-  const way =
-    line === undefined ? 0 : payment.kind === "expense" ? -line.amountMinor : line.amountMinor;
-
-  if (
-    line === undefined ||
-    line.state !== "counted" ||
-    line.accountId !== payment.accountId ||
-    way <= 0
-  ) {
+  if (line === undefined || line.state !== "counted" || !mayBeLinked(line, payment)) {
     return "line";
   }
 
@@ -497,9 +590,26 @@ export async function linkLineIn(
     return "line_taken";
   }
 
-  await transaction
+  const linked = await transaction
     .insert(plannedPaymentMatch)
-    .values({ userId: owner, plannedPaymentId: payment.id, occursOn, lineId, byUser: true });
+    .values({ userId: owner, plannedPaymentId: payment.id, occursOn, lineId, byUser: true })
+    .onConflictDoNothing()
+    .returning({ lineId: plannedPaymentMatch.lineId });
+
+  // A change that came meanwhile took the occurrence or the line: the same two refusals as above.
+  if (linked.length === 0) {
+    const [paid] = await transaction
+      .select({ lineId: plannedPaymentMatch.lineId })
+      .from(plannedPaymentMatch)
+      .where(
+        and(
+          eq(plannedPaymentMatch.plannedPaymentId, payment.id),
+          eq(plannedPaymentMatch.occursOn, occursOn),
+        ),
+      );
+
+    return paid === undefined ? "line_taken" : "occurrence_paid";
+  }
 
   await transaction
     .delete(plannedPaymentRefusal)
@@ -563,7 +673,7 @@ export async function unlinkLineIn(
     .values({ userId: owner, plannedPaymentId: paymentId, lineId: match.lineId })
     .onConflictDoNothing();
 
-  await classifyByMerchants(transaction, { lineIds: [match.lineId] });
+  await giveBack(transaction, [match.lineId], await heldCategory(transaction, paymentId));
 
   return match.lineId;
 }

@@ -2,7 +2,13 @@ import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
 import { addDays } from "../balances";
-import { categoryOfMatch, matchOccurrences, mayPay, withinTolerance } from "./matching";
+import {
+  categoryOfMatch,
+  matchOccurrences,
+  mayBeLinked,
+  mayPay,
+  withinTolerance,
+} from "./matching";
 import type { ExpectedOccurrence, MatchingLine } from "./matching";
 import { occurrencesBetween, stateOf } from "./occurrences";
 import type { Schedule } from "./occurrences";
@@ -202,6 +208,23 @@ describe("which line may pay an occurrence", () => {
     expect(mayPay(line("w", "2026-03-07", -999), weekly)).toBe(false);
     expect(mayPay(line("y", "2026-03-19", -999), yearly)).toBe(true);
     expect(mayPay(line("y", "2026-03-20", -999), yearly)).toBe(false);
+  });
+});
+
+describe("which line the user may link to a payment", () => {
+  test("on the payment's account and going its kind's way, whatever the amount or the day", () => {
+    const phone = { accountId: "current", kind: "expense" as const };
+
+    expect(mayBeLinked({ accountId: "current", amountMinor: -1 }, phone)).toBe(true);
+    expect(mayBeLinked({ accountId: "current", amountMinor: -123_456 }, phone)).toBe(true);
+    expect(mayBeLinked({ accountId: "current", amountMinor: 999 }, phone)).toBe(false);
+    expect(mayBeLinked({ accountId: "savings", amountMinor: -999 }, phone)).toBe(false);
+    expect(
+      mayBeLinked({ accountId: "current", amountMinor: 999 }, { ...phone, kind: "income" }),
+    ).toBe(true);
+    expect(
+      mayBeLinked({ accountId: "current", amountMinor: -999 }, { ...phone, kind: "income" }),
+    ).toBe(false);
   });
 });
 

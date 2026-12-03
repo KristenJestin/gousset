@@ -24,7 +24,14 @@ import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
 import { coveredByPause, occurrencesBetween, staleSkips, stateOf } from "./occurrences";
 import type { IsHoliday, Occurrence, OccurrenceState, Schedule } from "./occurrences";
-import { dropStaleMatches, linkLineIn, matchPlannedIn, toleranceOf, unlinkLineIn } from "./paying";
+import {
+  dropStaleMatches,
+  linkLineIn,
+  matchPlannedIn,
+  retakeCategory,
+  toleranceOf,
+  unlinkLineIn,
+} from "./paying";
 import type { MatchingDay } from "./paying";
 
 // Planned payments as they are kept and read (#278; docs/data-model.md, "v0.7: Planned payments"):
@@ -644,6 +651,11 @@ export const editPlannedPayment = (owner: string, id: string, change: PlannedCha
               inArray(plannedPaymentSkip.occursOn, [...stale]),
             ),
           );
+      }
+
+      // The lines it already pays follow its new category, or go back to their defaults without one.
+      if ((payment.category?.id ?? null) !== declared.categoryId) {
+        await retakeCategory(transaction, id, payment.category?.id ?? null);
       }
 
       await dropStaleMatches(transaction, id, isHoliday);

@@ -77,6 +77,17 @@ export function valueFor(kind: EntryKind, amountMinor: number): number | null {
   return value > 0 ? value : null;
 }
 
+/**
+ * Whether the user may link the line to a payment, whatever its amount or day: on the payment's
+ * account and going its kind's way. A link that no longer fits is dropped by an edit.
+ */
+export function mayBeLinked(
+  line: { readonly accountId: string; readonly amountMinor: number },
+  payment: { readonly accountId: string; readonly kind: EntryKind },
+): boolean {
+  return line.accountId === payment.accountId && valueFor(payment.kind, line.amountMinor) !== null;
+}
+
 /** The days between two days, whatever their order. */
 function daysApart(first: string, second: string): number {
   return (
