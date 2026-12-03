@@ -149,6 +149,39 @@ test.describe("RecurringCalendar", () => {
     ]);
   });
 
+  test("marks the planned payments: to come, late, paid of another amount", async ({ page }) => {
+    await page.goto(story("planned-agenda"));
+
+    const item = (kind: string) =>
+      page.locator(`[data-slot="recurring-item"][data-kind="${kind}"]`);
+
+    await expect(item("late")).toContainText("Phone - Mobileco");
+    await expect(item("late")).toContainText("Planned, late");
+    await expect(item("changed")).toContainText("Paid, amount changed");
+    await expect(item("changed")).toContainText("Planned €640.00");
+    await expect(item("changed")).toContainText("€652.10");
+    await expect(item("planned")).toContainText("Salary - Example Corp");
+    // Money in, with its plus.
+    await expect(item("planned")).toContainText("+€2,150.00");
+  });
+
+  test("names the planned marks in the legend of a month that holds them", async ({ page }) => {
+    await page.goto(story("planned"));
+
+    await expect(
+      page.getByRole("list", { name: "What the marks mean" }).getByRole("listitem"),
+    ).toHaveText([
+      "Paid",
+      "Due",
+      "Expected, did not come",
+      "Credit expires",
+      "Planned",
+      "Planned, late",
+      "Paid, amount changed",
+      "Price rise",
+    ]);
+  });
+
   test("writes French, its week starting on Monday", async ({ page }) => {
     await page.goto(story("french"));
     await expect(page.getByRole("table", { name: "octobre 2026" })).toBeVisible();

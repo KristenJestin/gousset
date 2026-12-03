@@ -22,7 +22,7 @@ import {
   IconBuildingStore,
   IconBus,
   IconCalendar,
-  IconCalendarRepeat,
+  IconCalendarDue,
   IconCar,
   IconCarrot,
   IconCash,
@@ -35,6 +35,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconClockExclamation,
   IconCode,
   IconCoffee,
   IconCoins,
@@ -154,7 +155,6 @@ export const interfaceIcons = {
   review: IconChartDonut,
   operations: IconListDetails,
   accounts: IconBuildingBank,
-  planned: IconCalendarRepeat,
   investments: IconChartLine,
   subjects: IconTags,
   // A subject that groups others (#300), in the subjects' tree.
@@ -174,6 +174,9 @@ export const interfaceIcons = {
   // The recurring payments' calendar: a payment that recurs, a credit's last day.
   recurring: IconRepeat,
   expiring: IconHourglass,
+  // A planned payment's occurrence still to come, and one whose window passed with no line (#281).
+  planned: IconCalendarDue,
+  late: IconClockExclamation,
 } as const;
 
 /**

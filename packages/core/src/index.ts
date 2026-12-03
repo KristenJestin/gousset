@@ -119,6 +119,18 @@ export { MAX_COUNT, MAX_EVERY, listedBy } from "./planned/values";
 
 export type { PlannedStatus } from "./planned/values";
 
+export { PlannedFacts, plannedFactsLayer, plannedInMonth } from "./planned/month";
+
+export { withPlannedFlags } from "./planned/flags";
+
+export type {
+  AccountToCome,
+  MonthOccurrence,
+  MonthToCome,
+  PlannedInMonth,
+  PlannedRows,
+} from "./planned/month";
+
 export type { PlannedDeclaration, Tolerance } from "./planned/declaration";
 
 export { DEFAULT_HOLIDAY_COUNTRY, holidayCountries, isHolidayCountry } from "./planned/holidays";

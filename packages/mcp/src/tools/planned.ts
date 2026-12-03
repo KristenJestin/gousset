@@ -2,7 +2,9 @@ import {
   MAX_COUNT,
   MAX_EVERY,
   MAX_NAME,
+  Month,
   createPlannedPayment,
+  currentMonth,
   editPlannedPayment,
   endPlannedPayment,
   holidayCountries,
@@ -10,6 +12,7 @@ import {
   linkOccurrence,
   makeSubscriptionPlanned,
   pausePlannedPayment,
+  plannedInMonth,
   plannedPaymentNamed,
   plannedPayments,
   resumePlannedPayment,
@@ -23,7 +26,9 @@ import type {
   AccountStore,
   CategoryStore,
   Merchants,
+  FutureMonthRefused,
   PlannedChange,
+  PlannedFacts,
   PlannedList,
   PlannedOccurrence,
   PlannedPayment,
@@ -40,12 +45,14 @@ import { Effect, Schema } from "effect";
 
 import { ToolRefusal, defineTool } from "../tool";
 import { accountToWrite, amount, named } from "./accounts";
-import { namedCategory, pathText } from "./categories";
+import { benchmarkCurrency, namedCategory, pathText } from "./categories";
 import { merchantNamed } from "./merchants";
+import { plannedMonthText } from "./planned-month";
 
 // The planned family (docs/mcp.md, "Tools"; #278, gathered by #283): the payments the user declares
 // in advance and their occurrences, computed on read, moved off weekends and the public holidays of
-// the user's country, and the lines that paid them (#279). The month's occurrences come with #281.
+// the user's country, and the lines that paid them (#279); a month's occurrences, with the loans'
+// instalments, what is still to come and each account's expected end of month (#281).
 
 /** The occurrences `show` gives still to come, at most. */
 const NEXT_SHOWN = 6;
@@ -56,6 +63,7 @@ const MAX_SPAN_DAYS = 732;
 const ACTIONS = [
   "list",
   "show",
+  "month",
   "create",
   "edit",
   "pause",
@@ -164,6 +172,9 @@ const PlannedInput = Schema.Struct({
   line: Schema.optional(
     Schema.String.annotate({ description: "link: the line, by its handle as lines gives it." }),
   ),
+  month: Schema.optional(
+    Month.annotate({ description: "month: YYYY-MM; the current month if left out." }),
+  ),
   from: Schema.optional(Day.annotate({ description: "show: the first day read." })),
   to: Schema.optional(Day.annotate({ description: "show: the last day read." })),
   country: Schema.optional(
@@ -212,7 +223,7 @@ const CREATE_EXAMPLE: Encoded = {
 
 const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a yearly insurance, an instalment), declared once, and their occurrences, computed from the declaration: never lines, which only imports make. Use it for "what is due this month?", "when is my salary expected?", or to declare, change, pause or end one. A detected subscription is \`month\`'s; a loan with an amortization schedule is \`accounts\`', not declared here.
 
-- \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, paid (the line that paid it), paid with the amount changed, late (its window passed with no line), skipped, paused.
+- \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, paid (the line that paid it), paid with the amount changed, late (its window passed with no line), skipped, paused. \`month\` (month, the current one if left out): every occurrence due in it with its state, and the loans' instalments from their schedule; what is still to come, and each available account's expected end of month.
 - \`create\` needs name, account, kind, amount, rhythm, starts_on (or from_subscription, a merchant of \`month\` subscriptions); optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
 - Each import, a create and an edit link the lines that pay an occurrence: its account, amount, merchant or label, near its day. \`link\` a line by hand (on, line), \`unlink\` it (on): never linked again by itself.
 - A day: day_rule start_day is starts_on's day of the month, held to a shorter month's last (a 31st is 30 April, 02-29 is 02-28 in a common year), or its weekday weekly; last_day; last_business_day. shift moves a weekend or a public holiday to the business day before or after.
@@ -614,6 +625,28 @@ function showRun(
   }).pipe(Effect.catchTags(NOT_FOUND));
 }
 
+/** A month's occurrences, what is still to come and each account's end of month (#281). */
+function monthRun(
+  owner: string,
+  input: PlannedInput,
+  currency: string,
+): Effect.Effect<string, ToolRefusal, AccountStore | PlannedFacts> {
+  return Effect.gen(function* () {
+    const month = input.month ?? (yield* currentMonth);
+
+    return plannedMonthText(yield* plannedInMonth(owner, month, currency));
+  }).pipe(
+    Effect.catchTags({
+      FutureMonthRefused: (refusal: FutureMonthRefused) =>
+        refused(
+          `${refusal.month} is to come: month reads up to today's month, ${refusal.current}. A payment's days ahead: show.`,
+          { action: "month", month: refusal.current },
+        ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
 /** The refusal of a merchant's subscription that is not detected, or not the one named. */
 function seriesRefused(refusal: SubscriptionSeriesNotFound, merchant: string) {
   const [newest] = refusal.days;
@@ -943,7 +976,7 @@ function countryRun(
 export const plannedTool = defineTool<
   PlannedInput,
   Encoded,
-  AccountStore | CategoryStore | Merchants | Subscriptions | UserData
+  AccountStore | CategoryStore | Merchants | PlannedFacts | Subscriptions | UserData
 >({
   name: "planned",
   title: "Planned payments",
@@ -955,6 +988,7 @@ export const plannedTool = defineTool<
   access: {
     list: "read",
     show: "read",
+    month: "read",
     create: "write",
     edit: "write",
     pause: "write",
@@ -977,6 +1011,12 @@ export const plannedTool = defineTool<
         line: "one planned payment and its occurrences with their state (reads).",
         detail: `From the first day of the current month, the past ones and the next ${NEXT_SHOWN} to come; with from and to (${MAX_SPAN_DAYS} days apart at most), every occurrence due between them; with from alone, the year after it, with to alone, a year before to. A due day is the occurrence's own day moved off a weekend or a holiday as the payment declares; both are given when they differ. States: to come (until its window has passed: 2 days around its due day weekly, 7 monthly, 15 yearly), paid (the line that paid it: its amount, day, label and handle), paid, amount changed (an approximate amount matched, or a line linked by hand, of another amount: the difference), late (its window passed with no line), skipped, paused. A line paid wins over a skip or a pause.`,
         example: { action: "show", name: "Phone - Mobileco", from: "2026-03-01", to: "2026-03-31" },
+      },
+      month: {
+        line: "a month's occurrences with their state, what is still to come, each account's end of month (reads).",
+        detail:
+          "Every occurrence due in the month (the current one if month is left out; a month to come is refused: show reads a payment's days ahead), by due day, with its state as show gives it, and the instalments of loans with an amortization schedule (accounts schedule), read from it: paid by the line it matched, to come until 5 days after its day, late after. Still to come: the occurrences to come only, incomes and expenses apart, other currencies apart, never converted; a late one is flagged by month summary, never counted, since it may never come. In today's month, each available account (current or card), and any other with something to come, gives its balance today and its expected end of month: that balance plus what is still to come on it. A loan's instalment counts in the expenses but on no account: its schedule does not say which pays it. A subscription made planned (create with from_subscription) is month subscriptions' no more: it shows here alone.",
+        example: { action: "month", month: "2026-03" },
       },
       create: {
         line: "declares a planned payment (writes).",
@@ -1061,6 +1101,10 @@ export const plannedTool = defineTool<
 
       case "show": {
         return showRun(caller.userId, input);
+      }
+
+      case "month": {
+        return monthRun(caller.userId, input, benchmarkCurrency(caller));
       }
 
       case "create": {

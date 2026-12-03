@@ -16,6 +16,7 @@ import {
   profileLibraryLayer,
   merchantsLayer,
   monthFactsLayer,
+  plannedFactsLayer,
   priceFetchingOf,
   subscriptionsLayer,
   transfersLayer,
@@ -33,6 +34,7 @@ import type {
   LineStore,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -58,7 +60,7 @@ export const auth = createAuth(ENV, db);
  * profiles (#19) and their library (#258), the export (#22), every line searched across accounts
  * (#21), the transfers between accounts (#26), the merchants (#24), the categories (#23), the rules' database and job
  * (#25), the expenses made of several lines (#27), the charges subscriptions are detected
- * from (#34), the rows of a month (#32), the receipts' directory (#217), the banks the accounts
+ * from (#34), the rows of a month (#32) and its planned payments' (#281), the receipts' directory (#217), the banks the accounts
  * are at (#209), the positions and operations of the investment accounts (#250), and the prices
  * entered by hand (#251).
  */
@@ -76,6 +78,7 @@ export type CoreServices =
   | Expenses
   | Subscriptions
   | MonthFacts
+  | PlannedFacts
   | ReceiptStorage
   | Institutions
   | Investments
@@ -102,6 +105,7 @@ const core = ManagedRuntime.make(
     expensesLayer.pipe(Layer.provide(userData)),
     subscriptionsLayer.pipe(Layer.provide(userData)),
     monthFactsLayer.pipe(Layer.provide(userData)),
+    plannedFactsLayer.pipe(Layer.provide(userData)),
     investmentsLayer.pipe(Layer.provide(userData)),
     handPricesLayer.pipe(Layer.provide(userData)),
     receiptStorage,

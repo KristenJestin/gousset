@@ -171,3 +171,30 @@ export const PhoneAgenda: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
   render: () => <Browsing defaultView="agenda" />,
 };
+
+/**
+ * The planned payments beside the subscriptions (#281), the invented March of #277 on the 20th:
+ * the phone late (expected on the 1st, no line paid it), the car insurance paid €652.10 of €640.00
+ * planned, the salary still to come on the 31st (money in, with its plus); Streamly paid as it
+ * recurs.
+ */
+const PLANNED_MARCH: ReadonlyArray<RecurringItem> = [
+  { ...item("planned-phone", "2026-03-01", "late", "Phone - Mobileco", 999) },
+  item("mar-streamly", "2026-03-15", "paid", "Streamly", 949),
+  {
+    ...item("planned-insurance", "2026-03-16", "changed", "Car insurance", 65_210),
+    planned: { minor: 64_000 },
+  },
+  {
+    ...item("planned-salary", "2026-03-31", "planned", "Salary - Example Corp", 215_000),
+    income: true,
+  },
+];
+
+export const Planned: Story = {
+  args: { month: "2026-03", today: "2026-03-20", items: PLANNED_MARCH },
+};
+
+export const PlannedAgenda: Story = {
+  args: { month: "2026-03", today: "2026-03-20", items: PLANNED_MARCH, defaultView: "agenda" },
+};

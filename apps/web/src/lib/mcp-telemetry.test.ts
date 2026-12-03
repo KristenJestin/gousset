@@ -8,6 +8,7 @@ import {
   Investments,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -76,6 +77,17 @@ describe("a call to the MCP door", () => {
                   Layer.mock(Investments, {}),
                   Layer.mock(HandPrices, {}),
                   Layer.mock(Institutions, {}),
+                  // No planned payment: the summary reads what is still to come, nothing.
+                  Layer.succeed(PlannedFacts, {
+                    read: () =>
+                      Effect.succeed({
+                        country: "FR",
+                        payments: [],
+                        skips: [],
+                        matches: [],
+                        instalments: [],
+                      }),
+                  }),
                   // A month of nothing: the call reads it, and answers.
                   Layer.succeed(MonthFacts, {
                     read: () =>

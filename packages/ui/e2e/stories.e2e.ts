@@ -187,6 +187,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "money-recurringcalendar--phone", width: 390 },
   { id: "money-recurringcalendar--phone-agenda", width: 390 },
   { id: "money-recurringcalendar--agenda-with-avatars" },
+  // The planned payments beside the subscriptions, and what they still bring or take (#281).
+  { id: "money-recurringcalendar--planned-agenda" },
+  { id: "money-tocome--default" },
   { id: "data-flag-list--default" },
   { id: "data-flag-list--with-avatars" },
   { id: "layout-folded--default" },

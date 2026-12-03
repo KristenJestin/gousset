@@ -17,7 +17,8 @@
     "./read": "./src/imports/read.ts",
     "./entries": "./src/entries.ts",
     "./rule-values": "./src/rules/conditions.ts",
-    "./planned-values": "./src/planned/values.ts"
+    "./planned-values": "./src/planned/values.ts",
+    "./planned-flags": "./src/planned/flags.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

@@ -8,6 +8,7 @@ import {
   Investments,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -177,6 +178,17 @@ function connect(given: Connection = {}) {
                               each.day >= scope.charges.from &&
                               each.day <= scope.charges.to,
                           ),
+                  }),
+              }),
+              // No planned payment: the summary says nothing is still to come (#281).
+              Layer.succeed(PlannedFacts, {
+                read: () =>
+                  Effect.succeed({
+                    country: "FR",
+                    payments: [],
+                    skips: [],
+                    matches: [],
+                    instalments: [],
                   }),
               }),
               Layer.mock(Investments, {}),
@@ -470,6 +482,7 @@ describe("month summary", () => {
     expect(text).toContain("Spent 345.00 EUR; average 33.33 EUR; previous month 200.00 EUR.");
     expect(text).toContain("Set aside 500.00 EUR (net, onto savings and investment accounts).");
     expect(text).toContain("Left 1,655.00 EUR.");
+    expect(text).toContain("Nothing planned is still to come in 2026-10.");
     expect(text).toContain(
       "- 2026-10-01, income: ACME PAYROLL → Current account, 2,500.00 EUR (Salary)",
     );
