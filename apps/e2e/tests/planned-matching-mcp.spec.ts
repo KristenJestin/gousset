@@ -149,6 +149,16 @@ async function handleOf(client: Client, text: string) {
 const occurrenceOn = (shown: string, day: string) =>
   shown.split("\n").find((line) => line.startsWith(`- ${day}`));
 
+/**
+ * The phone's occurrence of March 2026 as `show` gives it now. A write answers with `show`'s
+ * default span, from the first of the current month: March 2026 is not in it, so it is read apart.
+ */
+async function phoneMarch(client: Client) {
+  const shown = await callTool(client, "planned", { action: "show", name: PHONE, ...MARCH });
+
+  return occurrenceOn(shown.text, "2026-03-01");
+}
+
 /** The line's category, as `lines` `show` writes it. */
 const categoryOf = (shown: string) => /^Category: (.+)$/m.exec(shown)?.[1];
 
@@ -187,9 +197,7 @@ test("E2E: importing a statement pays the phone's occurrence; unlinking it makes
   });
 
   expect(unlinked.isError, unlinked.text).toBe(false);
-  expect(occurrenceOn(unlinked.text, "2026-03-01")).toBe(
-    "- 2026-03-01: late (its window passed with no line)",
-  );
+  expect(await phoneMarch(client)).toBe("- 2026-03-01: late (its window passed with no line)");
 
   expect((await callTool(client, "lines", { action: "show", line: handle })).text).not.toContain(
     `Pays ${PHONE}`,
@@ -202,9 +210,8 @@ test("E2E: importing a statement pays the phone's occurrence; unlinking it makes
     approx: "exact",
   });
 
-  expect(occurrenceOn(edited.text, "2026-03-01")).toBe(
-    "- 2026-03-01: late (its window passed with no line)",
-  );
+  expect(edited.isError, edited.text).toBe(false);
+  expect(await phoneMarch(client)).toBe("- 2026-03-01: late (its window passed with no line)");
 
   const linked = await callTool(client, "planned", {
     action: "link",
@@ -214,7 +221,7 @@ test("E2E: importing a statement pays the phone's occurrence; unlinking it makes
   });
 
   expect(linked.isError, linked.text).toBe(false);
-  expect(occurrenceOn(linked.text, "2026-03-01")).toBe(
+  expect(await phoneMarch(client)).toBe(
     `- 2026-03-01: paid, by 9.99 EUR on 2026-03-02, "PRLV MOBILECO FACTURE 0326", linked by hand (line: ${handle})`,
   );
 });
@@ -494,18 +501,19 @@ test("an edit drops a line the user linked when it no longer fits the payment's 
   const linked = await link();
 
   expect(linked.isError, linked.text).toBe(false);
-  expect(occurrenceOn(linked.text, "2026-03-01")).toContain("linked by hand");
+  expect(await phoneMarch(client)).toContain("linked by hand");
 
   // A hand link survives an edit that leaves it fitting the payment.
   const looser = await callTool(client, "planned", { action: "edit", name: PHONE, approx: "50%" });
 
-  expect(occurrenceOn(looser.text, "2026-03-01")).toContain("linked by hand");
+  expect(looser.isError, looser.text).toBe(false);
+  expect(await phoneMarch(client)).toContain("linked by hand");
 
   // Money out no longer fits an income.
   const income = await callTool(client, "planned", { action: "edit", name: PHONE, kind: "income" });
 
   expect(income.isError, income.text).toBe(false);
-  expect(occurrenceOn(income.text, "2026-03-01")).toBe(LATE);
+  expect(await phoneMarch(client)).toBe(LATE);
 
   await callTool(client, "planned", { action: "edit", name: PHONE, kind: "expense" });
   expect((await link()).isError).toBe(false);
@@ -529,5 +537,5 @@ test("an edit drops a line the user linked when it no longer fits the payment's 
   });
 
   expect(moved.isError, moved.text).toBe(false);
-  expect(occurrenceOn(moved.text, "2026-03-01")).toBe(LATE);
+  expect(await phoneMarch(client)).toBe(LATE);
 });
