@@ -1,10 +1,17 @@
-import type { InstalmentPlan, MonthSubscription, MonthSubscriptionsRead } from "@gousset/core";
+import type {
+  InstalmentPlan,
+  MonthPlanned,
+  MonthSubscription,
+  MonthSubscriptionsRead,
+  SubscriptionToPlan,
+} from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { Button } from "@gousset/ui/components/button";
 import { Dialog } from "@gousset/ui/components/dialog";
 import { RecurringList } from "@gousset/ui/components/recurring-list";
 import type { RecurringAction, RecurringRow } from "@gousset/ui/components/recurring-list";
 import { TextField } from "@gousset/ui/components/text-field";
+import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -12,10 +19,12 @@ import { useState } from "react";
 
 import {
   clearInstalments,
+  getSubscriptionToPlan,
+  makePlanned,
   markInstalments,
   setSubscriptionDismissed,
 } from "@/functions/subscriptions";
-import type { SubscriptionRefusalCode } from "@/functions/subscriptions";
+import type { PlannedRefusalCode, SubscriptionRefusalCode } from "@/functions/subscriptions";
 import { shortDay } from "@/lib/account-day";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import { whileBusy } from "@/lib/while-busy";
@@ -25,6 +34,8 @@ import { monthKeys } from "@/queries/month-keys";
 // The review's subscriptions and instalment plans (#324, mockup A): each row answered from its
 // menu, through the server functions that call the core as MCP's `merchants` `edit` does. Every
 // answer is said in a toast with its Undo; the months and the merchants are read again after it.
+// A subscription made planned (#280) leaves its group, as a series said no subscription does, and
+// shows once in the planned group: no Undo there, since a planned payment is ended, never deleted.
 
 /** An answer's outcome, as the server functions give it. */
 type Answer =
@@ -109,17 +120,42 @@ const CADENCES = {
   yearly: () => m.reviewRecurringYearly(),
 } satisfies { [Cadence in MonthSubscription["cadence"]]: () => string };
 
+/** Every so many weeks, months or years, as a planned payment may be. */
+const EVERY = {
+  weekly: (every: number) => m.reviewRecurringEveryWeeks({ every }),
+  monthly: (every: number) => m.reviewRecurringEveryMonths({ every }),
+  yearly: (every: number) => m.reviewRecurringEveryYears({ every }),
+} satisfies { [Cadence in MonthSubscription["cadence"]]: (every: number) => string };
+
+/** A planned payment's rhythm, in the cadence's words when it is every one. */
+function rhythmWords(schedule: MonthPlanned["schedule"]): string {
+  return schedule.every === 1
+    ? CADENCES[schedule.rhythm]()
+    : EVERY[schedule.rhythm](schedule.every);
+}
+
+/** The make-planned dialog's subject: the series, and what it prefills. */
+type Planning = {
+  readonly series: Series;
+  readonly toPlan: SubscriptionToPlan;
+  /** The longest name a planned payment may take. */
+  readonly most: number;
+};
+
 /**
  * The block's content: the month's subscriptions, then its instalment plans, and the dialog that
  * asks a plan's count. `today` words the days; `most`, the most instalments a plan may have.
  */
 export function RecurringAnswers({
   read,
+  planned,
   today,
   locale,
   most,
 }: {
   read: MonthSubscriptionsRead;
+  /** The month's planned expenses, beside the subscriptions (#280). */
+  planned: ReadonlyArray<MonthPlanned>;
   today: string;
   locale: string;
   most: number;
@@ -129,6 +165,8 @@ export function RecurringAnswers({
   const [open, setOpen] = useState(false);
   // Each opening of the count's dialog starts afresh.
   const [opened, setOpened] = useState(0);
+  const [planning, setPlanning] = useState<Planning>();
+  const [planOpen, setPlanOpen] = useState(false);
   const day = (value: string) => shortDay(value, locale, today);
 
   /** Runs an answer, says it with its Undo, and reads the months again: false when refused. */
@@ -175,6 +213,25 @@ export function RecurringAnswers({
     },
   });
 
+  /** Reads what the series prefills, then asks its name in the dialog; false when refused. */
+  async function askPlan(series: Series): Promise<boolean> {
+    const where = { merchantId: series.merchantId, paidOn: series.paidOn };
+    const read = await getSubscriptionToPlan({ data: where }).catch(() => UNKNOWN);
+
+    if (!read.ok) {
+      notify.failed({ description: planRefusal(read.code) });
+      await readAgainAfterAnswer(queryClient);
+
+      return false;
+    }
+
+    setPlanning({ series, toPlan: read.toPlan, most: read.most });
+    setOpened((before) => before + 1);
+    setPlanOpen(true);
+
+    return true;
+  }
+
   function subscriptionRow(each: MonthSubscription): RecurringRow {
     const series: Series = {
       merchantId: each.merchantId,
@@ -215,6 +272,15 @@ export function RecurringAnswers({
         ),
     };
 
+    const makeIt: RecurringAction = {
+      label: m.reviewRecurringMakePlanned(),
+      leaves: false,
+      onSelect: () => askPlan(series),
+    };
+
+    // A subscription seen stopping is not expected any more: nothing to plan.
+    const actions = each.refusedPlan ? [notOne, inInstalments, takeBack] : [notOne, inInstalments];
+
     return {
       id: `subscription:${each.merchantId}:${series.firstOn}`,
       name: each.merchant,
@@ -228,7 +294,30 @@ export function RecurringAnswers({
         : each.refusedPlan
           ? m.reviewRecurringRefused()
           : undefined,
-      actions: each.refusedPlan ? [notOne, inInstalments, takeBack] : [notOne, inInstalments],
+      actions: isStopped ? actions : [makeIt, ...actions],
+    };
+  }
+
+  function plannedRow(each: MonthPlanned): RecurringRow {
+    const cadence = rhythmWords(each.schedule);
+
+    return {
+      id: `planned:${each.id}`,
+      name: each.name,
+      avatar:
+        each.merchant === null
+          ? { name: each.name }
+          : merchantAvatar({
+              id: each.merchant.id,
+              name: each.merchant.name,
+              look: each.merchant.look,
+            }),
+      line:
+        each.nextOn === null
+          ? m.reviewRecurringPlannedPaid({ cadence, paid: each.paid })
+          : m.reviewRecurringPlannedNext({ cadence, paid: each.paid, day: day(each.nextOn) }),
+      amount: each.amount,
+      actions: [],
     };
   }
 
@@ -296,6 +385,12 @@ export function RecurringAnswers({
             rows: [...read.recurring, ...read.stopped].map(subscriptionRow),
           },
           {
+            id: "planned",
+            title: m.reviewRecurringPlanned(),
+            emptyText: m.reviewRecurringNoPlanned(),
+            rows: planned.map(plannedRow),
+          },
+          {
             id: "plans",
             title: m.reviewRecurringPlans(),
             emptyText: m.reviewRecurringNoPlan(),
@@ -312,6 +407,17 @@ export function RecurringAnswers({
           onOpenChange={setOpen}
           day={day}
           onAnswer={(count) => markCount(counting, count)}
+        />
+      )}
+      {planning === undefined ? null : (
+        <PlanDialog
+          key={`plan:${opened}`}
+          planning={planning}
+          open={planOpen}
+          onOpenChange={setPlanOpen}
+          day={day}
+          locale={locale}
+          onPlanned={() => readAgainAfterAnswer(queryClient)}
         />
       )}
     </>
@@ -396,6 +502,138 @@ function CountDialog({
         min={2}
         max={most}
         step={1}
+        required
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        error={error}
+      />
+    </Dialog>
+  );
+}
+
+/** A make-planned refusal, in the page's words. */
+function planRefusal(code: PlannedRefusalCode | "UNKNOWN"): string | undefined {
+  switch (code) {
+    case "SERIES_NOT_FOUND": {
+      return m.reviewRecurringSeriesGone();
+    }
+
+    case "NAME_TAKEN": {
+      return m.reviewRecurringPlanNameTaken();
+    }
+
+    case "REFUSED": {
+      return m.reviewRecurringPlanRefused();
+    }
+
+    case "UNKNOWN": {
+      return undefined;
+    }
+  }
+}
+
+/**
+ * Makes a subscription planned (#280): says what it prefills (its price, exact or about, its rhythm,
+ * its account and its next day) and asks its name, the merchant's to begin with. The smallest form
+ * that can do it; #282's create sheet replaces it. Closes once kept.
+ */
+function PlanDialog({
+  planning,
+  open,
+  onOpenChange,
+  day,
+  locale,
+  onPlanned,
+}: {
+  planning: Planning;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  day: (value: string) => string;
+  locale: string;
+  onPlanned: () => Promise<void>;
+}) {
+  const { series, toPlan, most } = planning;
+  const { declaration } = toPlan;
+  const [typed, setTyped] = useState(declaration.name);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const currency = toPlan.account.currency;
+  const money = (minor: number) => formatMoney({ minor, currency }, { locale });
+
+  const amount =
+    declaration.tolerance.kind === "amount"
+      ? m.reviewRecurringPlanAbout({
+          amount: money(declaration.amountMinor),
+          spread: money(declaration.tolerance.minor),
+        })
+      : money(declaration.amountMinor);
+
+  async function send() {
+    const name = typed.trim();
+
+    if (name.length === 0 || name.length > most) {
+      setError(m.reviewRecurringPlanRefusedName({ most }));
+
+      return;
+    }
+
+    const where = { merchantId: series.merchantId, paidOn: series.paidOn };
+
+    const outcome = await whileBusy(setBusy, () =>
+      makePlanned({ data: { ...where, name } }).catch(() => UNKNOWN),
+    );
+
+    if (!outcome.ok) {
+      if (outcome.code === "NAME_TAKEN") {
+        setError(planRefusal(outcome.code));
+
+        return;
+      }
+
+      notify.failed({ description: planRefusal(outcome.code) });
+      onOpenChange(false);
+      await onPlanned();
+
+      return;
+    }
+
+    notify.saved({ description: m.reviewRecurringPlanDone({ name }) });
+    onOpenChange(false);
+    await onPlanned();
+  }
+
+  return (
+    <Dialog
+      title={m.reviewRecurringPlanTitle()}
+      description={m.reviewRecurringPlanDescription({
+        amount,
+        cadence: CADENCES[declaration.rhythm](),
+        account: toPlan.account.name,
+        day: day(toPlan.nextOn),
+      })}
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && busy) {
+          return;
+        }
+
+        onOpenChange(next);
+      }}
+      sending={busy}
+      onInput={() => setError(undefined)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+      actions={
+        <Button type="submit" loading={busy}>
+          {m.reviewRecurringPlanSubmit()}
+        </Button>
+      }
+    >
+      <TextField
+        label={m.reviewRecurringPlanField()}
+        maxLength={most}
         required
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
