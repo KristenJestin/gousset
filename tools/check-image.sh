@@ -2,10 +2,11 @@
 # Installs an image as docker-compose.yml does, on an empty machine (docs/releases.md, "The
 # image"): a fresh project and volume, secrets made for the run, `migrate`, then the app. Checks
 # that `migrate` succeeded, that /health answers 200, that the app serves its page and logs in to
-# the database as its own role, never as the tables' owner, and that `recover-admin` runs in the
-# app's container and reaches the database; then that the app is not healthy
-# without BETTER_AUTH_SECRET, nor with a wrong database password. The database password holds every
-# character a URL reserves. Removes everything it started, whatever happened.
+# the database as its own role, never as the tables' owner, that `recover-admin` runs in the
+# app's container and reaches the database, and that the third-party notices are in the image
+# (`/app/THIRD-PARTY-NOTICES.txt`, naming a dependency every build holds); then that the app is not
+# healthy without BETTER_AUTH_SECRET, nor with a wrong database password. The database password
+# holds every character a URL reserves. Removes everything it started, whatever happened.
 #   tools/check-image.sh <tag>   a tag of ghcr.io/kristenjestin/gousset, local or pulled
 #   docker build -t ghcr.io/kristenjestin/gousset:local . && tools/check-image.sh local
 # GOUSSET_PORT chooses the port on the loopback (3901 by default).
@@ -69,6 +70,17 @@ case $recovery in
   *) fail "recover-admin did not reach the database: $recovery" ;;
 esac
 
+# The third-party notices (#427) sit beside the app, readable by its user, and name a dependency the
+# app always has with its licence: the file is made at build time from the installed dependencies.
+notices=$("${compose[@]}" exec -T web cat /app/THIRD-PARTY-NOTICES.txt) ||
+  fail "/app/THIRD-PARTY-NOTICES.txt is not in the image."
+case $notices in
+  "Gousset: third-party notices"*) ;;
+  *) fail "/app/THIRD-PARTY-NOTICES.txt is not the notices file." ;;
+esac
+grep -Fqx "Licence: MIT" <<< "$notices" && grep -Eq '^effect [0-9]' <<< "$notices" ||
+  fail "/app/THIRD-PARTY-NOTICES.txt does not name effect and its licence."
+
 # The image beside the installation, on its network and database, one thing wrong: what its
 # /health answers once it answers (000: it never started, which is not healthy either).
 probe() { # <name> <host port> <docker run arguments>…
@@ -99,4 +111,5 @@ wrong=$(probe wrong-password $((port + 2)) --env "BETTER_AUTH_SECRET=$secret" --
 
 echo "check-image.sh: $tag installs: migrate ran, /health answers 200, the app serves its page"
 echo "check-image.sh: and logs in as gousset_app; recover-admin reaches the database;"
+echo "check-image.sh: the third-party notices are in the image;"
 echo "check-image.sh: /health answers $unsigned without BETTER_AUTH_SECRET, $wrong with a wrong database password."
