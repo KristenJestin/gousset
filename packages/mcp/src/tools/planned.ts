@@ -520,7 +520,7 @@ const REFUSALS = {
   label_pattern: `label is ${MAX_NAME} characters at most.`,
   line: "That line cannot pay this planned payment: it is the user's counted line on the payment's account, money out for an expense, in for an income. Find it with lines.",
   line_taken:
-    "That line pays another planned occurrence or a loan's instalment already: unlink it there first.",
+    "That line pays another planned occurrence (unlink it there first) or a loan's instalment (the loan's schedule frees it: accounts schedule).",
   occurrence_paid: "A line paid that occurrence already: unlink it first, then link the other.",
   not_paid: "No line paid that occurrence: there is nothing to unlink.",
 } as const;
@@ -760,13 +760,18 @@ function stateRun(
   }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith({ action: "show", name }) }));
 }
 
+/** A line's handle in the form `lines` gives it, invented, for the calls the errors suggest. */
+const LINE_HANDLE_EXAMPLE = "0b0c1f1e-5d0a-4c3e-9a47-2f6f8f3c9d11";
+
 function linkRun(
   owner: string,
   input: PlannedInput,
 ): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
-  const name = input.name ?? "";
+  // A call that can be made as it stands: the user's own words where they gave some.
+  const name = input.name ?? "Phone - Mobileco";
   const on = input.on ?? "2026-03-01";
-  const example: Encoded = { action: "link", name, on, line: "<the line's handle>" };
+  const link: Encoded = { action: "link", name, on, line: input.line ?? LINE_HANDLE_EXAMPLE };
+  const example: Encoded = input.action === "link" ? link : { action: "unlink", name, on };
 
   return Effect.gen(function* () {
     const missing = [
@@ -777,10 +782,7 @@ function linkRun(
     ].filter((field) => field !== null);
 
     if (input.on === undefined || missing.length > 0) {
-      return yield* refused(
-        `${input.action} needs ${missing.join(" and ")}.`,
-        input.action === "link" ? example : { action: "unlink", name, on },
-      );
+      return yield* refused(`${input.action} needs ${missing.join(" and ")}.`, example);
     }
 
     const id = yield* foundNamed(owner, input, input.action);

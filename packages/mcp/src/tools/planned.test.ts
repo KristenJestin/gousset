@@ -267,6 +267,29 @@ describe("planned", () => {
     );
   });
 
+  test("the call a refusal gives is valid as it stands: a handle in the form lines uses", async () => {
+    const { client } = await connect(writer);
+
+    const link = await callText(client, "planned", { action: "link", name: "Phone - Mobileco" });
+
+    const unlink = await callText(client, "planned", {
+      action: "unlink",
+      name: "Phone - Mobileco",
+    });
+
+    expect(link.isError).toBe(true);
+
+    expect(link.text).toMatch(
+      /planned \{"action":"link","name":"Phone - Mobileco","on":"2026-03-01","line":"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"\}/,
+    );
+
+    expect(unlink.isError).toBe(true);
+
+    expect(unlink.text).toContain(
+      'planned {"action":"unlink","name":"Phone - Mobileco","on":"2026-03-01"}',
+    );
+  });
+
   test("help says how a line pays an occurrence, and how to unlink it", async () => {
     const { client } = await connect(reader);
     const link = await callText(client, "planned", { action: "help", about: "link" });
