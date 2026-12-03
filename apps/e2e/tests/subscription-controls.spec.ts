@@ -350,6 +350,24 @@ test("a plan refused is a subscription again; taking the answer back proposes it
   await expect(plan).toContainText("Proposed");
 });
 
+test("a confirmed plan taken back is proposed again", async ({ page, app, user }) => {
+  await signedInWith(page, app, user, "clothilde", [SHOP]);
+  await visit(page, OCTOBER);
+
+  const october = await openBlock(page, BLOCK);
+  const plan = rowIn(october, "Paid in instalments", SHOP.merchant);
+
+  await answer(october, SHOP.merchant, "Confirm, 4 instalments…");
+  await confirmCount(page, 4);
+  await expect(plan).not.toContainText("Proposed");
+
+  // The same series, the same row: it leaves as the answer is taken back, and comes back proposed
+  // once the plans are read again (#402).
+  await answer(october, SHOP.merchant, "Take my answer back");
+  await expect(toast(page, "Example Shop: your answer is taken back.")).toBeVisible();
+  await expect(plan).toContainText("Proposed");
+});
+
 test("an answer is undone from its toast", async ({ page, app, user }) => {
   await signedInWith(page, app, user, "philemon", [GYM]);
   await visit(page, OCTOBER);
@@ -422,51 +440,46 @@ for (const reduced of [false, true]) {
   const how = reduced ? "under reduced motion, it is gone at once" : "it folds in 200 ms";
   const motion = reduced ? "reduced" : "full";
 
-  // The reduced-motion variant is quarantined (#402): it fails in CI for a reason this change cannot reach.
-  const details = reduced
-    ? { tag: "@quarantine", annotation: { type: "issue", description: "#402" } }
-    : {};
+  test(`motion: a subscription said to be none folds away from the list; ${how}`, async ({
+    page,
+    app,
+    user,
+  }) => {
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+    await signedInWith(page, app, user, reduced ? "sidonie" : "anatole", [GYM]);
+    await visit(page, OCTOBER);
+    await expect(page.locator("html")).toHaveAttribute("data-motion", motion);
 
-  test(
-    `motion: a subscription said to be none folds away from the list; ${how}`,
-    details,
-    async ({ page, app, user }) => {
-      await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
-      await signedInWith(page, app, user, reduced ? "sidonie" : "anatole", [GYM]);
-      await visit(page, OCTOBER);
-      await expect(page.locator("html")).toHaveAttribute("data-motion", motion);
+    const october = await openBlock(page, BLOCK);
 
-      const october = await openBlock(page, BLOCK);
+    await animationsDone(page);
 
-      await animationsDone(page);
+    // The menu opens before the clock stops: only the row's way out is read frame by frame.
+    const itemOf = await openMenu(october, GYM.merchant);
+    const notOne = itemOf("Not a subscription");
 
-      // The menu opens before the clock stops: only the row's way out is read frame by frame.
-      const itemOf = await openMenu(october, GYM.merchant);
-      const notOne = itemOf("Not a subscription");
+    await expect(notOne).toBeVisible();
+    await animationsDone(page);
 
-      await expect(notOne).toBeVisible();
-      await animationsDone(page);
+    const { whole, heights } = await heightsAsItLeaves(page, GYM.merchant, async () => {
+      await notOne.click();
+      // The answer's toast comes in the render that starts the row's exit.
+      await expect(toast(page, GONE)).toBeAttached();
+    });
 
-      const { whole, heights } = await heightsAsItLeaves(page, GYM.merchant, async () => {
-        await notOne.click();
-        // The answer's toast comes in the render that starts the row's exit.
-        await expect(toast(page, GONE)).toBeAttached();
-      });
+    await expect(rowIn(october, "Subscriptions", GYM.merchant)).toHaveCount(0);
 
-      await expect(rowIn(october, "Subscriptions", GYM.merchant)).toHaveCount(0);
+    const folding = heights.filter((height) => height > 0 && height < whole);
 
-      const folding = heights.filter((height) => height > 0 && height < whole);
+    // On its way out, its height only goes down.
+    expect(heights).toEqual(heights.toSorted((a, b) => b - a));
 
-      // On its way out, its height only goes down.
-      expect(heights).toEqual(heights.toSorted((a, b) => b - a));
+    if (reduced) {
+      expect(folding).toEqual([]);
+    } else {
+      expect(folding.length).toBeGreaterThan(0);
+    }
 
-      if (reduced) {
-        expect(folding).toEqual([]);
-      } else {
-        expect(folding.length).toBeGreaterThan(0);
-      }
-
-      await animationsDone(page);
-    },
-  );
+    await animationsDone(page);
+  });
 }
