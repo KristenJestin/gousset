@@ -35,6 +35,8 @@ import type { ImportedOperation } from "../investments/import-operations";
 import { checkOperation } from "../investments/operation-input";
 import { investmentAccountIn } from "../investments/rows";
 import { matchLoanInstalments } from "../loans/loans";
+import { matchPlannedIn } from "../planned/paying";
+import { matchingDayOf } from "../planned/planned";
 import { forgetLinelessIn } from "../merchants/lineless";
 import { recogniseIn } from "../merchants/merchants";
 import { applyRulesToImport } from "../rules/rules";
@@ -658,6 +660,8 @@ export function runImport(
 
     // The user's name: a cleaned label naming them makes no merchant (#403).
     const name = yield* userData.nameOf(owner);
+    // Today and the user's holidays, which the planned payments' occurrences are read on (#279).
+    const matchingDay = yield* matchingDayOf(owner);
 
     yield* whileRunning(async (transaction) => {
       // The user's turn first, before this transaction locks any row its recognition's
@@ -735,6 +739,10 @@ export function runImport(
       // A line that pays an instalment of a loan's schedule is split by it (#286): interest and
       // insurance its expense, the capital the debt going down.
       await matchLoanInstalments(transaction);
+
+      // A line that pays an occurrence of a planned payment is linked to it (#279), last: the rules
+      // placed before keep their category, and a line paying an instalment pays nothing else.
+      await matchPlannedIn(transaction, owner, matchingDay);
 
       const of = (state: string) => states.find((row) => row.state === state)?.lines ?? 0;
       const added = of("counted");

@@ -23,6 +23,8 @@ export type PlannedDeclaration = {
   readonly tolerance: Tolerance;
   readonly categoryId: string | null;
   readonly merchantId: string | null;
+  /** A text a line's label contains to pay it, read when no merchant is set (#279). */
+  readonly labelPattern: string | null;
   readonly rhythm: Rhythm;
   readonly every: number;
   readonly dayRule: DayRule;
@@ -49,6 +51,7 @@ export function checkDeclaration(
   declared: PlannedDeclaration,
 ): Result.Result<PlannedDeclaration, PlannedPaymentRefused> {
   const name = declared.name.trim();
+  const pattern = declared.labelPattern?.trim() ?? "";
   const { tolerance } = declared;
 
   if (name.length === 0 || name.length > MAX_NAME) {
@@ -66,6 +69,10 @@ export function checkDeclaration(
       (!Number.isSafeInteger(tolerance.minor) || tolerance.minor <= 0))
   ) {
     return refused("tolerance");
+  }
+
+  if (pattern.length > MAX_NAME) {
+    return refused("label_pattern");
   }
 
   if (!Number.isInteger(declared.every) || declared.every < 1 || declared.every > MAX_EVERY) {
@@ -89,7 +96,7 @@ export function checkDeclaration(
     return refused("end");
   }
 
-  return Result.succeed({ ...declared, name });
+  return Result.succeed({ ...declared, name, labelPattern: pattern.length === 0 ? null : pattern });
 }
 
 /**
