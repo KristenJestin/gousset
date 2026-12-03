@@ -306,6 +306,62 @@ export const RefundsTogetherPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/** Rows with a noted balance's movement on an investment account, beside an income and a spend. */
+const VALUE_CHANGE_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-value",
+    day: "Oct 30",
+    label: "Balance movement",
+    account: "Index plan",
+    amount: { minor: 4120, currency: "EUR" },
+    valueChange: true,
+  },
+  {
+    id: "line-income",
+    day: "Oct 28",
+    label: "TRANSFER SALARY OCTOBER",
+    account: "Current account",
+    amount: { minor: 245_000, currency: "EUR" },
+    category: "Income › Salary",
+  },
+  {
+    id: "line-spend",
+    day: "Oct 27",
+    label: "CARD GREENMARKET",
+    account: "Current account",
+    amount: { minor: -4200, currency: "EUR" },
+    category: "Groceries › Supermarket",
+  },
+  {
+    id: "line-loss",
+    day: "Sep 30",
+    label: "Balance movement",
+    account: "Index plan",
+    amount: { minor: -1850, currency: "EUR" },
+    valueChange: true,
+  },
+];
+
+/**
+ * A change in value (#411): a noted balance's movement on an investment account or a loan. A
+ * "Change in value" chip beside its label, no category, and its amount in the muted colour with
+ * its sign, neither the income's green nor the expense's text.
+ */
+export const ChangeInValue: Story = {
+  args: { withCategory: true, rows: VALUE_CHANGE_ROWS, total: VALUE_CHANGE_ROWS.length },
+};
+
+export const ChangeInValueFrench: Story = {
+  args: ChangeInValue.args,
+  render: (args) => (
+    <InFrench>
+      <Frame>
+        <OperationsList {...args} />
+      </Frame>
+    </InFrench>
+  ),
+};
+
 /** A savings account's long label, as a bank writes it. */
 const MONTHLY_SAVINGS = "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK CURRENT ACCOUNT";
 

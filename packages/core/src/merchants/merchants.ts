@@ -52,6 +52,8 @@ import {
 import { MAX_KEY_LENGTH, assignMerchants, compactOf, merchantKey, nameKey } from "./labels";
 import { logoShaOf } from "./look-columns";
 import type { KnownKey } from "./labels";
+import { linelessMerchantsIn } from "./lineless";
+import { ownLabels } from "./own-labels";
 import { shopsOfLines } from "./towns";
 
 // The merchants (#24): who was paid, recognised from the lines' raw labels (`./labels`), each
@@ -130,11 +132,22 @@ export type MerchantSearch = {
   readonly after?: string;
   /** How many merchants: 100 by default, 1 to 500. */
   readonly limit?: number;
+  /** Only the merchants no line names (#403), for the user to tidy up. */
+  readonly lineless?: boolean;
+};
+
+/** A merchant as a list gives it, with whether any line names it. */
+export type ListedMerchant = MerchantSummary & {
+  /**
+   * No line names it (#403), as its page counts them (`MerchantDetail.lineCount`): one recognition
+   * made goes at the next import or boot unless the user set something on it.
+   */
+  readonly lineless: boolean;
 };
 
 /** A page of merchants, by name. */
 export type MerchantPage = {
-  readonly merchants: ReadonlyArray<MerchantSummary>;
+  readonly merchants: ReadonlyArray<ListedMerchant>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;
   /** How many merchants match in all, whatever the page. */
@@ -222,13 +235,17 @@ export type MerchantWriteRefusal =
 export class Merchants extends Context.Service<
   Merchants,
   {
-    /** The merchants by name, those whose name or a cleaned label contains `text` when given. */
+    /**
+     * The merchants by name, those whose name or a cleaned label contains `text` when given, only
+     * those no line names when `lineless`.
+     */
     readonly list: (
       owner: string,
       query: {
         readonly text: string | null;
         readonly after: string | null;
         readonly limit: number;
+        readonly lineless: boolean;
       },
     ) => Effect.Effect<MerchantPage, Failure>;
     /** One merchant, its cleaned labels and its latest lines booked on or before `day`. */
@@ -396,13 +413,28 @@ const summaryOf = ({ color, logoSha, ...row }: SummaryRow): MerchantSummary => (
  * (`../category-turn`), so that a default set meanwhile waits for it, or it for the default. A line
  * whose label names no one (`names_no_one`, PayPal's deposits and conversions, #290) makes none, and
  * neither does any line of the same cleaned label: once a merchant was deleted, its labels' lines
- * are marked so (#333), and its labels name no one until the user makes a merchant of them.
+ * are marked so (#333), and its labels name no one until the user makes a merchant of them. A
+ * cleaned label that names the user (`name`, their profile's: their name, alone or followed by one
+ * of their accounts' or banks' names, #403, `./own-labels`) makes none either: it names no one they
+ * paid.
  */
 export async function recogniseIn(
   transaction: UserTransaction,
   owner: string,
+  name: string | null,
 ): Promise<Recognised> {
   await takeCategoryTurn(transaction, owner);
+
+  const accounts = await transaction
+    .select({ name: account.name, institution: institutionNameOf(account.institutionId) })
+    .from(account);
+
+  const own = ownLabels({
+    name,
+    accounts: accounts.flatMap((row) =>
+      row.institution === null ? [row.name] : [row.name, row.institution],
+    ),
+  });
 
   const read = await transaction
     .selectDistinct({
@@ -439,7 +471,7 @@ export async function recogniseIn(
   for (const row of labels) {
     const key = merchantKey(row.label, row.counterpartyName);
 
-    if (key !== null && !aliased.has(key) && !silenced.has(key)) {
+    if (key !== null && !aliased.has(key) && !silenced.has(key) && !own(key)) {
       keys.add(key);
     }
   }
@@ -604,9 +636,16 @@ async function summaryByName(
 
 async function list(
   transaction: UserTransaction,
-  query: { readonly text: string | null; readonly after: string | null; readonly limit: number },
+  query: {
+    readonly text: string | null;
+    readonly after: string | null;
+    readonly limit: number;
+    readonly lineless: boolean;
+  },
 ): Promise<MerchantPage> {
   const text = query.text;
+  // Every line's label is read once: a line's merchant is read from it, never stored.
+  const lineless = await linelessMerchantsIn(transaction);
 
   const matches =
     text === null
@@ -626,19 +665,27 @@ async function list(
           ),
         );
 
+  const only = query.lineless
+    ? sql`${merchant.id} = any(${sql.param([...lineless])}::uuid[])`
+    : undefined;
+
   const rows = await transaction
     .select(summaryColumns)
     .from(merchant)
-    .where(and(matches, query.after === null ? undefined : gt(merchant.name, query.after)))
+    .where(and(matches, only, query.after === null ? undefined : gt(merchant.name, query.after)))
     .orderBy(asc(merchant.name))
     .limit(query.limit + 1);
 
-  const [counted] = await transaction.select({ total: count() }).from(merchant).where(matches);
+  const [counted] = await transaction
+    .select({ total: count() })
+    .from(merchant)
+    .where(and(matches, only));
+
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
 
   return {
-    merchants: page.map(summaryOf),
+    merchants: page.map((row) => ({ ...summaryOf(row), lineless: lineless.has(row.id) })),
     next: rows.length > query.limit && last !== undefined ? last.name : null,
     total: counted?.total ?? 0,
   };
@@ -1016,6 +1063,7 @@ async function createIn(
       defaultCategoryId: input.defaultCategoryId,
       isIntermediary: input.intermediary,
       color: input.color,
+      madeByHand: true,
     })
     .onConflictDoNothing({ target: [merchant.userId, merchant.name] })
     .returning({ id: merchant.id });
@@ -1305,7 +1353,8 @@ export const merchantsLayer = Layer.effect(
                 (
                   await transaction
                     .insert(merchant)
-                    .values({ userId: owner, name: wanted })
+                    // Named by the user, for a split (#403): never forgotten for having no line.
+                    .values({ userId: owner, name: wanted, madeByHand: true })
                     .returning({
                       id: merchant.id,
                       name: merchant.name,
@@ -1454,7 +1503,14 @@ export const merchantsLayer = Layer.effect(
           return yield* Effect.fromResult(deleted);
         }),
 
-      recognise: (owner) => inTransaction(owner, (transaction) => recogniseIn(transaction, owner)),
+      recognise: (owner) =>
+        Effect.gen(function* () {
+          const name = yield* userData.nameOf(owner);
+
+          return yield* inTransaction(owner, (transaction) =>
+            recogniseIn(transaction, owner, name),
+          );
+        }),
 
       create: (owner, input) =>
         Effect.gen(function* () {
@@ -1644,8 +1700,11 @@ export const merchantsLayer = Layer.effect(
 export const recogniseMerchants = (owner: string) =>
   Effect.gen(function* () {
     const userData = yield* UserData;
+    const name = yield* userData.nameOf(owner);
 
-    return yield* userData.transaction(owner, (transaction) => recogniseIn(transaction, owner));
+    return yield* userData.transaction(owner, (transaction) =>
+      recogniseIn(transaction, owner, name),
+    );
   });
 
 /** A blank text searches nothing; a limit outside 1 to 500 is brought within. */
@@ -1657,6 +1716,7 @@ function queryOf(search: MerchantSearch) {
   return {
     text: text === "" ? null : text,
     after: after === "" ? null : after,
+    lineless: search.lineless === true,
     limit:
       limit === undefined || !Number.isFinite(limit)
         ? DEFAULT_MERCHANTS_LISTED
@@ -1664,7 +1724,10 @@ function queryOf(search: MerchantSearch) {
   };
 }
 
-/** The user's merchants by name, a page at a time, those matching `search.text` when given. */
+/**
+ * The user's merchants by name, a page at a time, those matching `search.text` when given, only
+ * those no line names when `search.lineless`.
+ */
 export const listMerchants = (owner: string, search: MerchantSearch = {}) =>
   Effect.gen(function* () {
     const merchants = yield* Merchants;

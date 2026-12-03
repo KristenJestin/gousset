@@ -82,6 +82,8 @@ export function accountRefusalMessage(code: string, refusing?: RefusingReceipts)
       return m.accountRefusalBalanceCategoryUnknown();
     case "BALANCE_CATEGORY_ARCHIVED":
       return m.accountRefusalBalanceCategoryArchived();
+    case "BALANCE_CATEGORY_VALUE_ACCOUNT":
+      return m.accountRefusalBalanceCategoryValueAccount();
     case "OWN_ENVELOPE_NEEDS_SAVINGS_OR_SECURITIES":
       return m.accountRefusalOwnEnvelopeNeedsSavings();
     case "ENVELOPE_VALUES_NEED_AN_ENVELOPE":

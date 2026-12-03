@@ -77,7 +77,7 @@ export type LineRow = {
   readonly toReview: boolean;
   /**
    * The category of its one entry (with its parent's name, for a child); null for a line with none
-   * (held, of no amount) or split across several.
+   * (held, of no amount) or split across several, and for a change in value.
    */
   readonly category: LineCategory | null;
   /**
@@ -87,6 +87,13 @@ export type LineRow = {
   readonly merchant: NamedMerchant | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
+  /**
+   * A change in value (#411): the movement of a noted balance on an investment account or a loan
+   * (#270, #285). It is neither income nor expense, so it has no `category` here, though its entry
+   * keeps the one it was made in; the interface says "change in value" and draws its amount
+   * as money neither in nor out.
+   */
+  readonly valueChange: boolean;
   /** Its entries' subjects (#37), each once, by name: none for most lines. */
   readonly subjects: ReadonlyArray<SubjectName>;
   /**
@@ -324,9 +331,10 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
       institution: line.account.institution,
     },
     toReview: line.state === "held" || reviewing,
-    category: line.category,
+    category: line.valueChange ? null : line.category,
     merchant: line.merchant,
     fromBalance: line.fromBalance,
+    valueChange: line.valueChange,
     subjects: line.subjects,
     payback: line.payback,
     maybeRefund: line.maybeRefund,

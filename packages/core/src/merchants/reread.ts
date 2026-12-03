@@ -9,6 +9,7 @@ import { notOperationCash } from "../investments/cash";
 import { conditionMerchantsIn } from "../rules/rules";
 import { classifyByMerchants } from "./default-classification";
 import { giveKnownDefaultsIn } from "./known-merchants";
+import { forgetLinelessIn } from "./lineless";
 import { formerMerchantKey, keyBeforeCardForms, merchantKey, merchantName } from "./labels";
 import type { MerchantKey } from "./labels";
 import { recogniseIn } from "./merchants";
@@ -267,8 +268,9 @@ export async function giveKnownMerchantDefaultsIn(
  * `forgetCardMerchantsIn`, in a transaction of its own that marks the user); gives, once per user,
  * those of a well-known name that the user never touched their default category (#196,
  * `giveKnownMerchantDefaultsIn`, in a transaction of its own that marks the user); then forgets those
- * made from an operation prefix that the user never touched (`forgetOperationMerchantsIn`), and
- * recognises the merchant of every line whose cleaned label names none yet, in one transaction.
+ * made from an operation prefix that the user never touched (`forgetOperationMerchantsIn`) and
+ * those no line names that recognition made and the user set nothing on (#403,
+ * `forgetLinelessIn`), and recognises the merchant of every line whose cleaned label names none yet, in one transaction.
  */
 export const rereadMerchants = (owner: string) =>
   Effect.gen(function* () {
@@ -286,12 +288,15 @@ export const rereadMerchants = (owner: string) =>
       giveKnownMerchantDefaultsIn(transaction, owner),
     );
 
+    const name = yield* userData.nameOf(owner);
+
     return yield* userData.transaction(owner, async (transaction): Promise<Reread> => {
       await takeCategoryTurn(transaction, owner);
 
       const forgotten = await forgetOperationMerchantsIn(transaction);
-      const recognised = await recogniseIn(transaction, owner);
+      const lineless = await forgetLinelessIn(transaction);
+      const recognised = await recogniseIn(transaction, owner, name);
 
-      return { ...recognised, forgotten: cards + forgotten, merged };
+      return { ...recognised, forgotten: cards + forgotten + lineless, merged };
     });
   });

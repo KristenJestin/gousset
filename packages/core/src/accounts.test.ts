@@ -992,6 +992,49 @@ describe("benefit accounts", () => {
     expect(outcome.cleared.balanceCategoryId).toBeNull();
   });
 
+  test("refuses a category for the movements of an investment account or a loan (#411)", async () => {
+    const category = "00000000-0000-7000-8000-00000000c001";
+
+    const reasonOf = (choice: AccountChoice) =>
+      inOrder(
+        {},
+        createAccount(ADA, input(choice, { mode: "balance", balanceCategoryId: category })).pipe(
+          Effect.map(() => "created"),
+          Effect.catchTag("BalanceCategoryRefused", (refused) => Effect.succeed(refused.reason)),
+        ),
+      );
+
+    expect(await reasonOf("pea")).toBe("value_account");
+    expect(await reasonOf("securities")).toBe("value_account");
+    expect(await reasonOf("loan")).toBe("value_account");
+    // A savings account's movement is interest, an income: its category stays offered.
+    expect(await reasonOf("savings")).toBe("unknown");
+  });
+
+  test("an investment account edited with no category, or none, keeps what it had or clears it", async () => {
+    const category = "00000000-0000-7000-8000-00000000c001";
+    const pea = accountOf("Index plan", "pea", { mode: "balance", balanceCategoryId: category });
+
+    const outcome = await inOrder(
+      { accounts: [pea] },
+      Effect.gen(function* () {
+        const kept = yield* editAccount(ADA, pea.id, input("pea", { mode: "balance" }));
+
+        const cleared = yield* editAccount(
+          ADA,
+          pea.id,
+          input("pea", { mode: "balance", balanceCategoryId: null }),
+        );
+
+        return { kept, cleared };
+      }),
+    );
+
+    // Ignored on read, left in place until the user clears it (docs/data-model.md, "A change in value").
+    expect(outcome.kept.balanceCategoryId).toBe(category);
+    expect(outcome.cleared.balanceCategoryId).toBeNull();
+  });
+
   test("moving money from the current account to a benefit account moves it from available to restricted", async () => {
     const current = accountOf("Current account", "current", { openingBalanceMinor: 100_000 });
     const meal = accountOf("MealCard", "benefit");

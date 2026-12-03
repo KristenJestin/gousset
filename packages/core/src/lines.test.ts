@@ -435,6 +435,7 @@ describe("showLine", () => {
       category: null,
       merchant: null,
       fromBalance: false,
+      valueChange: false,
       maybeRefund: false,
       originalAmount: { minor: -4500, currency: "USD" },
       counterpartyIban: "FR7699999000010001234567809",
@@ -690,5 +691,65 @@ describe("searchLines: refunds of one purchase proposed together (#207)", () => 
     };
 
     expect(ids(await search(rows, { toReview: true }))).toEqual([c.id, a.id]);
+  });
+});
+
+describe("a noted balance's movement on an investment account or a loan (#411)", () => {
+  const investment = {
+    ...accountOf("Index plan"),
+    kind: "investment" as const,
+    mode: "balance" as const,
+  };
+
+  const loan = { ...accountOf("Car loan"), kind: "loan" as const, mode: "balance" as const };
+
+  const savings = {
+    ...accountOf("Savings book"),
+    kind: "savings" as const,
+    mode: "balance" as const,
+  };
+
+  const income = {
+    id: "investment-income",
+    name: "Investment income",
+    parentName: null,
+    kind: "income" as const,
+    icon: null,
+    color: null,
+  };
+
+  const moved = (accountId: string, source: "balance" | "import") =>
+    line(accountId, "2026-10-30", 4120, "", { source, category: income });
+
+  const rows = (...lines: ReadonlyArray<MemoryLineDetail>): MemoryLineRows => ({
+    accounts: [investment, loan, savings],
+    lines,
+  });
+
+  test.each([
+    ["an investment account", investment],
+    ["a loan", loan],
+  ])("reads as a change in value, with no category, on %s", async (_name, account) => {
+    const movement = moved(account.id, "balance");
+
+    const [row] = (await inOrder(rows(movement), searchLines(ADA, {}))).lines;
+    const detail = await inOrder(rows(movement), showLine(ADA, movement.id));
+
+    expect([row?.valueChange, row?.category, row?.fromBalance]).toEqual([true, null, true]);
+    expect([detail.valueChange, detail.category, detail.fromBalance]).toEqual([true, null, true]);
+  });
+
+  test("keeps its category on a savings account, whose movement is interest", async () => {
+    const interest = moved(savings.id, "balance");
+    const [row] = (await inOrder(rows(interest), searchLines(ADA, {}))).lines;
+
+    expect([row?.valueChange, row?.category?.name]).toEqual([false, "Investment income"]);
+  });
+
+  test("keeps the category of an investment account's line that is no noted balance", async () => {
+    const dividend = moved(investment.id, "import");
+    const [row] = (await inOrder(rows(dividend), searchLines(ADA, {}))).lines;
+
+    expect([row?.valueChange, row?.category?.name]).toEqual([false, "Investment income"]);
   });
 });

@@ -153,9 +153,9 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle.`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category.`;
 
-const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made.`;
+const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
 
 const CLASSIFY_HELP = `Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".`;
 
@@ -302,16 +302,20 @@ function filtersText(
 const subjectsText = (subjects: ReadonlyArray<SubjectName>) =>
   subjects.length === 0 ? "" : `; subjects: ${subjects.map((each) => each.name).join(", ")}`;
 
+/** How a noted balance's movement on an investment account or a loan is flagged (#411). */
+export const VALUE_CHANGE = "change in value, neither income nor expense";
+
 /** How a line that may be a refund, not answered yet, is flagged wherever it is listed (#208). */
 export const MAYBE_REFUND = "maybe a refund, not counted as income until the user answers";
 
 function rowText(line: LineRow): string {
   const held = line.toReview ? ", to review" : "";
   const category = line.category === null ? "" : `, in ${pathText(line.category)}`;
+  const value = line.valueChange ? `, ${VALUE_CHANGE}` : "";
   const payback = line.payback === null ? "" : `, pays back ${line.payback.name}`;
   const maybe = line.maybeRefund ? `, ${MAYBE_REFUND}` : "";
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${labelOf(line)}${category}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${labelOf(line)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */
@@ -668,6 +672,11 @@ function showText(
     ...(detail.category === null
       ? []
       : [`Category: ${pathText(detail.category)} (${detail.category.kind})`]),
+    ...(detail.valueChange
+      ? [
+          `Change in value: what the account's value gained or lost since its last noted balance. Neither an income nor an expense, so it has no category and counts in no month's figure.`,
+        ]
+      : []),
     ...(detail.expiresOn === null ? [] : [`Expires on: ${detail.expiresOn}`]),
     ...(detail.subjects.length === 0
       ? []

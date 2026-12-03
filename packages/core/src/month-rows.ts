@@ -27,7 +27,8 @@ import type { MonthRows, MonthScope, MonthValueLine, StatementReach } from "./mo
 import { paidBackSubjectsIn } from "./subjects/payback";
 import { subjectNodesIn } from "./subjects/subjects";
 import { chargesIn } from "./subscriptions/charges";
-import { KEPT_APART, notAValueEntry } from "./value-entries";
+import { KEPT_APART } from "./account-values";
+import { notAValueEntry } from "./value-entries";
 
 // The raw rows of a month (#32), read in one transaction of the user's (`MonthFacts`): what the
 // month's figures are computed from in `./month`. Every value goes in as a parameter.

@@ -59,6 +59,12 @@ export type OperationRow = {
    */
   maybeRefund?: boolean;
   /**
+   * A change in value (#411): a noted balance's movement on an investment account or a loan,
+   * neither income nor expense. A "Change in value" chip beside the label, no category, and its
+   * amount in the muted colour, with its sign, as money neither in nor out.
+   */
+  valueChange?: boolean;
+  /**
    * Among the lines to review, a maybe refund listed for its group (#207): how many other lines
    * coming back are proposed with it as refunds of one purchase, said in place of the category.
    */
@@ -246,7 +252,8 @@ const COLUMN = {
 /**
  * The operations (docs/wireframes, screen 2, block 2): every statement line, newest first, one row
  * each: its day, its raw label (with a "To review" chip on a held line, a "Maybe a refund" one on a
- * line that may be a refund, whose category it leaves out), its category
+ * line that may be a refund, whose category it leaves out, a "Change in value" one on a noted
+ * balance's movement of an investment account or a loan, which has no category), its category
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
  * colour with a minus. A row opens the line (`onOpen`), by press or keyboard. Virtualised with ui-sdk's
  * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px (80 px
@@ -283,6 +290,9 @@ const COLUMN = {
  * that next row takes the separator over and grows by it: the reviewed row then goes at once, and
  * the rows under it move at once, as under reduced motion (rare: the first line of a year in the
  * review). A year is never said twice and no row covers another. Every other reviewed row folds.
+ *
+ * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
+ * amount, in the muted colour, is no income's green nor an expense's text.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -599,6 +609,11 @@ function RowButton({
           <Chip>{messages.maybeRefund}</Chip>
         </span>
       ) : null}
+      {row.valueChange === true ? (
+        <span data-slot="value-change" className="flex shrink-0">
+          <Chip>{messages.valueChange}</Chip>
+        </span>
+      ) : null}
     </>
   );
 
@@ -689,8 +704,8 @@ function RowButton({
           size="sm"
           roll={false}
           locale={locale}
-          sign={row.amount.minor > 0 ? "always" : "auto"}
-          tone={row.amount.minor > 0 ? "in" : "neutral"}
+          sign={row.amount.minor > 0 || row.valueChange === true ? "always" : "auto"}
+          tone={row.valueChange === true ? "value" : row.amount.minor > 0 ? "in" : "neutral"}
         />
       </span>
     </button>

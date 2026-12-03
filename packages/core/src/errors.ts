@@ -314,11 +314,16 @@ export class BalanceNotNoted extends Schema.TaggedError<BalanceNotNoted>()("Bala
 
 /**
  * The category an account kept by its balance sends its movement to (#31) is none of the user's
- * (`unknown`), or is archived and can no longer be chosen (`archived`).
+ * (`unknown`), or is archived and can no longer be chosen (`archived`), or the account is an
+ * investment account or a loan (`value_account`, #411): its movement is a change in value, which
+ * has no category.
  */
 export class BalanceCategoryRefused extends Schema.TaggedError<BalanceCategoryRefused>()(
   "BalanceCategoryRefused",
-  { categoryId: Schema.String, reason: Schema.Literals(["unknown", "archived"]) },
+  {
+    categoryId: Schema.String,
+    reason: Schema.Literals(["unknown", "archived", "value_account"]),
+  },
 ) {}
 
 /** The line is no credit: only a counted positive line of a benefit account has an expiry. */

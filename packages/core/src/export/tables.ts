@@ -413,6 +413,12 @@ export const MERCHANTS: ExportTable = {
       holds:
         "the palette colour its avatar is drawn on (red, orange, amber, olive, green, teal, cyan, blue, indigo, violet, pink, grey); empty for the automatic one",
     },
+    // Added after the others (#403): the database keeps it last.
+    {
+      name: "made_by_hand",
+      holds:
+        "true when you made it yourself (created it, or moved a label to it): such a merchant is never removed for having no line",
+    },
   ],
 };
 

@@ -91,6 +91,12 @@ export class UserData extends Context.Service<
       owner: string,
       work: (transaction: UserTransaction) => Promise<A>,
     ) => Effect.Effect<Option.Option<A>, QueryFailed>;
+    /**
+     * The user's name, as their profile gives it (`auth_user.name`, read as the app's role, which
+     * `gousset_user` cannot read); none for an owner that is no user. Recognition reads it so that
+     * a cleaned label naming the user makes no merchant (#403).
+     */
+    readonly nameOf: (owner: string) => Effect.Effect<string | null, QueryFailed>;
   }
 >()("@gousset/db/UserData") {}
 
@@ -208,5 +214,14 @@ export function userDataLayer(db: Database): Layer.Layer<UserData> {
           return Option.some(await work(transaction));
         }),
       ),
+    nameOf: (owner) =>
+      attempt(async () => {
+        const [found] = await db
+          .select({ name: authUser.name })
+          .from(authUser)
+          .where(eq(authUser.id, owner));
+
+        return found?.name ?? null;
+      }),
   });
 }

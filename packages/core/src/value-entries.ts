@@ -1,3 +1,4 @@
+import { KEPT_APART } from "./account-values";
 import { account, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, inArray, ne, notExists, notInArray, or, sql } from "drizzle-orm";
@@ -7,8 +8,12 @@ import { and, eq, inArray, ne, notExists, notInArray, or, sql } from "drizzle-or
 // entry are stored as any movement's, and what sums incomes and expenses (the month, the
 // categories, the benchmarks) leaves them out on read.
 
-/** The kinds of account whose noted balances' movements are neither income nor expense. */
-export const KEPT_APART = ["investment", "loan"] as const;
+/**
+ * Whether a line of this source on an account of this kind is a change in value, for a line
+ * already read (#411): the one rule `notAValueLine` and `notAValueEntry` ask the database for.
+ */
+export const isValueMovement = (source: string, kind: string) =>
+  source === "balance" && KEPT_APART.some((kept) => kept === kind);
 
 /** A line that is no change in value, in a query that joins `statement_line` and its `account`. */
 export const notAValueLine = () =>

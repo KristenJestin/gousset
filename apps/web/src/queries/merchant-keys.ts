@@ -7,8 +7,11 @@
 export const merchantKeys = {
   all: ["merchants"] as const,
   lists: () => [...merchantKeys.all, "list"] as const,
-  /** The list matching `text` (blank for all), every page of it. */
-  list: (text: string) => [...merchantKeys.lists(), text] as const,
+  /**
+   * The list matching `text` (blank for all), only the merchants no line names when `lineless`,
+   * every page of it.
+   */
+  list: (text: string, lineless: boolean) => [...merchantKeys.lists(), text, lineless] as const,
   /** The names a name field offers for `text`. */
   names: (text: string) => [...merchantKeys.all, "names", text] as const,
   /** The merchants a rule may set, by name. */

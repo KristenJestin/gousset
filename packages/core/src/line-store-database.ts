@@ -24,6 +24,7 @@ import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { institutionNameOf } from "./institutions/columns";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
+import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
 import { instalmentsOfLines } from "./loans/loans";
 import { paybackSubjectsOfLines } from "./subjects/payback";
@@ -147,6 +148,7 @@ const lineColumns = {
   institution: institutionNameOf(account.institutionId),
   currency: account.currency,
   source: statementLine.source,
+  accountKind: account.kind,
 };
 
 type LineColumns = {
@@ -163,6 +165,7 @@ type LineColumns = {
   readonly institution: string | null;
   readonly currency: string;
   readonly source: "import" | "manual" | "balance" | "counterpart";
+  readonly accountKind: string;
 };
 
 /** Each line's entries' subjects, each once, by name (#37); an account's lines read them too. */
@@ -222,6 +225,7 @@ function found(
     category,
     merchant,
     fromBalance: row.source === "balance",
+    valueChange: isValueMovement(row.source, row.accountKind),
     subjects,
     payback,
     maybeRefund,
@@ -252,6 +256,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
       name: account.name,
       institution: institutionNameOf(account.institutionId),
       currency: account.currency,
+      kind: account.kind,
     })
     .from(account);
 
@@ -325,6 +330,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
               accountName: owned.name,
               institution: owned.institution,
               currency: owned.currency,
+              accountKind: owned.kind,
             },
             categories.get(row.id) ?? null,
             merchants.get(row.id) ?? null,

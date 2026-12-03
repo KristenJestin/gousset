@@ -54,6 +54,12 @@ export type LineDetailProps = {
    * the focus goes to it rather than to the sheet when the line opens.
    */
   review?: ReactNode;
+  /**
+   * A change in value (#411): a noted balance's movement on an investment account or a loan. A
+   * line says it is neither income nor expense, in the place of a category, and its amount takes
+   * the muted colour with its sign, as money neither in nor out.
+   */
+  valueChange?: boolean;
   /** Its category, to see and change: a `CategoryPicker`; left out for a line with none. */
   category?: ReactNode;
   /** Who the line paid (`LineMerchant`), under its category; left out for a line with none. */
@@ -150,6 +156,7 @@ export function LineDetail({
   importedFrom,
   origin,
   review,
+  valueChange = false,
   category,
   merchant,
   subjects,
@@ -203,6 +210,15 @@ export function LineDetail({
           {review}
         </div>
       )}
+      {valueChange ? (
+        <div
+          data-slot="line-value-change"
+          className="flex flex-col gap-1 rounded-md bg-muted px-3 py-2 text-sm"
+        >
+          <span className="font-medium text-foreground">{words.valueChange}</span>
+          <span className="text-muted-foreground">{words.valueChangeDescription}</span>
+        </div>
+      ) : null}
       {category === undefined ? null : <div data-slot="line-category">{category}</div>}
       {merchant}
       {subjects}
@@ -248,7 +264,16 @@ export function LineDetail({
     </div>
   );
 
-  const amountShown = <Amount value={amount} size="lg" roll={false} locale={writtenIn} />;
+  const amountShown = (
+    <Amount
+      value={amount}
+      size="lg"
+      roll={false}
+      locale={writtenIn}
+      sign={valueChange ? "always" : "auto"}
+      tone={valueChange ? "value" : "neutral"}
+    />
+  );
 
   if (sheetClose !== undefined) {
     // The layout's sheet holds it: its head and body are this line's, on the server too.

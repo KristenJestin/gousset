@@ -72,11 +72,14 @@ const MerchantListInput = Schema.Struct({
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MERCHANTS_LISTED })),
   ),
+  /** Only the merchants no line names (#403). */
+  lineless: Schema.optional(Schema.Boolean),
 });
 
 /**
  * The user's merchants by name, a page at a time, those whose name or a cleaned label contains
- * `text` when given, with how many match in all.
+ * `text` when given, only those no line names when `lineless`, with how many match in all; each
+ * says whether a line names it.
  */
 export const getMerchants = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])

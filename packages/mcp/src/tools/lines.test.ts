@@ -920,6 +920,35 @@ describe("lines and the accounts kept by their balance", () => {
     expect(shown.text).not.toContain("(no label)");
   });
 
+  test("search and show say a change in value for a movement on an investment account (#411)", async () => {
+    const plan = account("Index plan", {
+      kind: "investment",
+      mode: "balance",
+      institution: "Northbank",
+    });
+
+    const gain = line(plan.id, "2026-10-30", 4120, "", {
+      source: "balance",
+      category: lineCategory(otherIncome),
+    });
+
+    const rows: MemoryLineRows = { ...KEPT, accounts: [plan], lines: [gain] };
+    const found = await lines({ action: "search", account: "index plan" }, rows);
+
+    expect(found.isError, found.text).toBe(false);
+    expect(found.text).toContain(
+      `- 2026-10-30, Index plan (Northbank): 41.20 EUR, (movement of the noted balance), change in value, neither income nor expense; line: ${gain.id}`,
+    );
+
+    expect(found.text).not.toContain(", in Other");
+
+    const shown = await lines({ action: "show", line: gain.id }, rows);
+
+    expect(shown.isError, shown.text).toBe(false);
+    expect(shown.text).toContain("Change in value:");
+    expect(shown.text).not.toContain("Category:");
+  });
+
   test("pairs a line with an account kept by its balance, whose side Gousset makes", async () => {
     const { text, isError, pairings } = await pairWithAccount({
       action: "pair",
