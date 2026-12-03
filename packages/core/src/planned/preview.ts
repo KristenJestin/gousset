@@ -1,5 +1,5 @@
 import { addDays } from "../balances";
-import { isBusinessDay, occurrencesBetween } from "./occurrences";
+import { isBusinessDay, occurrencesBetween, readableFrom } from "./occurrences";
 import type { IsHoliday, Occurrence, Schedule } from "./occurrences";
 
 // The preview of a planned payment's occurrences in its create and edit sheet (#282; docs/wireframes,
@@ -30,11 +30,13 @@ const said = (occurrence: Occurrence, isHoliday: IsHoliday): PreviewOccurrence =
 });
 
 /**
- * The next `PREVIEW_COUNT` occurrences due from `today`, or from the start when it is later, and,
+ * The next `PREVIEW_COUNT` occurrences due from `today`, or from the start when it is later (a first one moved before the start counts), and,
  * when the schedule ends (a day or a count), its last occurrence and how many it has in all.
  */
 export function previewOf(schedule: Schedule, today: string, isHoliday: IsHoliday): PlannedPreview {
-  const from = schedule.startsOn > today ? schedule.startsOn : today;
+  // From the start less a shift: the first occurrence may be due before the start's own day.
+  const first = readableFrom(schedule);
+  const from = first > today ? first : today;
   const ahead = (PREVIEW_COUNT + 1) * schedule.every * PERIOD_DAYS[schedule.rhythm];
 
   const next = occurrencesBetween(schedule, from, addDays(from, ahead), isHoliday)
@@ -45,7 +47,7 @@ export function previewOf(schedule: Schedule, today: string, isHoliday: IsHolida
     return { next, last: null, total: null };
   }
 
-  const all = occurrencesBetween(schedule, schedule.startsOn, FAR, isHoliday);
+  const all = occurrencesBetween(schedule, readableFrom(schedule), FAR, isHoliday);
   const last = all.at(-1);
 
   return {

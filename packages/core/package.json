@@ -16,7 +16,8 @@
     "./attachments": "./src/attachments/media.ts",
     "./read": "./src/imports/read.ts",
     "./entries": "./src/entries.ts",
-    "./rule-values": "./src/rules/conditions.ts"
+    "./rule-values": "./src/rules/conditions.ts",
+    "./planned-values": "./src/planned/values.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

@@ -32,10 +32,12 @@ import { addMonths } from "../values";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
+import { monthFigures, pageFigures, statusOf } from "./figures";
 import {
   WINDOW_DAYS,
   coveredByPause,
   occurrencesBetween,
+  readableFrom,
   staleSkips,
   stateOf,
 } from "./occurrences";
@@ -50,6 +52,7 @@ import {
 } from "./paying";
 import type { MatchingDay } from "./paying";
 import { PREVIEW_COUNT, previewOf } from "./preview";
+import type { PlannedStatus } from "./values";
 
 // Planned payments as they are kept and read (#278; docs/data-model.md, "v0.7: Planned payments"):
 // the user's declarations, their occurrences computed on read in the user's holidays' country, a
@@ -108,6 +111,8 @@ export type PlannedList = {
   readonly country: string;
   readonly payments: ReadonlyArray<{
     readonly payment: PlannedPayment;
+    /** Ended by the user, or with an end passed and nothing more to come; else paused, or active. */
+    readonly status: PlannedStatus;
     readonly next: PlannedOccurrence | null;
     readonly latest: PlannedOccurrence | null;
   }>;
@@ -460,7 +465,12 @@ export const plannedPayments = (owner: string) =>
 
       const latest = occurrences.findLast((occurrence) => occurrence.dueOn <= day) ?? null;
 
-      return { payment, next, latest };
+      return {
+        payment,
+        status: statusOf(payment.schedule, payment.pausedSince, day, isHoliday),
+        next,
+        latest,
+      };
     });
 
     return { today: day, country, payments } satisfies PlannedList;
@@ -996,7 +1006,7 @@ export const monthPlanned = (owner: string, month: string) =>
         read.skips.flatMap((skip) => (skip.id === row.id ? [skip.occursOn] : [])),
       );
 
-      const span = { from: payment.schedule.startsOn, to: addDays(asOf, NEXT_WITHIN_DAYS) };
+      const span = { from: readableFrom(payment.schedule), to: addDays(asOf, NEXT_WITHIN_DAYS) };
       const occurrences = occurrencesOf(payment, skipped, read.matches, span, isHoliday, asOf);
 
       return {
@@ -1012,11 +1022,7 @@ export const monthPlanned = (owner: string, month: string) =>
         amount: payment.amount,
         tolerance: payment.tolerance,
         schedule: payment.schedule,
-        paid: occurrences.filter(
-          (each) => each.dueOn <= asOf && (each.state === "paid" || each.state === "changed"),
-        ).length,
-        nextOn:
-          occurrences.find((each) => each.dueOn >= asOf && each.state === "to_come")?.dueOn ?? null,
+        ...monthFigures(occurrences, asOf),
       };
     });
   });
@@ -1071,37 +1077,14 @@ export const plannedPaymentPage = (owner: string, id: string) =>
     const { payment } = shown;
     const { schedule } = payment;
     const ahead = (PREVIEW_COUNT + 1) * schedule.every * PERIOD_DAYS[schedule.rhythm];
-    const span = { from: schedule.startsOn, to: addDays(day, ahead) };
+    const span = { from: readableFrom(schedule), to: addDays(day, ahead) };
 
     const occurrences = occurrencesOf(payment, shown.skipped, shown.matches, span, isHoliday, day);
-
-    const past = occurrences.filter((each) => each.dueOn <= day).toReversed();
-
-    const upcoming = occurrences
-      .filter((each) => each.dueOn > day)
-      .slice(0, PREVIEW_COUNT)
-      .toReversed();
-
-    const thisYear = past.filter(
-      (each) => each.dueOn.slice(0, 4) === day.slice(0, 4) && each.state !== "skipped",
-    );
-
-    const paidThisYear = thisYear.flatMap((each) => (each.paidBy === null ? [] : [each.paidBy]));
 
     return {
       today: day,
       payment,
-      next: occurrences.find((each) => each.dueOn >= day && each.state === "to_come") ?? null,
-      year: {
-        paid: {
-          minor: paidThisYear.reduce((sum, line) => sum + line.amount.minor, 0),
-          currency: payment.amount.currency,
-        },
-        paidCount: paidThisYear.length,
-        dueCount: thisYear.length,
-      },
-      upcoming,
-      past,
+      ...pageFigures(occurrences, day, payment.amount.currency),
     } satisfies PlannedPage;
   });
 

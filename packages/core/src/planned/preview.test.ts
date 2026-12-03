@@ -91,4 +91,41 @@ describe("previewOf", () => {
         .next,
     ).toHaveLength(3);
   });
+
+  test("a first day on a weekend moved before the start is kept, in the next days and in the total", () => {
+    // 10 May 2026 is a Sunday: moved before, the first payment is due on Friday the 8th.
+    const sunday: Schedule = {
+      ...HOME_LOAN,
+      startsOn: "2026-05-10",
+      endsOn: "2045-05-10",
+      shift: "before",
+    };
+
+    const preview = previewOf(sunday, "2026-04-01", NONE);
+
+    expect(preview.next.map((each) => each.dueOn)).toEqual([
+      "2026-05-08",
+      "2026-06-10",
+      "2026-07-10",
+    ]);
+    expect(preview.total).toBe(229);
+  });
+
+  test("the first one is left out once its due day has passed, though the start has not", () => {
+    const sunday: Schedule = { ...HOME_LOAN, startsOn: "2026-05-10", shift: "before" };
+
+    expect(previewOf(sunday, "2026-05-09", NONE).next[0]).toMatchObject({ dueOn: "2026-06-10" });
+  });
+
+  test("a last business day on a weekend month end, before the start, is kept", () => {
+    // 31 May 2026 is a Sunday: the last business day is Friday the 29th, before a start on the 31st.
+    const salary: Schedule = {
+      ...HOME_LOAN,
+      dayRule: "last_business_day",
+      startsOn: "2026-05-31",
+      endsOn: null,
+    };
+
+    expect(previewOf(salary, "2026-05-01", NONE).next[0]).toMatchObject({ dueOn: "2026-05-29" });
+  });
 });

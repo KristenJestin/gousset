@@ -68,6 +68,14 @@ export const MAX_OCCURRENCES = 10_000;
  */
 const MAX_SHIFT_DAYS = 15;
 
+/**
+ * The day to read a schedule from so that none of its occurrences is missed: the first one may be
+ * due before the start (a first own day on a weekend, moved before), by up to a shift. Those whose
+ * own day is before the start are never found, so reading wide costs none.
+ */
+export const readableFrom = (schedule: Schedule): string =>
+  addDays(schedule.startsOn, -MAX_SHIFT_DAYS);
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 const dayString = (year: number, month: number, day: number) =>

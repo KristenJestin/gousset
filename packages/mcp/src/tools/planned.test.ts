@@ -218,6 +218,7 @@ describe("planned", () => {
         pausedSince: null,
         endedOn: null,
       },
+      status: "active",
       next: null,
       latest: null,
     }));

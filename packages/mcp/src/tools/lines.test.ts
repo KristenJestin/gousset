@@ -1508,6 +1508,7 @@ describe("a line paying a planned occurrence, in words", () => {
         payment: {
           id: "phone",
           name: "Phone - Mobileco",
+          kind: "expense",
           amountMinor: 999,
           tolerance: { kind: "exact" },
         },
@@ -1521,6 +1522,7 @@ describe("a line paying a planned occurrence, in words", () => {
         payment: {
           id: "phone",
           name: "Phone - Mobileco",
+          kind: "expense",
           amountMinor: 999,
           tolerance: { kind: "exact" },
         },

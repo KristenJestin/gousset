@@ -683,6 +683,7 @@ export type LinePlanned = {
   readonly payment: {
     readonly id: string;
     readonly name: string;
+    readonly kind: EntryKind;
     /** What it plans, in minor units of the line's currency, positive (#282: the gap said). */
     readonly amountMinor: number;
     readonly tolerance: Tolerance;
@@ -709,6 +710,7 @@ export async function plannedOfLines(
       byUser: plannedPaymentMatch.byUser,
       id: plannedPayment.id,
       name: plannedPayment.name,
+      kind: plannedPayment.kind,
       amountMinor: plannedPayment.amountMinor,
       tolerancePercent: plannedPayment.tolerancePercent,
       toleranceMinor: plannedPayment.toleranceMinor,
@@ -724,6 +726,7 @@ export async function plannedOfLines(
         payment: {
           id: row.id,
           name: row.name,
+          kind: row.kind,
           amountMinor: row.amountMinor,
           tolerance: toleranceOf(row),
         },
