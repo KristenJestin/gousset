@@ -44,10 +44,20 @@ export type Position = {
   readonly realisedMinor: number;
 };
 
-const inLineOrder = (a: PositionOperation, b: PositionOperation) =>
+/** The order of the operations' lines: by day, then by line. */
+export const inLineOrder = (a: PositionOperation, b: PositionOperation) =>
   a.bookedOn.localeCompare(b.bookedOn) || a.lineId.localeCompare(b.lineId);
 
-function next(position: Position, operation: PositionOperation): Position {
+/** Nothing held yet. */
+export const NO_POSITION: Position = {
+  quantity: decimalOf(0n),
+  costMinor: 0,
+  incomplete: false,
+  realisedMinor: 0,
+};
+
+/** The position after one more operation, read in its line's order. */
+export function nextPosition(position: Position, operation: PositionOperation): Position {
   const quantity = operation.quantity ?? ZERO;
 
   switch (operation.kind) {
@@ -99,9 +109,7 @@ function next(position: Position, operation: PositionOperation): Position {
 
 /** The position the operations of one account and one security make, read in their lines' order. */
 export function positionOf(operations: ReadonlyArray<PositionOperation>): Position {
-  return operations
-    .toSorted(inLineOrder)
-    .reduce(next, { quantity: decimalOf(0n), costMinor: 0, incomplete: false, realisedMinor: 0 });
+  return operations.toSorted(inLineOrder).reduce(nextPosition, NO_POSITION);
 }
 
 /** Whether it is still held: one whose quantity reached zero is closed, and leaves the list. */

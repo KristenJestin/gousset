@@ -138,21 +138,59 @@ function noValueOf(facts: ValueFacts): NoValue {
   }
 }
 
+/** The prices that count for a security: its ISIN's fetched in its currency, and its own. */
+const candidatesOf = (facts: Pick<ValueFacts, "currency" | "fetched" | "entered">) => [
+  ...facts.fetched.flatMap((each) =>
+    each.currency === facts.currency
+      ? [{ day: each.day, price: each.price, origin: "fetched" as const }]
+      : [],
+  ),
+  ...facts.entered.map((each) => ({
+    day: each.day,
+    price: each.price,
+    origin: "entered" as const,
+  })),
+];
+
+/**
+ * A security's unit price on each day asked, the days asked oldest first: the one `positionValue`
+ * takes, its prices sorted once and walked forward, so that a history of many days reads each
+ * price once. Undefined on a day it has none (or one Gousset cannot read).
+ */
+export function priceWalk(
+  facts: Pick<ValueFacts, "currency" | "fetched" | "entered">,
+): (day: string) => Decimal | undefined {
+  // The latest last; of two that neither comes after, the first given last, as `latestOn` keeps it.
+  const ordered = candidatesOf(facts)
+    .map((each, index) => ({ ...each, index }))
+    .toSorted((a, b) => {
+      if (isLater(a, b)) {
+        return 1;
+      }
+
+      return isLater(b, a) ? -1 : b.index - a.index;
+    });
+
+  let passed = 0;
+
+  return (day) => {
+    let next = ordered[passed];
+
+    while (next !== undefined && next.day <= day) {
+      passed += 1;
+      next = ordered[passed];
+    }
+
+    const latest = ordered[passed - 1];
+    const unit = latest === undefined ? undefined : parseDecimal(latest.price);
+
+    return unit === undefined || Result.isFailure(unit) ? undefined : unit.success;
+  };
+}
+
 /** A position's value on `facts.day` (docs/data-model.md, "A position's value"), or why none. */
 export function positionValue(facts: ValueFacts): PositionValue {
-  const candidates: Array<Candidate> = [
-    ...facts.fetched.flatMap((each) =>
-      each.currency === facts.currency
-        ? [{ day: each.day, price: each.price, origin: "fetched" as const }]
-        : [],
-    ),
-    ...facts.entered.map((each) => ({
-      day: each.day,
-      price: each.price,
-      origin: "entered" as const,
-    })),
-  ];
-
+  const candidates: Array<Candidate> = candidatesOf(facts);
   const latest = latestOn(candidates, facts.day, isLater);
   const unit = latest === undefined ? undefined : parseDecimal(latest.price);
 

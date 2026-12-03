@@ -18,6 +18,7 @@ import { Effect, Layer } from "effect";
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
 import { BALANCE_PEA, BALANCE_PEA_NOTED_ON, balancePea } from "../src/balance-pea";
+import { GLANCE_PEA, glancePea } from "../src/glance-pea";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -29,7 +30,7 @@ import { openUserData } from "../src/user-data";
 // positions' values, after the price job's fetch on a fake source, and the prices entered by hand.
 // Issue #252: an account's net contributions, gain and annualised return, against figures computed
 // by hand. Issue #370: the same for an account kept by its balance, from its transfers and its last
-// noted balance.
+// noted balance. Issue #399: an account's value over time, with its net contributions beneath it.
 
 const PEA = "Northbank PEA (Northbank)";
 
@@ -603,4 +604,51 @@ test("an account kept by its balance shows its gain and return from its transfer
   expect(listed).toContain(`${BALANCE_PEA} (NorthBroker), PEA in EUR, kept by a noted balance`);
   expect(listed).toContain(contributions);
   expect(listed).toContain(rate);
+});
+
+test("history gives the invented PEA's value over time and its net contributions", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  // Issue #399's invented PEA (`../src/glance-pea`): 812.30 EUR noted on 20 November 2026, the last
+  // of three balances, against 750.00 EUR put in, 250.00 EUR of it on 15 October.
+  const person = await addUser(app.baseURL, user, personOfItsOwn("clementine"));
+  const owner = await data.ownerOf(person.email);
+
+  await glancePea(data, owner);
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: app.baseURL,
+    page,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const call = async (args: Arguments) => {
+    const result = await session.client.callTool({ name: "investments", arguments: args });
+    const [answer] = result.content ?? [];
+
+    return { text: answer?.type === "text" ? answer.text : "", isError: result.isError === true };
+  };
+
+  const shown = await call({ action: "history", account: GLANCE_PEA });
+
+  expect(shown.isError, shown.text).toBe(false);
+  expect(shown.text).toContain(
+    [
+      "- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR",
+      "- 2026-10-31: value 774.00 EUR, net contributions 750.00 EUR",
+      "- 2026-10-15: value 638.77 EUR, net contributions 750.00 EUR (value drawn between the days around it)",
+      "- 2026-09-30: value 512.00 EUR, net contributions 500.00 EUR",
+    ].join("\n"),
+  );
+
+  const overall = await call({ action: "history" });
+
+  expect(overall.isError, overall.text).toBe(false);
+  expect(overall.text).toContain("In EUR:\n- 2026-11-20: value 812.30 EUR");
 });
