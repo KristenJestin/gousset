@@ -1,3 +1,4 @@
+import { account } from "@gousset/db/schema/ledger";
 import type { Page } from "@playwright/test";
 
 import type { WorkerEnvironment } from "../src/app-server";
@@ -27,6 +28,9 @@ test.afterAll(async () => {
 
 const ACCOUNT = "Everyday account";
 
+/** An account in a currency of no decimals, to move a payment to. */
+const YEN = "Yen account";
+
 const allowReadAndWrite = (page: Page) =>
   page.getByRole("button", { name: "Allow read and write" }).click();
 
@@ -48,6 +52,13 @@ async function planner(
   const owner = await data.ownerOf(person.email);
 
   await imports.createAccount(owner, ACCOUNT);
+
+  await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(account)
+      .values({ userId: owner, name: YEN, kind: "current", currency: "JPY" }),
+  );
+
   await setup.page.context().addCookies([...person.cookies]);
 
   const session = await connectMcp({
@@ -217,4 +228,107 @@ test("an occurrence skipped, a pause, an end, and the holidays' country, through
     "Planned payments now move off the public holidays of DE.",
   );
   expect((await planned({ action: "list" })).text).toContain("public holidays of DE");
+});
+
+test("ending a paused payment skips what the pause covered: it never comes back late", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-end-paused");
+  const phone = { name: "Phone - Mobileco", from: "2026-01-01", to: "2026-12-31" };
+
+  expect((await planned({ action: "create", account: ACCOUNT, ...FOUR[1] })).isError).toBe(false);
+  expect((await planned({ action: "pause", name: phone.name, on: "2026-03-01" })).isError).toBe(
+    false,
+  );
+
+  const ended = await planned({ action: "end", name: phone.name, on: "2026-06-01" });
+
+  expect(ended.isError, ended.text).toBe(false);
+  expect(ended.text).toContain(
+    "the occurrences of its pause are skipped: 2026-03-01, 2026-04-01, 2026-05-01, 2026-06-01",
+  );
+
+  const shown = (await planned({ action: "show", ...phone })).text;
+
+  for (const day of ["2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]) {
+    expect(shown).toContain(`- ${day}: skipped`);
+  }
+
+  expect(shown).not.toContain("due (passed)");
+});
+
+test("moving a payment to an account of another currency takes a new amount", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-currency");
+  const name = "Phone - Mobileco";
+
+  expect((await planned({ action: "create", account: ACCOUNT, ...FOUR[1] })).isError).toBe(false);
+
+  const refused = await planned({ action: "edit", name, account: YEN });
+
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toContain("another currency");
+  expect(refused.text).toContain('"account":"Yen account"');
+  expect((await planned({ action: "show", name })).text).toContain("9.99 EUR");
+
+  const moved = await planned({ action: "edit", name, account: YEN, amount: "1500" });
+
+  expect(moved.isError, moved.text).toBe(false);
+  expect(moved.text).toContain("1,500 JPY");
+});
+
+test("changing the days drops the skips that are no occurrence of the new ones", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-skips");
+  const phone = { name: "Phone - Mobileco", from: "2026-01-01", to: "2026-06-30" };
+
+  expect((await planned({ action: "create", account: ACCOUNT, ...FOUR[1] })).isError).toBe(false);
+  expect((await planned({ action: "skip", name: phone.name, on: "2026-03-01" })).isError).toBe(
+    false,
+  );
+
+  // The same days with an earlier start: the skip stays.
+  await planned({ action: "edit", name: phone.name, starts_on: "2025-12-01" });
+  expect((await planned({ action: "show", ...phone })).text).toContain("- 2026-03-01: skipped");
+
+  // The 15th: 1 March is no occurrence any more, and does not come back with the 1st.
+  await planned({ action: "edit", name: phone.name, starts_on: "2025-12-15" });
+  expect((await planned({ action: "show", ...phone })).text).not.toContain("skipped");
+
+  await planned({ action: "edit", name: phone.name, starts_on: "2025-12-01" });
+  expect((await planned({ action: "show", ...phone })).text).not.toContain("skipped");
+});
+
+test("a first day after the day it was paused or ended, or its last, is refused", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-order");
+  const name = "Phone - Mobileco";
+
+  expect((await planned({ action: "create", account: ACCOUNT, ...FOUR[1] })).isError).toBe(false);
+  expect((await planned({ action: "pause", name, on: "2026-03-01" })).isError).toBe(false);
+
+  const late = await planned({ action: "edit", name, starts_on: "2026-04-01" });
+
+  expect(late.isError).toBe(true);
+  expect(late.text).toContain("after the day this planned payment was paused or ended");
+
+  const ending = await planned({ action: "edit", name, ends_on: "2025-12-31" });
+
+  expect(ending.isError).toBe(true);
+  expect(ending.text).toContain("ends_on is from starts_on on");
 });
