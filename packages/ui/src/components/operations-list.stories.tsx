@@ -367,6 +367,42 @@ export const RefundsTogetherPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/** A meal card's purchase, and the rest its issuer charged to the bank card two days later. */
+const TOP_UP_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-rest",
+    day: "May 8",
+    label: "CARTE 07/05 MEALPASS PARIS",
+    account: "Current account",
+    amount: { minor: -3830, currency: "EUR" },
+    category: "Groceries › Supermarket",
+    restOf: "Rest of Riverside Market, May 6",
+  },
+  {
+    id: "line-purchase",
+    day: "May 6",
+    label: "RIVERSIDE MARKET",
+    account: "Meal card",
+    amount: { minor: -1900, currency: "EUR" },
+    category: "Groceries › Supermarket",
+  },
+  ...ROWS.slice(0, 6).map((row) => ({ ...row, category: "Groceries › Supermarket" })),
+];
+
+/**
+ * A meal card's top-up on the bank card (#417): beside the bank's label, which names the issuer,
+ * the purchase it paid the rest of, in the muted colour.
+ */
+export const TopUpRest: Story = {
+  args: { withCategory: true, rows: TOP_UP_ROWS, total: TOP_UP_ROWS.length },
+};
+
+/** The same on a phone: the label and the purchase give way alike, truncated. */
+export const TopUpRestPhone: Story = {
+  ...TopUpRest,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** Rows with a noted balance's movement on an investment account, beside an income and a spend. */
 const VALUE_CHANGE_ROWS: ReadonlyArray<OperationRow> = [
   {

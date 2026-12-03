@@ -1,4 +1,5 @@
 import {
+  account,
   category,
   entry,
   entryPart,
@@ -7,7 +8,7 @@ import {
   statementLine,
 } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Result } from "effect";
 
@@ -15,7 +16,9 @@ import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
 import { LineNotFound } from "../errors";
+import { issuerKeys, topUpCardOf } from "../expenses/top-up-match";
 import { isId } from "../imports/rows";
+import { institutionNameOf } from "../institutions/columns";
 import { lookOf } from "../look";
 import type { Look } from "../look";
 import { targetOf } from "../rules/effect";
@@ -33,6 +36,213 @@ import { logoShaOf } from "./look-columns";
 export type NamedMerchant = { readonly id: string; readonly name: string; readonly look: Look };
 
 const lookColumns = { color: merchant.color, logoSha: logoShaOf(merchant.id) };
+
+/**
+ * The purchase a bank line paid the rest of (#417): a meal card's line its issuer topped up on the
+ * bank card, as `topUpCardOf` reads it. The bank line is read as paid to the purchase's merchant.
+ */
+export type RestOf = {
+  /** The card line, the purchase. */
+  readonly lineId: string;
+  /** The day the purchase was made: the card line's. */
+  readonly bookedOn: string;
+  /** Who the purchase paid: its cleaned label's merchant, when that is no intermediary. */
+  readonly merchant: NamedMerchant | null;
+};
+
+/** A bank line that paid the rest of a purchase, with the card line's cleaned label. */
+type TopUpRead = {
+  readonly lineId: string;
+  readonly cardLineId: string;
+  readonly cardBookedOn: string;
+  readonly cardKey: string | null;
+};
+
+const side = alias(entryPart, "side");
+const card = alias(statementLine, "card");
+const cardAccount = alias(account, "card_account");
+
+/**
+ * The bank lines among `lineIds` (every line of the user's, left out) that paid the rest of a
+ * purchase (#417), by line: those paying an expense with a benefit card's line whose issuer they
+ * name. Only expenses of several payments are read: a few a month.
+ */
+async function topUpsOf(
+  transaction: UserTransaction,
+  lineIds?: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, TopUpRead>> {
+  if (lineIds?.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .select({
+      lineId: entryPart.lineId,
+      label: statementLine.label,
+      memo: statementLine.memo,
+      counterpartyName: statementLine.counterpartyName,
+      kind: account.kind,
+      cardLineId: card.id,
+      cardBookedOn: card.bookedOn,
+      cardLabel: card.label,
+      cardCounterpartyName: card.counterpartyName,
+      cardKind: cardAccount.kind,
+      institution: institutionNameOf(cardAccount.institutionId),
+      issuerAliases: cardAccount.issuerAliases,
+    })
+    .from(entryPart)
+    .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .innerJoin(
+      side,
+      and(
+        eq(side.entryId, entryPart.entryId),
+        ne(side.lineId, entryPart.lineId),
+        eq(side.role, "payment"),
+      ),
+    )
+    .innerJoin(card, eq(card.id, side.lineId))
+    .innerJoin(cardAccount, eq(cardAccount.id, card.accountId))
+    .where(
+      and(
+        eq(entryPart.role, "payment"),
+        lineIds === undefined ? undefined : inArray(entryPart.lineId, [...lineIds]),
+      ),
+    );
+
+  const byLine = new Map<string, Array<(typeof rows)[number]>>();
+
+  for (const row of rows) {
+    const known = byLine.get(row.lineId);
+
+    if (known === undefined) {
+      byLine.set(row.lineId, [row]);
+    } else {
+      known.push(row);
+    }
+  }
+
+  const topUps = new Map<string, TopUpRead>();
+
+  for (const [lineId, sides] of byLine) {
+    const [first] = sides;
+
+    if (first === undefined) {
+      continue;
+    }
+
+    const cardLineId = topUpCardOf(
+      {
+        benefit: first.kind === "benefit",
+        texts: [first.label, first.memo, first.counterpartyName],
+      },
+      sides.map((each) => ({
+        id: each.cardLineId,
+        benefit: each.cardKind === "benefit",
+        issuers: issuerKeys(each.institution, each.issuerAliases),
+      })),
+    );
+
+    const purchase = sides.find((each) => each.cardLineId === cardLineId);
+
+    if (purchase !== undefined) {
+      topUps.set(lineId, {
+        lineId,
+        cardLineId: purchase.cardLineId,
+        cardBookedOn: purchase.cardBookedOn,
+        cardKey: merchantKey(purchase.cardLabel, purchase.cardCounterpartyName),
+      });
+    }
+  }
+
+  return topUps;
+}
+
+/** The merchants named by these cleaned labels, by label. */
+async function merchantsByAlias(
+  transaction: UserTransaction,
+  keys: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, LabelMerchant>> {
+  if (keys.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .select({
+      alias: merchantAlias.alias,
+      id: merchant.id,
+      name: merchant.name,
+      intermediary: merchant.isIntermediary,
+      ...lookColumns,
+    })
+    .from(merchantAlias)
+    .innerJoin(merchant, eq(merchant.id, merchantAlias.merchantId))
+    .where(inArray(merchantAlias.alias, [...new Set(keys)]));
+
+  return new Map(
+    rows.map((row) => [
+      row.alias,
+      {
+        id: row.id,
+        name: row.name,
+        intermediary: row.intermediary,
+        look: lookOf(row.color, row.logoSha),
+      },
+    ]),
+  );
+}
+
+/** The purchase each bank line among `lineIds` paid the rest of (#417), by line. */
+async function restsOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, RestOf>> {
+  const topUps = await topUpsOf(transaction, lineIds);
+
+  const named = await merchantsByAlias(
+    transaction,
+    [...topUps.values()].flatMap((topUp) => (topUp.cardKey === null ? [] : [topUp.cardKey])),
+  );
+
+  return new Map(
+    [...topUps.values()].map((topUp) => {
+      const found = topUp.cardKey === null ? undefined : named.get(topUp.cardKey);
+
+      return [
+        topUp.lineId,
+        {
+          lineId: topUp.cardLineId,
+          bookedOn: topUp.cardBookedOn,
+          merchant:
+            found === undefined || found.intermediary
+              ? null
+              : { id: found.id, name: found.name, look: found.look },
+        },
+      ];
+    }),
+  );
+}
+
+/**
+ * The bank lines that paid the rest of a purchase whose card line's cleaned label is one of
+ * `aliases` (#417): lines of the merchant, as `LineMerchant.merchant` reads them.
+ */
+export async function restLinesOf(
+  transaction: UserTransaction,
+  aliases: ReadonlySet<string>,
+): Promise<ReadonlySet<string>> {
+  if (aliases.size === 0) {
+    return new Set();
+  }
+
+  const topUps = await topUpsOf(transaction);
+
+  return new Set(
+    [...topUps.values()].flatMap((topUp) =>
+      topUp.cardKey !== null && aliases.has(topUp.cardKey) ? [topUp.lineId] : [],
+    ),
+  );
+}
 
 /** Who a line paid, and through whom. */
 export type LineMerchant = {
@@ -79,6 +289,8 @@ type LineFacts = {
   /** The merchant of its entry when it has exactly one and that is no intermediary, else null. */
   readonly entryMerchant: NamedMerchant | null;
   readonly whole: WholeEntry | undefined;
+  /** The purchase it paid the rest of (#417), when it is a meal card's top-up. */
+  readonly restOf: RestOf | undefined;
 };
 
 const entryMerchant = alias(merchant, "entry_merchant");
@@ -181,6 +393,7 @@ async function factsOf(
       line.state === "counted" && one !== undefined && one.parts === 1 && one.role === "payment"
         ? one
         : undefined,
+    restOf: (await restsOf(transaction, [line.id])).get(line.id),
   };
 }
 
@@ -190,11 +403,14 @@ function merchantOf(facts: LineFacts): LineMerchant {
   const intermediary =
     named?.intermediary === true ? { id: named.id, name: named.name, look: named.look } : null;
 
+  // A top-up's issuer stands between, as an intermediary does (#417): who was paid is the purchase's.
   const paid =
     facts.entryMerchant ??
-    (named === undefined || named.intermediary
-      ? null
-      : { id: named.id, name: named.name, look: named.look });
+    (facts.restOf === undefined
+      ? named === undefined || named.intermediary
+        ? null
+        : { id: named.id, name: named.name, look: named.look }
+      : facts.restOf.merchant);
 
   return {
     merchant: paid,
@@ -210,18 +426,31 @@ type NamingLine = {
   readonly counterpartyName: string | null;
 };
 
+/** Who lines paid, and the purchases some paid the rest of, by line. */
+export type LinesNamed = {
+  /** A line whose merchant is none known is left out. */
+  readonly merchants: ReadonlyMap<string, NamedMerchant>;
+  /** The meal card top-ups' purchases (#417); other lines are left out. */
+  readonly rests: ReadonlyMap<string, RestOf>;
+};
+
 /**
- * Who each line paid, as `LineMerchant.merchant` says it, with its look (#204): for a page of the
- * operations list, in two queries whatever its length. A line whose merchant is none known is left
- * out.
+ * Who each line paid, as `LineMerchant.merchant` says it, with its look (#204), and the purchase a
+ * top-up paid the rest of (#417): for a page of the operations list, in a few queries whatever its
+ * length.
  */
 export async function merchantsOfLines(
   transaction: UserTransaction,
   lines: ReadonlyArray<NamingLine>,
-): Promise<ReadonlyMap<string, NamedMerchant>> {
+): Promise<LinesNamed> {
   if (lines.length === 0) {
-    return new Map();
+    return { merchants: new Map(), rests: new Map() };
   }
+
+  const rests = await restsOf(
+    transaction,
+    lines.map((line) => line.id),
+  );
 
   const keyOf = new Map(
     lines.map((line) => [line.id, merchantKey(line.label, line.counterpartyName)]),
@@ -298,18 +527,23 @@ export async function merchantsOfLines(
             look: lookOf(only.merchantColor, only.merchantLogoSha),
           };
 
+    const rest = rests.get(line.id);
+
+    // A top-up's issuer stands between, as an intermediary does (#417), as `merchantOf` reads it.
     const paid =
       own ??
-      (label === undefined || label.intermediary
-        ? undefined
-        : { id: label.id, name: label.name, look: lookOf(label.color, label.logoSha) });
+      (rest === undefined
+        ? label === undefined || label.intermediary
+          ? undefined
+          : { id: label.id, name: label.name, look: lookOf(label.color, label.logoSha) }
+        : (rest.merchant ?? undefined));
 
     if (paid !== undefined) {
       merchants.set(line.id, paid);
     }
   }
 
-  return merchants;
+  return { merchants, rests };
 }
 
 /** The line's merchant and intermediary, in `owner`'s transaction; undefined for no such line. */

@@ -73,6 +73,11 @@ export type LineDetailProps = {
   /** Who the line paid (`LineMerchant`), under its category; left out for a line with none. */
   merchant?: ReactNode;
   /**
+   * A meal card's top-up on the bank card (#417): the purchase it paid the rest of, already worded
+   * ("Rest of Riverside Market, May 6"), under who it paid; left out for every other line.
+   */
+  restOf?: string;
+  /**
    * What its expense is for (`LineSubjects`, #37), under who it paid; left out for a line that is
    * no expense of its own (an income, a transfer, a held or split line).
    */
@@ -140,7 +145,8 @@ function BankWords({
  * looks like …" on a held line, its transfer (`transfer`, a `LineTransfer`), its expense
  * (`expense`, a `LineExpense`), its receipts (`receipts`, a `LineReceipts`), and the import it came from, "Entered by hand" or where the app
  * made it from (`origin`); first, its category, through the control the page gives (`category`),
- * who it paid (`merchant`, a `LineMerchant`) and its subjects (`subjects`). Every text comes worded from the page. The close
+ * who it paid (`merchant`, a `LineMerchant`), the purchase a meal card's top-up paid the rest of
+ * (`restOf`, #417), still with the line, and its subjects (`subjects`). Every text comes worded from the page. The close
  * button or Escape closes it; the focus goes into it when it opens.
  * On every screen (#182) it is the shared modal side `Sheet` over the list (from the right edge
  * from Tailwind's `md` on, from the bottom on a phone), its label and amount at its top:
@@ -169,6 +175,7 @@ export function LineDetail({
   valueChange = false,
   category,
   merchant,
+  restOf,
   subjects,
   transfer,
   expense,
@@ -231,6 +238,11 @@ export function LineDetail({
       ) : null}
       {category === undefined ? null : <div data-slot="line-category">{category}</div>}
       {merchant}
+      {restOf === undefined ? null : (
+        <p data-slot="line-rest-of" className="text-sm text-muted-foreground">
+          {restOf}
+        </p>
+      )}
       {subjects}
       {looksLike === undefined ? null : (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">

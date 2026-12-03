@@ -215,3 +215,37 @@ export function topUpPairs(
     return back.length === 1 ? [{ cardLineId: card.id, bankLineId }] : [];
   });
 }
+
+/** Another line paying the same expense as a bank line, as the reading of a top-up weighs it. */
+export type TopUpSide = {
+  readonly id: string;
+  /** Its account is a benefit account. */
+  readonly benefit: boolean;
+  /** The keys of its account's issuer's names: the institution's, and each alias's (#215). */
+  readonly issuers: ReadonlyArray<string>;
+};
+
+/** A line paying an expense, with the texts an issuer is looked for in. */
+export type TopUpRest = {
+  /** Its account is a benefit account. */
+  readonly benefit: boolean;
+  readonly texts: ReadonlyArray<string | null>;
+};
+
+/**
+ * The card line whose purchase a bank line paid the rest of (#417), among the other lines paying
+ * its expense: the one benefit card line whose issuer the bank line names, matched or linked by
+ * hand alike; null when it is none, or two (which purchase it ends is then not known). Such a bank
+ * line is read as paid to the purchase's merchant: the issuer stands between, as an intermediary
+ * does (#30), for those lines only.
+ */
+export function topUpCardOf(rest: TopUpRest, sides: ReadonlyArray<TopUpSide>): string | null {
+  if (rest.benefit) {
+    return null;
+  }
+
+  const named = sides.filter((side) => side.benefit && namesAnyIssuer(rest.texts, side.issuers));
+  const [only, ...others] = named;
+
+  return only === undefined || others.length > 0 ? null : only.id;
+}

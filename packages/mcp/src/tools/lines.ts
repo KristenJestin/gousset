@@ -46,6 +46,7 @@ import type {
   Receipt,
   ReceiptStorage,
   RefundProposal,
+  RestOf,
   SplitRefused,
   SubjectName,
   TransferRefused,
@@ -317,14 +318,22 @@ export const VALUE_CHANGE = "change in value, neither income nor expense";
 /** How a line that may be a refund, not answered yet, is flagged wherever it is listed (#208). */
 export const MAYBE_REFUND = "maybe a refund, not counted as income until the user answers";
 
+/** The purchase a meal card's top-up paid the rest of (#417), as the operations page says it. */
+function restText(restOf: RestOf): string {
+  const shop = restOf.merchant === null ? "a purchase" : `the ${restOf.merchant.name} purchase`;
+
+  return `rest of ${shop} of ${restOf.bookedOn}`;
+}
+
 function rowText(line: LineRow): string {
+  const rest = line.restOf === null ? "" : `, ${restText(line.restOf)}`;
   const held = line.toReview ? ", to review" : "";
   const category = line.category === null ? "" : `, in ${pathText(line.category)}`;
   const value = line.valueChange ? `, ${VALUE_CHANGE}` : "";
   const payback = line.payback === null ? "" : `, pays back ${line.payback.name}`;
   const maybe = line.maybeRefund ? `, ${MAYBE_REFUND}` : "";
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */
@@ -678,6 +687,11 @@ function showText(
     `Label: ${labelOf(detail)}`,
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),
+    ...(detail.restOf === null
+      ? []
+      : [
+          `Top-up: the ${restText(detail.restOf)}, which the meal card's issuer charged to this account; one expense with the card's line ${detail.restOf.lineId}.`,
+        ]),
     ...(detail.category === null
       ? []
       : [`Category: ${pathText(detail.category)} (${detail.category.kind})`]),

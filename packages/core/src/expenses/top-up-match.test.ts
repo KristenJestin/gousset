@@ -6,10 +6,11 @@ import {
   issuerKey,
   issuerKeys,
   namesIssuer,
+  topUpCardOf,
   topUpPairs,
   unsureLines,
 } from "./top-up-match";
-import type { TopUpBankLine, TopUpCardLine } from "./top-up-match";
+import type { TopUpBankLine, TopUpCardLine, TopUpSide } from "./top-up-match";
 
 // Every issuer, label, amount and day here is invented.
 
@@ -208,5 +209,36 @@ describe("a top-up matched into one expense", () => {
         expect(new Set(pairs.map((pair) => pair.bankLineId)).size).toBe(pairs.length);
       }),
     );
+  });
+});
+
+describe("a bank line read as the rest of a purchase (#417)", () => {
+  // On 2026-05-06, 57.30 EUR at Riverside Market: 19.00 from the meal card, the rest by MealPass.
+  const purchase: TopUpSide = { id: "card", benefit: true, issuers: [ISSUER] };
+  const rest = { benefit: false, texts: ["CARTE 07/05 MEALPASS PARIS", null, null] };
+
+  test("a bank line paying an expense with a card line, naming its issuer, is its rest", () => {
+    expect(topUpCardOf(rest, [purchase])).toBe("card");
+  });
+
+  test("a bank line naming no issuer of the expense's card lines is no top-up", () => {
+    expect(topUpCardOf({ ...rest, texts: ["CB RIVERSIDE MARKET", null, null] }, [purchase])).toBe(
+      null,
+    );
+  });
+
+  test("the issuer named in the memo or the counterparty is enough", () => {
+    expect(
+      topUpCardOf({ benefit: false, texts: ["CARTE 07/05", "MEALPASS", null] }, [purchase]),
+    ).toBe("card");
+  });
+
+  test("a line of a benefit account is never a top-up, nor is a bank line beside another", () => {
+    expect(topUpCardOf({ ...rest, benefit: true }, [purchase])).toBe(null);
+    expect(topUpCardOf(rest, [{ ...purchase, benefit: false }])).toBe(null);
+  });
+
+  test("two card lines whose issuer it names make nothing: which purchase it ends is not known", () => {
+    expect(topUpCardOf(rest, [purchase, { ...purchase, id: "other" }])).toBe(null);
   });
 });
