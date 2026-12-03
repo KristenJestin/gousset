@@ -36,6 +36,7 @@ function fourOn(accountId: string): ReadonlyArray<PlannedDeclaration> {
     tolerance: { kind: "exact" },
     categoryId: null,
     merchantId: null,
+    labelPattern: null,
     rhythm: "monthly",
     every: 1,
     dayRule: "start_day",

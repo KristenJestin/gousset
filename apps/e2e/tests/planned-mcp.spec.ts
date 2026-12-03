@@ -257,8 +257,9 @@ test("ending a paused payment skips what the pause covered: it never comes back 
     expect(shown).toContain(`- ${day}: skipped`);
   }
 
-  // What came before the pause stays due: only what the pause covered is skipped.
-  expect(shown).toContain("- 2026-02-01: due (passed)");
+  // What came before the pause stays expected, late with no line (#279): only what the pause
+  // covered is skipped.
+  expect(shown).toContain("- 2026-02-01: late (its window passed with no line)");
 });
 
 test("moving a payment to an account of another currency takes a new amount", async ({
