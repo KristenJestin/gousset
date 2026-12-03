@@ -7,7 +7,7 @@ import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
 import type { LineInstalment } from "./loans/loans";
-import type { NamedMerchant } from "./merchants/line-merchant";
+import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { SubjectName } from "./subjects/counting";
 
 /**
@@ -73,6 +73,11 @@ export type FoundLine = {
    * that is no intermediary (`LineMerchant.merchant`); null for none known.
    */
   readonly merchant: NamedMerchant | null;
+  /**
+   * The purchase it paid the rest of (#417): a meal card's top-up on the bank card, read as paid to
+   * the purchase's merchant; null for every other line.
+   */
+  readonly restOf: RestOf | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
   /**
