@@ -1,7 +1,7 @@
-/* ui-sdk adds the little CSS its behaviours need in this layer: declared first, every other
-   style wins over it (ui-sdk, "The ui-sdk Layer"). Its starter `web.css` is not used. */
-@layer ui-sdk;
-
+/* ui-sdk adds the little CSS its behaviours need in its own layer: `layer.css` declares it first,
+   so every other style wins over it (ui-sdk, "The ui-sdk Layer"), and adds the rules the server's
+   markup needs before hydration. Its starter `web.css` is not used. */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";

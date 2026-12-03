@@ -1,39 +1,20 @@
 diff --git a/dist/foundation/platform/layers.js b/dist/foundation/platform/layers.js
-index a615ec6776ed11da0c1a3426e1ad5d347aa80beb..557a0fb7d766d8f1c421ee0c3162df76eaa12859 100644
+index 0a77c4e0aa2e2b5012e5ffcd7eae79c52f1aefbc..bef6430dc11a32c22485439f496a0b1c6336101d 100644
 --- a/dist/foundation/platform/layers.js
 +++ b/dist/foundation/platform/layers.js
-@@ -102,6 +102,71 @@ function activeLayers() {
+@@ -107,6 +107,56 @@ function activeLayers() {
  function lastEscape() {
    return realm.escapeAt ?? -Infinity;
  }
 +/**
-+ * Gousset's patch (KristenJestin/gousset#259): a layer that exits eats a press
-+ * over the place its backdrop covered only when a press on that backdrop
-+ * closed it, less than a double click's interval ago: the second press of a
-+ * double click on the backdrop reaches nothing underneath. A layer closed
-+ * otherwise (Escape, its close button, the page) lets the next press through,
-+ * where ui-sdk ate every press until the exit ended (about 200 ms).
++ * Gousset's patch (KristenJestin/gousset#259, a late second press): the press
++ * that closes a modal layer from its backdrop keeps its place for a double
++ * click's interval, whether the layer is still exiting or gone already (its
++ * exit ended, or there was none under reduced motion, and its listeners with
++ * it): a press there, as a double click's second one, reaches nothing
++ * underneath. ui-sdk eats the presses of the exit alone.
 + */
 +var DOUBLE_PRESS_MS = 500;
-+function backdropPresses() {
-+  return realm.backdropPresses ??= /* @__PURE__ */ new WeakMap();
-+}
-+function pressOutside(layers, event, point) {
-+  for (const layer of layers) {
-+    if (layer.overBackdrop?.(point.x, point.y)) {
-+      backdropPresses().set(layer, performance.now());
-+      guardDoublePress(point);
-+    }
-+    layer.onOutsidePress?.(event);
-+  }
-+}
-+/**
-+ * Gousset's patch (KristenJestin/gousset#259, a late second press): the press
-+ * that closed a layer from its backdrop keeps its place for a double click's
-+ * interval, whether the layer is still exiting or gone already (its exit
-+ * ended, or there was none under reduced motion, and its listeners with it):
-+ * a press there, as a double click's second one, reaches nothing underneath.
-+ */
 +var DOUBLE_PRESS_PX = 10;
 +function guardDoublePress(point) {
 +  realm.doublePress?.stop();
@@ -67,23 +48,18 @@ index a615ec6776ed11da0c1a3426e1ad5d347aa80beb..557a0fb7d766d8f1c421ee0c3162df76
 +  globalThis.addEventListener("click", onClick, true);
 +  realm.doublePress = { stop };
 +}
-+function closedFromBackdrop(layer) {
-+  const at = backdropPresses().get(layer);
-+  return at !== void 0 && performance.now() - at < DOUBLE_PRESS_MS;
++function pressOutside(layers, event, point) {
++  for (const layer of layers) {
++    if (layer.modal !== false && layer.underBackdrop?.(point.x, point.y)) {
++      guardDoublePress(point);
++    }
++    layer.onOutsidePress?.(event);
++  }
 +}
  function insideTree(layer, target, event) {
    return insideTreeAt(layer, composedHops(target), event);
  }
-@@ -142,7 +207,7 @@ function listen(doc, win) {
-         if (layer.modal === false) {
-           continue;
-         }
--        if (layer.overBackdrop?.(point.x, point.y)) {
-+        if (closedFromBackdrop(layer) && layer.overBackdrop?.(point.x, point.y)) {
-           consume = true;
-         }
-         break;
-@@ -152,9 +217,7 @@ function listen(doc, win) {
+@@ -157,9 +207,7 @@ function listen(doc, win) {
    }
    function dismiss(event, target, point) {
      const { dismissed, consume } = plan(event, target, point);
@@ -94,7 +70,7 @@ index a615ec6776ed11da0c1a3426e1ad5d347aa80beb..557a0fb7d766d8f1c421ee0c3162df76
      return consume;
    }
    const offPointerDown = on(
-@@ -189,9 +252,7 @@ function listen(doc, win) {
+@@ -194,9 +242,7 @@ function listen(doc, win) {
          event.preventDefault();
          swallowClick = true;
        }
@@ -105,3 +81,16 @@ index a615ec6776ed11da0c1a3426e1ad5d347aa80beb..557a0fb7d766d8f1c421ee0c3162df76
      },
      { capture: true }
    );
+diff --git a/dist/foundation/popups/popup.js b/dist/foundation/popups/popup.js
+index 66de1501cef4cf2f93d020ba813b76b9f27a36e1..59c220f664ac9647efac28682f1f4805360d5c33 100644
+--- a/dist/foundation/popups/popup.js
++++ b/dist/foundation/popups/popup.js
+@@ -646,6 +646,8 @@ function createPopupLayer(options) {
+       el,
+       covers: (target) => host.contains(target),
+       contains: (target, event) => el.contains(target) && !pressedBackdrop(target, event) || persistent.some((node) => node.contains(target)) || (options.contains ? options.contains(target, event) : !!options.trigger()?.contains(target)),
++      // Gousset's patch (KristenJestin/gousset#259): where a press lands on the backdrop, closed or not.
++      underBackdrop: (x, y) => !!shown?.backdrop && !outsideBox({ x, y }, shown.backdrop.getBoundingClientRect()) && outsideBox({ x, y }, el.getBoundingClientRect()),
+       overBackdrop: (x, y) => closedByPress && !!shown?.backdrop && !outsideBox({ x, y }, shown.backdrop.getBoundingClientRect()) && outsideBox({ x, y }, el.getBoundingClientRect()),
+       returnTarget,
+       onOutsidePress: (event) => {
