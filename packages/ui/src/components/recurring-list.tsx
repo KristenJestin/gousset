@@ -18,8 +18,8 @@ export type RecurringAction = {
   label: string;
   /**
    * The answer takes the row out of its group (no subscription, no plan, taken back): it folds
-   * away at once, and comes back when `onSelect` answers false (refused). Else (a dialog it opens)
-   * the row stays.
+   * away at once, and comes back when `onSelect` answers false (refused); answered true, it stays
+   * away until the rows given no longer hold it. Else (a dialog it opens) the row stays.
    */
   leaves: boolean;
   /** Runs it: true once done (and the rows read again), false when refused. */
@@ -87,6 +87,14 @@ export function RecurringList({ groups }: RecurringListProps) {
   // The rows of the first render are drawn as they are (no style attribute in the server's markup,
   // which the Content Security Policy forbids); only a row that comes after fades in.
   const [first] = useState(() => idsOf(groups));
+  const shown = idsOf(groups);
+
+  // A row answered stays hidden until the rows read again no longer hold it, then is forgotten,
+  // so that it comes back if an undo brings it back (#402). Its answer's promise settles before
+  // those rows reach this list: React Query hands them over a task later (`setTimeout`).
+  if ([...gone].some((id) => !shown.has(id))) {
+    setGone(new Set([...gone].filter((id) => shown.has(id))));
+  }
 
   async function run(row: RecurringRow, action: RecurringAction) {
     if (!action.leaves) {
@@ -96,9 +104,11 @@ export function RecurringList({ groups }: RecurringListProps) {
     }
 
     setGone((before) => new Set([...before, row.id]));
+
     // A failure is a refusal. The rows were read again by now: one still there comes back.
-    await action.onSelect().catch(() => false);
-    setGone((before) => new Set([...before].filter((id) => id !== row.id)));
+    if (!(await action.onSelect().catch(() => false))) {
+      setGone((before) => new Set([...before].filter((id) => id !== row.id)));
+    }
   }
 
   return (
