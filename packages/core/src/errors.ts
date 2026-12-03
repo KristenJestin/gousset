@@ -487,6 +487,8 @@ export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefu
       "day",
       "no_occurrence",
       "country",
+      "currency",
+      "start",
     ]),
   },
 ) {}

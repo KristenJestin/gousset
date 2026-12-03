@@ -2,7 +2,7 @@ import { account, category, merchant } from "@gousset/db/schema/ledger";
 import { plannedPayment, plannedPaymentSkip } from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
 
@@ -14,10 +14,10 @@ import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
 import type { Money } from "../month";
 import { today } from "../today";
-import { checkDeclaration } from "./declaration";
+import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
-import { occurrencesBetween, stateOf } from "./occurrences";
+import { coveredByPause, occurrencesBetween, staleSkips, stateOf } from "./occurrences";
 import type { IsHoliday, Occurrence, OccurrenceState, Schedule } from "./occurrences";
 
 // Planned payments as they are kept and read (#278; docs/data-model.md, "v0.7: Planned payments"):
@@ -404,6 +404,9 @@ export const showPlannedPayment = (
     } satisfies PlannedShown;
   });
 
+const refuse = (reason: PlannedPaymentRefused["reason"]) =>
+  Result.fail(new PlannedPaymentRefused({ reason }));
+
 /** Writes `work` on a planned payment found, or refuses it as not found. */
 const onPayment = <A>(
   owner: string,
@@ -457,7 +460,12 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
     return yield* Effect.fromResult(made);
   });
 
-/** Changes a planned payment: the fields given, the others kept, the whole checked again. */
+/**
+ * Changes a planned payment: the fields given, the others kept, the whole checked again. Moved to an
+ * account of another currency, it needs a new amount (the held one is in the old currency's minor
+ * units); its first day cannot come after the day it was paused or ended; and the skips the new
+ * days leave pointing at no occurrence are dropped (`staleSkips`).
+ */
 export const editPlannedPayment = (owner: string, id: string, change: PlannedChange) =>
   onPayment(owner, id, async (transaction, payment) => {
     const checked = checkDeclaration({ ...declarationOf(payment), ...change });
@@ -472,16 +480,67 @@ export const editPlannedPayment = (owner: string, id: string, change: PlannedCha
       return Result.fail(new PlannedPaymentRefused({ reason: refusal }));
     }
 
+    const late = checkStart(checked.success.startsOn, payment);
+
+    if (late !== null) {
+      return refuse(late);
+    }
+
+    if (checked.success.accountId !== payment.account.id) {
+      const [moved] = await transaction
+        .select({ currency: account.currency })
+        .from(account)
+        .where(eq(account.id, checked.success.accountId));
+
+      const unchanged =
+        moved === undefined
+          ? null
+          : checkAccountChange(
+              { currency: payment.account.currency, tolerance: payment.tolerance },
+              moved.currency,
+              change,
+            );
+
+      if (unchanged !== null) {
+        return refuse(unchanged);
+      }
+    }
+
     await transaction
       .update(plannedPayment)
       .set(columnsOf(checked.success))
       .where(eq(plannedPayment.id, id));
 
+    const declared = checked.success;
+
+    const stale = staleSkips(
+      payment.schedule,
+      {
+        ...payment.schedule,
+        rhythm: declared.rhythm,
+        every: declared.every,
+        dayRule: declared.dayRule,
+        shift: declared.shift,
+        startsOn: declared.startsOn,
+        endsOn: declared.endsOn,
+        count: declared.count,
+      },
+      await skippedOf(transaction, id),
+    );
+
+    if (stale.length > 0) {
+      await transaction
+        .delete(plannedPaymentSkip)
+        .where(
+          and(
+            eq(plannedPaymentSkip.plannedPaymentId, id),
+            inArray(plannedPaymentSkip.occursOn, [...stale]),
+          ),
+        );
+    }
+
     return Result.succeed(id);
   });
-
-const refuse = (reason: PlannedPaymentRefused["reason"]) =>
-  Result.fail(new PlannedPaymentRefused({ reason }));
 
 /** Pauses a planned payment from `day` (today by default): nothing is expected from then on. */
 export const pausePlannedPayment = (owner: string, id: string, day?: string) =>
@@ -528,23 +587,17 @@ export const resumePlannedPayment = (owner: string, id: string) =>
         return refuse("not_paused");
       }
 
-      const covered = occurrencesBetween(
+      const covered = coveredByPause(
         payment.schedule,
-        addDays(payment.pausedSince, -31),
-        addDays(day, 31),
+        payment.pausedSince,
+        addDays(day, -1),
         isHoliday,
-      ).filter((each) => each.occursOn >= (payment.pausedSince ?? day) && each.occursOn < day);
+      );
 
       if (covered.length > 0) {
         await transaction
           .insert(plannedPaymentSkip)
-          .values(
-            covered.map((each) => ({
-              userId: owner,
-              plannedPaymentId: id,
-              occursOn: each.occursOn,
-            })),
-          )
+          .values(covered.map((occursOn) => ({ userId: owner, plannedPaymentId: id, occursOn })))
           .onConflictDoNothing();
       }
 
@@ -553,17 +606,19 @@ export const resumePlannedPayment = (owner: string, id: string) =>
         .set({ pausedSince: null })
         .where(eq(plannedPayment.id, id));
 
-      return Result.succeed(covered.map((each) => each.occursOn));
+      return Result.succeed(covered);
     });
   });
 
 /**
  * Ends a planned payment on `day` (today by default): no occurrence whose own day is after it, its
- * past ones kept; a pause ends with it.
+ * past ones kept. A pause ends with it, and what it covered, up to `day`, is skipped as a resume
+ * does: it never comes back late. Their own days, in order.
  */
 export const endPlannedPayment = (owner: string, id: string, day?: string) =>
   Effect.gen(function* () {
     const on = day ?? (yield* today);
+    const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
       if (payment.endedOn !== null) {
@@ -574,12 +629,24 @@ export const endPlannedPayment = (owner: string, id: string, day?: string) =>
         return refuse("day");
       }
 
+      const covered =
+        payment.pausedSince === null
+          ? []
+          : coveredByPause(payment.schedule, payment.pausedSince, on, isHoliday);
+
+      if (covered.length > 0) {
+        await transaction
+          .insert(plannedPaymentSkip)
+          .values(covered.map((occursOn) => ({ userId: owner, plannedPaymentId: id, occursOn })))
+          .onConflictDoNothing();
+      }
+
       await transaction
         .update(plannedPayment)
         .set({ endedOn: on, pausedSince: null })
         .where(eq(plannedPayment.id, id));
 
-      return Result.succeed(on);
+      return Result.succeed({ on, skipped: covered });
     });
   });
 

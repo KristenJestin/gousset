@@ -180,3 +180,61 @@ export function stateOf(occurrence: Occurrence, marks: UserMarks, today: string)
 
   return occurrence.dueOn >= today ? "to_come" : "due";
 }
+
+/**
+ * The own days of the occurrences a pause covered: from the day it began to `last` (both
+ * included). Resuming gives the day before the resume, so that today's is expected again; ending
+ * gives the day it ends on. Skipped, they never come back late. Read on the own day, as a pause is.
+ */
+export function coveredByPause(
+  schedule: Schedule,
+  pausedSince: string,
+  last: string,
+  isHoliday: IsHoliday,
+): ReadonlyArray<string> {
+  return occurrencesBetween(
+    schedule,
+    addDays(pausedSince, -MAX_SHIFT_DAYS),
+    addDays(last, MAX_SHIFT_DAYS),
+    isHoliday,
+  )
+    .filter((each) => each.occursOn >= pausedSince && each.occursOn <= last)
+    .map((each) => each.occursOn);
+}
+
+/** Whether `day` is the own day of one of a schedule's occurrences, whatever the holidays. */
+function isOccurrenceDay(schedule: Schedule, day: string): boolean {
+  return occurrencesBetween(
+    schedule,
+    addDays(day, -MAX_SHIFT_DAYS),
+    addDays(day, MAX_SHIFT_DAYS),
+    () => false,
+  ).some((each) => each.occursOn === day);
+}
+
+/**
+ * The skips an edit of the schedule leaves pointing at no occurrence. A skip is kept by an own
+ * day, so only what moves the own days matters (the start, the rhythm, its step or its day rule):
+ * the skips that no longer fall on an occurrence of the new schedule are the ones to drop, those
+ * that still do are kept, by chance or not. An end or a shift moves none, and drops none.
+ */
+export function staleSkips(
+  before: Schedule,
+  after: Schedule,
+  skipped: Iterable<string>,
+): ReadonlyArray<string> {
+  const same =
+    before.startsOn === after.startsOn &&
+    before.rhythm === after.rhythm &&
+    before.every === after.every &&
+    before.dayRule === after.dayRule;
+
+  if (same) {
+    return [];
+  }
+
+  // The new end is not read: a skip past it is kept, in case the end is moved back.
+  const open: Schedule = { ...after, endsOn: null, count: null, endedOn: null };
+
+  return [...skipped].filter((day) => !isOccurrenceDay(open, day));
+}

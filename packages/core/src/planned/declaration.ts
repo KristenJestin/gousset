@@ -91,3 +91,34 @@ export function checkDeclaration(
 
   return Result.succeed({ ...declared, name });
 }
+
+/**
+ * Why a payment moved to another account cannot keep its amount: the amount, and a tolerance that
+ * is an amount, are in minor units of the account's currency, so 9.99 EUR read in yen is 999 yen.
+ * Another currency takes a new amount (and a new tolerance when the held one is an amount).
+ */
+export function checkAccountChange(
+  held: { readonly currency: string; readonly tolerance: Tolerance },
+  currency: string,
+  change: Partial<PlannedDeclaration>,
+): PlannedPaymentRefused["reason"] | null {
+  if (held.currency === currency) {
+    return null;
+  }
+
+  return change.amountMinor === undefined ||
+    (held.tolerance.kind === "amount" && change.tolerance === undefined)
+    ? "currency"
+    : null;
+}
+
+/** Why a first day cannot be kept: after the day the payment was paused or ended. */
+export function checkStart(
+  startsOn: string,
+  held: { readonly pausedSince: string | null; readonly endedOn: string | null },
+): PlannedPaymentRefused["reason"] | null {
+  return (held.pausedSince !== null && startsOn > held.pausedSince) ||
+    (held.endedOn !== null && startsOn > held.endedOn)
+    ? "start"
+    : null;
+}

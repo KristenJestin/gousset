@@ -4,7 +4,14 @@ import { describe, expect, test } from "vite-plus/test";
 
 import { addDays } from "../balances";
 import { holidaysOf } from "./holidays";
-import { MAX_OCCURRENCES, isBusinessDay, occurrencesBetween, stateOf } from "./occurrences";
+import {
+  MAX_OCCURRENCES,
+  coveredByPause,
+  isBusinessDay,
+  occurrencesBetween,
+  staleSkips,
+  stateOf,
+} from "./occurrences";
 import type { Occurrence, Schedule } from "./occurrences";
 
 // The occurrences of a planned payment (#278; docs/data-model.md, "v0.7: Planned payments"),
@@ -401,5 +408,75 @@ describe("properties", () => {
         }
       }),
     );
+  });
+});
+
+describe("what a pause covered", () => {
+  test("a pause of 2026-03-01 ended on 2026-06-01 covers March to June: none comes back late", () => {
+    expect(coveredByPause(MONTHLY, "2026-03-01", "2026-06-01", NONE)).toEqual([
+      "2026-03-01",
+      "2026-04-01",
+      "2026-05-01",
+      "2026-06-01",
+    ]);
+  });
+
+  test("a resume today stops the day before: today's occurrence is expected again", () => {
+    expect(coveredByPause(MONTHLY, "2026-03-01", "2026-05-31", NONE)).toEqual([
+      "2026-03-01",
+      "2026-04-01",
+      "2026-05-01",
+    ]);
+  });
+
+  test("an occurrence before the pause, or after the last day, is not covered", () => {
+    expect(coveredByPause(MONTHLY, "2026-03-02", "2026-03-31", NONE)).toEqual([]);
+    expect(coveredByPause(MONTHLY, "2026-03-02", "2026-04-30", NONE)).toEqual(["2026-04-01"]);
+  });
+
+  test("a pause that starts after the last day covers nothing", () => {
+    expect(coveredByPause(MONTHLY, "2026-06-01", "2026-03-01", NONE)).toEqual([]);
+  });
+
+  test("an occurrence moved by a shift is read on its own day", () => {
+    const shifted: Schedule = { ...MONTHLY, shift: "after", startsOn: "2026-02-28" };
+
+    // 2026-02-28 is a Saturday: due Monday 2026-03-02, its own day 2026-02-28.
+    expect(coveredByPause(shifted, "2026-02-28", "2026-03-01", NONE)).toEqual(["2026-02-28"]);
+  });
+});
+
+describe("the skips a schedule's edit leaves behind", () => {
+  const skipped = ["2026-03-01", "2026-04-01", "2026-04-15"];
+
+  test("a schedule that keeps its own days keeps every skip", () => {
+    const sameDays: Schedule = { ...MONTHLY, startsOn: "2025-12-01", shift: "after" };
+
+    expect(staleSkips(MONTHLY, sameDays, ["2026-03-01", "2026-04-01"])).toEqual([]);
+  });
+
+  test("a new day of the month drops the skips that are no occurrence of it", () => {
+    const fifteenth: Schedule = { ...MONTHLY, startsOn: "2026-01-15" };
+
+    expect(staleSkips(MONTHLY, fifteenth, skipped)).toEqual(["2026-03-01", "2026-04-01"]);
+  });
+
+  test("a new rhythm or step drops them too, a skip that still matches an occurrence is kept", () => {
+    const everyTwoMonths: Schedule = { ...MONTHLY, every: 2 };
+
+    expect(staleSkips(MONTHLY, everyTwoMonths, ["2026-03-01", "2026-04-01"])).toEqual([
+      "2026-04-01",
+    ]);
+
+    const weekly: Schedule = { ...MONTHLY, rhythm: "weekly", startsOn: "2026-01-05" };
+
+    // 2026-03-02 is a Monday, eight weeks from the 5 January: it is one by chance, the Sunday is not.
+    expect(staleSkips(MONTHLY, weekly, ["2026-03-01", "2026-03-02"])).toEqual(["2026-03-01"]);
+  });
+
+  test("an end alone changes no own day: nothing is dropped", () => {
+    const shorter: Schedule = { ...MONTHLY, endsOn: "2026-02-01", count: null };
+
+    expect(staleSkips(MONTHLY, shorter, ["2026-03-01"])).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { Result } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
-import { checkDeclaration } from "./declaration";
+import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration } from "./declaration";
 
 // What a planned payment's declaration must hold (#278), before the database is asked. "Salary -
@@ -55,4 +55,54 @@ describe("a declaration", () => {
       expect(reasonOf({ ...SALARY, ...change })).toBe(reason);
     },
   );
+});
+
+describe("the account of a payment moved", () => {
+  const held = { currency: "EUR", tolerance: { kind: "exact" } } as const;
+  const approx = { currency: "EUR", tolerance: { kind: "amount", minor: 200 } } as const;
+
+  test("to an account of the same currency, the amount stays", () => {
+    expect(checkAccountChange(held, "EUR", {})).toBeNull();
+  });
+
+  test("to another currency, it takes a new amount: 9.99 EUR is never 999 yen", () => {
+    expect(checkAccountChange(held, "JPY", {})).toBe("currency");
+    expect(checkAccountChange(held, "JPY", { amountMinor: 1500 })).toBeNull();
+  });
+
+  test("and a new tolerance when it is an amount, since that one is in the old currency", () => {
+    expect(checkAccountChange(approx, "KWD", { amountMinor: 9990 })).toBe("currency");
+    expect(
+      checkAccountChange(approx, "KWD", {
+        amountMinor: 9990,
+        tolerance: { kind: "amount", minor: 500 },
+      }),
+    ).toBeNull();
+    expect(
+      checkAccountChange(approx, "KWD", {
+        amountMinor: 9990,
+        tolerance: { kind: "percent", percent: 5 },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("the first day of a payment paused or ended", () => {
+  test("is no later than the day it was paused or ended", () => {
+    expect(checkStart("2026-03-01", { pausedSince: null, endedOn: null })).toBeNull();
+    expect(
+      checkStart("2026-03-01", { pausedSince: "2026-03-01", endedOn: "2026-06-01" }),
+    ).toBeNull();
+    expect(checkStart("2026-03-02", { pausedSince: "2026-03-01", endedOn: null })).toBe("start");
+    expect(checkStart("2026-06-02", { pausedSince: null, endedOn: "2026-06-01" })).toBe("start");
+  });
+});
+
+describe("a declaration whose days are out of order", () => {
+  test.each([
+    [{ startsOn: "2026-06-02", endsOn: "2026-06-01" }, "end"],
+    [{ startsOn: "2026-06-01", endsOn: "2026-06-01" }, "kept"],
+  ] satisfies ReadonlyArray<[Partial<PlannedDeclaration>, string]>)("%j: %s", (change, reason) => {
+    expect(reasonOf({ ...SALARY, ...change })).toBe(reason);
+  });
 });
