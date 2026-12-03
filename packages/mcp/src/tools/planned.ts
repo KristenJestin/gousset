@@ -8,6 +8,7 @@ import {
   holidayCountries,
   holidayCountry,
   linkOccurrence,
+  makeSubscriptionPlanned,
   pausePlannedPayment,
   plannedPaymentNamed,
   plannedPayments,
@@ -15,6 +16,7 @@ import {
   setHolidayCountry,
   showPlannedPayment,
   skipOccurrence,
+  subscriptionToPlan,
   unlinkOccurrence,
 } from "@gousset/core";
 import type {
@@ -27,6 +29,8 @@ import type {
   PlannedPayment,
   PlannedPaymentRefused,
   Schedule,
+  SubscriptionSeriesNotFound,
+  Subscriptions,
   Tolerance,
 } from "@gousset/core";
 import { Day } from "@gousset/core/account-values";
@@ -149,7 +153,12 @@ const PlannedInput = Schema.Struct({
   on: Schema.optional(
     Day.annotate({
       description:
-        "pause: from that day; end: on that day (both today if left out); skip, unskip, link, unlink: the occurrence's day.",
+        "pause: from that day; end: on that day (both today if left out); skip, unskip, link, unlink: the occurrence's day; from_subscription: a day the series was paid.",
+    }),
+  ),
+  from_subscription: Schema.optional(
+    Schema.String.annotate({
+      description: "create: a merchant whose detected subscription it prefills (help about it).",
     }),
   ),
   line: Schema.optional(
@@ -204,7 +213,7 @@ const CREATE_EXAMPLE: Encoded = {
 const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a yearly insurance, an instalment), declared once, and their occurrences, computed from the declaration: never lines, which only imports make. Use it for "what is due this month?", "when is my salary expected?", or to declare, change, pause or end one. A detected subscription is \`month\`'s; a loan with an amortization schedule is \`accounts\`', not declared here.
 
 - \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, paid (the line that paid it), paid with the amount changed, late (its window passed with no line), skipped, paused.
-- \`create\` needs name, account, kind, amount, rhythm, starts_on; optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
+- \`create\` needs name, account, kind, amount, rhythm, starts_on (or from_subscription, a merchant of \`month\` subscriptions); optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
 - Each import, a create and an edit link the lines that pay an occurrence: its account, amount, merchant or label, near its day. \`link\` a line by hand (on, line), \`unlink\` it (on): never linked again by itself.
 - A day: day_rule start_day is starts_on's day of the month, held to a shorter month's last (a 31st is 30 April, 02-29 is 02-28 in a common year), or its weekday weekly; last_day; last_business_day. shift moves a weekend or a public holiday to the business day before or after.
 - \`pause\` (from on, today by default) stops expecting it; \`resume\` expects it again from today, the occurrences of the pause skipped. \`end\` (on, today by default) keeps its past occurrences, ends it for good. \`skip\` and \`unskip\`: an occurrence, by its day.
@@ -605,10 +614,98 @@ function showRun(
   }).pipe(Effect.catchTags(NOT_FOUND));
 }
 
+/** The refusal of a merchant's subscription that is not detected, or not the one named. */
+function seriesRefused(refusal: SubscriptionSeriesNotFound, merchant: string) {
+  const [newest] = refusal.days;
+
+  if (newest === undefined) {
+    return Effect.fail(
+      new ToolRefusal({
+        message: `No subscription of ${merchant.slice(0, 80)}'s is detected today: month subscriptions lists those that can be made planned.`,
+        example: `month ${JSON.stringify({ action: "subscriptions" })}`,
+      }),
+    );
+  }
+
+  const which =
+    refusal.day === null
+      ? `${merchant.slice(0, 80)} has ${refusal.days.length} subscriptions`
+      : `No subscription of ${merchant.slice(0, 80)}'s was paid on ${refusal.day}`;
+
+  return refused(
+    `${which}: give on, a day one was paid, as month subscriptions writes it (the newest of each: ${refusal.days.join(", ")}).`,
+    { action: "create", from_subscription: merchant, on: newest },
+  );
+}
+
+/**
+ * Makes a detected subscription planned (#280): what its series prefills, the fields given over
+ * it; the account and the kind are the series'.
+ */
+function fromSubscriptionRun(
+  owner: string,
+  input: PlannedInput,
+  written: string,
+): Effect.Effect<
+  string,
+  ToolRefusal,
+  AccountStore | CategoryStore | Merchants | Subscriptions | UserData
+> {
+  const example: Encoded = { action: "create", from_subscription: written.trim().slice(0, 80) };
+
+  return Effect.gen(function* () {
+    if (input.account !== undefined || input.kind !== undefined) {
+      return yield* refused(
+        "from_subscription takes the account and the kind from the series: leave them out, and edit the planned payment afterwards to change them.",
+        example,
+      );
+    }
+
+    const merchant = yield* merchantNamed(owner, written);
+    const day = input.on ?? null;
+
+    const toPlan = yield* subscriptionToPlan(owner, merchant.id, day).pipe(
+      Effect.catchTags({
+        SubscriptionSeriesNotFound: (refusal) => seriesRefused(refusal, merchant.name),
+      }),
+    );
+
+    const change = yield* changeOf(owner, input, toPlan.account.currency, "expense");
+    const name = input.name?.trim() ?? toPlan.declaration.name;
+
+    const planned = yield* makeSubscriptionPlanned(owner, merchant.id, day, {
+      ...change,
+      name,
+    }).pipe(
+      Effect.catchTags({
+        SubscriptionSeriesNotFound: (refusal) => seriesRefused(refusal, merchant.name),
+      }),
+    );
+
+    const past = call({ action: "show", name, from: planned.declaration.startsOn });
+
+    return yield* shownAfter(
+      owner,
+      name,
+      `is declared from ${merchant.name}'s subscription: the series' past lines pay its occurrences, and month subscriptions no longer lists it. Its past occurrences: ${past}`,
+    );
+  }).pipe(
+    Effect.catchTags(refusedWith({ ...example, name: `${written.trim().slice(0, 60)} - planned` })),
+  );
+}
+
 function createRun(
   owner: string,
   input: PlannedInput,
-): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+): Effect.Effect<
+  string,
+  ToolRefusal,
+  AccountStore | CategoryStore | Merchants | Subscriptions | UserData
+> {
+  if (input.from_subscription !== undefined) {
+    return fromSubscriptionRun(owner, input, input.from_subscription);
+  }
+
   return Effect.gen(function* () {
     const missing = (["name", "account", "kind", "amount", "rhythm", "starts_on"] as const).filter(
       (field) => input[field] === undefined,
@@ -846,7 +943,7 @@ function countryRun(
 export const plannedTool = defineTool<
   PlannedInput,
   Encoded,
-  AccountStore | CategoryStore | Merchants | UserData
+  AccountStore | CategoryStore | Merchants | Subscriptions | UserData
 >({
   name: "planned",
   title: "Planned payments",
@@ -951,6 +1048,9 @@ export const plannedTool = defineTool<
           "As FR, BE, DE or GB: a code whose holidays Gousset does not know is refused with every code it knows.",
         example: { action: "set_country", country: "BE" },
       },
+    },
+    fields: {
+      from_subscription: `create: a merchant whose subscription month subscriptions detects today, made a planned payment from its series: named after the merchant (or name), an expense on the account its newest payment came from, of its price (the new one after a rise), exact when every payment was the same, else approx within the largest gap between a payment and that price; its rhythm, from its first payment on the next expected day's date, with no end. account and kind are refused with it (edit afterwards); the other fields of create, given, replace what it prefills. The series' past lines pay its occurrences at once, and month subscriptions no longer lists it: it shows once, in planned. A merchant with several subscriptions needs on, a day one was paid. Example: ${call({ action: "create", from_subscription: "Mobileco", name: "Phone - Mobileco" })}`,
     },
   },
   run: (input, caller) => {
