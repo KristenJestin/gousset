@@ -4,7 +4,11 @@ import { describe, expect, test } from "vite-plus/test";
 import type { AccountRecord, AccountStore } from "../account-store";
 import { memoryAccountStore, memoryId } from "../account-store-memory";
 import type { MemoryRows } from "../account-store-memory";
-import { FutureMonthRefused, InstalmentSeriesNotFound } from "../errors";
+import {
+  FutureMonthRefused,
+  InstalmentSeriesNotFound,
+  SubscriptionSeriesNotFound,
+} from "../errors";
 import { Today } from "../today";
 import type { Charge } from "./detection";
 import type { InstalmentCharge } from "./instalments";
@@ -14,6 +18,7 @@ import {
   markInstalmentPlan,
   monthSubscriptions,
   subscriptionCalendar,
+  subscriptionToPlan,
 } from "./subscriptions";
 
 // A month's subscriptions and its calendar (#34), on made-up charges and a made-up meal card: the
@@ -154,6 +159,12 @@ function run<A, E>(
               Effect.sync(() => {
                 marks.delete(firstEntryId);
               }),
+            accountOf: (_owner, entryId) =>
+              Effect.succeed(
+                charges.some((each) => each.id === entryId)
+                  ? { id: "everyday", name: "Everyday account", currency: "EUR" }
+                  : null,
+              ),
           }),
           Layer.succeed(Today, { day: Effect.succeed(TODAY) }),
         ),
@@ -313,6 +324,47 @@ describe("markInstalmentPlan", () => {
         day: "2026-08-05",
         marked: true,
         days: [],
+      }),
+    );
+  });
+});
+
+describe("subscriptionToPlan", () => {
+  test("prefills a planned payment from the series paid on a day, on its newest payment's account", async () => {
+    const exit = await run(subscriptionToPlan(OWNER, "Streamly", "2026-09-08"));
+
+    expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
+      merchant: "Streamly",
+      account: { id: "everyday", name: "Everyday account", currency: "EUR" },
+      nextOn: "2026-12-08",
+      declaration: {
+        name: "Streamly",
+        accountId: "everyday",
+        kind: "expense",
+        merchantId: "Streamly",
+        amountMinor: 1099,
+        // 9.49 four times, then 10.99: approximate within the spread.
+        tolerance: { kind: "amount", minor: 150 },
+        rhythm: "monthly",
+        startsOn: "2026-07-08",
+      },
+    });
+  });
+
+  test("finds the merchant's one subscription with no day", async () => {
+    const exit = await run(subscriptionToPlan(OWNER, "Streamly", null));
+
+    expect(Exit.isSuccess(exit) && exit.value.declaration.startsOn).toBe("2026-07-08");
+  });
+
+  test("refuses a day the merchant paid no subscription on, with the days it could be", async () => {
+    const exit = await run(Effect.flip(subscriptionToPlan(OWNER, "Streamly", "2026-09-09")));
+
+    expect(Exit.isSuccess(exit) && exit.value).toEqual(
+      new SubscriptionSeriesNotFound({
+        merchantId: "Streamly",
+        day: "2026-09-09",
+        days: ["2026-11-08"],
       }),
     );
   });
