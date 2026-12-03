@@ -350,6 +350,24 @@ test("a plan refused is a subscription again; taking the answer back proposes it
   await expect(plan).toContainText("Proposed");
 });
 
+test("a confirmed plan taken back is proposed again", async ({ page, app, user }) => {
+  await signedInWith(page, app, user, "clothilde", [SHOP]);
+  await visit(page, OCTOBER);
+
+  const october = await openBlock(page, BLOCK);
+  const plan = rowIn(october, "Paid in instalments", SHOP.merchant);
+
+  await answer(october, SHOP.merchant, "Confirm, 4 instalments…");
+  await confirmCount(page, 4);
+  await expect(plan).not.toContainText("Proposed");
+
+  // The same series, the same row: it leaves as the answer is taken back, and comes back proposed
+  // once the plans are read again (#402).
+  await answer(october, SHOP.merchant, "Take my answer back");
+  await expect(toast(page, "Example Shop: your answer is taken back.")).toBeVisible();
+  await expect(plan).toContainText("Proposed");
+});
+
 test("an answer is undone from its toast", async ({ page, app, user }) => {
   await signedInWith(page, app, user, "philemon", [GYM]);
   await visit(page, OCTOBER);
