@@ -1643,7 +1643,7 @@ function LinePlannedOf({ line, locale }: { line: Line; locale: string }) {
   const expected = m.operationsPlannedExpected({
     amount: amountWords(
       {
-        kind: "expense",
+        kind: payment.kind,
         amount: { minor: payment.amountMinor, currency },
         tolerance: payment.tolerance,
       },
