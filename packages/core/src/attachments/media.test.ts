@@ -3,10 +3,13 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   DEFAULT_RECEIPT_LIMITS,
+  DEFAULT_RECEIPT_QUOTA,
   MEGABYTE,
   RECEIPT_TYPES,
   megabytes,
+  quotaReached,
   receiptLimitsOf,
+  receiptRoomLeft,
   sniffReceiptType,
 } from "./media";
 
@@ -113,25 +116,32 @@ describe("a receipt's type, read from its first bytes", () => {
   });
 });
 
+const unset = {
+  maxMegabytes: undefined,
+  types: undefined,
+  quotaCount: undefined,
+  quotaMegabytes: undefined,
+};
+
 describe("the limits an installation sets", () => {
   test("unset, a receipt is 50 MB at most, of every kind", () => {
-    expect(receiptLimitsOf({ maxMegabytes: undefined, types: undefined })).toEqual({
-      limits: DEFAULT_RECEIPT_LIMITS,
+    expect(receiptLimitsOf(unset)).toEqual({ limits: DEFAULT_RECEIPT_LIMITS });
+    expect(DEFAULT_RECEIPT_LIMITS).toEqual({
+      maxBytes: 50 * MEGABYTE,
+      types: RECEIPT_TYPES,
+      quota: DEFAULT_RECEIPT_QUOTA,
     });
-    expect(DEFAULT_RECEIPT_LIMITS).toEqual({ maxBytes: 50 * MEGABYTE, types: RECEIPT_TYPES });
-    expect(receiptLimitsOf({ maxMegabytes: undefined, types: " " })).toEqual({
-      limits: DEFAULT_RECEIPT_LIMITS,
-    });
+    expect(receiptLimitsOf({ ...unset, types: " " })).toEqual({ limits: DEFAULT_RECEIPT_LIMITS });
   });
 
   test("a size and kinds given are taken, the kinds in Gousset's order, in any case", () => {
-    expect(receiptLimitsOf({ maxMegabytes: 10, types: "PNG, pdf" })).toEqual({
-      limits: { maxBytes: 10 * MEGABYTE, types: ["pdf", "png"] },
+    expect(receiptLimitsOf({ ...unset, maxMegabytes: 10, types: "PNG, pdf" })).toEqual({
+      limits: { maxBytes: 10 * MEGABYTE, types: ["pdf", "png"], quota: DEFAULT_RECEIPT_QUOTA },
     });
   });
 
   test("a kind Gousset cannot read from a file's bytes is named, so that the app refuses to start", () => {
-    expect(receiptLimitsOf({ maxMegabytes: undefined, types: "pdf,webp,GIF" })).toEqual({
+    expect(receiptLimitsOf({ ...unset, types: "pdf,webp,GIF" })).toEqual({
       unknownTypes: ["webp", "gif"],
     });
   });
@@ -139,9 +149,11 @@ describe("the limits an installation sets", () => {
   test("any whole number of megabytes is that many millions of bytes", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 100_000 }), (size) => {
-        const read = receiptLimitsOf({ maxMegabytes: size, types: undefined });
+        const read = receiptLimitsOf({ ...unset, maxMegabytes: size });
 
-        expect(read).toEqual({ limits: { maxBytes: size * MEGABYTE, types: RECEIPT_TYPES } });
+        expect(read).toEqual({
+          limits: { maxBytes: size * MEGABYTE, types: RECEIPT_TYPES, quota: DEFAULT_RECEIPT_QUOTA },
+        });
       }),
     );
   });
@@ -161,6 +173,58 @@ describe("a size, as a refusal says it", () => {
         fc.integer({ min: 1, max: 10 * MEGABYTE }),
         (limit, over) => {
           expect(megabytes(limit * MEGABYTE + over)).toBeGreaterThan(limit);
+        },
+      ),
+    );
+  });
+});
+
+describe("a user's quota of receipts (#394)", () => {
+  test("unset, 0 or never a number: 2,000 receipts and 2 GB, never unlimited", () => {
+    expect(DEFAULT_RECEIPT_QUOTA).toEqual({ maxCount: 2000, maxBytes: 2000 * MEGABYTE });
+
+    for (const none of [undefined, 0, Number.NaN, -3]) {
+      expect(receiptLimitsOf({ ...unset, quotaCount: none, quotaMegabytes: none })).toEqual({
+        limits: DEFAULT_RECEIPT_LIMITS,
+      });
+    }
+  });
+
+  test("a count and a size given are taken, the size in megabytes of a million bytes", () => {
+    expect(receiptLimitsOf({ ...unset, quotaCount: 40, quotaMegabytes: 500 })).toEqual({
+      limits: {
+        ...DEFAULT_RECEIPT_LIMITS,
+        quota: { maxCount: 40, maxBytes: 500 * MEGABYTE },
+      },
+    });
+  });
+
+  const quota = { maxCount: 3, maxBytes: 100 };
+
+  test("the room left is what the quota holds less what is kept, never below nothing", () => {
+    expect(receiptRoomLeft(quota, { count: 1, bytes: 30 })).toEqual({ count: 2, bytes: 70 });
+    // A quota lowered under what a user holds: their receipts stay, and there is no room.
+    expect(receiptRoomLeft(quota, { count: 5, bytes: 250 })).toEqual({ count: 0, bytes: 0 });
+  });
+
+  test("one more receipt is refused at the count, or when its bytes pass the size", () => {
+    expect(quotaReached(quota, { count: 2, bytes: 10 }, 90)).toBeUndefined();
+    expect(quotaReached(quota, { count: 3, bytes: 10 }, 1)).toEqual({ kind: "count", limit: 3 });
+    expect(quotaReached(quota, { count: 2, bytes: 10 }, 91)).toEqual({ kind: "bytes", limit: 100 });
+  });
+
+  test("a receipt is taken exactly when it fits both", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 10 }),
+        fc.integer({ min: 0, max: 1000 }),
+        fc.integer({ min: 1, max: 1000 }),
+        (count, bytes, incoming) => {
+          const refused = quotaReached(quota, { count, bytes }, incoming);
+
+          expect(refused === undefined).toBe(
+            count < quota.maxCount && bytes + incoming <= quota.maxBytes,
+          );
         },
       ),
     );

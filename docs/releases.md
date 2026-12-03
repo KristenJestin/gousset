@@ -99,6 +99,8 @@ Variables, from the shell or a `.env` file beside `docker-compose.yml`:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | a collector of yours                                       | unset: no telemetry     |
 | `RECEIPT_MAX_MB`              | the largest receipt a user may attach, in megabytes (a million bytes) | `50`         |
 | `RECEIPT_TYPES`               | the kinds a receipt may be, among `pdf,jpeg,png,heic`      | all four                |
+| `RECEIPT_QUOTA_COUNT`         | how many receipts one user may keep (#394)                 | `2000`                  |
+| `RECEIPT_QUOTA_MB`            | how many megabytes of receipts one user may keep (#394)    | `2000` (2 GB)           |
 
 **Receipts are files** (#217): the photos and PDFs users attach to lines are kept on disk, in the
 image's `/var/lib/gousset/receipts` (`RECEIPTS_DIRECTORY`), which `docker-compose.yml` mounts as
@@ -106,6 +108,10 @@ the volume `gousset_receipts`; never in the database, so a dump alone does not h
 ([Backing up and restoring](#backing-up-and-restoring)). The limits are read when the app starts:
 change one, then `docker compose up -d` again. A file's kind is read from its first bytes, never
 from its name; a word of `RECEIPT_TYPES` that is none of the four stops the app at its start.
+**A user's quota** (#394) is the two `RECEIPT_QUOTA_*` variables: one unset, empty or `0` takes its
+default, never "unlimited", so one user, or an agent that loops, cannot fill the volume the others
+share. Lowering a quota deletes nothing: a user over it keeps their receipts and attaches no more
+until they delete enough ([`data-model.md`](data-model.md#receipts)).
 
 **Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set** (`docs/architecture.md`,
 "Telemetry"): Compose passes it to the app only when it is set. The image also turns off the usage

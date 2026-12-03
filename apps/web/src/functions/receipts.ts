@@ -1,4 +1,4 @@
-import { DataExport, deleteReceipt, subjectReceipts } from "@gousset/core";
+import { DataExport, deleteReceipt, receiptRoom, subjectReceipts } from "@gousset/core";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
@@ -19,6 +19,11 @@ const refused = (refused: "SUBJECT_NOT_FOUND" | "RECEIPT_NOT_FOUND") =>
 export const getReceiptLimits = createServerFn({ method: "GET" })
   .middleware([signedIn])
   .handler(() => receiptLimits);
+
+/** What the user may still attach (#394): receipts and bytes left under the installation's quota. */
+export const getReceiptRoom = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .handler(({ context }) => runCore(receiptRoom(context.owner, receiptLimits.quota)));
 
 /**
  * Whether the user's export leaves their receipts' files out: with them, it would pass what a zip
