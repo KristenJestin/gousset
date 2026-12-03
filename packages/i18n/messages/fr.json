@@ -242,6 +242,8 @@
   "operationsLinkRefusedCurrency": "Les deux lignes sont dans des devises différentes : une dépense se paie dans une seule.",
   "operationsLinkRefusedOther": "Ces deux lignes ne peuvent pas former une même dépense.",
   "operationsRefusedPayback": "Cette ligne rembourse un sujet : détachez-la d’abord du sujet.",
+  "operationsRestOf": "Reste de {merchant}, {day}",
+  "operationsRestOfPurchase": "Reste de l'achat du {day}",
   "operationsPaysBack": "Rembourse {subject}",
   "operationsSplitRefused": "La répartition n'a pas pu être enregistrée : les parts doivent faire toute la ligne, chacune dans une catégorie de son genre en usage.",
   "operationsSplitRefusedSubjectUnknown": "L’un de ces sujets n’existe plus : retirez-le de cette part.",

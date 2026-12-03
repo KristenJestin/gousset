@@ -242,6 +242,8 @@
   "operationsLinkRefusedCurrency": "The two lines are in different currencies: an expense is paid in one.",
   "operationsLinkRefusedOther": "These two lines cannot make one expense.",
   "operationsRefusedPayback": "This line pays back a subject: detach it from the subject first.",
+  "operationsRestOf": "Rest of {merchant}, {day}",
+  "operationsRestOfPurchase": "Rest of the purchase of {day}",
   "operationsPaysBack": "Pays back {subject}",
   "operationsSplitRefused": "The split could not be saved: the shares must make the whole line, each in a category of its kind in use.",
   "operationsSplitRefusedSubjectUnknown": "One of these subjects no longer exists: remove it from this share.",
