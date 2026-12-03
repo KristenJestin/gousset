@@ -244,6 +244,67 @@ export const WithAvatarsOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/**
+ * A line with a merchant reads by its name, the bank's label under it, smaller and muted (#413); a
+ * line with none (a transfer, a fee) reads by its label alone. The label gives way on a narrow
+ * row, never the chip nor the amount; the rows keep their 48 px.
+ */
+export const WithMerchants: Story = {
+  args: {
+    withAvatars: true,
+    withCategory: true,
+    rows: [
+      {
+        id: "bakery",
+        day: "Nov 23",
+        label: "Riverside Bakery",
+        bankLabel: "SARL ABC BOULANGE",
+        account: "Current account",
+        amount: { minor: -460, currency: "EUR" },
+        category: "Groceries › Bakery",
+        avatar: { name: "Riverside Bakery" },
+      },
+      {
+        id: "market",
+        day: "Nov 22",
+        label: "Greenmarket",
+        bankLabel: "CB GREENMARKET 2110 RIVERTON 21/11 CARTE 4971",
+        account: "Current account",
+        amount: { minor: -5200, currency: "EUR" },
+        category: "Groceries › Supermarket",
+        toReview: true,
+        avatar: { name: "Greenmarket", src: MADE_UP_LOGO },
+      },
+      {
+        id: "savings",
+        day: "Nov 20",
+        label: "MONTHLY SAVINGS TO LIVRET A",
+        account: "Current account",
+        amount: { minor: -20_000, currency: "EUR" },
+        category: "Other",
+      },
+      {
+        id: "refund",
+        day: "Nov 19",
+        label: "Pixelplay",
+        bankLabel: "CARD PIXELPLAY STORE",
+        account: "Current account",
+        amount: { minor: 3000, currency: "EUR" },
+        maybeRefund: true,
+        refundsWith: 1,
+        avatar: { name: "Pixelplay" },
+      },
+    ],
+    total: 4,
+  },
+};
+
+/** The same on a phone: the bank's label is cut before the name, and the chip stays whole. */
+export const WithMerchantsOnPhone: Story = {
+  ...WithMerchants,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** Rows with their category, and a purchase's refund that may be one (#208). */
 const MAYBE_REFUND_ROWS: ReadonlyArray<OperationRow> = [
   {

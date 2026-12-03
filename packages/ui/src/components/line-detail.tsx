@@ -21,8 +21,16 @@ export type LineImport = {
 };
 
 export type LineDetailProps = {
-  /** The line's label, the sheet's title. */
+  /**
+   * The line's name, the sheet's title: its merchant's when it has one (#413), else its label.
+   */
   label: string;
+  /**
+   * The bank's label, under the title, smaller, when the title is the merchant's name: what the
+   * bank wrote. It then takes the place of the raw label's row lower down; left out, the title is
+   * the label itself.
+   */
+  bankLabel?: string;
   amount: Money;
   /** The account's name, already worded. */
   account: string;
@@ -125,7 +133,8 @@ function BankWords({
 }
 
 /**
- * One line's detail (docs/wireframes, screen 2, block 3): its label and amount, its account, the
+ * One line's detail (docs/wireframes, screen 2, block 3): its title (its merchant's name when it has
+ * one, with the bank's label under it, smaller: `bankLabel`, #413) and amount, its account, the
  * day it was booked and its value date, the bank's raw label (fixed-width) with its memo and
  * counterparty, the original amount when it was in another currency, its expiry, "To review:
  * looks like …" on a held line, its transfer (`transfer`, a `LineTransfer`), its expense
@@ -143,6 +152,7 @@ function BankWords({
  */
 export function LineDetail({
   label,
+  bankLabel,
   amount,
   account,
   bookedOn,
@@ -243,7 +253,12 @@ export function LineDetail({
       {transfer}
       {expense}
       {receipts}
-      <BankWords rawLabel={rawLabel} memo={memo} counterparty={counterparty} />
+      <BankWords
+        // Under the title already, when the title is the merchant's name.
+        rawLabel={bankLabel === undefined ? rawLabel : ""}
+        memo={memo}
+        counterparty={counterparty}
+      />
       <DetailGroup>
         {importedFrom === undefined ? (
           <DetailRow label={words.source}>{origin ?? words.enteredByHand}</DetailRow>
@@ -275,11 +290,23 @@ export function LineDetail({
     />
   );
 
+  const described =
+    bankLabel === undefined ? (
+      amountShown
+    ) : (
+      <span className="flex flex-col gap-1">
+        <span data-slot="line-bank-label" className="font-mono text-xs break-all">
+          {bankLabel}
+        </span>
+        {amountShown}
+      </span>
+    );
+
   if (sheetClose !== undefined) {
     // The layout's sheet holds it: its head and body are this line's, on the server too.
     return (
       <>
-        <SheetHeader title={label} description={amountShown} />
+        <SheetHeader title={label} description={described} />
         <SheetBody>{shown}</SheetBody>
       </>
     );
@@ -295,7 +322,7 @@ export function LineDetail({
         }
       }}
       title={label}
-      description={amountShown}
+      description={described}
       // Opened from the address: there at once, never sliding in on its own.
       appear={moves && !cameWithPage}
     >

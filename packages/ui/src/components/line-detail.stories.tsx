@@ -59,6 +59,31 @@ type Story = StoryObj<typeof meta>;
 /** A line from an imported statement. */
 export const Imported: Story = {};
 
+/**
+ * A line of a merchant (#413): the sheet is titled by its name, the bank's label under it, smaller
+ * and muted, above the amount; the raw label's row is no longer below, the bank's memo and
+ * counterparty still are.
+ */
+export const ReadByMerchantName: Story = {
+  args: {
+    label: "Riverside Bakery",
+    bankLabel: "SARL ABC BOULANGE",
+    amount: eur(-460),
+    rawLabel: "SARL ABC BOULANGE",
+    memo: undefined,
+    counterparty: undefined,
+    merchant: (
+      <LineMerchant
+        merchant="Riverside Bakery"
+        intermediary={null}
+        asks={false}
+        merchants={["Riverside Bakery", "Greenmarket"]}
+        onAssign={() => Promise.resolve(true)}
+      />
+    ),
+  },
+};
+
 /** A counted line: its category first, chosen with a `CategoryPicker`. */
 export const WithCategory: Story = {
   args: {
