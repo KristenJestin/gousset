@@ -41,7 +41,7 @@ test.describe("ToCome", () => {
   test("writes French", async ({ page }) => {
     await page.goto(story("french"));
     await expect(page.getByText("Revenus à venir")).toBeVisible();
-    await expect(page.getByText("Fin de mois")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Fin de mois" })).toBeVisible();
   });
 
   test("nothing moves, even with motion on", async ({ page }) => {

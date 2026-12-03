@@ -6,7 +6,7 @@ import type { Statement, StatementLine } from "@gousset/fixture";
 import type { TestUser } from "../src/auth";
 import { fixDay } from "../src/clock";
 import { importsOn, statementFile } from "../src/imports";
-import { openBlock } from "../src/review";
+import { closeBlock, openBlock } from "../src/review";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -193,6 +193,7 @@ test("E2E: on 2026-03-20 the review of March says the salary is still to come, t
 
   await expect(current).toContainText("−€656.30");
   await expect(current).toContainText("€1,493.70");
+  await closeBlock(page);
 
   // The flags: the phone late, the insurance changed by +12.10.
   const flags = (await openBlock(page, "Flagged")).getByRole("list", { name: "Flagged" });
@@ -201,6 +202,7 @@ test("E2E: on 2026-03-20 the review of March says the salary is still to come, t
   await expect(flags).toContainText(
     new RegExp(`${INSURANCE} was paid €652\\.10 on .+, €640\\.00 planned \\(\\+€12\\.10\\)`),
   );
+  await closeBlock(page);
 
   // The calendar places them beside the subscriptions, each with its state.
   const calendar = await openBlock(page, "Recurring payments");
