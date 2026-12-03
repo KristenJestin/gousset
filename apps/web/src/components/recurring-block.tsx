@@ -11,16 +11,15 @@ import { Dialog } from "@gousset/ui/components/dialog";
 import { RecurringList } from "@gousset/ui/components/recurring-list";
 import type { RecurringAction, RecurringRow } from "@gousset/ui/components/recurring-list";
 import { TextField } from "@gousset/ui/components/text-field";
-import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { PlannedSheet } from "@/components/planned-sheet";
 import {
   clearInstalments,
   getSubscriptionToPlan,
-  makePlanned,
   markInstalments,
   setSubscriptionDismissed,
 } from "@/functions/subscriptions";
@@ -134,12 +133,10 @@ function rhythmWords(schedule: MonthPlanned["schedule"]): string {
     : EVERY[schedule.rhythm](schedule.every);
 }
 
-/** The make-planned dialog's subject: the series, and what it prefills. */
+/** The make-planned sheet's subject: the series, and what it prefills. */
 type Planning = {
   readonly series: Series;
   readonly toPlan: SubscriptionToPlan;
-  /** The longest name a planned payment may take. */
-  readonly most: number;
 };
 
 /**
@@ -213,7 +210,7 @@ export function RecurringAnswers({
     },
   });
 
-  /** Reads what the series prefills, then asks its name in the dialog; false when refused. */
+  /** Reads what the series prefills, then opens the create sheet with it; false when refused. */
   async function askPlan(series: Series): Promise<boolean> {
     const where = { merchantId: series.merchantId, paidOn: series.paidOn };
     const read = await getSubscriptionToPlan({ data: where }).catch(() => UNKNOWN);
@@ -225,7 +222,7 @@ export function RecurringAnswers({
       return false;
     }
 
-    setPlanning({ series, toPlan: read.toPlan, most: read.most });
+    setPlanning({ series, toPlan: read.toPlan });
     setOpened((before) => before + 1);
     setPlanOpen(true);
 
@@ -410,14 +407,17 @@ export function RecurringAnswers({
         />
       )}
       {planning === undefined ? null : (
-        <PlanDialog
+        <PlannedSheet
           key={`plan:${opened}`}
-          planning={planning}
           open={planOpen}
           onOpenChange={setPlanOpen}
-          day={day}
-          locale={locale}
-          onPlanned={() => readAgainAfterAnswer(queryClient)}
+          subject={{
+            kind: "subscription",
+            declaration: planning.toPlan.declaration,
+            merchantId: planning.series.merchantId,
+            paidOn: planning.series.paidOn,
+          }}
+          onSaved={() => void readAgainAfterAnswer(queryClient)}
         />
       )}
     </>
@@ -518,127 +518,8 @@ function planRefusal(code: PlannedRefusalCode | "UNKNOWN"): string | undefined {
       return m.reviewRecurringSeriesGone();
     }
 
-    case "NAME_TAKEN": {
-      return m.reviewRecurringPlanNameTaken();
-    }
-
-    case "REFUSED": {
-      return m.reviewRecurringPlanRefused();
-    }
-
     case "UNKNOWN": {
       return undefined;
     }
   }
-}
-
-/**
- * Makes a subscription planned (#280): says what it prefills (its price, exact or about, its rhythm,
- * its account and its next day) and asks its name, the merchant's to begin with. The smallest form
- * that can do it; #282's create sheet replaces it. Closes once kept.
- */
-function PlanDialog({
-  planning,
-  open,
-  onOpenChange,
-  day,
-  locale,
-  onPlanned,
-}: {
-  planning: Planning;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  day: (value: string) => string;
-  locale: string;
-  onPlanned: () => Promise<void>;
-}) {
-  const { series, toPlan, most } = planning;
-  const { declaration } = toPlan;
-  const [typed, setTyped] = useState(declaration.name);
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const currency = toPlan.account.currency;
-  const money = (minor: number) => formatMoney({ minor, currency }, { locale });
-
-  const amount =
-    declaration.tolerance.kind === "amount"
-      ? m.reviewRecurringPlanAbout({
-          amount: money(declaration.amountMinor),
-          spread: money(declaration.tolerance.minor),
-        })
-      : money(declaration.amountMinor);
-
-  async function send() {
-    const name = typed.trim();
-
-    if (name.length === 0 || name.length > most) {
-      setError(m.reviewRecurringPlanRefusedName({ most }));
-
-      return;
-    }
-
-    const where = { merchantId: series.merchantId, paidOn: series.paidOn };
-
-    const outcome = await whileBusy(setBusy, () =>
-      makePlanned({ data: { ...where, name } }).catch(() => UNKNOWN),
-    );
-
-    if (!outcome.ok) {
-      if (outcome.code === "NAME_TAKEN") {
-        setError(planRefusal(outcome.code));
-
-        return;
-      }
-
-      notify.failed({ description: planRefusal(outcome.code) });
-      onOpenChange(false);
-      await onPlanned();
-
-      return;
-    }
-
-    notify.saved({ description: m.reviewRecurringPlanDone({ name }) });
-    onOpenChange(false);
-    await onPlanned();
-  }
-
-  return (
-    <Dialog
-      title={m.reviewRecurringPlanTitle()}
-      description={m.reviewRecurringPlanDescription({
-        amount,
-        cadence: CADENCES[declaration.rhythm](),
-        account: toPlan.account.name,
-        day: day(toPlan.nextOn),
-      })}
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && busy) {
-          return;
-        }
-
-        onOpenChange(next);
-      }}
-      sending={busy}
-      onInput={() => setError(undefined)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-      actions={
-        <Button type="submit" loading={busy}>
-          {m.reviewRecurringPlanSubmit()}
-        </Button>
-      }
-    >
-      <TextField
-        label={m.reviewRecurringPlanField()}
-        maxLength={most}
-        required
-        value={typed}
-        onChange={(event) => setTyped(event.target.value)}
-        error={error}
-      />
-    </Dialog>
-  );
 }

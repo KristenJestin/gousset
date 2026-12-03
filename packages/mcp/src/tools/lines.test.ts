@@ -1507,7 +1507,13 @@ describe("a line paying a planned occurrence, in words", () => {
   test("names the planned payment and the occurrence's day", () => {
     expect(
       plannedText({
-        payment: { id: "phone", name: "Phone - Mobileco" },
+        payment: {
+          id: "phone",
+          name: "Phone - Mobileco",
+          kind: "expense",
+          amountMinor: 999,
+          tolerance: { kind: "exact" },
+        },
         occursOn: "2026-03-01",
         byUser: false,
       }),
@@ -1515,7 +1521,13 @@ describe("a line paying a planned occurrence, in words", () => {
 
     expect(
       plannedText({
-        payment: { id: "phone", name: "Phone - Mobileco" },
+        payment: {
+          id: "phone",
+          name: "Phone - Mobileco",
+          kind: "expense",
+          amountMinor: 999,
+          tolerance: { kind: "exact" },
+        },
         occursOn: "2026-03-01",
         byUser: true,
       }),

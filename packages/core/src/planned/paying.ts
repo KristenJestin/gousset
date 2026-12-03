@@ -680,7 +680,14 @@ export async function unlinkLineIn(
 
 /** The planned payment and the occurrence a line paid (#279). */
 export type LinePlanned = {
-  readonly payment: { readonly id: string; readonly name: string };
+  readonly payment: {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: EntryKind;
+    /** What it plans, in minor units of the line's currency, positive (#282: the gap said). */
+    readonly amountMinor: number;
+    readonly tolerance: Tolerance;
+  };
   readonly occursOn: string;
   readonly byUser: boolean;
 };
@@ -703,6 +710,10 @@ export async function plannedOfLines(
       byUser: plannedPaymentMatch.byUser,
       id: plannedPayment.id,
       name: plannedPayment.name,
+      kind: plannedPayment.kind,
+      amountMinor: plannedPayment.amountMinor,
+      tolerancePercent: plannedPayment.tolerancePercent,
+      toleranceMinor: plannedPayment.toleranceMinor,
     })
     .from(plannedPaymentMatch)
     .innerJoin(plannedPayment, eq(plannedPayment.id, plannedPaymentMatch.plannedPaymentId))
@@ -711,7 +722,17 @@ export async function plannedOfLines(
   return new Map(
     rows.map((row) => [
       row.lineId,
-      { payment: { id: row.id, name: row.name }, occursOn: row.occursOn, byUser: row.byUser },
+      {
+        payment: {
+          id: row.id,
+          name: row.name,
+          kind: row.kind,
+          amountMinor: row.amountMinor,
+          tolerance: toleranceOf(row),
+        },
+        occursOn: row.occursOn,
+        byUser: row.byUser,
+      },
     ]),
   );
 }

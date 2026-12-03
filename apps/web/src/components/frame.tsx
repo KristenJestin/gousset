@@ -59,6 +59,7 @@ export function Frame({ user, children }: FrameProps) {
           <AppNavLink to="/" activeOptions={REVIEW_ACTIVE} icon="review" label={m.navReview()} />
           <AppNavLink to="/operations" icon="operations" label={m.navOperations()} />
           <AppNavLink to="/accounts" icon="accounts" label={m.navAccounts()} />
+          <AppNavLink to="/planned" icon="planned" label={m.navPlanned()} />
           <AppNavLink to="/investments" icon="investments" label={m.navInvestments()} />
           <AppNavLink to="/subjects" icon="subjects" label={m.navSubjects()} />
           <AppNavLink to="/import" icon="import" label={m.navImport()} />
@@ -78,6 +79,9 @@ export function Frame({ user, children }: FrameProps) {
           <AppTabLink to="/operations" icon="operations" label={m.navOperations()} />
           <AppTabLink to="/accounts" icon="accounts" label={m.navAccounts()} />
           <Menu trigger={<TabButton icon="more" label={m.navMore()} />} align="end">
+            <MenuItem icon="planned" onSelect={() => navigate({ to: "/planned" })}>
+              {m.navPlanned()}
+            </MenuItem>
             <MenuItem icon="investments" onSelect={() => navigate({ to: "/investments" })}>
               {m.navInvestments()}
             </MenuItem>

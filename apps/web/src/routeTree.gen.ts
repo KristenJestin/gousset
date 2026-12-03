@@ -29,6 +29,8 @@ import { Route as E2eTodayRouteImport } from './routes/e2e/today'
 import { Route as AuthedAccountsIndexRouteImport } from './routes/_authed/accounts/index'
 import { Route as AuthedAccountsAccountIdRouteImport } from './routes/_authed/accounts/$accountId'
 import { Route as AuthedE2eJobsRouteImport } from './routes/_authed/e2e/jobs'
+import { Route as AuthedPlannedIndexRouteImport } from './routes/_authed/planned/index'
+import { Route as AuthedPlannedPlannedIdRouteImport } from './routes/_authed/planned/$plannedId'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsAccountRouteImport } from './routes/_authed/settings/account'
 import { Route as AuthedSettingsBanksRouteImport } from './routes/_authed/settings/banks'
@@ -146,6 +148,16 @@ const AuthedAccountsAccountIdRoute = AuthedAccountsAccountIdRouteImport.update({
 const AuthedE2eJobsRoute = AuthedE2eJobsRouteImport.update({
   id: '/e2e/jobs',
   path: '/e2e/jobs',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedPlannedIndexRoute = AuthedPlannedIndexRouteImport.update({
+  id: '/planned/',
+  path: '/planned/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedPlannedPlannedIdRoute = AuthedPlannedPlannedIdRouteImport.update({
+  id: '/planned/$plannedId',
+  path: '/planned/$plannedId',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSettingsIndexRoute = AuthedSettingsIndexRouteImport.update({
@@ -269,6 +281,7 @@ export interface FileRoutesByFullPath {
   '/e2e/today': typeof E2eTodayRoute
   '/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/e2e/jobs': typeof AuthedE2eJobsRoute
+  '/planned/$plannedId': typeof AuthedPlannedPlannedIdRoute
   '/settings/account': typeof AuthedSettingsAccountRoute
   '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
@@ -280,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/api/import-uploads/$token': typeof ApiImportUploadsTokenRoute
   '/api/receipts/$receiptId': typeof ApiReceiptsReceiptIdRoute
   '/accounts/': typeof AuthedAccountsIndexRoute
+  '/planned/': typeof AuthedPlannedIndexRoute
   '/settings/': typeof AuthedSettingsIndexRoute
   '/subjects/': typeof AuthedSubjectsIndexRoute
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
@@ -307,6 +321,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/e2e/jobs': typeof AuthedE2eJobsRoute
+  '/planned/$plannedId': typeof AuthedPlannedPlannedIdRoute
   '/settings/account': typeof AuthedSettingsAccountRoute
   '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
@@ -318,6 +333,7 @@ export interface FileRoutesByTo {
   '/api/import-uploads/$token': typeof ApiImportUploadsTokenRoute
   '/api/receipts/$receiptId': typeof ApiReceiptsReceiptIdRoute
   '/accounts': typeof AuthedAccountsIndexRoute
+  '/planned': typeof AuthedPlannedIndexRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/subjects': typeof AuthedSubjectsIndexRoute
   '/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
@@ -349,6 +365,7 @@ export interface FileRoutesById {
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/accounts/$accountId': typeof AuthedAccountsAccountIdRoute
   '/_authed/e2e/jobs': typeof AuthedE2eJobsRoute
+  '/_authed/planned/$plannedId': typeof AuthedPlannedPlannedIdRoute
   '/_authed/settings/account': typeof AuthedSettingsAccountRoute
   '/_authed/settings/banks': typeof AuthedSettingsBanksRoute
   '/_authed/settings/categories': typeof AuthedSettingsCategoriesRoute
@@ -360,6 +377,7 @@ export interface FileRoutesById {
   '/api/import-uploads/$token': typeof ApiImportUploadsTokenRoute
   '/api/receipts/$receiptId': typeof ApiReceiptsReceiptIdRoute
   '/_authed/accounts/': typeof AuthedAccountsIndexRoute
+  '/_authed/planned/': typeof AuthedPlannedIndexRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/subjects/': typeof AuthedSubjectsIndexRoute
   '/_authed/settings/merchants/$merchantId': typeof AuthedSettingsMerchantsMerchantIdRoute
@@ -391,6 +409,7 @@ export interface FileRouteTypes {
     | '/e2e/today'
     | '/accounts/$accountId'
     | '/e2e/jobs'
+    | '/planned/$plannedId'
     | '/settings/account'
     | '/settings/banks'
     | '/settings/categories'
@@ -402,6 +421,7 @@ export interface FileRouteTypes {
     | '/api/import-uploads/$token'
     | '/api/receipts/$receiptId'
     | '/accounts/'
+    | '/planned/'
     | '/settings/'
     | '/subjects/'
     | '/settings/merchants/$merchantId'
@@ -429,6 +449,7 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts/$accountId'
     | '/e2e/jobs'
+    | '/planned/$plannedId'
     | '/settings/account'
     | '/settings/banks'
     | '/settings/categories'
@@ -440,6 +461,7 @@ export interface FileRouteTypes {
     | '/api/import-uploads/$token'
     | '/api/receipts/$receiptId'
     | '/accounts'
+    | '/planned'
     | '/settings'
     | '/subjects'
     | '/settings/merchants/$merchantId'
@@ -470,6 +492,7 @@ export interface FileRouteTypes {
     | '/_authed/'
     | '/_authed/accounts/$accountId'
     | '/_authed/e2e/jobs'
+    | '/_authed/planned/$plannedId'
     | '/_authed/settings/account'
     | '/_authed/settings/banks'
     | '/_authed/settings/categories'
@@ -481,6 +504,7 @@ export interface FileRouteTypes {
     | '/api/import-uploads/$token'
     | '/api/receipts/$receiptId'
     | '/_authed/accounts/'
+    | '/_authed/planned/'
     | '/_authed/settings/'
     | '/_authed/subjects/'
     | '/_authed/settings/merchants/$merchantId'
@@ -652,6 +676,20 @@ declare module '@tanstack/react-router' {
       path: '/e2e/jobs'
       fullPath: '/e2e/jobs'
       preLoaderRoute: typeof AuthedE2eJobsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/planned/': {
+      id: '/_authed/planned/'
+      path: '/planned'
+      fullPath: '/planned/'
+      preLoaderRoute: typeof AuthedPlannedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/planned/$plannedId': {
+      id: '/_authed/planned/$plannedId'
+      path: '/planned/$plannedId'
+      fullPath: '/planned/$plannedId'
+      preLoaderRoute: typeof AuthedPlannedPlannedIdRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/settings/': {
@@ -842,7 +880,9 @@ interface AuthedRouteChildren {
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedAccountsAccountIdRoute: typeof AuthedAccountsAccountIdRoute
   AuthedE2eJobsRoute: typeof AuthedE2eJobsRoute
+  AuthedPlannedPlannedIdRoute: typeof AuthedPlannedPlannedIdRoute
   AuthedAccountsIndexRoute: typeof AuthedAccountsIndexRoute
+  AuthedPlannedIndexRoute: typeof AuthedPlannedIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
@@ -856,7 +896,9 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedAccountsAccountIdRoute: AuthedAccountsAccountIdRoute,
   AuthedE2eJobsRoute: AuthedE2eJobsRoute,
+  AuthedPlannedPlannedIdRoute: AuthedPlannedPlannedIdRoute,
   AuthedAccountsIndexRoute: AuthedAccountsIndexRoute,
+  AuthedPlannedIndexRoute: AuthedPlannedIndexRoute,
 }
 
 const AuthedRouteWithChildren =

@@ -30,6 +30,8 @@ import { openUserData } from "../src/user-data";
 // with `from_subscription`), against the built app and a real Postgres. The user's expenses are
 // written as the app writes them. Every name, label and amount is invented.
 //
+// Since #282, "Make it planned…" opens the create sheet, prefilled with the whole declaration.
+//
 // The browser reads a fixed day (`fixDay`); the MCP door reads today from the server's clock, so
 // its series is written in the months before the current one.
 
@@ -153,12 +155,14 @@ function rowIn(within: Locator, group: Group, name: string) {
 const toast = (page: Page, text: string) =>
   page.getByRole("region", { name: "Notifications" }).getByText(text, { exact: true });
 
-/** Opens Mobileco's menu, presses "Make it planned…", and answers the dialog it opens. */
+/**
+ * Opens Mobileco's menu and presses "Make it planned…": the create sheet (#282) opens, prefilled.
+ */
 async function openPlanDialog(within: Locator) {
   await within.getByRole("button", { name: `Actions for ${MOBILECO}`, exact: true }).click();
   await within.page().getByRole("menuitem", { name: "Make it planned…", exact: true }).click();
 
-  const dialog = within.page().getByRole("dialog", { name: "Make it planned" });
+  const dialog = within.page().getByRole("dialog", { name: "New planned payment" });
 
   await expect(dialog).toBeVisible();
 
@@ -179,12 +183,18 @@ test("a monthly series of 9.99 detected for Mobileco is made planned; the subscr
 
   const dialog = await openPlanDialog(recurring);
 
-  // What it prefills: the rhythm, the exact price, the account, the next day; the merchant's name.
-  await expect(dialog).toContainText("Monthly, €9.99, from Everyday account");
+  // What it prefills, the whole declaration (#282's sheet): the merchant's name, the exact price,
+  // the account, monthly; the preview lists the next occurrences.
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(MOBILECO);
+  await expect(dialog.getByRole("textbox", { name: "Amount" })).toHaveValue("9.99");
+  await expect(dialog.getByRole("combobox", { name: "Account" })).toContainText("Everyday account");
+  await expect(dialog.getByRole("radio", { name: "Exact" })).toBeChecked();
+  await expect(
+    dialog.getByRole("list", { name: "Next occurrences" }).getByRole("listitem"),
+  ).toHaveCount(3);
 
   await dialog.getByRole("textbox", { name: "Name" }).fill(NAME);
-  await dialog.getByRole("button", { name: "Make it planned", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create the planned payment", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(toast(page, DONE)).toBeVisible();
 
@@ -340,7 +350,7 @@ for (const reduced of [false, true]) {
     await page.clock.pauseAt(new Date(`${TODAY}T12:00:00Z`));
 
     try {
-      await dialog.getByRole("button", { name: "Make it planned", exact: true }).click();
+      await dialog.getByRole("button", { name: "Create the planned payment", exact: true }).click();
       await expect(toast(page, `${MOBILECO} is planned.`)).toBeAttached();
 
       while (folded < FOLD_FRAMES && Date.now() < until) {

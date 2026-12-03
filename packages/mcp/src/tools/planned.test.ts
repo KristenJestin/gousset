@@ -220,7 +220,9 @@ describe("planned", () => {
         pausedSince: null,
         endedOn: null,
       },
+      status: "active",
       next: null,
+      latest: null,
     }));
 
     const text = listText({ today: "2026-12-03", country: "FR", payments });

@@ -1,0 +1,191 @@
+import type { OccurrenceState, PlannedPayment, PlannedOccurrence, Schedule } from "@gousset/core";
+import { m } from "@gousset/i18n/messages";
+import type { PlannedState } from "@gousset/ui/components/planned-list";
+import type { StatusTone } from "@gousset/ui/components/status-chip";
+import { formatMoney } from "@gousset/ui/lib/money";
+
+import { shortDay } from "./account-day";
+
+// A planned payment in the page's words (#282): its rhythm, its amount, an occurrence's state. The
+// list, a payment's page, an account's block and a line's detail say them the same way.
+
+function asDate(day: string): Date {
+  return new Date(`${day}T00:00:00Z`);
+}
+
+/** "10th", "1er": a day of the month as an ordinal, in the page's language. */
+function ordinalDay(day: number, locale: string): string {
+  const n = String(day);
+
+  switch (new Intl.PluralRules(locale, { type: "ordinal" }).select(day)) {
+    case "one":
+      return m.plannedOrdinalOne({ n });
+    case "two":
+      return m.plannedOrdinalTwo({ n });
+    case "few":
+      return m.plannedOrdinalFew({ n });
+    default:
+      return m.plannedOrdinalOther({ n });
+  }
+}
+
+/** "monthly", "every 3 months". */
+function cadenceOf(schedule: Pick<Schedule, "rhythm" | "every">): string {
+  const { every } = schedule;
+
+  switch (schedule.rhythm) {
+    case "weekly":
+      return every === 1 ? m.plannedWeekly() : m.plannedEveryWeeks({ every });
+    case "monthly":
+      return every === 1 ? m.plannedMonthly() : m.plannedEveryMonths({ every });
+    case "yearly":
+      return every === 1 ? m.plannedYearly() : m.plannedEveryYears({ every });
+  }
+}
+
+/** On which day: "on the 10th", "on the last business day", "on 15 Mar.", "on Mondays". */
+function dayOf(schedule: Schedule, locale: string): string {
+  if (schedule.dayRule === "last_day") {
+    return m.plannedOnLastDay();
+  }
+
+  if (schedule.dayRule === "last_business_day") {
+    return m.plannedOnLastBusinessDay();
+  }
+
+  const start = asDate(schedule.startsOn);
+
+  switch (schedule.rhythm) {
+    case "weekly":
+      return m.plannedOnWeekday({
+        weekday: new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
+          start,
+        ),
+      });
+    case "monthly":
+      return m.plannedOnDay({ day: ordinalDay(start.getUTCDate(), locale) });
+    case "yearly":
+      return m.plannedOnDate({
+        day: new Intl.DateTimeFormat(locale, {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+        }).format(start),
+      });
+  }
+}
+
+/** "monthly, on the 10th · until 10 Jun. 2045": the rhythm, its day and its end, if any. */
+export function rhythmWords(schedule: Schedule, locale: string): string {
+  const said = m.plannedRhythm({ cadence: cadenceOf(schedule), day: dayOf(schedule, locale) });
+
+  if (schedule.endsOn !== null) {
+    return m.plannedUntil({ rhythm: said, day: shortDay(schedule.endsOn, locale, "") });
+  }
+
+  return schedule.count === null ? said : m.plannedTimes({ rhythm: said, count: schedule.count });
+}
+
+/** "€612.40", "about +€2,150 ±5%": the amount, about and its tolerance, a + for an income. */
+export function amountWords(
+  payment: Pick<PlannedPayment, "amount" | "tolerance" | "kind">,
+  locale: string,
+): string {
+  const sign = payment.kind === "income" ? "always" : "auto";
+  const amount = formatMoney(payment.amount, { locale, sign });
+  const { tolerance } = payment;
+
+  switch (tolerance.kind) {
+    case "exact":
+      return amount;
+    case "percent":
+      return m.plannedAboutPercent({ amount, percent: tolerance.percent });
+    case "amount":
+      return m.plannedAboutAmount({
+        amount,
+        spread: formatMoney(
+          { minor: tolerance.minor, currency: payment.amount.currency },
+          { locale },
+        ),
+      });
+  }
+}
+
+/** Each state's words and the tone of its chip: late asks for the user, changed is to be read. */
+const STATES = {
+  to_come: { label: () => m.plannedStateToCome(), tone: "neutral" },
+  late: { label: () => m.plannedStateLate(), tone: "error" },
+  paid: { label: () => m.plannedStatePaid(), tone: "done" },
+  changed: { label: () => m.plannedStateChanged(), tone: "action" },
+  skipped: { label: () => m.plannedStateSkipped(), tone: "undone" },
+  paused: { label: () => m.plannedStatePaused(), tone: "neutral" },
+} satisfies {
+  [State in OccurrenceState]: { label: () => string; tone: StatusTone };
+};
+
+/** An occurrence's state, as a chip says it. */
+export function stateWords(state: OccurrenceState): PlannedState {
+  return { label: STATES[state].label(), tone: STATES[state].tone };
+}
+
+/** "+€12.10": the gap between what a line paid and what was planned. */
+export function gapWords(occurrence: PlannedOccurrence, locale: string): string | undefined {
+  const difference = occurrence.paidBy?.difference;
+
+  return difference === undefined || difference.minor === 0
+    ? undefined
+    : formatMoney(difference, { locale, sign: "always" });
+}
+
+/**
+ * What the latest occurrence's state says besides, for the list: "10 Mar. · €612.40" paid,
+ * "€652.10 on 16 Mar. (+€12.10)" changed, "expected 1 Mar." late.
+ */
+export function latestDetail(
+  occurrence: PlannedOccurrence,
+  locale: string,
+  today: string,
+): string | undefined {
+  const day = (value: string) => shortDay(value, locale, today);
+  const line = occurrence.paidBy;
+
+  switch (occurrence.state) {
+    case "paid":
+      return line === null
+        ? undefined
+        : m.plannedPaidDetail({
+            day: day(line.bookedOn),
+            amount: formatMoney(line.amount, { locale }),
+          });
+    case "changed":
+      return line === null
+        ? undefined
+        : m.plannedChangedDetail({
+            amount: formatMoney(line.amount, { locale }),
+            day: day(line.bookedOn),
+            gap: gapWords(occurrence, locale) ?? "",
+          });
+    case "late":
+    case "to_come":
+      return m.plannedExpected({ day: day(occurrence.dueOn) });
+    case "skipped":
+    case "paused":
+      return day(occurrence.dueOn);
+  }
+}
+
+/** "Fri. 10 Apr. 2026": a day with its weekday, as the preview lists the next occurrences. */
+export function weekdayDay(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(asDate(day));
+}
+
+/** "Sunday": a day's weekday, for what the weekend rule did. */
+export function weekdayOf(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(asDate(day));
+}

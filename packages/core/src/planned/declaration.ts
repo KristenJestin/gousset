@@ -3,6 +3,7 @@ import { Result } from "effect";
 import type { EntryKind } from "../category-store";
 import { PlannedPaymentRefused } from "../errors";
 import type { DayRule, Rhythm, Shift } from "./occurrences";
+import { MAX_COUNT, MAX_EVERY } from "./values";
 
 // What a planned payment's declaration must hold before it is kept (#278; docs/data-model.md, "v0.7:
 // Planned payments"): the database's checks, said first here so that a refusal names its reason.
@@ -36,12 +37,6 @@ export type PlannedDeclaration = {
 
 /** A name's longest. */
 export const MAX_NAME = 120;
-
-/** The most occurrences a count declares: a century of monthly payments. */
-export const MAX_COUNT = 1200;
-
-/** The most weeks, months or years between two occurrences. */
-export const MAX_EVERY = 12;
 
 const refused = (reason: PlannedPaymentRefused["reason"]) =>
   Result.fail(new PlannedPaymentRefused({ reason }));

@@ -81,10 +81,13 @@ export {
   endPlannedPayment,
   holidayCountry,
   linkOccurrence,
+  linkableLines,
   monthPlanned,
   pausePlannedPayment,
   plannedPaymentNamed,
+  plannedPaymentPage,
   plannedPayments,
+  previewPlanned,
   resumePlannedPayment,
   setHolidayCountry,
   showPlannedPayment,
@@ -93,6 +96,7 @@ export {
 } from "./planned/planned";
 
 export type {
+  LinkableLine,
   MonthPlanned,
   OccurrenceLinked,
   PaidLine,
@@ -100,9 +104,20 @@ export type {
   PlannedChange,
   PlannedList,
   PlannedOccurrence,
+  PlannedPage,
   PlannedPayment,
   PlannedShown,
 } from "./planned/planned";
+
+export { PREVIEW_COUNT } from "./planned/preview";
+
+export type { PlannedPreview, PreviewOccurrence } from "./planned/preview";
+
+export { MAX_NAME } from "./planned/declaration";
+
+export { MAX_COUNT, MAX_EVERY, listedBy } from "./planned/values";
+
+export type { PlannedStatus } from "./planned/values";
 
 export { PlannedFacts, plannedFactsLayer, plannedInMonth } from "./planned/month";
 
@@ -115,8 +130,6 @@ export type {
   PlannedInMonth,
   PlannedRows,
 } from "./planned/month";
-
-export { MAX_COUNT, MAX_EVERY, MAX_NAME } from "./planned/declaration";
 
 export type { PlannedDeclaration, Tolerance } from "./planned/declaration";
 
