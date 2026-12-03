@@ -20,6 +20,7 @@ import { EmptyState } from "@gousset/ui/components/empty-state";
 import { ErrorState } from "@gousset/ui/components/error-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { LineDetail } from "@gousset/ui/components/line-detail";
+import { LinePlanned } from "@gousset/ui/components/line-planned";
 import { LineExpense, LinkLine, SplitLine } from "@gousset/ui/components/line-expense";
 import type { ExpenseLineView } from "@gousset/ui/components/line-expense";
 import { LineFundedBy, LineFunds } from "@gousset/ui/components/line-funding";
@@ -74,6 +75,7 @@ import {
 } from "@/functions/lines";
 import type { ExpenseRefusalCode, FundRefusalCode, TransferRefusalCode } from "@/functions/lines";
 import { assignLineMerchant } from "@/functions/merchants";
+import { unlinkPlanned } from "@/functions/planned";
 import { setExpenseSubject } from "@/functions/subjects";
 import {
   categoryRefusalMessage,
@@ -81,6 +83,7 @@ import {
   subjectRefusalMessage,
 } from "@/i18n/messages";
 import { dayRange, longDay, otherYear, shortDay, shortDays } from "@/lib/account-day";
+import { amountWords } from "@/lib/planned-words";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
@@ -98,6 +101,7 @@ import { categoryQueries, invalidateCategories } from "@/queries/categories";
 import { invalidateTouched } from "@/queries/invalidate";
 import { lineQueries } from "@/queries/lines";
 import { merchantQueries } from "@/queries/merchants";
+import { invalidatePlanned } from "@/queries/planned";
 import { receiptQueries } from "@/queries/receipts";
 import { reviewQueries } from "@/queries/review";
 import { invalidateSubjects, subjectQueries } from "@/queries/subjects";
@@ -1619,6 +1623,69 @@ function ExpenseOf({
   );
 }
 
+/**
+ * The planned payment's occurrence a line paid (#282; docs/wireframes, screen 16): its name, a link
+ * to its page, the occurrence's day, what was expected and the gap, and Unlink.
+ */
+function LinePlannedOf({ line, locale }: { line: Line; locale: string }) {
+  const queryClient = useQueryClient();
+  const { currentMonth } = Route.useRouteContext();
+  const planned = line.planned ?? null;
+
+  if (planned === null) {
+    return null;
+  }
+
+  const { payment } = planned;
+  const currency = line.amount.currency;
+  const paid = Math.abs(line.amount.minor);
+
+  const expected = m.operationsPlannedExpected({
+    amount: amountWords(
+      {
+        kind: "expense",
+        amount: { minor: payment.amountMinor, currency },
+        tolerance: payment.tolerance,
+      },
+      locale,
+    ),
+  });
+
+  const gap = paid - payment.amountMinor;
+
+  return (
+    <LinePlanned
+      payment={
+        <AppLink to="/planned/$plannedId" params={{ plannedId: payment.id }}>
+          {payment.name}
+        </AppLink>
+      }
+      day={shortDay(planned.occursOn, locale, currentMonth)}
+      expected={
+        gap === 0
+          ? expected
+          : m.operationsPlannedChanged({
+              expected,
+              gap: formatMoney({ minor: gap, currency }, { locale, sign: "always" }),
+            })
+      }
+      onUnlink={async () => {
+        const answer = await unlinkPlanned({
+          data: { plannedId: payment.id, day: planned.occursOn },
+        }).catch(() => ({ ok: false as const }));
+
+        if (answer.ok) {
+          notify.saved({ description: m.operationsPlannedUnlinked({ name: payment.name }) });
+        } else {
+          notify.failed({});
+        }
+
+        await invalidatePlanned(queryClient);
+      }}
+    />
+  );
+}
+
 function OpenLine({
   line,
   review,
@@ -1659,6 +1726,9 @@ function OpenLine({
       }
       merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
       subjects={<LineSubjectsOf expenses={expenses} />}
+      planned={
+        (line.planned ?? null) === null ? undefined : <LinePlannedOf line={line} locale={locale} />
+      }
       label={lineLabel(line)}
       amount={line.amount}
       account={nameOf(line.account)}

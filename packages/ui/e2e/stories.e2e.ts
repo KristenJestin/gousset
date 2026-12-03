@@ -283,6 +283,16 @@ const SHOTS: ReadonlyArray<Shot> = [
   // A works council refund and the expense it funds, each on its side's detail (#29).
   { id: "operations-linefunding--funds" },
   { id: "operations-linefunding--funded-by" },
+  // The planned payments (#282): their list, a payment's occurrences, its sheet with the preview of
+  // its next occurrences, and what a line paid; on a desktop and a phone.
+  { id: "planned-plannedlist--default" },
+  { id: "planned-plannedlist--phone", width: 390 },
+  { id: "planned-plannedoccurrences--default" },
+  { id: "planned-plannedoccurrences--phone", width: 390 },
+  { id: "planned-plannededitor--default" },
+  { id: "planned-plannededitor--refused" },
+  { id: "planned-plannededitor--phone", width: 390 },
+  { id: "operations-lineplanned--default" },
   // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },

@@ -12,18 +12,21 @@ import { Button } from "@gousset/ui/components/button";
 import { DatePicker } from "@gousset/ui/components/date-picker";
 import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { Block } from "@gousset/ui/components/data-block";
 import { EnvelopeRules, EnvelopeRulesSkeleton } from "@gousset/ui/components/envelope-rules";
 import { FormMessage } from "@gousset/ui/components/form-message";
+import { List } from "@gousset/ui/components/list";
 import { LoanScheduleSkeleton } from "@gousset/ui/components/loan-schedule";
 import { MoneyField } from "@gousset/ui/components/money-field";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney } from "@gousset/ui/lib/money";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { AccountForm, accountFormInput } from "@/components/account-form";
+import { AppLink, ListRowLink } from "@/components/app-link";
 import type { AccountFormResult, AccountFormValues } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
 import { LoanScheduleBlock } from "@/components/loan-schedule-block";
@@ -44,6 +47,7 @@ import { accountRefusalMessage } from "@/i18n/messages";
 import { longDay, monthLabel, otherYear, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
+import { amountWords, stateWords } from "@/lib/planned-words";
 import {
   OPENING_CREDIT_ID,
   benefitCreditsOf,
@@ -54,6 +58,7 @@ import { whileBusy } from "@/lib/while-busy";
 import { accountKeys } from "@/queries/account-keys";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
+import { plannedQueries } from "@/queries/planned";
 import { invalidateRules } from "@/queries/rules";
 
 export const Route = createFileRoute("/_authed/accounts/$accountId")({
@@ -61,6 +66,7 @@ export const Route = createFileRoute("/_authed/accounts/$accountId")({
     const [detail] = await Promise.all([
       queryClient.ensureQueryData(accountQueries.detail(params.accountId)),
       queryClient.ensureQueryData(accountQueries.list()),
+      queryClient.ensureQueryData(plannedQueries.list()),
     ]);
 
     if (!detail.ok) {
@@ -274,6 +280,7 @@ function AccountPage() {
       >
         <Figures accountId={accountId} />
       </DataBlock>
+      <AccountPlanned accountId={accountId} />
       {account.envelopeFigures === null ? null : (
         <DataBlock
           title={m.accountBlockEnvelope()}
@@ -936,5 +943,60 @@ function NoteBalanceDialog({
       />
       <FormMessage message={error} />
     </Dialog>
+  );
+}
+
+/**
+ * The account's planned payments (#282; docs/wireframes, screen 17): the active ones, by next
+ * occurrence, each with its day and amount, a mark beside one whose latest occurrence is late or
+ * changed; a row opens its page, "See all" the list filtered on the account. No block when the
+ * account has none. Motion: none of its own; a row's background shows on hover in 150 ms.
+ */
+function AccountPlanned({ accountId }: { accountId: string }) {
+  const { data: list } = useQuery(plannedQueries.list());
+  const locale = usePageLanguage();
+
+  const active = (list?.payments ?? [])
+    .filter(
+      ({ payment }) =>
+        payment.account.id === accountId &&
+        payment.endedOn === null &&
+        payment.pausedSince === null,
+    )
+    .toSorted((a, b) => (a.next?.dueOn ?? "9999").localeCompare(b.next?.dueOn ?? "9999"));
+
+  if (list === undefined || active.length === 0) {
+    return null;
+  }
+
+  return (
+    <Block
+      title={m.accountBlockPlanned()}
+      aside={
+        <AppLink to="/planned" search={{ account: accountId }}>
+          {m.accountPlannedSeeAll()}
+        </AppLink>
+      }
+    >
+      <List label={m.accountBlockPlanned()}>
+        {active.map(({ payment, next, latest }) => (
+          <ListRowLink
+            key={payment.id}
+            to="/planned/$plannedId"
+            params={{ plannedId: payment.id }}
+            title={payment.name}
+            description={[
+              next === null ? m.plannedNoNext() : shortDay(next.dueOn, locale, list.today),
+              amountWords(payment, locale),
+            ].join(" · ")}
+            tags={
+              latest !== null && (latest.state === "late" || latest.state === "changed")
+                ? [stateWords(latest.state).label]
+                : []
+            }
+          />
+        ))}
+      </List>
+    </Block>
   );
 }

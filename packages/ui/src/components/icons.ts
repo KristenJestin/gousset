@@ -22,6 +22,7 @@ import {
   IconBuildingStore,
   IconBus,
   IconCalendar,
+  IconCalendarRepeat,
   IconCar,
   IconCarrot,
   IconCash,
@@ -153,6 +154,7 @@ export const interfaceIcons = {
   review: IconChartDonut,
   operations: IconListDetails,
   accounts: IconBuildingBank,
+  planned: IconCalendarRepeat,
   investments: IconChartLine,
   subjects: IconTags,
   // A subject that groups others (#300), in the subjects' tree.
