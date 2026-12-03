@@ -449,6 +449,20 @@ export class InstalmentSeriesNotFound extends Schema.TaggedError<InstalmentSerie
   },
 ) {}
 
+/**
+ * No subscription of the merchant's was paid on the day given, to make planned (#280), or, with no
+ * day, the merchant has none or several. `days` gives the newest payment of each of its
+ * subscriptions, to choose from.
+ */
+export class SubscriptionSeriesNotFound extends Schema.TaggedError<SubscriptionSeriesNotFound>()(
+  "SubscriptionSeriesNotFound",
+  {
+    merchantId: Schema.String,
+    day: Schema.NullOr(Schema.String),
+    days: Schema.Array(Schema.String),
+  },
+) {}
+
 /** No planned payment of the user's has this id (#278). */
 export class PlannedPaymentNotFound extends Schema.TaggedError<PlannedPaymentNotFound>()(
   "PlannedPaymentNotFound",

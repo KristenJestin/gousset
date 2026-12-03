@@ -6,7 +6,7 @@ import {
 } from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
@@ -17,8 +17,12 @@ import { PlannedPaymentNotFound, PlannedPaymentRefused } from "../errors";
 import { isId } from "../imports/rows";
 import { institutionNameOf } from "../institutions/columns";
 import type { LineAccount } from "../lines";
+import { lookOf } from "../look";
+import type { Look } from "../look";
+import { logoShaOf } from "../merchants/look-columns";
 import type { Money } from "../month";
 import { today } from "../today";
+import { addMonths } from "../values";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
@@ -887,5 +891,105 @@ export const unlinkOccurrence = (owner: string, id: string, day: string) =>
       return lineId === null
         ? refuse("not_paid")
         : Result.succeed<OccurrenceLinked>({ occurrence, lineId });
+    });
+  });
+
+/**
+ * A planned expense as the month's subscriptions list it (#280): a series made planned shows there
+ * once, as planned, with its occurrences paid so far and the next one.
+ */
+export type MonthPlanned = {
+  readonly id: string;
+  readonly name: string;
+  readonly merchant: { readonly id: string; readonly name: string; readonly look: Look } | null;
+  readonly amount: Money;
+  readonly tolerance: Tolerance;
+  readonly schedule: Schedule;
+  /** Its occurrences paid up to the day read, the amount changed or not. */
+  readonly paid: number;
+  /** The due day of the next occurrence to come from the day read, if any. */
+  readonly nextOn: string | null;
+};
+
+/**
+ * The user's planned expenses that run in `month` (started by its last day, not ended before its
+ * first), read as of the month's last day, or today in the current month, by name: each with its
+ * occurrences paid up to then and the next to come. For the review's subscriptions (#280).
+ */
+export const monthPlanned = (owner: string, month: string) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+    const { isHoliday } = yield* holidaysOfUser(owner);
+    const first = `${month}-01`;
+    const last = addDays(`${addMonths(month, 1)}-01`, -1);
+    const day = yield* today;
+    const asOf = day < last ? day : last;
+
+    const read = yield* userData.transaction(owner, async (transaction) => {
+      const rows = await rowsOf(transaction)
+        .where(
+          and(
+            eq(plannedPayment.kind, "expense"),
+            lte(plannedPayment.startsOn, last),
+            or(isNull(plannedPayment.endedOn), gte(plannedPayment.endedOn, first)),
+          ),
+        )
+        .orderBy(asc(plannedPayment.name), asc(plannedPayment.id));
+
+      const ids = rows.map((row) => row.id);
+
+      if (ids.length === 0) {
+        return { rows, skips: [], matches: [], looks: [] };
+      }
+
+      return {
+        rows,
+        skips: await transaction
+          .select({
+            id: plannedPaymentSkip.plannedPaymentId,
+            occursOn: plannedPaymentSkip.occursOn,
+          })
+          .from(plannedPaymentSkip)
+          .where(inArray(plannedPaymentSkip.plannedPaymentId, ids)),
+        matches: await matchesIn(transaction, inArray(plannedPaymentMatch.plannedPaymentId, ids)),
+        looks: await transaction
+          .select({ id: merchant.id, color: merchant.color, logoSha: logoShaOf(merchant.id) })
+          .from(merchant)
+          .innerJoin(plannedPayment, eq(plannedPayment.merchantId, merchant.id))
+          .where(inArray(plannedPayment.id, ids)),
+      };
+    });
+
+    const looks = new Map(read.looks.map((row) => [row.id, lookOf(row.color, row.logoSha)]));
+
+    return read.rows.map((row): MonthPlanned => {
+      const payment = paymentOf(row);
+
+      const skipped = new Set(
+        read.skips.flatMap((skip) => (skip.id === row.id ? [skip.occursOn] : [])),
+      );
+
+      const span = { from: payment.schedule.startsOn, to: addDays(asOf, NEXT_WITHIN_DAYS) };
+      const occurrences = occurrencesOf(payment, skipped, read.matches, span, isHoliday, asOf);
+
+      return {
+        id: payment.id,
+        name: payment.name,
+        merchant:
+          payment.merchant === null
+            ? null
+            : {
+                ...payment.merchant,
+                look: looks.get(payment.merchant.id) ?? lookOf(null, null),
+              },
+        amount: payment.amount,
+        tolerance: payment.tolerance,
+        schedule: payment.schedule,
+        paid: occurrences.filter(
+          (each) => each.dueOn <= asOf && (each.state === "paid" || each.state === "changed"),
+        ).length,
+        nextOn:
+          occurrences.find((each) => each.dueOn >= asOf && each.state === "to_come")?.dueOn ?? null,
+      };
     });
   });

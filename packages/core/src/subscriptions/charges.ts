@@ -7,8 +7,9 @@ import {
   merchantAlias,
   statementLine,
 } from "@gousset/db/schema/ledger";
+import { plannedPaymentMatch } from "@gousset/db/schema/planned";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 
 import { lookOf } from "../look";
 import type { Look } from "../look";
@@ -38,6 +39,8 @@ export type ChargePart = {
   readonly marked: number | null;
   /** The user said the series this expense starts is no instalment plan (#269). */
   readonly refused: boolean;
+  /** Its line pays a planned payment's occurrence (#279): the expense shows as planned (#280). */
+  readonly planned: boolean;
 };
 
 /** A merchant as the charges name it. */
@@ -138,6 +141,8 @@ function joinedInstalment(
  * - an expense paid by a movement of a balance (`source = balance`, #31) is left out: that line is a
  *   difference of balances, not a payment the bank billed;
  * - so is one paid in several currencies;
+ * - so is one whose line pays a planned payment's occurrence (#280): a series made planned, or
+ *   declared, shows once, as planned, and no longer as a subscription;
  * - the charges of one merchant and currency that share a payment line are one (`joinedByLine`): a
  *   split line is one bill, not one per share;
  * - each says what its labels and the user say of instalments (#269, `instalmentOf`).
@@ -179,7 +184,7 @@ export function chargesOf(
   const made = [...byEntry].flatMap(([entryId, payments]): ReadonlyArray<EntryCharge> => {
     const [first] = payments;
 
-    if (first === undefined || payments.some((part) => part.source === "balance")) {
+    if (first === undefined || payments.some((part) => part.source === "balance" || part.planned)) {
       return [];
     }
 
@@ -279,6 +284,7 @@ export async function chargesIn(
       currency: account.currency,
       marked: instalmentPlan.count,
       answered: instalmentPlan.firstEntryId,
+      planned: sql<boolean>`exists (select 1 from ${plannedPaymentMatch} paid where paid.line_id = ${statementLine.id})`,
     })
     .from(entry)
     .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))

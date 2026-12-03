@@ -155,7 +155,7 @@ function subscriptionsText(read: MonthSubscriptionsRead): string {
 
   const [first] = [...read.recurring, ...read.stopped];
 
-  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay.`;
+  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay. One made a planned payment, its past lines paying its occurrences, shows in planned and no longer here: planned ${JSON.stringify({ action: "create", from_subscription: first?.merchant ?? "Streamly" })}.`;
 
   return [
     header,
