@@ -208,7 +208,7 @@
   "reviewRecurringPlannedPaid": "{cadence} · {paid} paid",
   "reviewRecurringMakePlanned": "Make it planned…",
   "reviewRecurringPlanTitle": "Make it planned",
-  "reviewRecurringPlanDescription": "{amount}, {cadence}, from {account}, next {day}. Its past payments pay its occurrences, and it shows once, as planned.",
+  "reviewRecurringPlanDescription": "{cadence}, {amount}, from {account}, next {day}. Its past payments pay its occurrences, and it shows once, as planned.",
   "reviewRecurringPlanAbout": "about {amount} (± {spread})",
   "reviewRecurringPlanField": "Name",
   "reviewRecurringPlanRefusedName": "Give a name of 1 to {most} characters.",

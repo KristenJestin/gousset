@@ -208,7 +208,7 @@
   "reviewRecurringPlannedPaid": "{cadence} · {paid} payés",
   "reviewRecurringMakePlanned": "En faire un paiement prévu…",
   "reviewRecurringPlanTitle": "En faire un paiement prévu",
-  "reviewRecurringPlanDescription": "{amount}, {cadence}, depuis {account}, prochain le {day}. Ses paiements passés payent ses échéances, et il n'apparaît qu'une fois, comme prévu.",
+  "reviewRecurringPlanDescription": "{cadence}, {amount}, depuis {account}, prochain le {day}. Ses paiements passés payent ses échéances, et il n'apparaît plus qu'une fois, parmi les paiements prévus.",
   "reviewRecurringPlanAbout": "environ {amount} (± {spread})",
   "reviewRecurringPlanField": "Nom",
   "reviewRecurringPlanRefusedName": "Indiquez un nom de 1 à {most} caractères.",
