@@ -373,8 +373,10 @@ test.describe("the value chart (#399)", () => {
     const tooltip = figure.locator('[data-slot="value-tooltip"]');
 
     await expect(revealClip(figure)).toHaveCount(1);
+    // The plot listens up to 16 px short of the figure's right edge (its margin): 0.98 of a phone's
+    // width is past it, so the last day is hovered at 0.92 like the other charts', nearest to it.
     await expect(async () => {
-      await hoverPlot(page, figure, 0.98);
+      await hoverPlot(page, figure, 0.92);
       await expect(tooltip).toBeVisible({ timeout: 500 });
     }).toPass({ timeout: 5000 });
     await expect(tooltip).toContainText("Nov 20");
