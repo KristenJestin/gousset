@@ -6,6 +6,7 @@ import type { ImportFormat } from "./imports/summary";
 import { byKey, byLineOrder, keyOf } from "./line-order";
 import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
+import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant } from "./merchants/line-merchant";
 import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
@@ -28,6 +29,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly category?: LineCategory;
   /** Who it paid, as the database reads it (#204). */
   readonly merchant?: NamedMerchant;
+  /** The bank a line that names no one went to (#418). */
+  readonly bank?: LineBank;
   /** Who put its entry in its category; `default`, the import, waits for the user. */
   readonly classifiedBy?: "default" | "rule" | "user";
   /** Its part in its entry: `refund` when linked to an expense, whose entry it then follows. */
@@ -129,6 +132,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     merchant: line.merchant ?? null,
     // The memory store keeps no top-ups (#417).
     restOf: null,
+    bank: line.bank ?? null,
     fromBalance: sourceOf(line) === "balance",
     valueChange: isValueMovement(sourceOf(line), owned.kind),
     subjects: line.subjects ?? [],

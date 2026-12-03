@@ -612,6 +612,8 @@ export { KNOWN_INTERMEDIARIES, isKnownIntermediary } from "./merchants/intermedi
 
 export { ruleWords } from "./merchants/rule-words";
 
+export type { LineBank, NamedInstitution } from "./merchants/bank-lines";
+
 export type {
   LineMerchant,
   LineMerchantAssigned,

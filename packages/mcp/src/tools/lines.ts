@@ -33,6 +33,7 @@ import type {
   FundedExpense,
   LineDetail,
   LineExpenses,
+  LineBank,
   LineInstalment,
   LineMerchant,
   LineNotClassifiable,
@@ -260,12 +261,37 @@ const labelOf = (line: { readonly label: string; readonly fromBalance: boolean }
 
 /**
  * How a listed line reads (#413): by its merchant's name, the bank's label beside it, as the user
- * tidied it up; by its label alone when it paid no one known (a transfer, a fee).
+ * tidied it up; by its label alone when it paid no one known (a transfer). A line that names no one
+ * (a fee, interest, a loan's instalment) reads by its bank, or by "Instalment of <loan>" (#418).
  */
-const readingOf = (line: LineRow) =>
-  line.merchant === null || line.fromBalance
-    ? labelOf(line)
-    : `${quoted(line.merchant.name)} (bank label ${quoted(line.label)})`;
+const readingOf = (line: LineRow) => {
+  if (line.fromBalance) {
+    return labelOf(line);
+  }
+
+  if (line.merchant !== null) {
+    return `${quoted(line.merchant.name)} (bank label ${quoted(line.label)})`;
+  }
+
+  if (line.bank === null) {
+    return labelOf(line);
+  }
+
+  const name =
+    line.bank.loan === null ? line.bank.institution?.name : `Instalment of ${line.bank.loan}`;
+
+  if (name === undefined) {
+    return labelOf(line);
+  }
+
+  // Said once for a fee: "Northbank" is the bank; an instalment names its bank beside its loan.
+  const bank =
+    line.bank.loan === null || line.bank.institution === null
+      ? ""
+      : `${line.bank.institution.name}, `;
+
+  return `${quoted(name)} (${bank}bank label ${quoted(line.label)})`;
+};
 
 function amountsText(input: LinesInput): Array<string> {
   const min = input.amount_min?.trim() ?? "";
@@ -459,6 +485,27 @@ function merchantText(lineId: string, paid: LineMerchant): Array<string> {
         `Paid through ${paid.intermediary.name}, a payment intermediary: who was paid is not set. Ask the user, then: merchants ${JSON.stringify({ action: "assign", line: lineId, merchant: "<who was paid>" })}`,
       ]
     : [`Paid through ${paid.intermediary.name}, a payment intermediary.`];
+}
+
+/** Who a line that names no one went to (#418): the bank, which is no merchant. */
+function bankText(bank: LineBank | null): Array<string> {
+  if (bank === null) {
+    return [];
+  }
+
+  const name = bank.institution?.name;
+
+  if (bank.loan !== null) {
+    return [
+      `Bank: ${name === undefined ? "the loan's bank" : name}, which lends ${bank.loan}: this line pays its instalment. It is no merchant and counts in no merchant's figures.`,
+    ];
+  }
+
+  return name === undefined
+    ? []
+    : [
+        `Bank: ${name}, the account's own bank, which did this (a fee, interest). It is no merchant and counts in no merchant's figures.`,
+      ];
 }
 
 /** A part of an expense: how much, when, on which account, and its line. */
@@ -684,6 +731,7 @@ function showText(
     `Line of ${named(detail.account)}, booked on ${detail.bookedOn}${valueOn}.`,
     `Amount: ${amount(detail.amount)}${original}.`,
     ...merchantText(detail.id, paid),
+    ...bankText(detail.bank),
     `Label: ${labelOf(detail)}`,
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),

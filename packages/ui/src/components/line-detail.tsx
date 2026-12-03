@@ -7,6 +7,8 @@ import { useUiMessages } from "../hooks/use-ui-messages";
 import { DetailCameWithPage, DetailClosing, DetailSheetClose } from "../lib/detail-closing";
 import type { Money } from "../lib/money";
 import { Amount, AmountSkeleton } from "./amount";
+import { Avatar } from "./avatar";
+import type { AvatarFace } from "./avatar";
 import { Sheet, SheetBody, SheetFrame, SheetHeader } from "./sheet";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
@@ -72,6 +74,11 @@ export type LineDetailProps = {
   category?: ReactNode;
   /** Who the line paid (`LineMerchant`), under its category; left out for a line with none. */
   merchant?: ReactNode;
+  /**
+   * The bank a line that names no one went to (#418: an instalment, a fee, interest), by logo or
+   * initials before its name, in a "Bank" row where a merchant's would be. It is no merchant.
+   */
+  bank?: AvatarFace;
   /**
    * A meal card's top-up on the bank card (#417): the purchase it paid the rest of, already worded
    * ("Rest of Riverside Market, May 6"), under who it paid; left out for every other line.
@@ -146,7 +153,8 @@ function BankWords({
  * (`expense`, a `LineExpense`), its receipts (`receipts`, a `LineReceipts`), and the import it came from, "Entered by hand" or where the app
  * made it from (`origin`); first, its category, through the control the page gives (`category`),
  * who it paid (`merchant`, a `LineMerchant`), the purchase a meal card's top-up paid the rest of
- * (`restOf`, #417), still with the line, and its subjects (`subjects`). Every text comes worded from the page. The close
+ * (`restOf`, #417), still with the line, the bank a line that names no one went to (`bank`, #418: its
+ * logo or initials and its name, no merchant), and its subjects (`subjects`). Every text comes worded from the page. The close
  * button or Escape closes it; the focus goes into it when it opens.
  * On every screen (#182) it is the shared modal side `Sheet` over the list (from the right edge
  * from Tailwind's `md` on, from the bottom on a phone), its label and amount at its top:
@@ -175,6 +183,7 @@ export function LineDetail({
   valueChange = false,
   category,
   merchant,
+  bank,
   restOf,
   subjects,
   transfer,
@@ -238,6 +247,15 @@ export function LineDetail({
       ) : null}
       {category === undefined ? null : <div data-slot="line-category">{category}</div>}
       {merchant}
+      {bank === undefined ? null : (
+        <dl data-slot="line-bank" className="flex items-center justify-between gap-4 text-sm">
+          <dt className="shrink-0 text-muted-foreground">{words.bank}</dt>
+          <dd className="flex min-w-0 items-center gap-2">
+            <Avatar name={bank.name} src={bank.src} color={bank.color} size="sm" />
+            <span className="font-medium break-words text-foreground">{bank.name}</span>
+          </dd>
+        </dl>
+      )}
       {restOf === undefined ? null : (
         <p data-slot="line-rest-of" className="text-sm text-muted-foreground">
           {restOf}

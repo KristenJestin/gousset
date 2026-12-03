@@ -435,6 +435,7 @@ describe("showLine", () => {
       category: null,
       merchant: null,
       restOf: null,
+      bank: null,
       fromBalance: false,
       valueChange: false,
       maybeRefund: false,

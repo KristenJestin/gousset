@@ -305,6 +305,57 @@ export const WithMerchantsOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/**
+ * A line that names no one (#418: a bank fee, interest, a loan's instalment) reads by its bank, its
+ * logo or initials before the name, the bank's label under it; an instalment says its loan. No
+ * motion of its own: the avatar and the name come and go with their row.
+ */
+export const BankLines: Story = {
+  args: {
+    withAvatars: true,
+    withCategory: true,
+    rows: [
+      {
+        id: "instalment",
+        day: "Apr 10",
+        label: "Instalment of Mortgage",
+        bankLabel: "ECH PRET 0001234567801",
+        account: "Current account",
+        amount: { minor: -61_240, currency: "EUR" },
+        category: "Housing › Loan",
+        avatar: { name: "Northbank", src: MADE_UP_LOGO },
+      },
+      {
+        id: "fee",
+        day: "Apr 3",
+        label: "Northbank",
+        bankLabel: "F COTISATION CARTE",
+        account: "Current account",
+        amount: { minor: -250, currency: "EUR" },
+        category: "Other",
+        avatar: { name: "Northbank", src: MADE_UP_LOGO },
+      },
+      {
+        id: "interest",
+        day: "Apr 1",
+        label: "Eastbank",
+        bankLabel: "INTERETS",
+        account: "Savings",
+        amount: { minor: 1240, currency: "EUR" },
+        category: "Other",
+        avatar: { name: "Eastbank" },
+      },
+    ],
+    total: 3,
+  },
+};
+
+/** The same on a phone: the bank's label is cut before the name; the avatar and amount stay. */
+export const BankLinesOnPhone: Story = {
+  ...BankLines,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** Rows with their category, and a purchase's refund that may be one (#208). */
 const MAYBE_REFUND_ROWS: ReadonlyArray<OperationRow> = [
   {

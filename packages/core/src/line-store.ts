@@ -7,6 +7,7 @@ import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
 import type { LineInstalment } from "./loans/loans";
+import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { SubjectName } from "./subjects/counting";
 
@@ -78,6 +79,8 @@ export type FoundLine = {
    * the purchase's merchant; null for every other line.
    */
   readonly restOf: RestOf | null;
+  /** The bank a line that names no one went to (#418); null for every other line. */
+  readonly bank: LineBank | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
   /**
