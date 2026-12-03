@@ -158,6 +158,7 @@ function connect(rows: PlannedRows = MARCH, day = TODAY) {
                 charges: () => Effect.succeed([]),
                 markInstalments: () => Effect.void,
                 clearInstalments: () => Effect.void,
+                accountOf: () => Effect.succeed(null),
               }),
               // A month of no line: the summary reads it, then what is planned.
               Layer.succeed(MonthFacts, {
