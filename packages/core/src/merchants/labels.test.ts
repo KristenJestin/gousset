@@ -210,6 +210,10 @@ const LABELS: ReadonlyArray<readonly [string, string, string | null]> = [
   ["a cheque deposit", "REMISE CHEQUE 0001234", null],
   ["a withdrawal, RETRAIT alone", "RETRAIT RIVERTON 21/10", null],
   ["a transfer between one's own accounts", "VIR DE EPARGNE", null],
+  // An account's closure (#403) names no one: the user's own savings account was closed.
+  ["an account's closure", "CLOTURE LIVRET", null],
+  ["an account's closure, with its number", "CLOTURE LIVRET A 0001234 12/10", null],
+  ["CLOTURE glued to a name is no closure", "CB CLOTURES DU VAL 21/10", "CLOTURES DU VAL"],
   // A prefix is matched whole, with its space.
   ["F is no fee at a word's start", "FERNWOOD 21/10 RIVERTON", "FERNWOOD"],
   ["F is no fee after a card's prefix", "CB FERNWOOD 21/10", "FERNWOOD"],
@@ -414,6 +418,7 @@ describe("operation of a label", () => {
     ["  intérêts  créditeurs", "interest"],
     ["REMISE CHEQUE 0001234", "cheque_deposit"],
     ["RETRAIT DAB 21/10", "withdrawal"],
+    ["CLOTURE LIVRET", "closure"],
   ])("%s is a %s", (label, operation) => {
     expect(operationOf(label)).toBe(operation);
   });

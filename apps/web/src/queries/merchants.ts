@@ -24,13 +24,14 @@ export const merchantQueries = {
   /**
    * The merchants whose name or a cleaned label contains `text` (blank for all), a page at a time:
    * each page's `next` is the cursor of the one after it. While another search loads, the last
-   * one's rows stay on screen (`keepPreviousData`) rather than giving way to a skeleton.
+   * one's rows stay on screen (`keepPreviousData`) rather than giving way to a skeleton. Only the
+   * merchants no line names when `lineless` (#403).
    */
-  list: (text: string) =>
+  list: (text: string, lineless = false) =>
     infiniteQueryOptions({
-      queryKey: merchantKeys.list(text),
+      queryKey: merchantKeys.list(text, lineless),
       queryFn: ({ pageParam }) =>
-        getMerchants({ data: { text, after: pageParam, limit: PAGE_MERCHANTS } }),
+        getMerchants({ data: { text, after: pageParam, limit: PAGE_MERCHANTS, lineless } }),
       initialPageParam: "",
       getNextPageParam: (last) => last.next ?? undefined,
       placeholderData: keepPreviousData,
