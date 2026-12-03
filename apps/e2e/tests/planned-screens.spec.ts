@@ -265,7 +265,7 @@ test("a line's detail shows an income's expected amount with its plus", async ({
   const sheet = await openNewSheet(page);
 
   await fillWhat(sheet, "Salary - Example Corp", "2500.00");
-  await sheet.getByRole("radio", { name: "income", exact: true }).click();
+  await sheet.getByRole("radio", { name: "Income", exact: true }).click();
   await typeDay(sheet, "Starts on", "02/01/2026");
   await sheet.getByRole("textbox", { name: "Label contains (optional)" }).fill("EXAMPLECORP");
   await sheet.getByRole("button", { name: "Create the planned payment", exact: true }).click();
