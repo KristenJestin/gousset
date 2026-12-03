@@ -43,6 +43,11 @@ export type OperationRow = {
   amount: Money;
   /** Held for review: a "To review" chip beside the label. */
   toReview?: boolean;
+  /**
+   * A meal card's top-up on the bank card (#417): the purchase it paid the rest of, already worded
+   * ("Rest of Riverside Market, May 6"), in the muted colour beside the label.
+   */
+  restOf?: string;
   /** Its category's name, already worded ("Food › Groceries"); shown with `withCategory`. */
   category?: string;
   /** What its expense is for (#37), by name; shown with `withSubjects`. */
@@ -293,6 +298,10 @@ const COLUMN = {
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
+ *
+ * A meal card's top-up on the bank card (#417) says, beside its label, in the muted colour, the
+ * purchase it paid the rest of ("Rest of Riverside Market, May 6"): no motion of its own, it comes
+ * and goes with its row; on a narrow row the label and it give way alike, truncated.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -598,6 +607,12 @@ function RowButton({
   const labelled = (
     <>
       <span className="truncate">{row.label}</span>
+      {row.restOf === undefined ? null : (
+        // Beside the bank's label, which names the issuer: the purchase it ends. Both give way.
+        <span data-slot="operation-rest-of" className="truncate text-muted-foreground">
+          {row.restOf}
+        </span>
+      )}
       {row.toReview === true ? (
         // The label gives way, never the chip: a narrow row truncates the label alone.
         <span className="flex shrink-0">
