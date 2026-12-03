@@ -2,6 +2,7 @@ import {
   MAX_INSTALMENTS,
   acceptProposal,
   correctLine as correctCoreLine,
+  monthPlanned,
   monthReview,
   monthSubscriptions,
   proposalKey,
@@ -28,8 +29,9 @@ export const getStartingPoints = createServerFn({ method: "GET" })
 
 /**
  * The month's review, every block at once (#32), in the user's currency, its recurring payments'
- * calendar (#34), and its subscriptions and instalment plans to answer on (#324): what the review's
- * page draws on its first paint. A month to come is refused; the page never asks for one.
+ * calendar (#34), its subscriptions and instalment plans to answer on (#324), and its planned
+ * payments (#281): what the review's page draws on its first paint. A month to come is refused;
+ * the page never asks for one.
  */
 export const getMonthReview = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -40,6 +42,7 @@ export const getMonthReview = createServerFn({ method: "GET" })
         {
           review: monthReview(context.owner, data.month, context.currency),
           calendar: subscriptionCalendar(context.owner, data.month),
+          planned: monthPlanned(context.owner, data.month, context.currency),
           subscriptions: monthSubscriptions(context.owner, data.month),
           // The most instalments a plan may have, which the count's field takes.
           mostInstalments: Effect.succeed(MAX_INSTALMENTS),
