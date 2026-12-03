@@ -9,6 +9,7 @@ import { strToU8 } from "fflate";
 
 import { receiptsDirectory } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { addUser, animationsDone, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -291,7 +292,7 @@ test("the attach dialog says the room left, and the quota reached in the browser
       .first()
       .click();
 
-    const detail = page.getByRole("dialog", { name: "CB QUOTA 3" });
+    const detail = lineDetail(page, "CB QUOTA 3");
 
     await expect(detail).toBeVisible();
     await animationsDone(page);

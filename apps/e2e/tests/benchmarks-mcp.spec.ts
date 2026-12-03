@@ -39,7 +39,8 @@ async function expenseInOther(client: Client, month: string) {
   expect(isError, text).toBe(false);
 
   const [, cost = "", line = ""] =
-    /: -([\d,]+\.\d\d EUR), ".*", in Other; line: (\S+)$/m.exec(text) ?? [];
+    /: -([\d,]+\.\d\d EUR), ".*"(?: \(bank label ".*"\))?, in Other; line: (\S+)$/m.exec(text) ??
+    [];
 
   expect(line, text).not.toBe("");
 

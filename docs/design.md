@@ -62,6 +62,8 @@ Restricted money in benefit accounts, credits that expire and the refunded part 
 
 One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions), and will beside a category's (#205) and a bank's (#209).
 
+A line reads by its **merchant's name** when it has one (#413): in the operations list, as the title of its detail and in the review's lines, with the bank's label under it, smaller and muted (in the review, in its fixed-width font); a line with no merchant (a transfer, a fee) reads by its label alone. The search still matches the label. No motion is added: the bank's label comes and goes with its row.
+
 - **One palette, the categories' (#205)**: twelve keys, which core stores and never renames (`packages/core/src/category-looks.ts`), each a `--palette-<key>` token in `globals.css` and the classes of `packages/ui/src/lib/palette.ts`. A name's avatar and a category take the same colours; nothing else, no colour typed by hand.
 - **The initials are the palette's tile** (`paletteTile`): the colour itself on its 15 % tint, which holds 4.5:1 or more in both schemes, over a block, a floating surface and the muted band of a hovered or open row (`src/lib/contrast.test.ts`; the "Theme/Tokens" story lists the figures).
 - **An automatic colour until one is picked**: a stable hash of the name over the palette (`automaticColorOf`, `src/lib/automatic-color.ts`), so a name keeps its colour on every screen and every visit, never at random.

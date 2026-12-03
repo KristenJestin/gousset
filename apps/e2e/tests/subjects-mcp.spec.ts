@@ -547,10 +547,10 @@ test("lines filtered by subject", async ({ page, app, user, mcpClientId }) => {
     "2 line(s) match: lines counted (add to_review: true for the lines to review), of expenses attached to Vehicles or to a subject within it.",
   );
   expect(found.text).toContain(
-    `- ${LAST_MONTH}-04, Everyday account: -45.00 EUR, "FUELSTOP", in Other; subjects: Van; line: `,
+    `- ${LAST_MONTH}-04, Everyday account: -45.00 EUR, "Fuelstop" (bank label "FUELSTOP"), in Other; subjects: Van; line: `,
   );
   expect(found.text).toContain(
-    `- ${TWO_MONTHS_AGO}-10, Everyday account: -52.00 EUR, "FUELSTOP", in Other; subjects: Van; line: `,
+    `- ${TWO_MONTHS_AGO}-10, Everyday account: -52.00 EUR, "Fuelstop" (bank label "FUELSTOP"), in Other; subjects: Van; line: `,
   );
   expect(found.text).not.toContain("GREENMARKET");
 
