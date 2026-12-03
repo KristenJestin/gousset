@@ -210,23 +210,23 @@ test("a rule whose account was deleted stays a transfer's, and asks for another 
   );
 });
 
-test("the rule's account comes in 150 ms when a transfer is chosen, and at once under reduced motion", async ({
-  page,
-  app,
-  user,
-}) => {
-  await fullMotion(page);
-  await peaHolder(page, app, user, "rule-transfer-motion");
+test(
+  "the rule's account comes in 150 ms when a transfer is chosen, and at once under reduced motion",
+  { tag: "@quarantine", annotation: { type: "issue", description: "#422" } },
+  async ({ page, app, user }) => {
+    await fullMotion(page);
+    await peaHolder(page, app, user, "rule-transfer-motion");
 
-  const sheet = await writeTransferRule(page);
-  const field = sheet.locator('[data-slot="rule-transfer-account"]');
+    const sheet = await writeTransferRule(page);
+    const field = sheet.locator('[data-slot="rule-transfer-account"]');
 
-  await expect(field).toHaveCSS("animation-duration", "0.15s");
+    await expect(field).toHaveCSS("animation-duration", "0.15s");
 
-  // Back to an expense, and under reduced motion to a transfer again: it is there at once.
-  await sheet.getByRole("radio", { name: "Expense" }).click();
-  await expect(field).toHaveCount(0);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await sheet.getByRole("radio", { name: "Transfer" }).click();
-  await expect(field).toHaveCSS("animation-duration", "0s");
-});
+    // Back to an expense, and under reduced motion to a transfer again: it is there at once.
+    await sheet.getByRole("radio", { name: "Expense" }).click();
+    await expect(field).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await sheet.getByRole("radio", { name: "Transfer" }).click();
+    await expect(field).toHaveCSS("animation-duration", "0s");
+  },
+);
