@@ -69,3 +69,16 @@ const FRENCH: ReadonlyArray<OperationPrefix> = [
 export const OPERATION_PREFIXES: ReadonlyArray<OperationPrefix> = [...FRENCH].toSorted(
   (a, b) => b.prefix.length - a.prefix.length,
 );
+
+/**
+ * The words of a person-to-person payment scheme (#410). An instant transfer through one reaches the
+ * statement as a transfer (`VIR INST WERO WERO MARTIN D`, `VIR INST PAYLIB MARTIND`), and what
+ * follows the scheme's word, repeated or not, is the person paid or paying, as a party marker's
+ * (`/DE`, `POUR:`) would say. Matched whole, after the transfer's prefix and an optional `INST`:
+ * `VIR INST ACME CONSEIL` names no one, and neither does a name that merely starts with a scheme's
+ * letters. A scheme is added here, with its invented labels in `labels.test.ts`.
+ */
+export const TRANSFER_SCHEMES: ReadonlyArray<string> = ["WERO", "PAYLIB"];
+
+/** The word a transfer's prefix may be followed by before a scheme's: an instant transfer. */
+export const INSTANT_WORD = "INST";

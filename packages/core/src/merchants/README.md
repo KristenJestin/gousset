@@ -32,7 +32,16 @@ A key is upper-case ASCII words separated by one space, made only of `A`–`Z`, 
    - **only a named party can**: a transfer (`VIR`, `VIR SEPA`) names a merchant only through a
      party marker (rule 6: `VIR SEPA RECU /DE ACME CONSEIL` → `ACME CONSEIL`) or the counterparty's
      name the format gives. Its free text names no one: `VIR DE EPARGNE`, a move between one's own
-     accounts, and `VIR SEPA ACME CONSEIL SALAIRE OCTOBRE` give none;
+     accounts, and `VIR SEPA ACME CONSEIL SALAIRE OCTOBRE` give none. **One more name is given: a
+     person-to-person scheme's** (#410, `TRANSFER_SCHEMES`: `WERO`, `PAYLIB`). An instant payment
+     through one reaches the statement as a transfer, and what follows the scheme's word, repeated
+     or not, is the person paid or paying, as a marker names it: `VIR INST WERO WERO MARTIN D` →
+     `MARTIN D`, `VIR INST PAYLIB MARTIND` → `MARTIND`. The scheme's word is matched whole, straight
+     after the transfer's prefix and an optional `INST` (`VIR INST ACME CONSEIL`, `VIR INST WEROX
+     MARTIN D` and `VIR INST ACME WERO MARTIN D` still name no one), and nothing after it is no key.
+     Two spellings of one person (`MARTIN D`, `DUBOIS MARTIN`) are two merchants until the user
+     merges them: only the same letters (`MARTIN D`, `MARTIND`, rule "Which merchant a key goes to")
+     are one;
    - **nothing names it**, whatever the counterparty says: a loan's instalment (`ECH PRET`), a fee
      (`F`, `FRAIS`), interest (`INTERETS`), a cheque deposited (`REMISE CHEQUE`), a withdrawal
      (`RETRAIT`), an account's closure (`CLOTURE`, #403: `CLOTURE LIVRET`, the user's own savings
@@ -104,6 +113,9 @@ so the key keeps it, and the matching drops it (`towns.ts`, below).
 
 ### Adding a bank's prefixes
 
+A person-to-person scheme is one more word of `TRANSFER_SCHEMES` there, with its invented labels in
+`labels.test.ts`.
+
 A bank's operation prefixes are one more list in `operations.ts` (as `FRENCH` is), joined into
 `OPERATION_PREFIXES`, each prefix with the operation it says. A new kind of operation is one more
 value of `Operation`, with what it says of the merchant in `OPERATION_MERCHANT`. Its invented
@@ -118,7 +130,7 @@ same letters left untouched.
 - **The free text of a direct debit, or of a transfer another bank's way, stays**: `PRLV SEPA
   STREAMFLIX ABONNEMENT` → `STREAMFLIX ABONNEMENT`, `SEPA TRF ACME CONSULTING SALARY` → `ACME
   CONSULTING SALARY`. Nothing tells a name's last word from a motive's first; the matching joins
-  them when the short form is known. A `VIR` transfer's free text gives no key at all (rule 3).
+  them when the short form is known. A `VIR` transfer's free text gives no key at all (rule 3), but a scheme's person.
 - **Numbers inside a name are lost** when they have three digits or more, or are glued to letters
   (`7SEAS`, `CAFE 1928`), and a name that starts with a number loses it.
 - **A short word at the end may be taken for a country, a state or a legal form**: `PLUG CO` →
