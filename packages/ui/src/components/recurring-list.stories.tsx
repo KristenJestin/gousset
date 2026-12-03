@@ -17,7 +17,7 @@ const stays = (label: string): RecurringAction => ({
 type Answered = (id: string) => RecurringAction;
 
 /** The rows of October 2026, their answers wired to `leave` and `refuse`. */
-function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered) {
+function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered, planned: boolean) {
   const subscriptions: ReadonlyArray<RecurringRow> = [
     {
       id: "gym",
@@ -82,6 +82,18 @@ function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered) 
     },
   ];
 
+  // A subscription made planned (#280): it says what was paid, and has nothing to answer.
+  const plannedRows: ReadonlyArray<RecurringRow> = [
+    {
+      id: "mobileco",
+      name: "Mobileco",
+      avatar: { name: "Mobileco", color: "violet" },
+      line: "Monthly · 3 paid · next 1 Nov.",
+      amount: eur(999),
+      actions: [],
+    },
+  ];
+
   const groups: ReadonlyArray<RecurringGroup> = [
     {
       id: "subscriptions",
@@ -89,6 +101,16 @@ function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered) 
       emptyText: "No subscription this month.",
       rows: subscriptions.filter((row) => rows.has(row.id)),
     },
+    ...(planned
+      ? [
+          {
+            id: "planned",
+            title: "Planned",
+            emptyText: "No planned payment this month.",
+            rows: plannedRows,
+          },
+        ]
+      : []),
     {
       id: "plans",
       title: "Paid in instalments",
@@ -125,7 +147,13 @@ const refuse: Answered = () => ({
  * answer back" take the row away after 300 ms, as a server would; Corner Bakery's "Not a
  * subscription" is refused after 2 s, and its row comes back.
  */
-function Answering({ shown = EVERY_ROW }: { shown?: ReadonlySet<string> }) {
+function Answering({
+  shown = EVERY_ROW,
+  planned = false,
+}: {
+  shown?: ReadonlySet<string>;
+  planned?: boolean;
+}) {
   const [rows, setRows] = useState(shown);
 
   const leave: Answered = (id) => ({
@@ -139,7 +167,7 @@ function Answering({ shown = EVERY_ROW }: { shown?: ReadonlySet<string> }) {
     },
   });
 
-  return <RecurringList groups={groupsOf(rows, leave, refuse)} />;
+  return <RecurringList groups={groupsOf(rows, leave, refuse, planned)} />;
 }
 
 /**
@@ -147,6 +175,9 @@ function Answering({ shown = EVERY_ROW }: { shown?: ReadonlySet<string> }) {
  * subscriptions, then the plans apart, each row its merchant's face, its name and a chip, the line
  * the page writes, what one payment costs, and a menu ("Actions for Example Gym") of what the user
  * can say of it. The page words every text and runs every answer.
+ *
+ * Planned: a subscription made planned (#280) shows in a group of its own; a row with nothing to
+ * answer has no menu.
  *
  * Loading: `RecurringListSkeleton`, a group's title and three rows.
  *
@@ -173,5 +204,8 @@ export const Phone: Story = { globals: { viewport: { value: "mobile1", isRotated
 export const NoPlan: Story = {
   args: { shown: new Set(["gym", "streamly"]) },
 };
+
+/** A subscription made planned, in its own group, with no menu. */
+export const Planned: Story = { args: { planned: true } };
 
 export const Loading: Story = { render: () => <RecurringListSkeleton /> };
