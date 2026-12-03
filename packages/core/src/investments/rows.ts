@@ -15,6 +15,7 @@ import { formatDecimal, parseDecimal } from "./decimal";
 import type { Decimal } from "./decimal";
 import { positionReturns } from "./gain";
 import type { DayAmount, PositionReturns } from "./gain";
+import type { HeldHistory, HistoryFacts } from "./history";
 import { averageCost, isOpen, positionOf } from "./positions";
 import type { OperationKind, Position, PositionOperation } from "./positions";
 import { positionValue } from "./value";
@@ -467,24 +468,7 @@ export async function flowsIn(
     .groupBy(statementLine.accountId, statementLine.bookedOn)
     .orderBy(statementLine.bookedOn);
 
-  // Oldest first, by day then by id, as the accounts' balances read them: the last one wins.
-  const balances = await transaction
-    .select({
-      accountId: accountBalance.accountId,
-      day: accountBalance.day,
-      minor: accountBalance.balanceMinor,
-    })
-    .from(accountBalance)
-    .innerJoin(account, eq(account.id, accountBalance.accountId))
-    .where(
-      and(
-        eq(account.kind, "investment"),
-        eq(accountBalance.source, "noted"),
-        eq(accountBalance.cashOnly, false),
-        lte(accountBalance.day, day),
-      ),
-    )
-    .orderBy(asc(accountBalance.day), asc(accountBalance.id));
+  const balances = await notedIn(transaction, day);
 
   const notedOf = new Map<string, DayAmount>();
 
@@ -505,6 +489,169 @@ export async function flowsIn(
       noted: notedOf.get(each.id) ?? null,
     };
   });
+}
+
+/**
+ * The balances noted on the investment accounts up to `day` (#370), the value of an account kept by
+ * its balance; the value of its cash alone (#253) is not one. Oldest first, by day then by id, as the
+ * accounts' balances read them: of a day's, the last one wins.
+ */
+function notedIn(transaction: UserTransaction, day: string) {
+  return transaction
+    .select({
+      accountId: accountBalance.accountId,
+      day: accountBalance.day,
+      minor: accountBalance.balanceMinor,
+    })
+    .from(accountBalance)
+    .innerJoin(account, eq(account.id, accountBalance.accountId))
+    .where(
+      and(
+        eq(account.kind, "investment"),
+        eq(accountBalance.source, "noted"),
+        eq(accountBalance.cashOnly, false),
+        lte(accountBalance.day, day),
+      ),
+    )
+    .orderBy(asc(accountBalance.day), asc(accountBalance.id));
+}
+
+/** What an investment account's value over time is read from (#399), beside its currency and mode. */
+export type AccountHistoryRows = Pick<
+  HistoryFacts,
+  "opening" | "contributions" | "noted" | "cash" | "held"
+> & { readonly accountId: string };
+
+/** The amounts of one account, of rows of several. */
+const amountsOf = (
+  amounts: ReadonlyArray<{ readonly accountId: string } & DayAmount>,
+  accountId: string,
+): ReadonlyArray<DayAmount> =>
+  amounts.flatMap((each) =>
+    each.accountId === accountId ? [{ day: each.day, minor: each.minor }] : [],
+  );
+
+/**
+ * What the value over time of every investment account is read from, up to `day` (#399): its flows
+ * (`flowsIn`), every balance noted on it, its counted lines summed by day, and each security it held
+ * with its operations and every price of it the user's transaction sees, fetched or entered by hand.
+ */
+export async function historyIn(
+  transaction: UserTransaction,
+  day: string,
+): Promise<ReadonlyArray<AccountHistoryRows>> {
+  const flows = await flowsIn(transaction, day);
+  const balances = await notedIn(transaction, day);
+
+  const cash = await transaction
+    .select({
+      accountId: statementLine.accountId,
+      day: statementLine.bookedOn,
+      minor: sql<number>`sum(${statementLine.amountMinor})::bigint`.mapWith(Number),
+    })
+    .from(statementLine)
+    .innerJoin(account, eq(account.id, statementLine.accountId))
+    .where(
+      and(
+        eq(account.kind, "investment"),
+        eq(statementLine.state, "counted"),
+        lte(statementLine.bookedOn, day),
+      ),
+    )
+    .groupBy(statementLine.accountId, statementLine.bookedOn)
+    .orderBy(statementLine.bookedOn);
+
+  const rows = await selectOperations(transaction).where(
+    and(
+      eq(account.kind, "investment"),
+      eq(statementLine.state, "counted"),
+      lte(statementLine.bookedOn, day),
+      sql`${investmentOperation.securityId} is not null`,
+    ),
+  );
+
+  const held = new Map<
+    string,
+    { accountId: string; security: SecurityRead; operations: Array<PositionOperation> }
+  >();
+
+  for (const row of rows) {
+    const read = securityFrom(row);
+
+    if (read === null) {
+      continue;
+    }
+
+    const key = `${row.accountId} ${read.id}`;
+    const each = held.get(key) ?? { accountId: row.accountId, security: read, operations: [] };
+
+    each.operations.push({
+      kind: row.kind,
+      bookedOn: row.bookedOn,
+      lineId: row.lineId,
+      amountMinor: row.amountMinor,
+      quantity: row.quantity === null ? null : decimalFrom(row.quantity),
+    });
+    held.set(key, each);
+  }
+
+  const securities = [...held.values()].map((each) => each.security);
+  const isins = [...new Set(securities.flatMap((each) => (each.isin === null ? [] : [each.isin])))];
+  const ids = [...new Set(securities.map((each) => each.id))];
+
+  const fetched =
+    isins.length === 0
+      ? []
+      : await transaction
+          .select({
+            isin: securityPrice.isin,
+            day: securityPrice.day,
+            price: securityPrice.price,
+            currency: securityPrice.currency,
+          })
+          .from(securityPrice)
+          .where(and(inArray(securityPrice.isin, isins), lte(securityPrice.day, day)));
+
+  const entered =
+    ids.length === 0
+      ? []
+      : await transaction
+          .select({
+            securityId: securityManualPrice.securityId,
+            day: securityManualPrice.day,
+            price: securityManualPrice.price,
+          })
+          .from(securityManualPrice)
+          .where(
+            and(inArray(securityManualPrice.securityId, ids), lte(securityManualPrice.day, day)),
+          );
+
+  const heldOf = (accountId: string): ReadonlyArray<HeldHistory> =>
+    [...held.values()].flatMap((each) =>
+      each.accountId === accountId
+        ? [
+            {
+              currency: each.security.currency,
+              operations: each.operations,
+              fetched: fetched.flatMap(({ isin, ...price }) =>
+                isin === each.security.isin ? [price] : [],
+              ),
+              entered: entered.flatMap(({ securityId, ...price }) =>
+                securityId === each.security.id ? [price] : [],
+              ),
+            },
+          ]
+        : [],
+    );
+
+  return flows.map((each) => ({
+    accountId: each.accountId,
+    opening: each.opening,
+    contributions: each.contributions,
+    noted: amountsOf(balances, each.accountId),
+    cash: amountsOf(cash, each.accountId),
+    held: heldOf(each.accountId),
+  }));
 }
 
 /** Why an operation cannot go on an account: none of the user's, or no investment kept by lines. */

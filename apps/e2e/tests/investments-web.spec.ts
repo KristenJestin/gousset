@@ -20,6 +20,7 @@ import { madeUpMonth } from "@gousset/fixture";
 import { Effect, Layer } from "effect";
 
 import { BALANCE_PEA, balancePea } from "../src/balance-pea";
+import { GLANCE_DAY, GLANCE_PEA, glancePea } from "../src/glance-pea";
 import { onPhone } from "../src/frame";
 import {
   addUser,
@@ -43,7 +44,8 @@ import { openUserData } from "../src/user-data";
 // test's own, so that no other test's prices meet them. Issue #252: an account's net contributions,
 // gain and annualised return, and the returns over all accounts, against figures computed by hand.
 // Issue #370: the same figures for an account kept by its balance, from its transfers and its last
-// noted balance.
+// noted balance. Issue #399: an account at a glance, its value once, the chart of its value over
+// time and its envelope's two bars.
 
 let data: ReturnType<typeof openUserData>;
 
@@ -681,7 +683,8 @@ test("an account's gain and return match the hand-computed figures", async ({
   await enter("purchase", -100_000);
   await visit(page, `/investments?account=${pea}`);
 
-  const figures = page.getByRole("region", { name: "Philémon PEA" });
+  // Exactly: once positions are held, "Philémon PEA by security" is a region of its own.
+  const figures = page.getByRole("region", { name: "Philémon PEA", exact: true });
 
   // No price yet: no value, so neither gain nor return is told, and the page says why.
   await expect(figures).toContainText("Net contributions€1,000.00");
@@ -754,6 +757,132 @@ test("an account kept by its balance shows its gain and return from its transfer
   await expect(figures).toContainText("Annualised return+9.4%");
   await expect(figures).toContainText("A year, since January 1, 2024");
   await expectAccessible(page);
+});
+
+test("the investments page of the invented PEA shows the value once, the chart, and the envelope's two bars", async ({
+  page,
+  app,
+  user,
+}) => {
+  // Issue #399's invented PEA (`../src/glance-pea`), kept by its balance: 500.00 EUR in on 1
+  // September 2026 and 250.00 EUR on 15 October, 812.30 EUR noted on 20 November, the last of three
+  // balances. Worth 812.30 EUR, 62.30 EUR of gain on 750.00 EUR put in.
+  const owner = await personOn(page, app, user, "clementine", false);
+  const pea = await glancePea(data, owner);
+
+  await fixDay(page, GLANCE_DAY);
+  await visit(page, `/investments?account=${pea}`);
+
+  const block = page.getByRole("region", { name: GLANCE_PEA });
+  const head = block.locator('[data-slot="investment-figures"]');
+
+  // The value once, large; the gain, the net contributions and the return on one line under it.
+  await expect(head).toContainText("Value€812.30");
+  await expect(head).toContainText("Gain+€62.30");
+  await expect(head).toContainText("Net contributions€750.00");
+  // Once: an amount's text is read twice by `textContent` (the one for assistive technology and
+  // the rolling digits), so the figures are counted, not the text.
+  await expect(head.locator('[data-slot="amount"]').filter({ hasText: "€812.30" })).toHaveCount(1);
+  // All cash, kept by its balance: no figure at cost to repeat its value, no split.
+  await expect(block).not.toContainText("Total at cost");
+  await expect(block).not.toContainText("Positions at cost");
+  await expect(block.locator('[data-slot="position-split"]')).toHaveCount(0);
+
+  // The chart, through its three noted balances, the payment of 15 October drawn between two.
+  const chart = block.getByRole("figure", {
+    name: `Value of ${GLANCE_PEA} over time, with its net contributions`,
+  });
+
+  await expect(chart).toBeVisible();
+  await chart.getByRole("button", { name: "Show the figures" }).click();
+
+  const rows = chart.getByRole("table").getByRole("row");
+
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(1)).toContainText("Sep 30");
+  await expect(rows.nth(1)).toContainText("€512.00");
+  await expect(rows.nth(1)).toContainText("€500.00");
+  await expect(rows.last()).toContainText("Nov 20");
+  await expect(rows.last()).toContainText("€812.30");
+  await expect(rows.last()).toContainText("€750.00");
+
+  // The envelope's two bars, apart: paid in against the cap, the time gone to the key date.
+  const envelope = page.getByRole("region", { name: "Tax envelope" });
+
+  await expect(envelope.getByRole("meter", { name: "Paid in" })).toHaveAttribute(
+    "aria-valuetext",
+    "€750 of €150,000",
+  );
+  await expect(envelope.getByRole("meter", { name: "Key date" })).toBeVisible();
+  await expect(envelope.locator('[data-slot="envelope-key-date"]')).toHaveCSS(
+    "border-top-style",
+    "solid",
+  );
+  await expectAccessible(page);
+});
+
+/**
+ * The width of the value chart's reveal clip at each frame from the page's first, as fractions of
+ * its last: below 1 while Bklit uncovers the lines from the left, 1 once they are drawn.
+ */
+async function revealOn(page: Page, url: string): Promise<ReadonlyArray<number>> {
+  await page.addInitScript(() => {
+    const widths: Array<number> = [];
+
+    const sample = () => {
+      const rect = document.querySelector(
+        '[data-slot="value-chart"] clipPath[id^="chart-grow-clip"] rect',
+      );
+
+      if (rect !== null) {
+        widths.push(Number.parseFloat(getComputedStyle(rect).width));
+        document.documentElement.dataset.reveal = widths.join(";");
+      }
+
+      if (performance.now() < 10_000) {
+        requestAnimationFrame(sample);
+      }
+    };
+
+    requestAnimationFrame(sample);
+  });
+  await visit(page, url);
+  await expect(page.locator('[data-slot="value-chart"] clipPath rect').first()).toBeAttached();
+  await expect
+    .poll(async () => ((await page.locator("html").getAttribute("data-reveal")) ?? "").length)
+    .toBeGreaterThan(0);
+  await animationsDone(page);
+
+  const widths = ((await page.locator("html").getAttribute("data-reveal")) ?? "")
+    .split(";")
+    .map(Number)
+    .filter((width) => width > 0);
+
+  const last = widths.at(-1) ?? 1;
+
+  return widths.map((width) => width / last);
+}
+
+test("the value chart's lines are uncovered from the left, drawn at once under reduced motion", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await personOn(page, app, user, "honorine", false);
+  const pea = await glancePea(data, owner);
+
+  await fixDay(page, GLANCE_DAY);
+  await fullMotion(page);
+
+  const moving = await revealOn(page, `/investments?account=${pea}`);
+
+  expect(moving.some((fraction) => fraction < 0.95)).toBe(true);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  const still = await revealOn(page, `/investments?account=${pea}`);
+
+  expect(still.filter((fraction) => fraction !== 1)).toEqual([]);
 });
 
 test("the administrator switches fetching off in settings, and a non-administrator cannot", async ({

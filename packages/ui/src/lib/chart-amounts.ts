@@ -92,6 +92,31 @@ export function balanceRows(days: ReadonlyArray<BalanceDay>, currency: string): 
   }));
 }
 
+/** One day of an investment's value as a page gives it (#399), in minor units. */
+export type ValueDay = { date: Date; valueMinor: number; contributedMinor: number };
+
+/** One day as the value chart draws it: major units for its lines, minor units for the texts. */
+export type ValueRow = {
+  date: Date;
+  value: number;
+  contributed: number;
+  valueMinor: number;
+  contributedMinor: number;
+};
+
+/** The days the value chart draws, one point per day given, its value and its net contributions. */
+export function valueRows(days: ReadonlyArray<ValueDay>, currency: string): Array<ValueRow> {
+  const scale = 10 ** minorDigits(currency);
+
+  return days.map((day) => ({
+    date: day.date,
+    value: day.valueMinor / scale,
+    contributed: day.contributedMinor / scale,
+    valueMinor: day.valueMinor,
+    contributedMinor: day.contributedMinor,
+  }));
+}
+
 /**
  * A day under the chart: "Oct 3", "3 oct.". `timeZone` is left out for a plain calendar date; a
  * bank day (parsed as UTC midnight) is passed `"UTC"`, or a reader west of the bank would see the

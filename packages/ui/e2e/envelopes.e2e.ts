@@ -117,9 +117,20 @@ test.describe("EnvelopeRules", () => {
 
   test("kept by its balance, the room left is unknown", async ({ page }) => {
     await page.goto(rules("kept-by-its-balance"));
-    await expect(page.locator('[data-slot="envelope-cap"]')).toContainText("Cap of €150,000");
+
+    const cap = page.locator('[data-slot="envelope-cap"]');
+
+    // What is paid in says it is unknown beside the cap, over an empty bar of its own (#399).
+    await expect(cap).toContainText("Paid inUnknown, cap of €150,000");
+    await expect(cap.locator('[data-slot="envelope-bar-unknown"]')).toBeVisible();
     await expect(page.getByText(/^Room left unknown/)).toBeVisible();
     await expect(page.getByRole("meter", { name: "Paid in" })).toHaveCount(0);
+    // The key date's bar stands apart, under a rule: it never reads as the share paid in.
+    await expect(page.locator('[data-slot="envelope-key-date"]')).toHaveCSS(
+      "border-top-style",
+      "solid",
+    );
+    await expect(page.getByRole("meter", { name: "Key date" })).toBeVisible();
   });
 
   test("deposits known since a transfer only: the room left is at most, and says why", async ({

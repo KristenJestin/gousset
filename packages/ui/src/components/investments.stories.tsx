@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
 import { Button } from "./button";
+import { ValueChart } from "./value-chart";
+import type { ValueDay } from "./value-chart";
 import {
   HandPriceForm,
   InvestmentFigures,
@@ -11,6 +14,7 @@ import {
   InvestmentsOverall,
   InvestmentOperationsSkeleton,
   OperationForm,
+  PositionSplit,
   PositionsTable,
   PositionsTableSkeleton,
 } from "./investments";
@@ -231,9 +235,10 @@ const OPERATIONS: ReadonlyArray<InvestmentOperationRow> = [
 ];
 
 /**
- * The account's figures: its value at the latest prices with its cash (#251), the total at cost,
- * the positions at cost and the cash, each a box of its own, so that the net contributions, the
- * gain and the annualised return (#252) join the row. The envelope and the institution as chips.
+ * The account's head (#399): its value large, at the latest prices with its cash (#251); its net
+ * contributions, gain and annualised return (#252) on one line under it; then, as it holds
+ * positions, its total at cost, its positions at cost and its cash in boxes. The envelope and the
+ * institution as chips.
  */
 const meta = {
   title: "Investments/InvestmentFigures",
@@ -241,8 +246,7 @@ const meta = {
   args: {
     envelope: "PEA",
     institution: "Northbank",
-    cash: CASH,
-    positionsCost: eur(401_822),
+    holdings: { cash: CASH, positionsCost: eur(401_822) },
     value: { withCash: eur(431_794) },
   },
 } satisfies Meta<typeof InvestmentFigures>;
@@ -261,9 +265,9 @@ export const FiguresValueMissing: Story = {
   args: { value: { missing: "1 position has no price in EUR" } },
 };
 
-/** An account with nothing yet: every figure at zero, its value its cash. */
+/** An account with nothing yet: worth its cash, nothing at cost to repeat it. */
 export const FiguresEmpty: Story = {
-  args: { cash: eur(0), positionsCost: eur(0), value: { withCash: eur(0) } },
+  args: { holdings: undefined, value: { withCash: eur(0) } },
 };
 
 export const FiguresClosed: Story = { args: { closed: "Closed on 3 Feb." } };
@@ -312,8 +316,8 @@ export const FiguresReturns: Story = {
  */
 export const FiguresReturnsKeptByBalance: Story = {
   args: {
-    cash: eur(264_000),
-    positionsCost: eur(0),
+    holdings: undefined,
+    notedOn: "1 Jan.",
     value: { withCash: eur(264_000) },
     contributed: {
       total: eur(240_000),
@@ -340,7 +344,7 @@ export const FiguresReturnsNotTold: Story = {
   },
 };
 
-/** On a phone the seven figures go two a line. */
+/** On a phone the line of three wraps, the boxes at cost go two a line. */
 export const FiguresReturnsPhone: Story = {
   ...FiguresReturns,
   globals: { viewport: { value: "mobile1", isRotated: false } },
@@ -372,7 +376,149 @@ const OVERALL: ReadonlyArray<OverallFigures> = [
   },
 ];
 
+/** A day of a value chart, as a bank day: UTC midnight. */
+const dayOf = (day: string, valueMinor: number, contributedMinor: number): ValueDay => ({
+  date: new Date(`${day}T00:00:00Z`),
+  valueMinor,
+  contributedMinor,
+});
+
+/**
+ * #399's invented PEA at Northbank, kept by its balance: 500.00 EUR in on 1 September 2026 and
+ * 250.00 EUR on 15 October, three balances noted, the last 812.30 EUR on 20 November. The day of
+ * the second payment is drawn between two balances, as the core draws it.
+ */
+const NOTED_DAYS: ReadonlyArray<ValueDay> = [
+  dayOf("2026-09-30", 51_200, 50_000),
+  dayOf("2026-10-15", 63_877, 75_000),
+  dayOf("2026-10-31", 77_400, 75_000),
+  dayOf("2026-11-20", 81_230, 75_000),
+];
+
+/**
+ * The PEA kept by its lines, worth 4,317.94 EUR on 23 October: 4,050.00 EUR paid in since March
+ * 2025, its value read at each month's end.
+ */
+const PRICED_DAYS: ReadonlyArray<ValueDay> = [
+  dayOf("2025-03-14", 100_000, 100_000),
+  dayOf("2025-04-30", 101_420, 100_000),
+  dayOf("2025-06-30", 152_380, 150_000),
+  dayOf("2025-08-29", 208_900, 210_000),
+  dayOf("2025-10-31", 214_310, 210_000),
+  dayOf("2025-12-31", 271_520, 260_000),
+  dayOf("2026-02-27", 318_040, 310_000),
+  dayOf("2026-04-30", 352_260, 360_000),
+  dayOf("2026-06-30", 371_830, 360_000),
+  dayOf("2026-08-31", 404_480, 405_000),
+  dayOf("2026-10-23", 431_794, 405_000),
+];
+
+/** An account's block as the page composes it (#399): its head, its chart, and what it holds. */
+function Glance({ children }: { children: ReactNode }) {
+  return <div className="flex max-w-3xl flex-col gap-6">{children}</div>;
+}
+
+/**
+ * #399's PEA kept by its balance, at a glance: its value once, its gain, contributions and return
+ * on one line, the chart through its three noted balances; no figure at cost, which would only
+ * repeat its value.
+ */
+function KeptByBalance() {
+  return (
+    <Glance>
+      <InvestmentFigures
+        envelope="PEA"
+        institution="Northbank"
+        notedOn="20 Nov."
+        value={{ withCash: eur(81_230) }}
+        contributed={{
+          total: eur(75_000),
+          byYear: [{ year: "2026", amount: eur(75_000) }],
+        }}
+        gain={{ total: eur(6230), percent: 0.0831, parts: null }}
+        annualised={{ missing: "Under a year: since 1 Sept. 2026" }}
+      />
+      <ValueChart
+        days={NOTED_DAYS}
+        currency="EUR"
+        label="Value of Northbank PEA over time, with its net contributions"
+        emptyText="No balance noted yet."
+      />
+    </Glance>
+  );
+}
+
+export const AccountKeptByBalance: Story = { render: () => <KeptByBalance /> };
+
+/**
+ * A PEA kept by its lines with two positions, at a glance: its head, its chart, its figures at
+ * cost, and its positions split by security, the cash apart.
+ */
+export const AccountKeptByLines: Story = {
+  render: () => (
+    <Glance>
+      <InvestmentFigures
+        envelope="PEA"
+        institution="Northbank"
+        holdings={{ cash: CASH, positionsCost: eur(401_822) }}
+        value={{ withCash: eur(431_794) }}
+        contributed={{
+          total: eur(405_000),
+          byYear: [
+            { year: "2025", amount: eur(210_000) },
+            { year: "2026", amount: eur(195_000) },
+          ],
+        }}
+        gain={{
+          total: eur(26_794),
+          percent: 0.0662,
+          parts: { realised: eur(-2000), latent: eur(28_794) },
+        }}
+        annualised={{ rate: 0.052, since: "14 Mar. 2025" }}
+      />
+      <ValueChart
+        days={PRICED_DAYS}
+        currency="EUR"
+        label="Value of Northbank PEA over time, with its net contributions"
+        emptyText="No value told yet."
+      />
+      <PositionSplit
+        label="Northbank PEA by security"
+        cash={CASH}
+        positions={[
+          { id: "world", name: "World Index ETF", value: eur(417_850) },
+          { id: "emerging", name: "Emerging Markets ETF", value: eur(12_766) },
+        ]}
+      />
+    </Glance>
+  ),
+};
+
+export const AccountKeptByLinesPhone: Story = {
+  ...AccountKeptByLines,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+export const AccountKeptByBalanceFrench: Story = {
+  render: () => (
+    <InFrench>
+      <KeptByBalance />
+    </InFrench>
+  ),
+};
+
 export const Overall: Story = { render: () => <InvestmentsOverall overall={OVERALL} /> };
+
+/** Over all accounts of each currency, with the chart of their value over time (#399). */
+export const OverallWithChart: Story = {
+  render: () => (
+    <InvestmentsOverall
+      overall={OVERALL.map((each) =>
+        each.currency === "EUR" ? { ...each, history: PRICED_DAYS } : each,
+      )}
+    />
+  ),
+};
 
 export const OverallPhone: Story = {
   ...Overall,

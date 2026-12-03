@@ -15,6 +15,7 @@ import {
   InvestmentOperationsSkeleton,
   InvestmentsOverall,
   OperationForm,
+  PositionSplit,
   PositionsTable,
   PositionsTableSkeleton,
 } from "@gousset/ui/components/investments";
@@ -27,6 +28,7 @@ import type {
 } from "@gousset/ui/components/investments";
 import { Select } from "@gousset/ui/components/select";
 import { StatusMessage } from "@gousset/ui/components/status-message";
+import { ValueChart, ValueChartSkeleton } from "@gousset/ui/components/value-chart";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
 import { formatMoney, formatUnitAmount } from "@gousset/ui/lib/money";
@@ -57,7 +59,7 @@ import { accountChoiceLabel, accountEnvelopeLabel } from "@/lib/account-labels";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
 import { accountValueOf, positionRowOf } from "@/lib/position-prices";
-import { accountReturnsOf, overallOf } from "@/lib/returns";
+import { accountReturnsOf, overallOf, valueDaysOf } from "@/lib/returns";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
@@ -65,24 +67,26 @@ import { invalidatePositionValues } from "@/queries/invalidate";
 import { investmentQueries } from "@/queries/investments";
 
 // The investments page (#250; docs/wireframes, screen 4): one investment account at a time, its
-// figures, its net contributions, gain and annualised return among them (#252), its positions by
-// ISIN at cost, at their latest price and with their gain (#251, #252), and its operations,
-// entered, corrected and deleted by hand. With several accounts, a strip above the blocks gives the
-// returns over all of them, per currency (mockup A). Any position's price can be entered by hand, and one
-// entered by hand deleted; the account's value is told when every position is valued in its
-// currency. With several accounts, a select above the blocks chooses which, kept in the address
-// (`?account=`) so that a link and the back button reach the same one: a select holds any number
-// of accounts and any name on a phone, where tabs would overflow, and the wireframe draws the page
-// for one account.
+// head (#399: its value, then its gain, net contributions and annualised return, #252), the chart
+// of its value over time with its net contributions beneath it, and, when it holds positions, its
+// figures at cost and its split by security; its positions by ISIN at cost, at their latest price
+// and with their gain (#251, #252), and its operations, entered, corrected and deleted by hand.
+// With several accounts, a strip above the blocks gives the returns over all of them, per currency
+// (mockup A), with their chart. Any position's price can be entered by hand, and one entered by
+// hand deleted; the account's value is told when every position is valued in its currency. With
+// several accounts, a select above the blocks chooses which, kept in the address (`?account=`) so
+// that a link and the back button reach the same one: a select holds any number of accounts and any
+// name on a phone, where tabs would overflow, and the wireframe draws the page for one account.
 //
 // Motion: the figures' amounts roll to their new value once an operation or a price is entered,
-// corrected or deleted (200 ms, ease-out; `Amount`); the operation just entered or corrected slides
-// in from the side and fades in (200 ms, ease-out); the positions' rows, a card each on a phone,
-// fade and slide up on first paint (200 ms, staggered); the form's dialog fades and grows in
-// 200 ms, rising from the bottom on a phone (300 ms); the price's sheet slides in from the right,
-// from the bottom on a phone, in 300 ms and out in 200 ms (`Sheet`); a deleted operation leaves at
-// once, as a trade's amount prefilled and the difference said under one typed otherwise appear.
-// Everything is cut under reduced motion.
+// corrected or deleted (200 ms, ease-out; `Amount`); the charts' lines are uncovered from the left
+// in 300 ms (`ValueChart`); the split's bars move to a new length in 200 ms (`Breakdown`); the
+// operation just entered or corrected slides in from the side and fades in (200 ms, ease-out); the
+// positions' rows, a card each on a phone, fade and slide up on first paint (200 ms, staggered);
+// the form's dialog fades and grows in 200 ms, rising from the bottom on a phone (300 ms); the
+// price's sheet slides in from the right, from the bottom on a phone, in 300 ms and out in 200 ms
+// (`Sheet`); a deleted operation leaves at once, as a trade's amount prefilled and the difference
+// said under one typed otherwise appear. Everything is cut under reduced motion.
 
 /** The account asked for in the address; anything else is dropped, as a typed address may be. */
 const investmentsSearch = Schema.toStandardSchemaV1(
@@ -449,25 +453,15 @@ function AccountInvestments({
       ) : null}
       <DataBlock
         title={account.name}
-        skeleton={<InvestmentFiguresSkeleton />}
+        skeleton={
+          <div className="flex flex-col gap-6">
+            <InvestmentFiguresSkeleton />
+            <ValueChartSkeleton />
+          </div>
+        }
         resetKey={account.id}
       >
-        <InvestmentFigures
-          envelope={accountEnvelopeLabel(account.choice)}
-          institution={account.institution ?? undefined}
-          closed={
-            account.closedOn === null
-              ? undefined
-              : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale, day) })
-          }
-          cash={account.cash}
-          positionsCost={{
-            minor: account.positions.reduce((sum, each) => sum + each.cost.minor, 0),
-            currency: account.currency,
-          }}
-          value={accountValueOf(account.total, account.currency, locale)}
-          {...accountReturnsOf(account.returns, locale)}
-        />
+        <Glance account={account} locale={locale} day={day} />
       </DataBlock>
       {account.envelopeFigures === null ? null : (
         <DataBlock
@@ -589,6 +583,89 @@ function AccountInvestments({
         onConfirm={removePrice}
       />
     </Page>
+  );
+}
+
+/** What one held position is worth in the account's currency; undefined without a value in it. */
+function splitRowOf(position: PositionRead, currency: string) {
+  const { value } = position;
+
+  return "none" in value || value.value.currency !== currency
+    ? undefined
+    : { id: position.security.id, name: position.security.name, value: value.value };
+}
+
+/**
+ * An investment account at a glance (#399): its head, the chart of its value over time; and, kept
+ * by its lines with positions, its figures at cost and, once every position is valued in its
+ * currency, its split by security. Kept by its balance, all cash, it shows neither: they would
+ * only repeat its value.
+ */
+function Glance({
+  account,
+  locale,
+  day,
+}: {
+  account: ShownInvestmentAccount;
+  locale: string;
+  day: string;
+}) {
+  const holds = account.mode === "lines" && account.positions.length > 0;
+  const { figures } = account.returns;
+
+  const split = account.positions.flatMap((each) => {
+    const row = splitRowOf(each, account.currency);
+
+    return row === undefined ? [] : [row];
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <InvestmentFigures
+        envelope={accountEnvelopeLabel(account.choice)}
+        institution={account.institution ?? undefined}
+        closed={
+          account.closedOn === null
+            ? undefined
+            : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale, day) })
+        }
+        holdings={
+          holds
+            ? {
+                cash: account.cash,
+                positionsCost: {
+                  minor: account.positions.reduce((sum, each) => sum + each.cost.minor, 0),
+                  currency: account.currency,
+                },
+              }
+            : undefined
+        }
+        notedOn={
+          account.mode === "balance" && !("none" in figures)
+            ? shortDay(figures.valuedOn, locale, day)
+            : undefined
+        }
+        value={accountValueOf(account.total, account.currency, locale)}
+        {...accountReturnsOf(account.returns, locale)}
+      />
+      <ValueChart
+        days={valueDaysOf(account.history)}
+        currency={account.currency}
+        label={m.investmentsChartLabel({ name: account.name })}
+        emptyText={
+          account.mode === "balance"
+            ? m.investmentsChartEmptyBalance()
+            : m.investmentsChartEmptyLines()
+        }
+      />
+      {holds && !("missing" in account.total) && split.length === account.positions.length ? (
+        <PositionSplit
+          label={m.investmentsSplitLabel({ name: account.name })}
+          cash={account.cash}
+          positions={split}
+        />
+      ) : null}
+    </div>
   );
 }
 

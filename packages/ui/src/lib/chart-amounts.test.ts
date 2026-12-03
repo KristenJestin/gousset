@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatChartDay, monthBars, spendingRows, toChartValue } from "./chart-amounts";
+import { formatChartDay, monthBars, spendingRows, toChartValue, valueRows } from "./chart-amounts";
 
 const day = (date: number, current: number | null, previous: number | null) => ({
   date: new Date(2026, 9, date),
@@ -57,5 +57,13 @@ describe("chart amounts", () => {
     expect(new Set(names).size).toBe(13);
     expect(names[0]).toBe("Oct 25");
     expect(names[12]).toBe("Oct 26");
+  });
+
+  it("draws an investment's value and its net contributions in major units, keeps the minor ones", () => {
+    const day = new Date("2026-11-20T00:00:00Z");
+
+    expect(valueRows([{ date: day, valueMinor: 81_230, contributedMinor: 75_000 }], "EUR")).toEqual(
+      [{ date: day, value: 812.3, contributed: 750, valueMinor: 81_230, contributedMinor: 75_000 }],
+    );
   });
 });

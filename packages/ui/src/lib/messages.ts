@@ -351,6 +351,8 @@ function uiMessages(locale: Locale) {
       countedOfCap: (counted: string, cap: string) =>
         m.uiEnvelopeCountedOfCap({ counted, cap }, options),
       capOf: (cap: string) => m.uiEnvelopeCapOf({ cap }, options),
+      /** What counts unknown, beside the cap (#399): "Unknown, cap of €150,000". */
+      unknownOfCap: (cap: string) => m.uiEnvelopeUnknownOfCap({ cap }, options),
       left: (amount: string) => m.uiEnvelopeLeft({ amount }, options),
       /** The room left when deposits may be missing (#397), and since when they are known. */
       leftAtMost: (amount: string) => m.uiEnvelopeLeftAtMost({ amount }, options),
@@ -900,6 +902,8 @@ function uiMessages(locale: Locale) {
       /** A position's value at its latest price (#251), and the account's with its cash. */
       value: m.uiInvestmentsValue({}, options),
       valueNote: m.uiInvestmentsValueNote({}, options),
+      /** Under the value of an account kept by its balance (#399): the day of that balance. */
+      valueNotedOn: (day: string) => m.uiInvestmentsValueNotedOn({ day }, options),
       price: m.uiInvestmentsPrice({}, options),
       asOf: m.uiInvestmentsAsOf({}, options),
       /** Under the cost a position with no price is shown at, in its value's place. */
@@ -927,6 +931,10 @@ function uiMessages(locale: Locale) {
       rateSince: (day: string) => m.uiInvestmentsRateSince({ day }, options),
       rate: (rate: string) => m.uiInvestmentsRate({ rate }, options),
       overall: (currency: string) => m.uiInvestmentsOverall({ currency }, options),
+      /** The chart over all accounts of a currency (#399), and an account's split by security. */
+      overallChart: (currency: string) => m.uiInvestmentsOverallChart({ currency }, options),
+      split: m.uiInvestmentsSplit({}, options),
+      cashApart: (amount: string) => m.uiInvestmentsCashApart({ amount }, options),
     },
     /** The installation's price settings (#251), the administrator's to change. */
     prices: {

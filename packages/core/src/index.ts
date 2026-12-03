@@ -676,6 +676,7 @@ export {
   deleteInvestmentOperation,
   enterInvestmentOperation,
   investmentAccounts,
+  investmentHistories,
   investmentOperationOn,
   investmentOperations,
   investmentPosition,
@@ -686,6 +687,7 @@ export {
 
 export type {
   InvestmentAccount,
+  InvestmentHistories,
   InvestmentsOverview,
   OperationPage,
   OperationPaging,
@@ -698,6 +700,7 @@ export type {
   AccountRefusal,
   AccountRefused,
   AccountFlows,
+  AccountHistoryRows,
   NamedSecurity,
   OperationRead,
   PositionRead,
@@ -757,6 +760,10 @@ export type {
   SymbolState,
   ValueFacts,
 } from "./investments/value";
+
+export { accountHistory, overallHistory } from "./investments/history";
+
+export type { HeldHistory, HistoryFacts, HistoryPoint, ValueHistory } from "./investments/history";
 
 export { accountTotal } from "./investments/total";
 

@@ -129,6 +129,14 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--positions-gains-phone", width: 390, fullPage: true },
   { id: "investments-investmentfigures--overall" },
   { id: "investments-investmentfigures--overall-phone", width: 390 },
+  // An account at a glance (#399): #399's PEA kept by its balance (its head, its chart through
+  // three noted balances, no figure at cost) and a PEA kept by its lines with two positions (its
+  // head, its chart, its figures at cost, its split by security); over all accounts, their chart.
+  { id: "investments-investmentfigures--account-kept-by-balance" },
+  { id: "investments-investmentfigures--account-kept-by-lines" },
+  { id: "investments-investmentfigures--account-kept-by-lines-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--overall-with-chart" },
+  { id: "charts-value-chart--default" },
   { id: "settings-pricesettings--failed" },
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },
