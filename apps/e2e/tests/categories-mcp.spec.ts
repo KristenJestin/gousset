@@ -48,7 +48,9 @@ async function expensesInOther(client: Client, count: number): Promise<Array<str
   expect(isError, text).toBe(false);
 
   const handles = [
-    ...text.matchAll(/: -[\d,]+\.\d\d [A-Z]{3}, ".*", in Other; line: (\S+)$/gm),
+    ...text.matchAll(
+      /: -[\d,]+\.\d\d [A-Z]{3}, ".*"(?: \(bank label ".*"\))?, in Other; line: (\S+)$/gm,
+    ),
   ].map(([, handle]) => handle ?? "");
 
   expect(handles.length, text).toBeGreaterThanOrEqual(count);

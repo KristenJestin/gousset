@@ -11,6 +11,7 @@ import type { CountedLine } from "./credits";
 import type { LineAccount } from "./lines";
 import type { Look } from "./look";
 import { merchantKey } from "./merchants/labels";
+import type { NamedMerchant } from "./merchants/line-merchant";
 import { monthRowsIn } from "./month-rows";
 import { reviewQueue } from "./review-queue";
 import { subtreeOf, treeOrder } from "./subjects/counting";
@@ -465,6 +466,8 @@ export type LineToReview = {
   readonly id: string;
   readonly day: string;
   readonly label: string;
+  /** Who it paid, for the review to read the line by its name (#413); null for none known. */
+  readonly merchant: NamedMerchant | null;
   readonly category: LineCategory | null;
   readonly account: LineAccount;
   readonly amount: Money;
@@ -1631,6 +1634,7 @@ export const monthLinesToReview = (owner: string, month: string) =>
         id: line.id,
         day: line.bookedOn,
         label: line.label,
+        merchant: line.merchant,
         category: line.category,
         account: line.account,
         amount: line.amount,

@@ -151,7 +151,7 @@ async function openLine(page: Page, label: string) {
     .first()
     .click();
 
-  const detail = page.getByRole("dialog", { name: label });
+  const detail = page.getByRole("dialog").filter({ hasText: label });
 
   await expect(detail).toBeVisible();
   await animationsDone(page);

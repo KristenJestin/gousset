@@ -14,8 +14,14 @@ export type ReviewLine = {
   id: string;
   /** The bank's raw label, as imported: "PAYLINK *PIXELPLAY". */
   label: string;
-  /** What the rules made of it: the merchant, or the label again when they found none. */
+  /** What the rules made of it: its category, or the label again when it is a maybe refund. */
   title: string;
+  /**
+   * Who it paid (#413), when a merchant is known: the row then reads by its name, the bank's
+   * `label` under it, smaller; `title` (its category) joins the tags. Left out, the row reads as
+   * before: the label over the title.
+   */
+  merchant?: string;
   /** What else the rules proposed, short: its category, its account. */
   tags: ReadonlyArray<string>;
   amount: Money;
@@ -73,10 +79,58 @@ function More({ count, onMore }: { count: number; onMore: (() => void) | undefin
   );
 }
 
+/** A row's words: the bank's label over its title, or, with a merchant, its name over the label. */
+function LineWords({ line }: { line: ReviewLine }) {
+  const reads = line.merchant ?? line.title;
+
+  // A maybe refund's title is its label again, not a category worth a tag.
+  const tags =
+    line.merchant === undefined || line.maybeRefund === true
+      ? line.tags
+      : [line.title, ...line.tags];
+
+  const bankLabel = (
+    <span
+      data-slot="review-bank-label"
+      className="truncate font-mono text-xs text-muted-foreground"
+    >
+      {line.label}
+    </span>
+  );
+
+  const title = (
+    <span className="flex min-w-0 items-center gap-2 text-sm">
+      <span className="truncate font-medium">{reads}</span>
+      {line.maybeRefund === true ? <MaybeRefundChip /> : null}
+      {tags.map((tag) => (
+        <span
+          key={tag}
+          className="hidden shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground sm:inline"
+        >
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+
+  return line.merchant === undefined ? (
+    <>
+      {bankLabel}
+      {title}
+    </>
+  ) : (
+    <>
+      {title}
+      {bankLabel}
+    </>
+  );
+}
+
 /**
  * The lines the rules were not sure of (docs/wireframes, screen 1, block 5): each with its raw
- * label, what the rules made of it (merchant, category, account), its amount and the action that
- * approves it; without the action, read only. Cut after `limit` lines with "+ N more"; `footer`
+ * label, what the rules made of it (category, account), its amount and the action that approves
+ * it; without the action, read only. A line with a merchant (#413) reads by its name, the label
+ * under it, smaller, and its category among the tags. Cut after `limit` lines with "+ N more"; `footer`
  * ends the list (a link to where the lines are reviewed). A line that may be a refund (#208) says
  * so with a "Maybe a refund" chip.
  *
@@ -123,21 +177,7 @@ export function ReviewLines({
             >
               <div className="flex h-16 items-center gap-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-mono text-xs text-muted-foreground">
-                    {line.label}
-                  </span>
-                  <span className="flex min-w-0 items-center gap-2 text-sm">
-                    <span className="truncate font-medium">{line.title}</span>
-                    {line.maybeRefund === true ? <MaybeRefundChip /> : null}
-                    {line.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="hidden shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground sm:inline"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </span>
+                  <LineWords line={line} />
                   {line.refundsWith === undefined || line.refundsWith === 0 ? null : (
                     <RefundsWith count={line.refundsWith} />
                   )}

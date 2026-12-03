@@ -44,7 +44,10 @@ const LAST_MONTH = monthFromNow(-1);
 
 type Line = Omit<StatementLine, "reference">;
 
-/** A shop's lines, what `lines` `search` finds them by, and how the purchase's row reads. */
+/**
+ * A shop's lines, what `lines` `search` finds them by, and how the purchase's row starts after its
+ * date: its amount, which no refund's row shares (a row then reads by the merchant's name, #413).
+ */
 type Shop = {
   readonly lines: ReadonlyArray<Line>;
   readonly search: string;
@@ -57,7 +60,7 @@ const PIXELPLAY_BACK_DAY = `${LAST_MONTH}-04`;
 
 const PIXELPLAY_SHOP = {
   search: "pixelplay",
-  purchase: `-90.00 EUR, "${PIXELPLAY}"`,
+  purchase: "-90.00 EUR, ",
   lines: [
     { bookedOn: `${LAST_MONTH}-03`, amountMinor: -9000, label: PIXELPLAY },
     { bookedOn: PIXELPLAY_BACK_DAY, amountMinor: 3000, label: PIXELPLAY },
@@ -71,7 +74,7 @@ const GAMESHOP_BACK_DAY = `${LAST_MONTH}-03`;
 
 const GAMESHOP_SHOP = {
   search: "gameshop",
-  purchase: `-59.97 EUR, "${GAMESHOP}"`,
+  purchase: "-59.97 EUR, ",
   lines: [
     { bookedOn: `${LAST_MONTH}-02`, amountMinor: -5997, label: GAMESHOP },
     { bookedOn: GAMESHOP_BACK_DAY, amountMinor: 1999, label: GAMESHOP },
@@ -84,7 +87,7 @@ const AUDIO = "CARD BRIGHTWAVE AUDIO";
 
 const AUDIO_SHOP = {
   search: "brightwave",
-  purchase: `-90.00 EUR, "${AUDIO}"`,
+  purchase: "-90.00 EUR, ",
   lines: [
     { bookedOn: `${LAST_MONTH}-03`, amountMinor: -9000, label: AUDIO },
     { bookedOn: `${LAST_MONTH}-04`, amountMinor: 4000, label: AUDIO },

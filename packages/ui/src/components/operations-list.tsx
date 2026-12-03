@@ -36,8 +36,16 @@ export type OperationRow = {
    * year, a `YearSeparator` says it over the first of them.
    */
   year?: string;
-  /** The statement line's raw label, as imported. */
+  /**
+   * What the row reads by: the merchant's name when the line has one (#413), else the statement
+   * line's label, as imported.
+   */
   label: string;
+  /**
+   * The bank's label, as imported, under `label`, smaller and muted, when `label` is the
+   * merchant's name; left out, `label` is the bank's own.
+   */
+  bankLabel?: string;
   /** The account's name, already worded. */
   account: string;
   amount: Money;
@@ -256,7 +264,8 @@ const COLUMN = {
 
 /**
  * The operations (docs/wireframes, screen 2, block 2): every statement line, newest first, one row
- * each: its day, its raw label (with a "To review" chip on a held line, a "Maybe a refund" one on a
+ * each: its day, its name (its merchant's when it has one, with the bank's label under it, smaller
+ * and muted, #413: no motion of its own, it comes and goes with its row; else its raw label, with a "To review" chip on a held line, a "Maybe a refund" one on a
  * line that may be a refund, whose category it leaves out, a "Change in value" one on a noted
  * balance's movement of an investment account or a loan, which has no category), its category
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
@@ -608,7 +617,7 @@ function RowButton({
     <>
       <span className="truncate">{row.label}</span>
       {row.restOf === undefined ? null : (
-        // Beside the bank's label, which names the issuer: the purchase it ends. Both give way.
+        // Beside the name, which is the shop's: the purchase it ends. Both give way.
         <span data-slot="operation-rest-of" className="truncate text-muted-foreground">
           {row.restOf}
         </span>
@@ -631,6 +640,26 @@ function RowButton({
       ) : null}
     </>
   );
+
+  // Under the name, in the room of a row's second line, as the group's mention takes it.
+  const under =
+    row.bankLabel === undefined && refundsWith === "" ? null : (
+      <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        {row.bankLabel === undefined ? null : (
+          <span data-slot="operation-bank-label" className="truncate font-mono">
+            {row.bankLabel}
+          </span>
+        )}
+        {refundsWith === "" ? null : (
+          <span
+            data-slot="refunds-with"
+            className={cn("truncate", withCategory ? "@3xl:hidden" : undefined)}
+          >
+            {refundsWith}
+          </span>
+        )}
+      </span>
+    );
 
   return (
     <button
@@ -666,22 +695,14 @@ function RowButton({
             )}
           </span>
         ) : null}
-        {refundsWith === "" ? (
+        {under === null ? (
           labelled
         ) : (
-          // Without the category column (a narrow list), the group's mention takes a line of its
-          // own under the label and its chips, the column's whole width: the chips never give way.
+          // The bank's label and the group's mention take a line of their own under the name and
+          // its chips, the column's whole width: the chips never give way.
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-2">{labelled}</span>
-            <span
-              data-slot="refunds-with"
-              className={cn(
-                "truncate text-xs text-muted-foreground",
-                withCategory ? "@3xl:hidden" : undefined,
-              )}
-            >
-              {refundsWith}
-            </span>
+            {under}
           </span>
         )}
       </span>
