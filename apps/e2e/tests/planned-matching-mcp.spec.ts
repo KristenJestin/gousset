@@ -337,3 +337,197 @@ test("a matched line takes the planned payment's category; a line classified by 
   expect(aprilShown).toContain(`Pays ${PHONE}, planned on 2026-04-01.`);
   expect(categoryOf(aprilShown)).toBe("Groceries > Bakery (expense)");
 });
+
+const LATE = "- 2026-03-01: late (its window passed with no line)";
+
+/** A loan kept by its balance, with the bank's table whose March instalment is 640.00 out on the 10th. */
+async function createLoanWithSchedule(client: Client) {
+  const created = await callTool(client, "accounts", {
+    action: "create",
+    name: "Home loan",
+    kind: "loan",
+    institution: "Riverside Bank",
+    mode: "balance",
+    opening_balance: "-120000.00",
+    opened_on: "2026-01-10",
+  });
+
+  expect(created.isError, created.text).toBe(false);
+
+  const set = await callTool(client, "accounts", {
+    action: "schedule",
+    name: "Home loan",
+    schedule: [
+      "date;instalment;interest;insurance;capital;capital left",
+      "2026-02-10;640.00;208.00;25.00;407.00;119593.00",
+      "2026-03-10;640.00;207.00;25.00;408.00;119185.00",
+    ].join("\n"),
+  });
+
+  expect(set.isError, set.text).toBe(false);
+}
+
+test("a line that pays a planned occurrence is not taken by a loan's schedule set afterwards", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "planned-before-loan",
+    mcpClientId,
+  );
+
+  // No merchant, no label: the amount and the day are the proof, for the planned payment as for the loan.
+  const declared = await callTool(client, "planned", {
+    action: "create",
+    name: "Rent - Example Housing",
+    account: CURRENT,
+    kind: "expense",
+    amount: "640.00",
+    rhythm: "monthly",
+    starts_on: "2026-01-10",
+  });
+
+  expect(declared.isError, declared.text).toBe(false);
+
+  await importSpring(owner, currentId, [
+    { bookedOn: "2026-03-10", amountMinor: -64_000, label: "ECH PRET 0001234" },
+  ]);
+
+  await createLoanWithSchedule(client);
+
+  const handle = await handleOf(client, "ECH PRET");
+  const shown = (await callTool(client, "lines", { action: "show", line: handle })).text;
+
+  expect(shown).toContain("Pays Rent - Example Housing, planned on 2026-03-10.");
+  expect(shown).not.toContain("Pays the instalment");
+});
+
+test("unlinking, and editing the category, put a matched line back where its defaults leave it", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "planned-give-back",
+    mcpClientId,
+  );
+
+  await importSpring(owner, currentId, [PHONE_LINE]);
+
+  // Matched by its label pattern alone: no merchant, so no default can say where the line goes back.
+  await declarePhone(client, { category: "Subscriptions > Phone and internet" });
+
+  const handle = await handleOf(client, "MOBILECO");
+
+  const category = async () =>
+    categoryOf((await callTool(client, "lines", { action: "show", line: handle })).text);
+
+  expect(await category()).toBe("Subscriptions > Phone and internet (expense)");
+
+  const moved = await callTool(client, "planned", {
+    action: "edit",
+    name: PHONE,
+    category: "Groceries > Bakery",
+  });
+
+  expect(moved.isError, moved.text).toBe(false);
+  expect(await category()).toBe("Groceries > Bakery (expense)");
+
+  const cleared = await callTool(client, "planned", {
+    action: "edit",
+    name: PHONE,
+    category: "none",
+  });
+
+  expect(cleared.isError, cleared.text).toBe(false);
+  expect(await category()).toBe("Other (expense)");
+
+  await callTool(client, "planned", {
+    action: "edit",
+    name: PHONE,
+    category: "Subscriptions > Phone and internet",
+  });
+
+  expect(await category()).toBe("Subscriptions > Phone and internet (expense)");
+
+  const unlinked = await callTool(client, "planned", {
+    action: "unlink",
+    name: PHONE,
+    on: "2026-03-01",
+  });
+
+  expect(unlinked.isError, unlinked.text).toBe(false);
+  expect(await category()).toBe("Other (expense)");
+});
+
+test("an edit drops a line the user linked when it no longer fits the payment's account or way", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "planned-stale-link",
+    mcpClientId,
+  );
+
+  await importSpring(owner, currentId, [BAKERY_LINE]);
+  await declarePhone(client);
+
+  const handle = await handleOf(client, "CORNER BAKERY");
+
+  const link = () =>
+    callTool(client, "planned", { action: "link", name: PHONE, on: "2026-03-01", line: handle });
+
+  const linked = await link();
+
+  expect(linked.isError, linked.text).toBe(false);
+  expect(occurrenceOn(linked.text, "2026-03-01")).toContain("linked by hand");
+
+  // A hand link survives an edit that leaves it fitting the payment.
+  const looser = await callTool(client, "planned", { action: "edit", name: PHONE, approx: "50%" });
+
+  expect(occurrenceOn(looser.text, "2026-03-01")).toContain("linked by hand");
+
+  // Money out no longer fits an income.
+  const income = await callTool(client, "planned", { action: "edit", name: PHONE, kind: "income" });
+
+  expect(income.isError, income.text).toBe(false);
+  expect(occurrenceOn(income.text, "2026-03-01")).toBe(LATE);
+
+  await callTool(client, "planned", { action: "edit", name: PHONE, kind: "expense" });
+  expect((await link()).isError).toBe(false);
+
+  // Nor does the line of the euro account fit the payment moved to a yen account.
+  const yen = await callTool(client, "accounts", {
+    action: "create",
+    name: "Yen account",
+    kind: "current",
+    institution: "Example Bank",
+    currency: "JPY",
+  });
+
+  expect(yen.isError, yen.text).toBe(false);
+
+  const moved = await callTool(client, "planned", {
+    action: "edit",
+    name: PHONE,
+    account: "Yen account",
+    amount: "1000",
+  });
+
+  expect(moved.isError, moved.text).toBe(false);
+  expect(occurrenceOn(moved.text, "2026-03-01")).toBe(LATE);
+});
