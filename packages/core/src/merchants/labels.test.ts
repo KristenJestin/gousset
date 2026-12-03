@@ -90,6 +90,21 @@ const LABELS: ReadonlyArray<readonly [string, string, string | null]> = [
     "VIREMENT RECU /FRM ACME CONSEIL SAS /REF REM-2026-10",
     "ACME CONSEIL",
   ],
+  // An instant payment through a person-to-person scheme names the person (#410).
+  ["Wero, the scheme's word repeated", "VIR INST WERO WERO MARTIN D", "MARTIN D"],
+  ["Wero, once", "VIR INST WERO MARTIN D", "MARTIN D"],
+  ["Wero, a payment received", "VIR INST WERO DUBOIS MARTIN", "DUBOIS MARTIN"],
+  ["Paylib, a name in one word", "VIR INST PAYLIB MARTIND", "MARTIND"],
+  ["a scheme, accents and case", "Vir inst Wéro Martin D", "MARTIN D"],
+  ["a scheme without INST", "VIR WERO MARTIN D", "MARTIN D"],
+  ["a scheme after VIR SEPA INST", "VIR SEPA INST WERO MARTIN D", "MARTIN D"],
+  ["a scheme, a date after the name", "VIR INST WERO MARTIN D 04/03 REF 12345", "MARTIN D"],
+  ["a scheme alone names no one", "VIR INST WERO", null],
+  ["a scheme repeated alone names no one", "VIR INST WERO WERO", null],
+  ["no scheme word, the free text names no one", "VIR INST ACME CONSEIL", null],
+  ["a scheme's word glued to a name is no scheme", "VIR INST WEROX MARTIN D", null],
+  ["a scheme after the free text is no scheme", "VIR INST ACME WERO MARTIN D", null],
+  ["a scheme's word after a card's prefix is a shop", "CB WERO MARTIN D", "WERO MARTIN D"],
   // French banks: a fee's prefix names no one (#194), nor does a withdrawal.
   ["French account fee", "FRAIS TENUE DE COMPTE", null],
   ["French overdraft fee", "COMMISSION D'INTERVENTION 21/10", "COMMISSION D'INTERVENTION"],
@@ -327,6 +342,9 @@ describe("merchant key of a label", () => {
     "REMISE CHEQUE",
     "RETRAIT",
     "VIR SEPA",
+    "INST",
+    "WERO",
+    "PAYLIB",
     "CARD",
     "CARDINAL",
     "PURCHASE WITH PIN",
@@ -411,6 +429,7 @@ describe("operation of a label", () => {
     ["PRLV SEPA STREAMFLIX", "direct_debit"],
     ["VIR DE EPARGNE", "transfer"],
     ["VIR SEPA RECU /DE ACME CONSEIL", "transfer"],
+    ["VIR INST WERO WERO MARTIN D", "transfer"],
     ["ECH PRET 0000001", "loan"],
     ["F COTISATION CARTE", "fee"],
     ["FRAIS TENUE DE COMPTE", "fee"],
@@ -527,6 +546,24 @@ describe("assigning keys to merchants", () => {
       { alias: "GREENMARKET", merchant: { name: "Greenmarket" } },
       { alias: "GREENMARKET RIVERTON", merchant: { name: "Greenmarket" } },
       { alias: "GREEN MARKET RIVERTON", merchant: { name: "Greenmarket" } },
+    ]);
+  });
+
+  test("the people an instant payment through a scheme names get a merchant (#410)", () => {
+    const keys = [
+      "VIR INST WERO WERO MARTIN D",
+      "VIR INST WERO MARTIN D",
+      "VIR INST WERO DUBOIS MARTIN",
+      "VIR INST PAYLIB MARTIND",
+      "VIR INST ACME CONSEIL",
+    ].flatMap((label) => merchantKey(label, null) ?? []);
+
+    // `MARTIN D` and `MARTIND` are one spelling of the same letters (the compact form, above); no
+    // other name is guessed to be the same person: the user merges "Dubois Martin" in themselves.
+    expect(assignMerchants(keys, [])).toEqual([
+      { alias: "MARTIND", merchant: { name: "Martind" } },
+      { alias: "DUBOIS MARTIN", merchant: { name: "Dubois Martin" } },
+      { alias: "MARTIN D", merchant: { name: "Martind" } },
     ]);
   });
 

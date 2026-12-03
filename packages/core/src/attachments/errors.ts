@@ -26,6 +26,16 @@ export class ReceiptTypeRefused extends Schema.TaggedError<ReceiptTypeRefused>()
  */
 export class ZipTooLarge extends Schema.TaggedError<ZipTooLarge>()("ZipTooLarge", {}) {}
 
+/**
+ * The user keeps as many receipts, or as many bytes of them, as the installation allows (#394):
+ * `kind` the one that is passed, `limit` its limit, a count or bytes. Refused, keeping nothing; the
+ * receipts already kept stay, and deleting one makes room.
+ */
+export class ReceiptQuotaReached extends Schema.TaggedError<ReceiptQuotaReached>()(
+  "ReceiptQuotaReached",
+  { kind: Schema.Literals(["count", "bytes"]), limit: Schema.Number },
+) {}
+
 /** The file is empty. */
 export class ReceiptEmpty extends Schema.TaggedError<ReceiptEmpty>()("ReceiptEmpty", {}) {}
 

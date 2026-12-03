@@ -1,3 +1,8 @@
 {
-  "extends": "@gousset/config/tsconfig.base.json"
+  "extends": "@gousset/config/tsconfig.base.json",
+  "compilerOptions": {
+    // tools/*.ts run under Node, which resolves a relative import only with its extension.
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  }
 }

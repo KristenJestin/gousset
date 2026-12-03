@@ -31,19 +31,83 @@ export const MEGABYTE = 1_000_000;
 /** The size a receipt may have when the installation says nothing (`RECEIPT_MAX_MB`). */
 export const DEFAULT_MAX_MEGABYTES = 50;
 
+/** The receipts one user may keep when the installation says nothing (`RECEIPT_QUOTA_COUNT`). */
+export const DEFAULT_QUOTA_COUNT = 2000;
+
+/** The megabytes of receipts one user may keep when it says nothing (`RECEIPT_QUOTA_MB`): 2 GB. */
+export const DEFAULT_QUOTA_MEGABYTES = 2000;
+
+/** What one user may keep (#394): never unlimited, a limit on both. */
+export type ReceiptQuota = {
+  /** How many receipts. */
+  readonly maxCount: number;
+  /** Their sizes added up, in bytes. */
+  readonly maxBytes: number;
+};
+
+/** What a user keeps: how many receipts, and their sizes added up in bytes. */
+export type ReceiptUsage = {
+  readonly count: number;
+  readonly bytes: number;
+};
+
 /** What an installation takes as a receipt. */
 export type ReceiptLimits = {
   /** In bytes. */
   readonly maxBytes: number;
   /** In the order `RECEIPT_TYPES` gives them. */
   readonly types: ReadonlyArray<ReceiptType>;
+  /** What each user may keep. */
+  readonly quota: ReceiptQuota;
 };
 
-/** The limits when the installation sets none: 50 MB, and every kind. */
+/** The quota when the installation sets none: 2,000 receipts, 2 GB. */
+export const DEFAULT_RECEIPT_QUOTA: ReceiptQuota = {
+  maxCount: DEFAULT_QUOTA_COUNT,
+  maxBytes: DEFAULT_QUOTA_MEGABYTES * MEGABYTE,
+};
+
+/** The limits when the installation sets none: 50 MB a receipt, every kind, the default quota. */
 export const DEFAULT_RECEIPT_LIMITS: ReceiptLimits = {
   maxBytes: DEFAULT_MAX_MEGABYTES * MEGABYTE,
   types: RECEIPT_TYPES,
+  quota: DEFAULT_RECEIPT_QUOTA,
 };
+
+/**
+ * What a user may still attach under `quota`, `used` being what they keep: never below nothing,
+ * for a quota lowered under what a user already holds leaves their receipts where they are.
+ */
+export function receiptRoomLeft(quota: ReceiptQuota, used: ReceiptUsage): ReceiptUsage {
+  return {
+    count: Math.max(0, quota.maxCount - used.count),
+    bytes: Math.max(0, quota.maxBytes - used.bytes),
+  };
+}
+
+/** The quota a receipt would pass: its count or its bytes, with the limit that is passed. */
+export type QuotaReached = {
+  readonly kind: "count" | "bytes";
+  readonly limit: number;
+};
+
+/**
+ * What one more receipt of `incomingBytes` would pass, a user keeping `used` under `quota`; nothing
+ * when it fits. The count is told first.
+ */
+export function quotaReached(
+  quota: ReceiptQuota,
+  used: ReceiptUsage,
+  incomingBytes: number,
+): QuotaReached | undefined {
+  if (used.count >= quota.maxCount) {
+    return { kind: "count", limit: quota.maxCount };
+  }
+
+  return used.bytes + incomingBytes > quota.maxBytes
+    ? { kind: "bytes", limit: quota.maxBytes }
+    : undefined;
+}
 
 /** How many first bytes the type is read from. */
 export const SNIFF_BYTES = 64;
@@ -132,7 +196,15 @@ export type ReceiptSettings = {
   readonly maxMegabytes: number | undefined;
   /** Kinds separated by commas, as `pdf,jpeg`, in any case. */
   readonly types: string | undefined;
+  /** Receipts a user may keep: 0, or none, is the default, never "unlimited" (#394). */
+  readonly quotaCount: number | undefined;
+  /** Megabytes of receipts a user may keep: 0, or none, is the default. */
+  readonly quotaMegabytes: number | undefined;
 };
+
+/** A setting that is a whole number from 1, else its default: 0 and what is no number say none. */
+const positiveOr = (setting: number | undefined, fallback: number) =>
+  setting !== undefined && Number.isSafeInteger(setting) && setting > 0 ? setting : fallback;
 
 /**
  * The limits an installation's settings give, each one's default where it is unset; or the words
@@ -157,6 +229,10 @@ export function receiptLimitsOf(
       maxBytes: (settings.maxMegabytes ?? DEFAULT_MAX_MEGABYTES) * MEGABYTE,
       types:
         words.length === 0 ? RECEIPT_TYPES : RECEIPT_TYPES.filter((type) => words.includes(type)),
+      quota: {
+        maxCount: positiveOr(settings.quotaCount, DEFAULT_QUOTA_COUNT),
+        maxBytes: positiveOr(settings.quotaMegabytes, DEFAULT_QUOTA_MEGABYTES) * MEGABYTE,
+      },
     },
   };
 }

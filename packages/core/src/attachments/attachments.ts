@@ -14,13 +14,14 @@ import {
   ReceiptEmpty,
   ReceiptNotFound,
   ReceiptOnMovement,
+  ReceiptQuotaReached,
   ReceiptTooLarge,
   ReceiptTypeRefused,
   ZipTooLarge,
 } from "./errors";
 import type { MovementReceipt, ReceiptStorageFailed } from "./errors";
-import { MEDIA_TYPES, sniffReceiptType } from "./media";
-import type { ReceiptLimits, ReceiptMediaType } from "./media";
+import { MEDIA_TYPES, quotaReached, receiptRoomLeft, sniffReceiptType } from "./media";
+import type { ReceiptLimits, ReceiptMediaType, ReceiptQuota, ReceiptUsage } from "./media";
 import { ReceiptStorage, isPartialName, isStoredName, newStoredName } from "./storage";
 
 // A line's receipts (#217): a photo or a PDF attached to any line, its file on disk
@@ -185,6 +186,30 @@ async function receiptRow(transaction: UserTransaction, id: string) {
   return row;
 }
 
+/** What the user keeps: how many receipts, and their sizes added up. */
+async function usageIn(transaction: UserTransaction): Promise<ReceiptUsage> {
+  const [used] = await transaction
+    .select({
+      count: sql<number>`count(*)::int`.mapWith(Number),
+      bytes: sql<number>`coalesce(sum(${lineAttachment.size}), 0)::float8`.mapWith(Number),
+    })
+    .from(lineAttachment);
+
+  return { count: used?.count ?? 0, bytes: used?.bytes ?? 0 };
+}
+
+/**
+ * What `owner` may still attach under `quota` (#394): how many receipts, how many bytes, counted
+ * from the rows they keep. The browser says it where receipts are attached.
+ */
+export const receiptRoom = (owner: string, quota: ReceiptQuota) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+    const used = yield* userData.snapshot(owner, usageIn);
+
+    return receiptRoomLeft(quota, used);
+  });
+
 /** The SQLSTATE of a key that points to no row: the line was deleted meanwhile. */
 const FOREIGN_KEY_VIOLATION = "23503";
 
@@ -194,7 +219,14 @@ const FOREIGN_KEY_VIOLATION = "23503";
  * a movement, which Gousset makes again or deletes with its balance (`ReceiptOnMovement`), an
  * empty file (`ReceiptEmpty`), one over `limits.maxBytes` (`ReceiptTooLarge`, read no further than
  * the limit), one whose first bytes are none of `limits.types` (`ReceiptTypeRefused`), whatever its
- * name says.
+ * name says, and one that would pass the user's quota, in count or in bytes
+ * (`ReceiptQuotaReached`, #394). The receipts a user already keeps are never deleted to make room.
+ *
+ * The quota is read from the user's rows twice: before a byte is written, so that a user at the
+ * quota writes nothing, and again in the transaction that records the receipt, under an advisory
+ * lock of the user's (`pg_advisory_xact_lock`), so that two uploads at once are counted one after
+ * the other: the second sees the first's row. Only a file written before its row is refused is
+ * briefly on disk, and removed at once.
  */
 export const attachReceipt = (
   owner: string,
@@ -223,6 +255,13 @@ export const attachReceipt = (
       );
     }
 
+    const before = yield* userData.snapshot(owner, usageIn);
+    const full = quotaReached(limits.quota, before, upload.declaredBytes ?? 1);
+
+    if (full !== undefined) {
+      return yield* Effect.fail(new ReceiptQuotaReached(full));
+    }
+
     const storedName = newStoredName();
 
     const written = yield* storage
@@ -249,8 +288,17 @@ export const attachReceipt = (
     }
 
     const inserted = yield* userData
-      .transaction(owner, (each) =>
-        each
+      .transaction(owner, async (each) => {
+        // A user's uploads are counted one after the other: the lock is held to this commit.
+        await each.execute(sql`select pg_advisory_xact_lock(hashtextextended(${owner}, 394))`);
+
+        const passed = quotaReached(limits.quota, await usageIn(each), written.bytes);
+
+        if (passed !== undefined) {
+          return passed;
+        }
+
+        return each
           .insert(lineAttachment)
           .values({
             userId: owner,
@@ -260,8 +308,8 @@ export const attachReceipt = (
             size: written.bytes,
             storedName,
           })
-          .returning(receiptColumns),
-      )
+          .returning(receiptColumns);
+      })
       .pipe(
         Effect.tapError(() => forget),
         Effect.catchTag(
@@ -272,6 +320,12 @@ export const attachReceipt = (
               : Effect.fail(failure),
         ),
       );
+
+    if ("kind" in inserted) {
+      yield* forget;
+
+      return yield* Effect.fail(new ReceiptQuotaReached(inserted));
+    }
 
     const [row] = inserted;
 
