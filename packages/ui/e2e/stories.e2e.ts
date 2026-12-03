@@ -361,7 +361,7 @@ const SHOTS: ReadonlyArray<Shot> = [
     open: "click",
     trigger: "Change the merchant",
   },
-  { id: "operations-linedetail--read-by-merchant-name" },
+  { id: "operations-linedetail--with-merchant" },
   // What Gousset proposes for a line to review, at the top of its detail, and Correct's dialog (#35).
   { id: "operations-reviewproposal--in-detail" },
   { id: "operations-reviewproposal--duplicate" },
