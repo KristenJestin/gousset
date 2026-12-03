@@ -404,13 +404,14 @@ export type AccountFlows = {
   /** Its opening balance, on the day it was opened, else its first counted line's, else today. */
   readonly opening: DayAmount;
   /**
-   * Its counted lines up to the day read that are a deposit's or a withdrawal's cash or a side of a
-   * transfer, summed by day: money in from the user's pocket, or back to it.
+   * Its counted lines up to the day read that are a deposit's or a withdrawal's cash, a side of a
+   * transfer or money in paired to nothing (#404), summed by day: money in from the user's pocket,
+   * or back to it.
    */
   readonly contributions: ReadonlyArray<DayAmount>;
   /**
    * Its other counted lines up to the day read that are no position's, summed: a fee that names no
-   * security, a line that is no operation nor transfer (interest, a bank's charge).
+   * security, a line that is no operation nor contribution (a bank's charge, a noted value's move).
    */
   readonly otherMinor: number;
   /**
@@ -420,8 +421,8 @@ export type AccountFlows = {
   readonly noted: DayAmount | null;
 };
 
-/** The line is a fee's cash that names no security, or no operation's cash nor a transfer's side. */
-const otherLine = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} = 'fee' and ${investmentOperation.securityId} is null) or (not exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id}) and not ${transferSide}))`;
+/** The line is a fee's cash that names no security, or no operation's cash nor a contribution. */
+const otherLine = sql`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} = 'fee' and ${investmentOperation.securityId} is null) or (not exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id}) and not ${contributionLine}))`;
 
 /** The sum of the amounts of the lines `kept` keeps, 0 for none. */
 function summedWhere(kept: SQL) {
