@@ -41,7 +41,16 @@ test.describe("A line read by its merchant's name", () => {
       "color",
       await name.evaluate((n) => getComputedStyle(n).color),
     );
-    expect((await bakery.boundingBox())?.height).toBe(48);
+
+    // The row is the list item (h-12, its bottom border included), not the button inside it: a
+    // row with a bank's label beneath is as high as one without.
+    const rowOf = (button: typeof bakery) =>
+      page.locator('[data-slot="operation-row"]').filter({ has: button });
+
+    expect((await rowOf(bakery).boundingBox())?.height).toBe(48);
+    expect(
+      (await rowOf(page.getByRole("button", { name: /MONTHLY SAVINGS/ })).boundingBox())?.height,
+    ).toBe(48);
   });
 
   test("on a phone, the chip and the amount stay whole beside a long bank's label", async ({

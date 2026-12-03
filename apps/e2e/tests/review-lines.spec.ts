@@ -119,7 +119,10 @@ const row = (page: Page, label: string) =>
 const count = (page: Page) => page.locator('[data-slot="operations-count"]');
 
 // A line's detail: a sheet over the list on every screen (#182).
-const detail = (page: Page, label: string) => page.getByRole("dialog").filter({ hasText: label });
+// Found by the bank's label, which sits under the title of a line with a merchant (#413), and
+// exactly: a line's sheet may quote another line's label ("looks like ...").
+const detail = (page: Page, label: string) =>
+  page.getByRole("dialog").filter({ has: page.getByText(label, { exact: true }) });
 
 const proposalOf = (page: Page, label: string) =>
   detail(page, label).locator('[data-slot="review-proposal"]');
@@ -524,7 +527,7 @@ test("on a phone, the line opens in a sheet and Correct's dialog rises from the 
   await openReview(page);
   await row(page, GROCER.label).getByRole("button").click();
 
-  const sheet = page.getByRole("dialog").filter({ hasText: GROCER.label });
+  const sheet = detail(page, GROCER.label);
 
   await expect(sheet.locator('[data-slot="review-proposal"]')).toBeVisible();
   await sheet.getByRole("button", { name: `Correct ${GROCER.label}` }).click();
