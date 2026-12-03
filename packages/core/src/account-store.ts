@@ -102,16 +102,11 @@ export type AccountFacts = {
   /** The sum of the counted lines booked on or before the day. */
   readonly countedMinor: number;
   /**
-   * What was paid in up to the day (#253): the positive counted lines that are no movement of a
-   * noted balance and no purchase's, sale's, dividend's or fee's cash, summed. What counts
-   * against a PEA's cap.
-   */
-  readonly depositsMinor: number;
-  /**
-   * Its lines up to the day that its net contributions count (#397): a deposit's or a withdrawal's
-   * cash, or a side of a transfer (`investments/contribution-line.ts`). The money in among them,
-   * summed, and the day the first of them, either way, was booked; null for none. What counts
-   * against the cap of an investment account kept by its balance.
+   * Its lines up to the day that its net contributions count (#397, #404): a deposit's or a
+   * withdrawal's cash, a side of a transfer, or money in paired to nothing
+   * (`investments/contribution-line.ts`). The money in among them, summed, and the day the first of
+   * them, either way, was booked; null for none. What counts against an investment account's cap,
+   * whatever its mode.
    */
   readonly contributions: { readonly inMinor: number; readonly since: string | null };
   /** The noted balances on or before the day, oldest first. */

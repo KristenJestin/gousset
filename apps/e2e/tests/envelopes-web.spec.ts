@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
+import { LINES_PEA, linesPea } from "../src/lines-pea";
 import { FIRST_TRANSFER_ON, PAIRED_PEA, pairedPea } from "../src/paired-pea";
 import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -234,4 +235,31 @@ test("the same PEA opened before its first paired transfer gives at most 149,475
   await expect(page.getByRole("region", { name: PAIRED_PEA })).toContainText(
     "Net contributions€525.00",
   );
+});
+
+// Issue #404, "How to verify": a PEA kept by its lines (`../src/lines-pea`: 500.00 EUR paired as a
+// transfer, 200.00 EUR from its own statement paired to nothing) counts the same 700.00 EUR paid in
+// for its room and for its net contributions, on its page and on the investments page.
+
+test("the invented PEA kept by its lines gives the same paid-in figure to its room and to its net contributions on the accounts and investments pages", async ({
+  app,
+  user,
+  page,
+}) => {
+  const owner = await signedIn({ app, user, page }, "envelope-web-lines");
+  const pea = await linesPea(data, owner);
+
+  await fixDay(page, TODAY);
+  await visit(page, `/accounts/${pea}`);
+  await expect(capRowOf(page)).toContainText("€700 of €150,000");
+  await expect(envelopeOf(page).getByText("€149,300 left", { exact: true })).toBeVisible();
+
+  await visit(page, `/investments?account=${pea}`);
+  await expect(capRowOf(page)).toContainText("€700 of €150,000");
+  await expect(envelopeOf(page).getByText("€149,300 left", { exact: true })).toBeVisible();
+
+  const figures = page.getByRole("region", { name: LINES_PEA });
+
+  await expect(figures).toContainText("Net contributions€700.00");
+  await expect(figures).toContainText("2026: €700.00");
 });
