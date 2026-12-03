@@ -1,4 +1,10 @@
-import { account, category, merchant, statementLine } from "@gousset/db/schema/ledger";
+import {
+  account,
+  category,
+  loanInstalment,
+  merchant,
+  statementLine,
+} from "@gousset/db/schema/ledger";
 import {
   plannedPayment,
   plannedPaymentMatch,
@@ -6,7 +12,7 @@ import {
 } from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
@@ -26,7 +32,13 @@ import { addMonths } from "../values";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
-import { coveredByPause, occurrencesBetween, staleSkips, stateOf } from "./occurrences";
+import {
+  WINDOW_DAYS,
+  coveredByPause,
+  occurrencesBetween,
+  staleSkips,
+  stateOf,
+} from "./occurrences";
 import type { IsHoliday, Occurrence, OccurrenceState, Schedule } from "./occurrences";
 import {
   dropStaleMatches,
@@ -37,6 +49,7 @@ import {
   unlinkLineIn,
 } from "./paying";
 import type { MatchingDay } from "./paying";
+import { PREVIEW_COUNT, previewOf } from "./preview";
 
 // Planned payments as they are kept and read (#278; docs/data-model.md, "v0.7: Planned payments"):
 // the user's declarations, their occurrences computed on read in the user's holidays' country, a
@@ -86,13 +99,17 @@ export type PlannedOccurrence = Occurrence & {
   readonly paidBy: PaidLine | null;
 };
 
-/** The user's planned payments, each with its next occurrence still to come, if any. */
+/**
+ * The user's planned payments, each with its next occurrence still to come, if any, and the latest
+ * one due by today, whatever its state (#282: the list's "Latest").
+ */
 export type PlannedList = {
   readonly today: string;
   readonly country: string;
   readonly payments: ReadonlyArray<{
     readonly payment: PlannedPayment;
     readonly next: PlannedOccurrence | null;
+    readonly latest: PlannedOccurrence | null;
   }>;
 };
 
@@ -111,6 +128,9 @@ export type PlannedChange = Partial<PlannedDeclaration>;
 
 /** How far ahead the next occurrence of a list is looked for: past a yearly one's. */
 const NEXT_WITHIN_DAYS = 13 * 31 * 12;
+
+/** How far back the latest occurrence due of a list is looked for: past a yearly one's window. */
+const LATEST_WITHIN_DAYS = 366 + 31;
 
 const parent = alias(category, "parent");
 
@@ -416,10 +436,13 @@ export const plannedPayments = (owner: string) =>
       skips: await transaction
         .select({ id: plannedPaymentSkip.plannedPaymentId, occursOn: plannedPaymentSkip.occursOn })
         .from(plannedPaymentSkip),
-      matches: await matchesIn(transaction, gte(plannedPaymentMatch.occursOn, addDays(day, -31))),
+      matches: await matchesIn(
+        transaction,
+        gte(plannedPaymentMatch.occursOn, addDays(day, -LATEST_WITHIN_DAYS - 31)),
+      ),
     }));
 
-    const span = { from: day, to: addDays(day, NEXT_WITHIN_DAYS) };
+    const span = { from: addDays(day, -LATEST_WITHIN_DAYS), to: addDays(day, NEXT_WITHIN_DAYS) };
 
     const payments = rows.map((row) => {
       const payment = paymentOf(row);
@@ -428,12 +451,16 @@ export const plannedPayments = (owner: string) =>
         skips.filter((skip) => skip.id === row.id).map((each) => each.occursOn),
       );
 
+      const occurrences = occurrencesOf(payment, skipped, matches, span, isHoliday, day);
+
       const next =
-        occurrencesOf(payment, skipped, matches, span, isHoliday, day).find(
-          (occurrence) => occurrence.state === "to_come",
+        occurrences.find(
+          (occurrence) => occurrence.dueOn >= day && occurrence.state === "to_come",
         ) ?? null;
 
-      return { payment, next };
+      const latest = occurrences.findLast((occurrence) => occurrence.dueOn <= day) ?? null;
+
+      return { payment, next, latest };
     });
 
     return { today: day, country, payments } satisfies PlannedList;
@@ -991,5 +1018,175 @@ export const monthPlanned = (owner: string, month: string) =>
         nextOn:
           occurrences.find((each) => each.dueOn >= asOf && each.state === "to_come")?.dueOn ?? null,
       };
+    });
+  });
+
+/** A planned payment's page (#282; docs/wireframes, screen 15): its figures and its occurrences. */
+export type PlannedPage = {
+  readonly today: string;
+  readonly payment: PlannedPayment;
+  /** The next occurrence still to come, if any. */
+  readonly next: PlannedOccurrence | null;
+  /** What the lines that paid this year's occurrences come to, and how many of those due were paid. */
+  readonly year: {
+    readonly paid: Money;
+    readonly paidCount: number;
+    readonly dueCount: number;
+  };
+  /** The next occurrences after today, at most `PREVIEW_COUNT`, the latest first. */
+  readonly upcoming: ReadonlyArray<PlannedOccurrence>;
+  /** Every occurrence due by today, the latest first. */
+  readonly past: ReadonlyArray<PlannedOccurrence>;
+};
+
+/** The longest gap between two occurrences of a rhythm, in days, with room for a shift. */
+const PERIOD_DAYS = { weekly: 7, monthly: 31, yearly: 366 } as const;
+
+/**
+ * A planned payment's page: every occurrence from its start to today, the next ones to come, and
+ * what was paid this year, each occurrence with its state today and the line that paid it.
+ */
+export const plannedPaymentPage = (owner: string, id: string) =>
+  Effect.gen(function* () {
+    const userData = yield* UserData;
+    const day = yield* today;
+
+    const shown = yield* userData.transaction(owner, async (transaction) => {
+      const payment = await foundIn(transaction, id);
+
+      return payment === null
+        ? null
+        : {
+            payment,
+            skipped: await skippedOf(transaction, id),
+            matches: await matchesIn(transaction, eq(plannedPaymentMatch.plannedPaymentId, id)),
+          };
+    });
+
+    if (shown === null) {
+      return yield* new PlannedPaymentNotFound({ plannedPaymentId: id });
+    }
+
+    const { isHoliday } = yield* holidaysOfUser(owner);
+    const { payment } = shown;
+    const { schedule } = payment;
+    const ahead = (PREVIEW_COUNT + 1) * schedule.every * PERIOD_DAYS[schedule.rhythm];
+    const span = { from: schedule.startsOn, to: addDays(day, ahead) };
+
+    const occurrences = occurrencesOf(payment, shown.skipped, shown.matches, span, isHoliday, day);
+
+    const past = occurrences.filter((each) => each.dueOn <= day).toReversed();
+
+    const upcoming = occurrences
+      .filter((each) => each.dueOn > day)
+      .slice(0, PREVIEW_COUNT)
+      .toReversed();
+
+    const thisYear = past.filter(
+      (each) => each.dueOn.slice(0, 4) === day.slice(0, 4) && each.state !== "skipped",
+    );
+
+    const paidThisYear = thisYear.flatMap((each) => (each.paidBy === null ? [] : [each.paidBy]));
+
+    return {
+      today: day,
+      payment,
+      next: occurrences.find((each) => each.dueOn >= day && each.state === "to_come") ?? null,
+      year: {
+        paid: {
+          minor: paidThisYear.reduce((sum, line) => sum + line.amount.minor, 0),
+          currency: payment.amount.currency,
+        },
+        paidCount: paidThisYear.length,
+        dueCount: thisYear.length,
+      },
+      upcoming,
+      past,
+    } satisfies PlannedPage;
+  });
+
+/**
+ * The next occurrences of a schedule being typed, in the user's holidays' country, from today or
+ * its start when later; its last one and how many in all when it ends (#282's create sheet).
+ */
+export const previewPlanned = (owner: string, schedule: Schedule) =>
+  Effect.gen(function* () {
+    const day = yield* today;
+    const { isHoliday } = yield* holidaysOfUser(owner);
+
+    return previewOf(schedule, day, isHoliday);
+  });
+
+/** A line that may be linked by hand to an occurrence, near its day (#282, "Link a line"). */
+export type LinkableLine = {
+  readonly id: string;
+  readonly label: string;
+  readonly bookedOn: string;
+  /** What the line brought to the payment's kind, positive. */
+  readonly amount: Money;
+};
+
+/** How many lines "Link a line" offers at most. */
+const LINKABLE_MOST = 20;
+
+/**
+ * The lines `link` would take for the occurrence a day names: the user's counted lines on the
+ * payment's account, going its kind's way, paying neither another occurrence nor a loan's
+ * instalment, booked within twice its matching window of the due day; the nearest first.
+ */
+export const linkableLines = (owner: string, id: string, day: string) =>
+  Effect.gen(function* () {
+    const { isHoliday } = yield* holidaysOfUser(owner);
+
+    return yield* onPayment(owner, id, async (transaction, payment) => {
+      const occurrence = occurrenceOn(payment, day, isHoliday);
+
+      if (occurrence === undefined) {
+        return refuse("no_occurrence");
+      }
+
+      const reach = 2 * WINDOW_DAYS[payment.schedule.rhythm];
+
+      const rows = await transaction
+        .select({
+          id: statementLine.id,
+          label: statementLine.label,
+          bookedOn: statementLine.bookedOn,
+          amountMinor: statementLine.amountMinor,
+        })
+        .from(statementLine)
+        .where(
+          and(
+            eq(statementLine.accountId, payment.account.id),
+            eq(statementLine.state, "counted"),
+            payment.kind === "expense"
+              ? sql`${statementLine.amountMinor} < 0`
+              : sql`${statementLine.amountMinor} > 0`,
+            gte(statementLine.bookedOn, addDays(occurrence.dueOn, -reach)),
+            lte(statementLine.bookedOn, addDays(occurrence.dueOn, reach)),
+            sql`not exists (select 1 from ${plannedPaymentMatch} paid where paid.line_id = ${statementLine.id})`,
+            sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
+          ),
+        );
+
+      const distance = (bookedOn: string) =>
+        Math.abs(Date.parse(bookedOn) - Date.parse(occurrence.dueOn));
+
+      const lines = rows
+        .toSorted(
+          (a, b) =>
+            distance(a.bookedOn) - distance(b.bookedOn) ||
+            Math.abs(Math.abs(a.amountMinor) - payment.amount.minor) -
+              Math.abs(Math.abs(b.amountMinor) - payment.amount.minor),
+        )
+        .slice(0, LINKABLE_MOST)
+        .map((row): LinkableLine => ({
+          id: row.id,
+          label: row.label,
+          bookedOn: row.bookedOn,
+          amount: { minor: Math.abs(row.amountMinor), currency: payment.amount.currency },
+        }));
+
+      return Result.succeed({ occurrence, lines });
     });
   });
