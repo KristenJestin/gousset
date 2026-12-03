@@ -29,6 +29,7 @@ const SCREENS = [
   { path: "/", name: "review", en: "Monthly review", fr: "Bilan du mois" },
   { path: "/operations", name: "operations", en: "Operations", fr: "Opérations" },
   { path: "/accounts", name: "accounts", en: "Accounts", fr: "Comptes" },
+  { path: "/planned", name: "planned", en: "Planned payments", fr: "Paiements prévus" },
   { path: "/investments", name: "investments", en: "Investments", fr: "Placements" },
   { path: "/subjects", name: "subjects", en: "Subjects", fr: "Sujets" },
   { path: "/import", name: "import", en: "Import", fr: "Import" },
@@ -201,6 +202,7 @@ test("the sidebar names every screen, the current one marked", async ({ userPage
     "Review",
     "Operations",
     "Accounts",
+    "Planned",
     "Investments",
     "Subjects",
     "Import",
@@ -274,6 +276,7 @@ test("on a phone, a tab bar holds review, operations, accounts and more", async 
 
   // The other screens, then the account as the user's menu holds it (#105).
   await expect(menu.getByRole("menuitem")).toHaveText([
+    "Planned",
     "Investments",
     "Subjects",
     "Import",
