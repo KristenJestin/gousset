@@ -104,6 +104,18 @@ export type {
   PlannedShown,
 } from "./planned/planned";
 
+export { PlannedFacts, plannedFactsLayer, plannedInMonth } from "./planned/month";
+
+export { withPlannedFlags } from "./planned/flags";
+
+export type {
+  AccountToCome,
+  MonthOccurrence,
+  MonthToCome,
+  PlannedInMonth,
+  PlannedRows,
+} from "./planned/month";
+
 export { MAX_COUNT, MAX_EVERY, MAX_NAME } from "./planned/declaration";
 
 export type { PlannedDeclaration, Tolerance } from "./planned/declaration";

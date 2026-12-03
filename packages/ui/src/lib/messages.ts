@@ -404,12 +404,27 @@ function uiMessages(locale: Locale) {
       due: m.uiRecurringDue({}, options),
       stopped: m.uiRecurringStopped({}, options),
       expiring: m.uiRecurringExpiring({}, options),
+      planned: m.uiRecurringPlanned({}, options),
+      late: m.uiRecurringLate({}, options),
+      changed: m.uiRecurringChanged({}, options),
+      /** Beside a planned payment paid of another amount: "Planned €640.00". */
+      plannedFrom: (amount: string) => m.uiRecurringPlannedFrom({ amount }, options),
       priceRise: m.uiRecurringPriceRise({}, options),
       /** Beside a payment that costs more than before: "Price up from €8.99". */
       priceRiseFrom: (amount: string) => m.uiRecurringPriceRiseFrom({ amount }, options),
       today: m.uiRecurringToday({}, options),
       legend: m.uiRecurringLegend({}, options),
       empty: m.uiRecurringEmpty({}, options),
+    },
+    /** `ToCome`: what the planned payments still bring or take this month (#281). */
+    toCome: {
+      incomes: m.uiToComeIncomes({}, options),
+      expenses: m.uiToComeExpenses({}, options),
+      /** The accounts' table, for screen readers. */
+      accounts: m.uiToComeAccounts({}, options),
+      account: m.uiToComeAccount({}, options),
+      today: m.uiToComeToday({}, options),
+      expected: m.uiToComeExpected({}, options),
     },
     /** `RecurringList`: a row's menu button, named after it (#324). */
     recurringList: {

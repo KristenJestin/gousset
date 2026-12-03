@@ -4,11 +4,14 @@ import type {
   MerchantSpending,
   Money,
   MonthFlag,
+  MonthOccurrence,
+  PlannedInMonth,
   MonthReview,
   Movement,
   SubjectSpending,
   SubscriptionCalendar,
 } from "@gousset/core";
+import { withPlannedFlags } from "@gousset/core/planned-flags";
 import { addMonths } from "@gousset/core/values";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
@@ -40,6 +43,7 @@ import {
 import { ReviewLines, ReviewLinesSkeleton } from "@gousset/ui/components/review-lines";
 import { SpendingChart, SpendingChartSkeleton } from "@gousset/ui/components/spending-chart";
 import { Tab, Tabs, TabsList, TabsPanel } from "@gousset/ui/components/tabs";
+import { ToCome, ToComeSkeleton } from "@gousset/ui/components/to-come";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { noop, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -75,6 +79,8 @@ const FLAG_ICONS = {
   drift: "warning",
   "price-rise": "up",
   stopped: "error",
+  late: "late",
+  changed: "warning",
   expiring: "expiring",
   "not-imported": "import",
 } satisfies { [Kind in MonthFlag["kind"]]: IconName };
@@ -227,6 +233,14 @@ function Review() {
         )}
         <ReviewCell column="side">
           <DataBlock
+            title={m.reviewToComeTitle()}
+            foldOnPhone
+            skeleton={<ToComeSkeleton />}
+            resetKey={shown}
+          >
+            <StillToCome month={shown} />
+          </DataBlock>
+          <DataBlock
             title={m.reviewFlagsTitle()}
             foldOnPhone
             skeleton={<FlagListSkeleton />}
@@ -288,6 +302,11 @@ function useMonthReview(month: string): MonthReview {
 
 function useCalendar(month: string): SubscriptionCalendar {
   return useSuspenseQuery(monthQueries.review(month)).data.calendar;
+}
+
+/** The month's planned payments (#281): their occurrences, what is still to come, their flags. */
+function usePlanned(month: string): PlannedInMonth {
+  return useSuspenseQuery(monthQueries.review(month)).data.plannedMonth;
 }
 
 /** The state line: how far the statements go, and the link down to the lines to review. */
@@ -766,6 +785,32 @@ function flagRow(flag: MonthFlag, locale: Locale, today: string) {
       };
     }
 
+    case "late": {
+      return {
+        id: `${flag.kind}-${flag.occurrenceId}`,
+        icon: FLAG_ICONS[flag.kind],
+        text: m.reviewFlagLate({
+          name: flag.name,
+          amount: exact(flag.amount),
+          day: day(flag.dueOn),
+        }),
+      };
+    }
+
+    case "changed": {
+      return {
+        id: `${flag.kind}-${flag.occurrenceId}`,
+        icon: FLAG_ICONS[flag.kind],
+        text: m.reviewFlagChanged({
+          name: flag.name,
+          paid: exact(flag.paid),
+          day: day(flag.paidOn),
+          planned: exact(flag.planned),
+          difference: formatMoney(flag.difference, { locale, sign: "always" }),
+        }),
+      };
+    }
+
     case "expiring": {
       return {
         id: `${flag.kind}-${flag.accountId}-${flag.day}`,
@@ -791,9 +836,50 @@ function flagRow(flag: MonthFlag, locale: Locale, today: string) {
   }
 }
 
+/**
+ * What the planned payments still bring or take this month (#281), and each account's expected end
+ * of month in today's month; the other currencies apart, never converted.
+ */
+function StillToCome({ month }: { month: string }) {
+  const locale = getLocale();
+  const { toCome, occurrences } = usePlanned(month);
+  const exact = (value: Money) => formatMoney(value, { locale });
+
+  const coming = occurrences.filter(
+    (each) => each.state === "to_come" && each.dueOn.startsWith(`${month}-`),
+  );
+
+  return (
+    <Folded title={m.reviewToComeTitle()} summary={<Count value={coming.length} locale={locale} />}>
+      <ToCome
+        incomes={toCome.incomes}
+        expenses={toCome.expenses}
+        accounts={toCome.accounts.map((each) => ({
+          id: each.accountId,
+          name: each.account,
+          balance: each.balance,
+          expected: each.expected,
+        }))}
+        notes={toCome.elsewhere.map((each) =>
+          m.reviewToComeElsewhere({
+            currency: each.currency,
+            incomes: exact(each.incomes),
+            expenses: exact(each.expenses),
+          }),
+        )}
+        emptyText={m.reviewToComeEmpty()}
+        locale={locale}
+      />
+    </Folded>
+  );
+}
+
 function Flags({ month }: { month: string }) {
   const locale = getLocale();
-  const { flags, today } = useMonthReview(month);
+  const review = useMonthReview(month);
+  const { today } = review;
+  // The late planned payments and the amounts changed, after the subscriptions' (#281).
+  const flags = withPlannedFlags(review.flags, usePlanned(month).flags);
 
   return (
     <Folded
@@ -825,9 +911,52 @@ function calendarItem(item: SubscriptionCalendar["items"][number]): RecurringIte
   };
 }
 
+/** The calendar's kind of a planned occurrence; a skipped or paused one is not drawn. */
+function plannedKind(occurrence: MonthOccurrence): RecurringItem["kind"] | null {
+  switch (occurrence.state) {
+    case "to_come":
+      return "planned";
+    case "late":
+      return "late";
+    case "paid":
+      return "paid";
+    case "changed":
+      return "changed";
+    case "skipped":
+    case "paused":
+      return null;
+  }
+}
+
 /**
- * The recurring payments of the month and the next (#34), read only. In today's month it moves to
- * the next one; a past month's is only named.
+ * A planned occurrence as the calendar draws it (#281): on its due day, at what paid it once paid,
+ * else at what is planned. A subscription made planned is no detected one any more (its lines pay
+ * the planned occurrences, #280), so it is drawn once.
+ */
+function plannedItem(occurrence: MonthOccurrence): ReadonlyArray<RecurringItem> {
+  const kind = plannedKind(occurrence);
+
+  if (kind === null) {
+    return [];
+  }
+
+  return [
+    {
+      id: occurrence.id,
+      day: occurrence.dueOn,
+      kind,
+      name: occurrence.name,
+      amount: occurrence.paidBy?.amount ?? occurrence.amount,
+      priceRise: null,
+      planned: kind === "changed" ? { minor: occurrence.amount.minor } : undefined,
+      income: occurrence.kind === "income",
+    },
+  ];
+}
+
+/**
+ * The recurring payments of the month and the next (#34), read only, with the planned payments'
+ * occurrences (#281). In today's month it moves to the next one; a past month's is only named.
  */
 function Calendar({ month, currentMonth }: { month: string; currentMonth: string }) {
   const locale = getLocale();
@@ -836,7 +965,13 @@ function Calendar({ month, currentMonth }: { month: string; currentMonth: string
   // Today's month may move on to the next one, which the calendar holds too.
   const [next, setNext] = useState(false);
   const shownMonth = next ? addMonths(month, 1) : month;
-  const items = calendar.items.map(calendarItem);
+  const planned = usePlanned(month);
+
+  const items = [
+    ...calendar.items.map(calendarItem),
+    ...planned.occurrences.flatMap(plannedItem),
+  ].toSorted((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
+
   const inMonth = items.filter((item) => item.day.startsWith(`${shownMonth}-`));
 
   return (
