@@ -19,7 +19,8 @@ export type RecurringAction = {
   /**
    * The answer takes the row out of its group (no subscription, no plan, taken back): it folds
    * away at once, and comes back when `onSelect` answers false (refused); answered true, it stays
-   * away until the rows given no longer hold it. Else (a dialog it opens) the row stays.
+   * away until new rows are given, the rows read again, and shows if they hold it. Else (a dialog
+   * it opens) the row stays.
    */
   leaves: boolean;
   /** Runs it: true once done (and the rows read again), false when refused. */
@@ -67,6 +68,9 @@ const rowMotion = {
   gone: () => ({ height: 0, opacity: 0, transition: transition.base }),
 } satisfies Variants;
 
+/** A row taken out by an answer: the rows given at its click, and whether the answer is done. */
+type Leaving = { readonly since: ReadonlyArray<RecurringGroup>; readonly settled: boolean };
+
 /** Every row's id, of every group. */
 function idsOf(groups: ReadonlyArray<RecurringGroup>): ReadonlySet<string> {
   return new Set(groups.flatMap((group) => group.rows.map((row) => row.id)));
@@ -83,17 +87,20 @@ function idsOf(groups: ReadonlyArray<RecurringGroup>): ReadonlySet<string> {
  * motion.
  */
 export function RecurringList({ groups }: RecurringListProps) {
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [gone, setGone] = useState<ReadonlyMap<string, Leaving>>(new Map());
   // The rows of the first render are drawn as they are (no style attribute in the server's markup,
   // which the Content Security Policy forbids); only a row that comes after fades in.
   const [first] = useState(() => idsOf(groups));
-  const shown = idsOf(groups);
 
-  // A row answered stays hidden until the rows read again no longer hold it, then is forgotten,
-  // so that it comes back if an undo brings it back (#402). Its answer's promise settles before
-  // those rows reach this list: React Query hands them over a task later (`setTimeout`).
-  if ([...gone].some((id) => !shown.has(id))) {
-    setGone(new Set([...gone].filter((id) => shown.has(id))));
+  // A row answered stays hidden until the rows given are no longer those of its click, then is
+  // forgotten: the rows read again say whether it is still there, under the same id or not (a
+  // confirmed plan taken back is proposed again). Its answer's promise settles before they reach
+  // this list, React Query handing them over a task later (`setTimeout`): forgotten then, it
+  // came back whole for that task (#402).
+  if ([...gone.values()].some((leaving) => leaving.settled && leaving.since !== groups)) {
+    setGone(
+      new Map([...gone].filter(([, leaving]) => !leaving.settled || leaving.since === groups)),
+    );
   }
 
   async function run(row: RecurringRow, action: RecurringAction) {
@@ -103,12 +110,18 @@ export function RecurringList({ groups }: RecurringListProps) {
       return;
     }
 
-    setGone((before) => new Set([...before, row.id]));
+    const since = groups;
+
+    setGone((before) => new Map([...before, [row.id, { since, settled: false }]]));
 
     // A failure is a refusal. The rows were read again by now: one still there comes back.
-    if (!(await action.onSelect().catch(() => false))) {
-      setGone((before) => new Set([...before].filter((id) => id !== row.id)));
-    }
+    const done = await action.onSelect().catch(() => false);
+
+    setGone((before) =>
+      done
+        ? new Map([...before, [row.id, { since, settled: true }]])
+        : new Map([...before].filter(([id]) => id !== row.id)),
+    );
   }
 
   return (
