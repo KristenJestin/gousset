@@ -29,6 +29,7 @@ import { LineStore } from "./line-store";
 import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
 import { instalmentsOfLines } from "./loans/loans";
+import { plannedOfLines } from "./planned/paying";
 import { paybackSubjectsOfLines } from "./subjects/payback";
 import type { SubjectName } from "./subjects/counting";
 import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
@@ -410,6 +411,7 @@ async function show(
   const banks = await banksOfLines(transaction, [row], new Set(named.merchants.keys()));
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
   const instalments = await instalmentsOfLines(transaction, [row.id]);
+  const planned = await plannedOfLines(transaction, [row.id]);
 
   return {
     ...found(
@@ -423,6 +425,7 @@ async function show(
       paybacks.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
+    planned: planned.get(row.id) ?? null,
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,

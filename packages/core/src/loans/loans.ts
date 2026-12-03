@@ -333,7 +333,7 @@ export async function freeScheduleLines(
 /**
  * The lines `where` selects that may pay an instalment: money out, counted, on an account that is
  * no loan, imported or entered by hand, one expense of its own, whole, never classified by the
- * user, paying no instalment yet; each with its account's currency, its part and its entry.
+ * user, paying no instalment nor planned occurrence yet; each with its account's currency, its part and its entry.
  */
 function payingLines(transaction: UserTransaction, where: SQL | undefined) {
   return transaction
@@ -364,6 +364,8 @@ function payingLines(transaction: UserTransaction, where: SQL | undefined) {
         sql`not exists (select 1 from entry_part other where other.line_id = ${statementLine.id} and other.id <> ${entryPart.id})`,
         sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
         sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
+        // A line pays one thing, whichever matched it first (#279): a planned occurrence's line stays.
+        sql`not exists (select 1 from planned_payment_match paid where paid.line_id = ${statementLine.id})`,
         where,
       ),
     );

@@ -8,6 +8,7 @@ import { investmentKeys } from "./investment-keys";
 import { lineKeys } from "./line-keys";
 import { merchantKeys } from "./merchant-keys";
 import { monthKeys } from "./month-keys";
+import { plannedKeys } from "./planned-keys";
 import { reviewKeys } from "./review-keys";
 import { ruleKeys } from "./rule-keys";
 import { subjectKeys } from "./subject-keys";
@@ -34,6 +35,7 @@ export async function invalidateTouched(queryClient: QueryClient, touched: Touch
     queryClient.invalidateQueries({ queryKey: merchantKeys.all }),
     queryClient.invalidateQueries({ queryKey: ruleKeys.all }),
     queryClient.invalidateQueries({ queryKey: monthKeys.all }),
+    queryClient.invalidateQueries({ queryKey: plannedKeys.all }),
     "everyMonth" in touched
       ? queryClient.invalidateQueries({ queryKey: categoryKeys.all })
       : Promise.resolve(),
@@ -141,5 +143,20 @@ export async function invalidateMerchantEntries(queryClient: QueryClient): Promi
     queryClient.invalidateQueries({ queryKey: monthKeys.all }),
     queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
     queryClient.invalidateQueries({ queryKey: subjectKeys.all }),
+  ]);
+}
+
+/**
+ * After a planned payment is made, changed, paused, resumed, ended, or an occurrence skipped,
+ * linked or unlinked (#282): every planned query is read again, the review (its subscriptions list
+ * the planned expenses, #280), and the lines and the months, whose categories a match moves.
+ */
+export async function invalidatePlanned(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: plannedKeys.all }),
+    queryClient.invalidateQueries({ queryKey: reviewKeys.all }),
+    queryClient.invalidateQueries({ queryKey: lineKeys.all }),
+    queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: monthKeys.all }),
   ]);
 }

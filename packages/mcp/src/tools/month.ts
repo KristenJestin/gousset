@@ -4,14 +4,17 @@ import {
   currentMonth,
   lastDayOf,
   monthBenchmarks,
+  plannedInMonth,
   monthReview,
   monthSpending,
   monthSubjectSpending,
   monthSubscriptions,
   pathOf as subjectPathOf,
   spendingDays,
+  withPlannedFlags,
 } from "@gousset/core";
 import type {
+  AccountStore,
   CategoryInMonth,
   CategorySpending,
   CategoryStore,
@@ -25,10 +28,12 @@ import type {
   MonthBenchmarks,
   MonthFacts,
   MonthFlag,
+  PlannedInMonth,
   MonthReview,
   MonthSpending,
   MonthSubscriptionsRead,
   Money,
+  PlannedFacts,
   SpendingDays,
   SubjectSpending,
   SubjectSpendingRead,
@@ -41,6 +46,7 @@ import { ToolRefusal, defineTool } from "../tool";
 import { amount } from "./accounts";
 import { benchmarkCurrency } from "./categories";
 import { MAYBE_REFUND } from "./lines";
+import { toComeText } from "./planned-month";
 
 const MonthInput = Schema.Struct({
   action: Schema.Literals(["summary", "spending", "days", "subscriptions", "benchmarks"]).annotate({
@@ -80,7 +86,7 @@ const MOVEMENTS_LISTED = 60;
 
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
+\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
 
 \`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
 
@@ -155,7 +161,7 @@ function subscriptionsText(read: MonthSubscriptionsRead): string {
 
   const [first] = [...read.recurring, ...read.stopped];
 
-  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay.`;
+  const dismiss = `A merchant whose payments are no subscription is never proposed again with merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", subscription: false })}; subscription true proposes it again. One series that is a purchase paid in instalments, named by a day it was paid: merchants ${JSON.stringify({ action: "edit", merchant: first?.merchant ?? "Streamly", paid_on: first?.lastOn ?? "2026-10-08", instalments: 4 })}; the merchant's other series stay. One made a planned payment, its past lines paying its occurrences, shows in planned and no longer here: planned ${JSON.stringify({ action: "create", from_subscription: first?.merchant ?? "Streamly" })}.`;
 
   return [
     header,
@@ -344,6 +350,14 @@ function flagText(flag: MonthFlag): string {
       return `${flag.merchant} stopped: expected ${flag.expectedOn}, did not come; last paid ${flag.lastOn}, ${amount(flag.last)}.`;
     }
 
+    case "late": {
+      return `${flag.name} is late: ${amount(flag.amount)} due ${flag.dueOn}${flag.account === null ? "" : ` on ${flag.account}`}, no line paid it.`;
+    }
+
+    case "changed": {
+      return `${flag.name} was paid ${amount(flag.paid)} on ${flag.paidOn}, planned ${amount(flag.planned)} (${signed(flag.difference)}).`;
+    }
+
     case "expiring": {
       return `${flag.account}: ${amount(flag.amount)} of benefit credits expire on ${flag.day}.`;
     }
@@ -518,8 +532,9 @@ function importedOf(review: MonthReview): string {
   ].join("\n");
 }
 
-function summaryText(review: MonthReview): string {
-  const { flags } = review.flags;
+function summaryText(review: MonthReview, planned: PlannedInMonth): string {
+  // The late planned payments and the amounts changed after the subscriptions' (#281).
+  const { flags } = withPlannedFlags(review.flags, planned.flags);
 
   const flagged =
     flags.length === 0
@@ -529,6 +544,7 @@ function summaryText(review: MonthReview): string {
   return [
     `The month ${review.month}, in ${review.currency}, read on ${review.today}: ${againstText(review.summary)}.`,
     figuresOf(review.summary),
+    toComeText(planned),
     movementsOf(review),
     toReviewOf(review),
     importedOf(review),
@@ -690,7 +706,10 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
   Effect.gen(function* () {
     const month = input.month ?? (yield* currentMonth);
 
-    return summaryText(yield* monthReview(owner, month, currency));
+    return summaryText(
+      yield* monthReview(owner, month, currency),
+      yield* plannedInMonth(owner, month, currency),
+    );
   }).pipe(Effect.catchTags({ FutureMonthRefused: toCome(input), QueryFailed: Effect.die }));
 
 const spending = (input: MonthInput, owner: string, currency: string) =>
@@ -742,7 +761,16 @@ export const monthTool = defineTool<
   MonthInput,
   Encoded,
   // The summary's lines to review are #35's queue, whose proposals read transfers, refunds, merchants.
-  Subscriptions | CategoryStore | MonthFacts | LineStore | Transfers | Expenses | Merchants
+  // The planned payments read the accounts' balances today (#281).
+  | Subscriptions
+  | CategoryStore
+  | MonthFacts
+  | LineStore
+  | Transfers
+  | Expenses
+  | Merchants
+  | PlannedFacts
+  | AccountStore
 >({
   name: "month",
   title: "Monthly review (summary, spending, days, subscriptions, benchmarks)",
@@ -760,7 +788,7 @@ export const monthTool = defineTool<
   help: {
     actions: {
       summary: {
-        line: "how the month went: received, spent, set aside, left, lines to review, imports, flags.",
+        line: "how the month went: received, spent, set aside, left, still to come, lines to review, imports, flags.",
         example: { action: "summary" },
       },
       spending: {

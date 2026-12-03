@@ -97,6 +97,16 @@ export class UserData extends Context.Service<
      * a cleaned label naming the user makes no merchant (#403).
      */
     readonly nameOf: (owner: string) => Effect.Effect<string | null, QueryFailed>;
+    /**
+     * The country whose public holidays move the user's planned payments (#278,
+     * `auth_user.holiday_country`, read as the app's role); none for an owner that is no user.
+     */
+    readonly holidayCountryOf: (owner: string) => Effect.Effect<string | null, QueryFailed>;
+    /** Keeps the user's holidays' country (packages/core checks the code), as the app's role. */
+    readonly setHolidayCountry: (
+      owner: string,
+      country: string,
+    ) => Effect.Effect<void, QueryFailed>;
   }
 >()("@gousset/db/UserData") {}
 
@@ -222,6 +232,19 @@ export function userDataLayer(db: Database): Layer.Layer<UserData> {
           .where(eq(authUser.id, owner));
 
         return found?.name ?? null;
+      }),
+    holidayCountryOf: (owner) =>
+      attempt(async () => {
+        const [found] = await db
+          .select({ country: authUser.holidayCountry })
+          .from(authUser)
+          .where(eq(authUser.id, owner));
+
+        return found?.country ?? null;
+      }),
+    setHolidayCountry: (owner, country) =>
+      attempt(async () => {
+        await db.update(authUser).set({ holidayCountry: country }).where(eq(authUser.id, owner));
       }),
   });
 }

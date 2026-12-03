@@ -8,6 +8,7 @@ import {
   Investments,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -92,6 +93,7 @@ function onToday(): Runner<GoussetServices> {
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(PlannedFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
@@ -138,11 +140,12 @@ describe("the rules tool", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((each) => each.name === "rules");
 
-    expect(tools.map((each) => each.name).slice(-4)).toEqual([
+    expect(tools.map((each) => each.name).slice(-5)).toEqual([
       "rules",
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Rules");
     expect(tool?.annotations).toEqual({

@@ -21,11 +21,20 @@ import { RestrictedAmount } from "./restricted-amount";
 import { Tab, Tabs, TabsList, TabsPanel } from "./tabs";
 
 /**
- * What a day holds. `paid`: a subscription's payment, already booked; `due`: one expected;
- * `stopped`: the expected day of a payment that did not come; `expiring`: a benefit credit's last
- * day.
+ * What a day holds. `paid`: a payment already booked, a subscription's or a planned one's; `due`:
+ * a subscription's payment expected; `stopped`: the expected day of a subscription's payment that
+ * did not come; `expiring`: a benefit credit's last day. A planned payment's occurrence (#281):
+ * `planned`, still to come; `late`, its window passed with no line; `changed`, paid of another
+ * amount than planned.
  */
-export type RecurringKind = "paid" | "due" | "stopped" | "expiring";
+export type RecurringKind =
+  | "paid"
+  | "due"
+  | "stopped"
+  | "expiring"
+  | "planned"
+  | "late"
+  | "changed";
 
 export type RecurringItem = {
   id: string;
@@ -38,6 +47,10 @@ export type RecurringItem = {
   amount: Money;
   /** It costs more than before: what it cost then, in the same currency. */
   priceRise: { beforeMinor: number } | null;
+  /** A planned occurrence paid of another amount (`changed`): what was planned, same currency. */
+  planned?: { minor: number };
+  /** Money in (a planned salary): its amount is written with a plus. */
+  income?: boolean;
   /**
    * The merchant's face (#204): in the agenda, its logo or initials take the place of the kind's
    * tile, whose mark then goes before the kind's word. The month's grid keeps the marks alone.
@@ -68,13 +81,24 @@ const MARKS = {
   due: { icon: "recurring", tone: "text-foreground" },
   stopped: { icon: "error", tone: "text-destructive" },
   expiring: { icon: "expiring", tone: "text-soft-foreground" },
+  planned: { icon: "planned", tone: "text-foreground" },
+  late: { icon: "late", tone: "text-destructive" },
+  changed: { icon: "warning", tone: "text-warning" },
 } satisfies { [Kind in RecurringKind]: { icon: IconName; tone: string } };
 
+/** The kinds the legend always names. */
 const KINDS = [
   "paid",
   "due",
   "stopped",
   "expiring",
+] as const satisfies ReadonlyArray<RecurringKind>;
+
+/** The planned payments' kinds (#281): named only in a month that holds one. */
+const PLANNED_KINDS = [
+  "planned",
+  "late",
+  "changed",
 ] as const satisfies ReadonlyArray<RecurringKind>;
 
 function kindWord(messages: UiMessages["recurring"], kind: RecurringKind) {
@@ -93,6 +117,18 @@ function kindWord(messages: UiMessages["recurring"], kind: RecurringKind) {
 
     case "expiring": {
       return messages.expiring;
+    }
+
+    case "planned": {
+      return messages.planned;
+    }
+
+    case "late": {
+      return messages.late;
+    }
+
+    case "changed": {
+      return messages.changed;
     }
   }
 }
@@ -144,12 +180,27 @@ function priceRiseText(item: RecurringItem, locale: string, messages: UiMessages
   return messages.priceRiseFrom(formatMoney(before, { locale }));
 }
 
+/** A planned occurrence paid of another amount: "Planned €640.00". */
+function plannedText(item: RecurringItem, locale: string, messages: UiMessages["recurring"]) {
+  if (item.planned === undefined) {
+    return null;
+  }
+
+  const planned = { minor: item.planned.minor, currency: item.amount.currency };
+
+  return messages.plannedFrom(formatMoney(planned, { locale }));
+}
+
+/** An amount as a day of the calendar writes it: an income with its plus. */
+const amountText = (item: RecurringItem, locale: string) =>
+  formatMoney(item.amount, { locale, sign: item.income === true ? "always" : "auto" });
+
 /** One payment or credit in a day of the month: its mark on a phone, its words from `sm` on. */
 function GridItem({ item, locale }: { item: RecurringItem; locale: string }) {
   const messages = useUiMessages().recurring;
   const mark = MARKS[item.kind];
   const rise = priceRiseText(item, locale, messages);
-  const amount = formatMoney(item.amount, { locale });
+  const amount = amountText(item, locale);
 
   return (
     <li
@@ -271,8 +322,11 @@ function MonthGrid({
   );
 }
 
-/** What each mark means, under the month: the words the phone's marks stand for. */
-function Legend() {
+/**
+ * What each mark means, under the month: the words the phone's marks stand for. The planned
+ * payments' marks are named in a month that holds one (`planned`).
+ */
+function Legend({ planned }: { planned: ReadonlySet<RecurringKind> }) {
   const messages = useUiMessages().recurring;
 
   return (
@@ -281,7 +335,7 @@ function Legend() {
       data-slot="recurring-legend"
       className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
     >
-      {KINDS.map((kind) => (
+      {[...KINDS, ...PLANNED_KINDS.filter((kind) => planned.has(kind))].map((kind) => (
         <li key={kind} className="flex h-5 items-center gap-1.5">
           <span className={cn("flex", MARKS[kind].tone)}>
             <Icon name={MARKS[kind].icon} size="sm" />
@@ -312,7 +366,15 @@ function AgendaAmount({ item, locale }: { item: RecurringItem; locale: string })
     );
   }
 
-  return <Amount value={item.amount} size="sm" locale={locale} roll={false} />;
+  return (
+    <Amount
+      value={item.amount}
+      size="sm"
+      locale={locale}
+      sign={item.income === true ? "always" : "auto"}
+      roll={false}
+    />
+  );
 }
 
 /** One formatter per language, made once: an agenda's day headings all share it. */
@@ -369,6 +431,7 @@ function Agenda({
             {items.map((item) => {
               const mark = MARKS[item.kind];
               const rise = priceRiseText(item, locale, messages);
+              const planned = plannedText(item, locale, messages);
 
               return (
                 <li
@@ -399,7 +462,9 @@ function Agenda({
                       className={cn(
                         "text-xs",
                         item.avatar !== undefined && "flex items-center gap-1",
-                        item.kind === "stopped" ? "text-destructive" : "text-muted-foreground",
+                        item.kind === "stopped" || item.kind === "late"
+                          ? "text-destructive"
+                          : "text-muted-foreground",
                       )}
                     >
                       {item.avatar === undefined ? null : (
@@ -414,6 +479,9 @@ function Agenda({
                         <Icon name="up" size="sm" />
                         {rise}
                       </span>
+                    )}
+                    {planned === null ? null : (
+                      <span className="text-xs text-warning">{planned}</span>
                     )}
                   </span>
                   <AgendaAmount item={item} locale={locale} />
@@ -430,7 +498,10 @@ function Agenda({
 /**
  * The recurring payments of a month, read only (docs/vision.md, subscriptions): each payment on
  * its day with its amount, paid or due; an expected payment that did not come, and a price rise,
- * marked; a benefit credit's last day with what is left on it and its account. Two views: the
+ * marked; a benefit credit's last day with what is left on it and its account. Beside them, the
+ * planned payments' occurrences (#281): to come, late, paid, or paid of another amount (with what
+ * was planned); an income's amount with its plus. The legend names their marks in a month that
+ * holds one. Two views: the
  * month as a grid (on a phone, each payment as its mark alone, its words said to screen readers
  * and named in the legend) and the agenda, a list of the days that hold something, where a
  * subscription's merchant shows its logo or initials (`avatar`, 32 px, hidden from screen readers).
@@ -467,15 +538,14 @@ export function RecurringCalendar({
   const current = parseMonth(today.slice(0, 7));
   const todayDay = today.startsWith(month) ? Number(today.slice(8, 10)) : null;
   const byDay = new Map<number, Array<RecurringItem>>();
+  const inMonth = items.filter((item) => item.day.startsWith(`${month}-`));
 
-  for (const item of items) {
-    if (item.day.startsWith(`${month}-`)) {
-      const day = Number(item.day.slice(8, 10));
-      const list = byDay.get(day) ?? [];
+  for (const item of inMonth) {
+    const day = Number(item.day.slice(8, 10));
+    const list = byDay.get(day) ?? [];
 
-      list.push(item);
-      byDay.set(day, list);
-    }
+    list.push(item);
+    byDay.set(day, list);
   }
 
   const empty =
@@ -536,7 +606,7 @@ export function RecurringCalendar({
                 <>
                   <MonthGrid month={shown} todayDay={todayDay} byDay={byDay} />
                   {empty}
-                  <Legend />
+                  <Legend planned={new Set(inMonth.map((item) => item.kind))} />
                 </>,
               )
             : null}

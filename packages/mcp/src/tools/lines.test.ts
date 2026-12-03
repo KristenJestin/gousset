@@ -10,6 +10,7 @@ import {
   LinkRefused,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   NotLinked,
   ReceiptStorage,
   RefundNotProposed,
@@ -44,7 +45,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
-import { instalmentText } from "./lines";
+import { instalmentText, plannedText } from "./lines";
 
 // The lines tool through the official client, on in-memory stores of made-up lines, as a token
 // allowed to read only.
@@ -272,6 +273,7 @@ function onToday(
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(PlannedFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
@@ -1499,6 +1501,7 @@ describe("the lines tool", () => {
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Lines");
 
@@ -1588,5 +1591,43 @@ describe("a line paying a loan's instalment, in words", () => {
   test("says nothing of a line that pays none", () => {
     expect(instalmentText(null)).toEqual([]);
     expect(instalmentText(undefined)).toEqual([]);
+  });
+});
+
+// A line that paid a planned payment's occurrence (#279) names it in one short line (tried end to
+// end, planned-matching.spec).
+describe("a line paying a planned occurrence, in words", () => {
+  test("names the planned payment and the occurrence's day", () => {
+    expect(
+      plannedText({
+        payment: {
+          id: "phone",
+          name: "Phone - Mobileco",
+          kind: "expense",
+          amountMinor: 999,
+          tolerance: { kind: "exact" },
+        },
+        occursOn: "2026-03-01",
+        byUser: false,
+      }),
+    ).toEqual(["Pays Phone - Mobileco, planned on 2026-03-01."]);
+
+    expect(
+      plannedText({
+        payment: {
+          id: "phone",
+          name: "Phone - Mobileco",
+          kind: "expense",
+          amountMinor: 999,
+          tolerance: { kind: "exact" },
+        },
+        occursOn: "2026-03-01",
+        byUser: true,
+      }),
+    ).toEqual(["Pays Phone - Mobileco, planned on 2026-03-01 (linked by hand)."]);
+  });
+
+  test("says nothing of a line that pays none", () => {
+    expect(plannedText(null)).toEqual([]);
   });
 });

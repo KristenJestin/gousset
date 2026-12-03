@@ -8,6 +8,7 @@ import {
   Investments,
   Merchants,
   MonthFacts,
+  PlannedFacts,
   ReceiptStorage,
   RuleJobs,
   Subscriptions,
@@ -160,6 +161,7 @@ function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<Gousse
     Layer.mock(RuleJobs, {}),
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
+    Layer.mock(PlannedFacts, {}),
     Layer.mock(Investments, {}),
     Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
@@ -1144,6 +1146,7 @@ describe("the accounts tool", () => {
       "review",
       "subjects",
       "investments",
+      "planned",
     ]);
     expect(tool?.title).toBe("Accounts");
     expect(tool?.description).toContain("it makes the day's movement line, in its `category`");

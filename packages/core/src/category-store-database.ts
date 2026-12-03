@@ -8,6 +8,7 @@ import {
   statementLine,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
+import { plannedPayment } from "@gousset/db/schema/planned";
 import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
@@ -163,6 +164,12 @@ async function apply(
           .update(account)
           .set({ balanceCategoryId: step.into })
           .where(eq(account.balanceCategoryId, step.from));
+
+        // So does a planned payment (#278): the target is of its kind, as the merged one was.
+        await transaction
+          .update(plannedPayment)
+          .set({ categoryId: step.into })
+          .where(eq(plannedPayment.categoryId, step.from));
         break;
       }
 

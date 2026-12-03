@@ -3,6 +3,7 @@ import {
   clearInstalmentPlan,
   markInstalmentPlan,
   markSubscription,
+  subscriptionToPlan,
 } from "@gousset/core";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
@@ -83,6 +84,29 @@ export const clearInstalments = createServerFn({ method: "POST" })
       clearInstalmentPlan(context.owner, data.merchantId, data.paidOn).pipe(
         Effect.map(done),
         Effect.catchTags({ InstalmentSeriesNotFound: () => refused("SERIES_NOT_FOUND") }),
+      ),
+    ),
+  );
+
+// A subscription made planned (#280): what it prefills, read when its menu item is pressed; #282's
+// create sheet shows it whole, and keeps it through `createPlanned` (./planned.ts).
+
+/** Why reading what a subscription prefills was refused: no subscription of it was paid that day. */
+export type PlannedRefusalCode = "SERIES_NOT_FOUND";
+
+const refusedPlanned = (code: PlannedRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+const PlanInput = Schema.Struct({ merchantId: MerchantId, paidOn: PaidOn });
+
+/** What the merchant's subscription paid on `paidOn` prefills as a planned payment. */
+export const getSubscriptionToPlan = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(PlanInput))
+  .handler(({ data, context }) =>
+    runCore(
+      subscriptionToPlan(context.owner, data.merchantId, data.paidOn).pipe(
+        Effect.map((toPlan) => ({ ok: true as const, toPlan })),
+        Effect.catchTags({ SubscriptionSeriesNotFound: () => refusedPlanned("SERIES_NOT_FOUND") }),
       ),
     ),
   );

@@ -42,4 +42,13 @@ test.describe("RecurringList", () => {
     await openStory(page, "money-recurring-list--no-plan");
     await expect(page.getByText("No instalment plan this month.")).toBeVisible();
   });
+
+  test("a row with nothing to say of it has no menu", async ({ page }) => {
+    await openStory(page, "money-recurring-list--planned");
+
+    const planned = page.getByRole("list", { name: "Planned", exact: true });
+
+    await expect(planned.getByRole("listitem").filter({ hasText: "Mobileco" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Actions for Mobileco" })).toHaveCount(0);
+  });
 });

@@ -542,6 +542,34 @@ export type MonthFlag =
       readonly last: Money;
     }
   | {
+      /**
+       * A planned payment's occurrence, or a loan's instalment (#281), whose window passed with no
+       * line: it may still come, but Gousset does not guess when.
+       */
+      readonly kind: "late";
+      /** The occurrence's (`MonthOccurrence.id`). */
+      readonly occurrenceId: string;
+      /** The planned payment's name, or the loan's. */
+      readonly name: string;
+      /** The account it is paid from or into; null for a loan's instalment, paid from any. */
+      readonly account: string | null;
+      readonly dueOn: string;
+      readonly amount: Money;
+    }
+  | {
+      /** A planned payment's occurrence paid by a line of another amount (#281). */
+      readonly kind: "changed";
+      readonly occurrenceId: string;
+      readonly name: string;
+      readonly dueOn: string;
+      /** The day the line that paid it was booked. */
+      readonly paidOn: string;
+      readonly planned: Money;
+      readonly paid: Money;
+      /** Paid less planned: +12.10 for 652.10 paid of 640.00. */
+      readonly difference: Money;
+    }
+  | {
       readonly kind: "expiring";
       readonly accountId: string;
       readonly account: string;

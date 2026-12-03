@@ -1,15 +1,22 @@
-import { instalmentPlan } from "@gousset/db/schema/ledger";
+import { account, entryPart, instalmentPlan, statementLine } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed } from "@gousset/db/user-data";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AccountStore } from "../account-store";
 import type { AccountRecord } from "../account-store";
 import { creditsLeft, expiringOf } from "../credits";
 import type { CountedLine } from "../credits";
-import { FutureMonthRefused, InstalmentSeriesNotFound } from "../errors";
+import {
+  FutureMonthRefused,
+  InstalmentSeriesNotFound,
+  SubscriptionSeriesNotFound,
+} from "../errors";
 import type { Money } from "../month";
+import type { PlannedDeclaration } from "../planned/declaration";
+import { plannedOfSeries } from "../planned/from-subscription";
+import { createPlannedPayment } from "../planned/planned";
 import { today } from "../today";
 import { addMonths } from "../values";
 import { chargesIn } from "./charges";
@@ -27,6 +34,9 @@ import type { InstalmentCharge, InstalmentPlan, Recurring } from "./instalments"
 
 /** How far back the charges are read: three years before the day detection looks from. */
 export const CHARGE_YEARS = 3;
+
+/** The account a payment came from: its name, and its currency, a planned payment's amount's. */
+export type PaidFrom = { readonly id: string; readonly name: string; readonly currency: string };
 
 /** Where the charges are read from. The live layer goes through `UserData`. */
 export class Subscriptions extends Context.Service<
@@ -51,6 +61,11 @@ export class Subscriptions extends Context.Service<
       owner: string,
       firstEntryId: string,
     ) => Effect.Effect<void, QueryFailed>;
+    /** The account an expense was paid from (its newest payment line's); null for none. */
+    readonly accountOf: (
+      owner: string,
+      entryId: string,
+    ) => Effect.Effect<PaidFrom | null, QueryFailed>;
   }
 >()("@gousset/core/Subscriptions") {}
 
@@ -75,6 +90,19 @@ export const subscriptionsLayer = Layer.effect(
           const plan = eq(instalmentPlan.firstEntryId, firstEntryId);
 
           await transaction.delete(instalmentPlan).where(plan);
+        }),
+      accountOf: (owner, entryId) =>
+        userData.transaction(owner, async (transaction) => {
+          const [paid] = await transaction
+            .select({ id: account.id, name: account.name, currency: account.currency })
+            .from(entryPart)
+            .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+            .innerJoin(account, eq(account.id, statementLine.accountId))
+            .where(and(eq(entryPart.entryId, entryId), eq(entryPart.role, "payment")))
+            .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
+            .limit(1);
+
+          return paid ?? null;
         }),
     };
   }),
@@ -374,4 +402,80 @@ export const clearInstalmentPlan = (owner: string, merchantId: string, day: stri
     };
 
     return cleared;
+  });
+
+/**
+ * A detected subscription to make planned (#280), before the user checks it: what it prefills
+ * (`plannedOfSeries`), its account's name, and the next day it is expected.
+ */
+export type SubscriptionToPlan = {
+  readonly merchant: string;
+  readonly account: PaidFrom;
+  readonly nextOn: string;
+  readonly declaration: PlannedDeclaration;
+};
+
+/**
+ * What the user's subscription to `merchantId` paid on `day` prefills as a planned payment (#280),
+ * detected as of today, on the account its newest payment came from. With no day, the merchant's
+ * one subscription. Refused when the merchant has no subscription paid that day, or, with no day,
+ * none or several (`SubscriptionSeriesNotFound`, with the newest day of each).
+ */
+export const subscriptionToPlan = (owner: string, merchantId: string, day: string | null) =>
+  Effect.gen(function* () {
+    const recurring = yield* detectedAsOf(owner, yield* today);
+    const ones = recurring.subscriptions.filter((each) => each.merchantId === merchantId);
+
+    const found =
+      day === null
+        ? ones.length === 1
+          ? ones[0]
+          : undefined
+        : ones.find((each) => each.charges.some((charge) => charge.day === day));
+
+    const newest = found?.charges.at(-1);
+    const store = yield* Subscriptions;
+    const paidFrom = newest === undefined ? null : yield* store.accountOf(owner, newest.id);
+
+    if (found === undefined || paidFrom === null) {
+      return yield* new SubscriptionSeriesNotFound({
+        merchantId,
+        day,
+        days: ones.flatMap((each) => each.charges.at(-1)?.day ?? []),
+      });
+    }
+
+    const toPlan: SubscriptionToPlan = {
+      merchant: found.merchant,
+      account: paidFrom,
+      nextOn: found.nextOn,
+      declaration: plannedOfSeries(found, paidFrom.id),
+    };
+
+    return toPlan;
+  });
+
+/** A subscription made planned: the planned payment's id and what it was declared with. */
+export type SubscriptionPlanned = SubscriptionToPlan & { readonly id: string };
+
+/**
+ * Makes the user's subscription to `merchantId` paid on `day` (with no day, its one) a planned
+ * payment (#280): what it prefills, with `change`'s fields over it (the user's checks: a name, an
+ * amount), kept as any planned payment is (`createPlannedPayment`), which matches the series' past
+ * lines to its occurrences. From then on those lines pay it, and detection leaves them out
+ * (`chargesOf`): the series shows once, as planned.
+ */
+export const makeSubscriptionPlanned = (
+  owner: string,
+  merchantId: string,
+  day: string | null,
+  change: Partial<PlannedDeclaration>,
+) =>
+  Effect.gen(function* () {
+    const toPlan = yield* subscriptionToPlan(owner, merchantId, day);
+    const declaration = { ...toPlan.declaration, ...change };
+    const id = yield* createPlannedPayment(owner, declaration);
+    const planned: SubscriptionPlanned = { ...toPlan, declaration, id };
+
+    return planned;
   });

@@ -27,6 +27,12 @@ import {
   subjectLoan,
   subjectPayback,
 } from "@gousset/db/schema/ledger";
+import {
+  plannedPayment,
+  plannedPaymentMatch,
+  plannedPaymentRefusal,
+  plannedPaymentSkip,
+} from "@gousset/db/schema/planned";
 import { securityManualPrice } from "@gousset/db/schema/prices";
 import { databasePriceStore, recogniseMerchants } from "@gousset/core";
 import { seedMadeUpData } from "@gousset/db/seed";
@@ -43,7 +49,7 @@ import { databaseUrl } from "./database";
 export type UserTable = { name: string; key: string; rows: string };
 
 /**
- * Every table holding a user's rows (docs/data-model.md, v0.2 to v0.6). A table added later must be listed
+ * Every table holding a user's rows (docs/data-model.md, v0.2 to v0.7). A table added later must be listed
  * here: the isolation spec fails until it is, then tries every rule on it.
  */
 export const ACCOUNTS: UserTable = { name: "account", key: "id", rows: "accounts" };
@@ -78,6 +84,10 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "security", key: "id", rows: "securities" },
   { name: "investment_operation", key: "id", rows: "investment operations" },
   { name: "security_manual_price", key: "id", rows: "prices entered by hand" },
+  { name: "planned_payment", key: "id", rows: "planned payments" },
+  { name: "planned_payment_skip", key: "planned_payment_id", rows: "planned payments' skips" },
+  { name: "planned_payment_match", key: "line_id", rows: "planned occurrences' lines" },
+  { name: "planned_payment_refusal", key: "line_id", rows: "lines unlinked from planned payments" },
 ];
 
 /**
@@ -638,6 +648,65 @@ export function openUserData(database: string) {
                   insuranceMinor: 0,
                   capitalMinor: 5678,
                   capitalLeftMinor: 94_322,
+                });
+              });
+
+              // A planned payment (#278), one of #277's invented four, an occurrence of it the user
+              // skipped, the line that paid another and a line unlinked from it (#279): rows alone,
+              // which no figure reads.
+              yield* userData.transaction(owner, async (each) => {
+                const [first] = await each
+                  .select({ id: account.id })
+                  .from(account)
+                  .orderBy(account.id)
+                  .limit(1);
+
+                if (first === undefined) {
+                  throw new Error("The seed wrote no account.");
+                }
+
+                const [phone] = await each
+                  .insert(plannedPayment)
+                  .values({
+                    userId: owner,
+                    name: "Phone - Mobileco",
+                    accountId: first.id,
+                    kind: "expense",
+                    amountMinor: 999,
+                    rhythm: "monthly",
+                    startsOn: "2026-01-01",
+                  })
+                  .returning({ id: plannedPayment.id });
+
+                if (phone === undefined) {
+                  throw new Error("The planned payment was not made.");
+                }
+
+                await each
+                  .insert(plannedPaymentSkip)
+                  .values({ userId: owner, plannedPaymentId: phone.id, occursOn: "2026-08-01" });
+
+                const [paid, unlinked] = await each
+                  .select({ id: statementLine.id })
+                  .from(statementLine)
+                  .orderBy(statementLine.id)
+                  .limit(2);
+
+                if (paid === undefined || unlinked === undefined) {
+                  throw new Error("The seed wrote fewer than two lines.");
+                }
+
+                await each.insert(plannedPaymentMatch).values({
+                  userId: owner,
+                  plannedPaymentId: phone.id,
+                  occursOn: "2026-03-01",
+                  lineId: paid.id,
+                });
+
+                await each.insert(plannedPaymentRefusal).values({
+                  userId: owner,
+                  plannedPaymentId: phone.id,
+                  lineId: unlinked.id,
                 });
               });
             }),

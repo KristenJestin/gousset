@@ -38,6 +38,7 @@ import type {
   LineMerchant,
   LineNotClassifiable,
   LinePage,
+  LinePlanned,
   LineRow,
   LineStore,
   LineTransfer,
@@ -700,6 +701,15 @@ export function instalmentText(instalment: LineInstalment | null | undefined): A
       ];
 }
 
+/** What a line that paid a planned payment's occurrence paid (#279): one short line. */
+export function plannedText(planned: LinePlanned | null | undefined): Array<string> {
+  return planned === null || planned === undefined
+    ? []
+    : [
+        `Pays ${planned.payment.name}, planned on ${planned.occursOn}${planned.byUser ? " (linked by hand)" : ""}.`,
+      ];
+}
+
 /**
  * One line, in Gousset's words: where and when, how much, what the bank said, where it came from;
  * `paidBack`, the path of the subject it pays back, if it does.
@@ -758,6 +768,7 @@ function showText(
           `Pays back the subject ${paidBack}, which classifies it: no income. If it does not: ${detachPaybackCall(paidBack, [detail.id])}`,
         ]),
     ...instalmentText(detail.instalment),
+    ...plannedText(detail.planned),
     ...review,
     ...transferText(detail.id, transfer),
     ...expensesText(detail.id, Math.abs(detail.amount.minor), expenses),
