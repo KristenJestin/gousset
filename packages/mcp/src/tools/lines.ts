@@ -257,6 +257,15 @@ const quoted = (label: string) => (label === "" ? "(no label)" : `"${label}"`);
 const labelOf = (line: { readonly label: string; readonly fromBalance: boolean }) =>
   line.fromBalance ? `(${MOVEMENT})` : quoted(line.label);
 
+/**
+ * How a listed line reads (#413): by its merchant's name, the bank's label beside it, as the user
+ * tidied it up; by its label alone when it paid no one known (a transfer, a fee).
+ */
+const readingOf = (line: LineRow) =>
+  line.merchant === null || line.fromBalance
+    ? labelOf(line)
+    : `${quoted(line.merchant.name)} (bank label ${quoted(line.label)})`;
+
 function amountsText(input: LinesInput): Array<string> {
   const min = input.amount_min?.trim() ?? "";
   const max = input.amount_max?.trim() ?? "";
@@ -315,7 +324,7 @@ function rowText(line: LineRow): string {
   const payback = line.payback === null ? "" : `, pays back ${line.payback.name}`;
   const maybe = line.maybeRefund ? `, ${MAYBE_REFUND}` : "";
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${labelOf(line)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */
@@ -665,10 +674,10 @@ function showText(
   return [
     `Line of ${named(detail.account)}, booked on ${detail.bookedOn}${valueOn}.`,
     `Amount: ${amount(detail.amount)}${original}.`,
+    ...merchantText(detail.id, paid),
     `Label: ${labelOf(detail)}`,
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),
-    ...merchantText(detail.id, paid),
     ...(detail.category === null
       ? []
       : [`Category: ${pathText(detail.category)} (${detail.category.kind})`]),
