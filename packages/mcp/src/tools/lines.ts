@@ -1816,6 +1816,21 @@ export const linesTool = defineTool<
           );
         }
 
+        // kind only tells apart two categories of one name: alone, it filters nothing.
+        if (input.kind !== undefined && input.category === undefined) {
+          return Effect.fail(
+            new ToolRefusal({
+              message:
+                "kind only goes with category on search: it tells apart two categories of one name. Give category, or leave kind out.",
+              example: call({
+                ...searchArguments(input),
+                category: "<a name categories list gives>",
+                kind: input.kind === "transfer" ? undefined : input.kind,
+              }),
+            }),
+          );
+        }
+
         return Effect.gen(function* () {
           const found = yield* accountOf(caller.userId, input);
 
@@ -1829,7 +1844,9 @@ export const linesTool = defineTool<
           const merchant =
             input.merchant === undefined
               ? undefined
-              : yield* merchantNamed(caller.userId, input.merchant);
+              : yield* merchantNamed(caller.userId, input.merchant, (name) =>
+                  call({ ...searchArguments(input), merchant: name }),
+                );
 
           const category =
             input.category === undefined
