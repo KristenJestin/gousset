@@ -161,7 +161,7 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), one merchant (\`merchant\`, whatever labels the bank wrote for it), one category (\`category\`, a parent's with its children's), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category.`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
 
@@ -238,9 +238,7 @@ search and show only read; the others write, with the write scope:
 - \`refuse_refund\`: a line \`show\` proposes as a refund is none: an ordinary income.
 - \`delete_receipt\`: deletes one of a line's receipts and its file, for good, only on the user's word.
 
-Refused, with what to do and a valid call: an unknown or ambiguous name, a held line, a transfer's side where an expense is needed, a category of the other kind. Every action's detail and refusals are in its help: {"action":"help","about":"classify"}.
-
-Example: {"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}`;
+Refused, with what to do and a valid call: an unknown or ambiguous name, a held line, a transfer's side where an expense is needed, a category of the other kind. Every action's detail and refusals are in its help: {"action":"help","about":"classify"}.`;
 
 const call = (input: typeof LinesInput.Encoded) => `lines ${JSON.stringify(input)}`;
 
