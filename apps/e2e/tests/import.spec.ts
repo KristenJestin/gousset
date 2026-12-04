@@ -57,6 +57,9 @@ const drop = (page: Page, path: string) =>
 const summaryOf = (page: Page, file: string) =>
   page.getByRole("region", { name: `What ${file} brought` });
 
+/** The toasts' landmark: ui-sdk's announcer repeats a toast's text for screen readers, outside it. */
+const notifications = (page: Page) => page.getByRole("region", { name: "Notifications" });
+
 /** A figure of a summary, as screen readers hear it. */
 const figure = (page: Page, file: string, which: "read" | "added" | "known" | "review") =>
   summaryOf(page, file).first().locator(`[data-figure="${which}"] dd .sr-only`);
@@ -95,8 +98,10 @@ test("the same file twice adds nothing, and an import can be undone", async ({
 
   // Undoing the first import removes its six lines; the later one overlaps it.
   await summaryOf(page, file).last().getByRole("button", { name: "Undo this import" }).click();
-  await expect(page.getByText("Lines removed: 6.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Later imports of this account overlap it")).toBeVisible();
+  await expect(notifications(page).getByText("Lines removed: 6.", { exact: false })).toBeVisible();
+  await expect(
+    notifications(page).getByText("Later imports of this account overlap it", { exact: false }),
+  ).toBeVisible();
   await expect(page.getByRole("cell", { name: "Undone" })).toBeVisible();
   // The toast still fading in would fail axe's contrast check at the end.
   await animationsDone(page);
