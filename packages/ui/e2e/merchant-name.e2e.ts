@@ -37,7 +37,7 @@ test.describe("A line read by its merchant's name", () => {
   test("the bank's label is smaller and muted, and the row keeps its height", async ({ page }) => {
     await page.goto(story("operations-operationslist--with-merchants"));
 
-    const bakery = page.getByRole("button", { name: /Riverside Bakery/ });
+    const bakery = rowNamed(page, /Riverside Bakery/);
     const name = bakery.getByText("Riverside Bakery");
     const bank = bakery.locator('[data-slot="operation-bank-label"]');
 

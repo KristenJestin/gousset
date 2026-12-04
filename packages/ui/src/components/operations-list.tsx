@@ -737,7 +737,7 @@ function RowButton({
         <span
           id={cellId("day")}
           data-slot="operation-day"
-          className="text-muted-foreground tabular-nums"
+          className="block text-muted-foreground tabular-nums"
         >
           {row.day}
         </span>
