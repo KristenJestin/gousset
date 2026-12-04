@@ -58,7 +58,7 @@ export function pageFigures<Each extends FigureOccurrence>(
   );
 
   return {
-    next: occurrences.find((each) => each.dueOn >= day && each.state === "to_come") ?? null,
+    next: occurrences.find((each) => each.state === "to_come") ?? null,
     year: {
       paid: {
         minor: paidThisYear.reduce((sum, line) => sum + line.amount.minor, 0),
@@ -78,8 +78,7 @@ export function monthFigures(occurrences: ReadonlyArray<FigureOccurrence>, asOf:
     paid: occurrences.filter(
       (each) => each.dueOn <= asOf && (each.state === "paid" || each.state === "changed"),
     ).length,
-    nextOn:
-      occurrences.find((each) => each.dueOn >= asOf && each.state === "to_come")?.dueOn ?? null,
+    nextOn: occurrences.find((each) => each.state === "to_come")?.dueOn ?? null,
   };
 }
 
