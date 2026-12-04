@@ -76,6 +76,15 @@ async function tidiedUser(page: Page, app: { baseURL: string }, admin: TestUser,
 
 const operations = (page: Page) => page.getByRole("list", { name: "Operations" });
 
+/**
+ * The row (the list item) whose button is named like `name`: the button is the day alone, named by
+ * every cell of the row (#415), so the texts to read are in the row, not in the button.
+ */
+const rowNamed = (page: Page, name: RegExp) =>
+  operations(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name }) });
+
 test("a line reads by its merchant's name in the list and the detail, the bank's label under it", async ({
   page,
   app,
@@ -84,13 +93,13 @@ test("a line reads by its merchant's name in the list and the detail, the bank's
   await tidiedUser(page, app, user, "bakery.name");
   await visit(page, "/operations");
 
-  const row = operations(page).getByRole("button", { name: new RegExp(MERCHANT_NAME) });
+  const row = rowNamed(page, new RegExp(MERCHANT_NAME));
 
   await expect(row).toHaveCount(1);
   await expect(row.getByText(MERCHANT_NAME, { exact: true })).toBeVisible();
   await expect(row.locator('[data-slot="operation-bank-label"]')).toHaveText(BANK_LABEL);
 
-  await row.click();
+  await row.getByRole("button").click();
 
   // The sheet is titled by the merchant, the bank's label under the title.
   const detail = page.getByRole("dialog", { name: MERCHANT_NAME });
@@ -115,14 +124,14 @@ test("a fee with no merchant still reads by its label", async ({ page, app, user
   await tidiedUser(page, app, user, "bakery.fee");
   await visit(page, "/operations");
 
-  const row = operations(page).getByRole("button", { name: new RegExp(FEE_LABEL) });
+  const row = rowNamed(page, new RegExp(FEE_LABEL));
 
   await expect(row).toHaveCount(1);
   await expect(row.getByText(FEE_LABEL, { exact: true })).toBeVisible();
   // Nothing under it: the label is the bank's own.
   await expect(row.locator('[data-slot="operation-bank-label"]')).toHaveCount(0);
 
-  await row.click();
+  await row.getByRole("button").click();
   await expect(page.getByRole("dialog", { name: FEE_LABEL })).toBeVisible();
   await expect(page.locator('[data-slot="line-bank-label"]')).toHaveCount(0);
 });

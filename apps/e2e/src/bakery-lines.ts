@@ -26,8 +26,12 @@ export const TODAY = "2026-11-15";
 /** The merchant the two labels make, as the user named it. */
 export const SHOP = "Riverside Bakery";
 
-/** Its two bank labels: the import cleans them to QUILLBROOK and QUILLBROOK MARKET HALL. */
-export const SHOP_LABELS = ["CB QUILLBROOK 2110 RIVERTON", "CONTACTLESS QUILLBROOK MARKET HALL GB"];
+/**
+ * Its two bank labels: the import cleans them to QUILLBROOK and QUILLBROOK MARKET. At most 32
+ * characters each, which an OFX file's NAME holds: a longer one would be stored cut, and no line
+ * would be found by the label written here.
+ */
+export const SHOP_LABELS = ["CB QUILLBROOK 2110 RIVERTON", "CONTACTLESS QUILLBROOK MARKET GB"];
 
 export const OTHER_LABEL = "CB LANTERNFIELD 2610 RIVERTON";
 
