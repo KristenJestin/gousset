@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { InFrench } from "../stories/in-french";
+import { MADE_UP_LOGO } from "../stories/made-up";
 import { CategoryPicker } from "./category-picker";
 import { LineDetail, LineDetailSkeleton } from "./line-detail";
 import { LineMerchant } from "./line-merchant";
@@ -185,6 +186,29 @@ export const TopUpRest: Story = {
     ),
     restOf: "Rest of Riverside Market, May 6",
   },
+};
+
+/**
+ * A line that names no one (#418): a loan's instalment reads "Instalment of Mortgage", the bank's
+ * label under it, and a "Bank" row shows the loan's bank, its logo or initials: no merchant.
+ */
+export const BankLine: Story = {
+  args: {
+    label: "Instalment of Mortgage",
+    bankLabel: "ECH PRET 0001234567801",
+    rawLabel: "ECH PRET 0001234567801",
+    amount: eur(-61_240),
+    bookedOn: "10 April 2026",
+    valueOn: undefined,
+    memo: undefined,
+    counterparty: undefined,
+    bank: { name: "Northbank", src: MADE_UP_LOGO },
+  },
+};
+
+/** The same, a bank with no logo: its initials on its colour. */
+export const BankLineInitials: Story = {
+  args: { ...BankLine.args, bank: { name: "Northbank", color: "teal" } },
 };
 
 /** An expense's subjects under its category: a chip each, each removable, and "+ Add" (#37). */

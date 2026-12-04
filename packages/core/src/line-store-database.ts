@@ -17,6 +17,8 @@ import { Effect, Layer } from "effect";
 
 import { receiptsOfLineIn } from "./attachments/attachments";
 import { categoriesOfLines } from "./category-store-database";
+import { banksOfLines } from "./merchants/bank-lines";
+import type { LineBank } from "./merchants/bank-lines";
 import { merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
@@ -204,6 +206,7 @@ function found(
   category: LineCategory | null,
   merchant: NamedMerchant | null,
   restOf: RestOf | null,
+  bank: LineBank | null,
   maybeRefund: boolean,
   subjects: ReadonlyArray<SubjectName>,
   payback: SubjectName | null,
@@ -227,6 +230,7 @@ function found(
     category,
     merchant,
     restOf,
+    bank,
     fromBalance: row.source === "balance",
     valueChange: isValueMovement(row.source, row.accountKind),
     subjects,
@@ -308,6 +312,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
   );
 
   const named = await merchantsOfLines(transaction, rows);
+  const banks = await banksOfLines(transaction, rows, new Set(named.merchants.keys()));
 
   const maybeRefunds = await maybeRefundsAmong(
     transaction,
@@ -338,6 +343,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
             categories.get(row.id) ?? null,
             named.merchants.get(row.id) ?? null,
             named.rests.get(row.id) ?? null,
+            banks.get(row.id) ?? null,
             maybeRefunds.has(row.id),
             subjects.get(row.id) ?? [],
             paybacks.get(row.id) ?? null,
@@ -402,6 +408,7 @@ async function show(
   const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
   const receipts = await receiptsOfLineIn(transaction, row.id);
   const named = await merchantsOfLines(transaction, [row]);
+  const banks = await banksOfLines(transaction, [row], new Set(named.merchants.keys()));
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
   const instalments = await instalmentsOfLines(transaction, [row.id]);
   const planned = await plannedOfLines(transaction, [row.id]);
@@ -412,6 +419,7 @@ async function show(
       categories.get(row.id) ?? null,
       named.merchants.get(row.id) ?? null,
       named.rests.get(row.id) ?? null,
+      banks.get(row.id) ?? null,
       maybeRefunds.has(row.id),
       subjects.get(row.id) ?? [],
       paybacks.get(row.id) ?? null,

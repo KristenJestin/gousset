@@ -245,6 +245,10 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-linedetail--read-by-merchant-name" },
   { id: "money-review-lines--with-merchants" },
   { id: "money-review-lines--with-merchants-phone", width: 390 },
+  // A line that names no one shows its bank, and an instalment its loan (#418).
+  { id: "operations-operationslist--bank-lines" },
+  { id: "operations-operationslist--bank-lines-on-phone", width: 390 },
+  { id: "operations-linedetail--bank-line" },
   { id: "operations-operationslist--with-avatars" },
   { id: "operations-linedetail--to-review" },
   // "To review only" off, then pressed with the others set (#184).

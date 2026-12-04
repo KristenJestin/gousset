@@ -3,6 +3,7 @@ import { Effect, Result } from "effect";
 
 import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
+import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
 import type { LineKey } from "./line-order";
@@ -91,6 +92,12 @@ export type LineRow = {
    * the purchase's merchant; null for every other line.
    */
   readonly restOf: RestOf | null;
+  /**
+   * Who a line that names no one went to (#418: a loan's instalment, a bank fee, interest): the
+   * account's bank, with its look, and the loan an instalment pays. It is no merchant, so `merchant`
+   * stays null and the line counts in no merchant's figures; null for every other line.
+   */
+  readonly bank: LineBank | null;
   /** The movement a noted balance makes (#31): it has no label, the interface names it. */
   readonly fromBalance: boolean;
   /**
@@ -342,6 +349,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     category: line.valueChange ? null : line.category,
     merchant: line.merchant,
     restOf: line.restOf,
+    bank: line.bank,
     fromBalance: line.fromBalance,
     valueChange: line.valueChange,
     subjects: line.subjects,

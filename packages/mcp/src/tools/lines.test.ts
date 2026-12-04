@@ -386,6 +386,31 @@ describe("lines search", () => {
     expect(handlesOf(found.text)).toEqual([bakery.id]);
   });
 
+  test("reads a line that names no one by its bank, an instalment by its loan, and never as a merchant", async () => {
+    const northbank = { id: memoryId(), name: "Northbank", look: { color: null, logo: null } };
+
+    const fee = line(current.id, "2026-10-20", -250, "F COTISATION CARTE", {
+      bank: { institution: northbank, loan: null },
+    });
+
+    const instalment = line(current.id, "2026-10-21", -61_240, "ECH PRET 0001234567801", {
+      bank: { institution: northbank, loan: "Mortgage" },
+    });
+
+    const all = await lines(
+      { action: "search" },
+      {
+        ...ROWS,
+        lines: [salary, fuel, cafe, heldCafe, interest, deposit, future, fee, instalment],
+      },
+    );
+
+    expect(all.text).toContain(`"Northbank" (bank label "F COTISATION CARTE"); line: ${fee.id}`);
+    expect(all.text).toContain(
+      `"Instalment of Mortgage" (Northbank, bank label "ECH PRET 0001234567801"); line: ${instalment.id}`,
+    );
+  });
+
   test("finds by text and account, and says the filters it understood", async () => {
     const { text, isError } = await lines({
       action: "search",
