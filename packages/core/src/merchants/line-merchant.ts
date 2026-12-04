@@ -65,13 +65,15 @@ const cardAccount = alias(account, "card_account");
 /**
  * The bank lines among `lineIds` (every line of the user's, left out) that paid the rest of a
  * purchase (#417), by line: those paying an expense with a benefit card's line whose issuer they
- * name. Only expenses of several payments are read: a few a month.
+ * name. Only expenses of several payments are read: a few a month. `purchaseIds` keeps those whose
+ * purchase is one of these card lines (left out, any).
  */
 async function topUpsOf(
   transaction: UserTransaction,
   lineIds?: ReadonlyArray<string>,
+  purchaseIds?: ReadonlyArray<string>,
 ): Promise<ReadonlyMap<string, TopUpRead>> {
-  if (lineIds?.length === 0) {
+  if (lineIds?.length === 0 || purchaseIds?.length === 0) {
     return new Map();
   }
 
@@ -107,6 +109,7 @@ async function topUpsOf(
       and(
         eq(entryPart.role, "payment"),
         lineIds === undefined ? undefined : inArray(entryPart.lineId, [...lineIds]),
+        purchaseIds === undefined ? undefined : inArray(card.id, [...purchaseIds]),
       ),
     );
 
@@ -225,17 +228,20 @@ async function restsOf(
 
 /**
  * The bank lines that paid the rest of a purchase whose card line's cleaned label is one of
- * `aliases` (#417): lines of the merchant, as `LineMerchant.merchant` reads them.
+ * `aliases` (#417): lines of the merchant, as `LineMerchant.merchant` reads them. `purchaseIds`, the
+ * card lines whose cleaned label is one of `aliases`, when the caller knows them, keeps the read to
+ * the merchant's own purchases.
  */
 export async function restLinesOf(
   transaction: UserTransaction,
   aliases: ReadonlySet<string>,
+  purchaseIds?: ReadonlyArray<string>,
 ): Promise<ReadonlySet<string>> {
   if (aliases.size === 0) {
     return new Set();
   }
 
-  const topUps = await topUpsOf(transaction);
+  const topUps = await topUpsOf(transaction, undefined, purchaseIds);
 
   return new Set(
     [...topUps.values()].flatMap((topUp) =>
@@ -546,6 +552,27 @@ export async function merchantsOfLines(
   return { merchants, rests };
 }
 
+/** A line's raw labels, as `merchantKey` reads them. */
+type RawLabels = { readonly label: string; readonly counterpartyName: string | null };
+
+/** Whether the line's cleaned label is one of `keys`. */
+export function hasKeyIn(line: RawLabels, keys: ReadonlySet<string>): boolean {
+  const key = merchantKey(line.label, line.counterpartyName);
+
+  return key !== null && keys.has(key);
+}
+
+/**
+ * The labels among the distinct raw ones whose cleaned label is one of `keys`: every line that
+ * has such a cleaned label has one of these labels, so reading the lines by them finds all.
+ */
+export function labelsOfKeys(
+  distinct: ReadonlyArray<RawLabels>,
+  keys: ReadonlySet<string>,
+): ReadonlyArray<string> {
+  return [...new Set(distinct.flatMap((row) => (hasKeyIn(row, keys) ? [row.label] : [])))];
+}
+
 /** How many lines `merchantsOfLines` is asked about at once. */
 const NAMING_CHUNK = 5000;
 
@@ -583,23 +610,62 @@ export async function linesOfMerchant(
     .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
     .where(eq(entry.merchantId, merchantId));
 
-  const rests = await restLinesOf(transaction, names);
-  const chosen = new Set([...given.map((row) => row.lineId), ...rests]);
-
-  const every = await transaction
+  // A line's cleaned label is not stored: the distinct raw labels are read (a few thousand, however
+  // many lines), and only the lines of those whose key is one of the merchant's are read again.
+  const labels = await transaction
     .select({
-      id: statementLine.id,
       label: statementLine.label,
       counterpartyName: statementLine.counterpartyName,
     })
     .from(statementLine)
-    .where(ne(statementLine.state, "discarded"));
+    .groupBy(statementLine.label, statementLine.counterpartyName);
 
-  const candidates = every.filter((line) => {
-    const key = merchantKey(line.label, line.counterpartyName);
+  const labelsNamed = labelsOfKeys(labels, names);
 
-    return chosen.has(line.id) || (key !== null && names.has(key));
-  });
+  const byLabel =
+    labelsNamed.length === 0
+      ? []
+      : await transaction
+          .select({
+            id: statementLine.id,
+            state: statementLine.state,
+            label: statementLine.label,
+            counterpartyName: statementLine.counterpartyName,
+          })
+          .from(statementLine)
+          .where(inArray(statementLine.label, labelsNamed));
+
+  const ofLabels = byLabel.filter((line) => hasKeyIn(line, names));
+
+  // The top-ups of the merchant's purchases only: a purchase is a line of one of its labels.
+  const rests = await restLinesOf(
+    transaction,
+    names,
+    ofLabels.map((line) => line.id),
+  );
+
+  const chosen = [...new Set([...given.map((row) => row.lineId), ...rests])];
+
+  const chosenLines =
+    chosen.length === 0
+      ? []
+      : await transaction
+          .select({
+            id: statementLine.id,
+            label: statementLine.label,
+            counterpartyName: statementLine.counterpartyName,
+          })
+          .from(statementLine)
+          .where(and(inArray(statementLine.id, chosen), ne(statementLine.state, "discarded")));
+
+  const byId = new Map(
+    [...ofLabels.filter((line) => line.state !== "discarded"), ...chosenLines].map((line) => [
+      line.id,
+      line,
+    ]),
+  );
+
+  const candidates = [...byId.values()];
 
   const own: Array<string> = [];
 
