@@ -212,6 +212,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "inputs-segmented-choice--default" },
   { id: "forms-moneyfield--default" },
   { id: "data-chip--several" },
+  { id: "operations-filterlink--default" },
   { id: "accounts-overview--default" },
   // The accounts by bank (#209): a bank holding a loan, a hatched one, "No bank" last; the account's
   // bank field offering a creation; Settings, Banks: the list, a bank's sheet, a merge's question.
@@ -241,6 +242,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--default" },
   // A line reads by its merchant's name, the bank's label under it (#413).
   { id: "operations-operationslist--with-merchants" },
+  // What a line shows, a link to the lines that share it (#415).
+  { id: "operations-operationslist--with-filter-links" },
+  { id: "operations-operationslist--with-filter-links-on-phone", width: 390 },
   { id: "operations-operationslist--with-merchants-on-phone", width: 390 },
   { id: "operations-linedetail--read-by-merchant-name" },
   { id: "money-review-lines--with-merchants" },
@@ -254,6 +258,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   // "To review only" off, then pressed with the others set (#184).
   { id: "operations-operationsfilters--default" },
   { id: "operations-operationsfilters--set" },
+  // The merchant and the category a click on a line set, as chips (#415).
+  { id: "operations-operationsfilters--with-merchant-and-category" },
+  { id: "operations-operationsfilters--phone-with-merchant-and-category", width: 390 },
   { id: "operations-operationsfilters--french" },
   // A phone: the search and the Filters button, then the sheet it opens (#127).
   { id: "operations-operationsfilters--phone", width: 390 },
@@ -347,6 +354,7 @@ const SHOTS: ReadonlyArray<Shot> = [
   // filter, an account's lines, a split by subject and the review's "by subject".
   { id: "subjects-subjectchips--in-detail" },
   { id: "operations-linedetail--with-subjects" },
+  { id: "operations-linedetail--with-filter-links" },
   { id: "operations-operationslist--with-subjects" },
   { id: "operations-operationsfilters--with-subjects" },
   {

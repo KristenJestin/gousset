@@ -36,6 +36,13 @@ export type OperationsFiltersProps = {
    * "All subjects" comes first on its own. None: no subject filter, unless one is set.
    */
   subjects?: ReadonlyArray<ChoiceItem>;
+  /**
+   * The merchant and the category a click on a line set (#415), by the names the page reads from
+   * their ids: each shows as a chip under the bar, with its remove button, while its filter is set
+   * in `values`. A name not known yet (still loading, or gone) reads as the kind's word.
+   */
+  merchantName?: string;
+  categoryName?: string;
   /** A bound the page cannot read ("12.5.0"), said under the filters. */
   minError?: string;
   maxError?: string;
@@ -74,6 +81,8 @@ export function OperationsFilters({
   onChange,
   accounts,
   subjects = [],
+  merchantName,
+  categoryName,
   minError,
   maxError,
   count,
@@ -205,12 +214,72 @@ export function OperationsFilters({
           locale={locale}
         />
       </div>
+      {values.merchantId === null && values.categoryId === null ? null : (
+        <ul
+          aria-label={words.activeFilters}
+          data-slot="active-filters"
+          className="flex flex-wrap gap-1.5"
+        >
+          {values.merchantId === null ? null : (
+            <ActiveFilter
+              kind={words.merchant}
+              name={merchantName ?? words.merchant}
+              onRemove={() => set({ merchantId: null })}
+            />
+          )}
+          {values.categoryId === null ? null : (
+            <ActiveFilter
+              kind={words.category}
+              name={categoryName ?? words.category}
+              onRemove={() => set({ categoryId: null })}
+            />
+          )}
+        </ul>
+      )}
       {errors.length === 0 ? null : (
         <p id={errorId} className="text-xs font-medium text-destructive">
           {errors.join(" ")}
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A filter a click on a line set, with no field of its own: its kind and name, and a button that
+ * removes it. No motion: it comes and goes with the filter, the rows moving as they do for any.
+ */
+function ActiveFilter({
+  kind,
+  name,
+  onRemove,
+}: {
+  kind: string;
+  name: string;
+  onRemove: () => void;
+}) {
+  const ui = useUiMessages();
+
+  return (
+    <li
+      data-slot="active-filter"
+      className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-muted ps-2.5 pe-0.5 text-xs font-medium"
+    >
+      <span className="text-muted-foreground">{kind}</span>
+      <span className="truncate">{name}</span>
+      <button
+        type="button"
+        aria-label={ui.pieces.remove(name)}
+        onClick={onRemove}
+        className={cn(
+          "grid size-6 shrink-0 cursor-pointer place-items-center rounded-full",
+          "hover:bg-foreground/10",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        )}
+      >
+        <Icon name="close" size="sm" />
+      </button>
+    </li>
   );
 }
 

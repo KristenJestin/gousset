@@ -164,6 +164,11 @@ const MOVED = [
     "category",
     'classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
   ],
+  // The description's own example (#415, moved to make room for the merchant and category filters).
+  [
+    "classify",
+    '{"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}',
+  ],
 ] as const;
 
 /** The text of `lines`' help about one action or field, and whether it is an error. */

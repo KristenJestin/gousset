@@ -21,7 +21,7 @@ import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Suspense, useState } from "react";
 
 import type { CategoryAnswer } from "@/components/category-forms";
@@ -92,6 +92,7 @@ function CategoriesContent() {
   // The currency set benchmarks are written in: the user's own (Settings › General).
   const { currency } = Route.useRouteContext().user;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const locale = usePageLanguage();
   const [view, setView] = useState<CategoryView>("expense");
   const [creating, setCreating] = useState(false);
@@ -194,6 +195,11 @@ function CategoriesContent() {
         </MenuItem>
       ) : (
         <>
+          <MenuItem
+            onSelect={() => void navigate({ to: "/operations", search: { category: node.id } })}
+          >
+            {m.categoriesShowLines()}
+          </MenuItem>
           <MenuItem icon="edit" onSelect={() => openAction("edit", node)}>
             {m.categoriesEdit()}
           </MenuItem>
