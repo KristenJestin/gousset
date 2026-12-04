@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
 import { importsOn } from "../src/imports";
-import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
+import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #278 through the MCP door: planned payments declared, read, paused, ended and skipped with
@@ -117,6 +117,35 @@ const FOUR: ReadonlyArray<Arguments> = [
 /** The due days a `show` lists, in order. */
 const dueDays = (text: string) =>
   [...text.matchAll(/^- (\d{4}-\d{2}-\d{2})/gmu)].map((each) => each[1]);
+
+test("planned list says the next is an occurrence still to come, though its due day has passed", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  // 2026-03-01 is due, its window runs to 2026-03-08, and no line has paid it.
+  await fixDay(page, "2026-03-04");
+
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-next-to-come");
+
+  const created = await planned({
+    action: "create",
+    account: ACCOUNT,
+    name: "Phone - Mobileco",
+    kind: "expense",
+    amount: "9.99",
+    rhythm: "monthly",
+    starts_on: "2026-01-01",
+  });
+
+  expect(created.isError, created.text).toBe(false);
+
+  const list = await planned({ action: "list" });
+
+  expect(list.text).toContain("as of 2026-03-04");
+  expect(list.text).toContain("Next: 2026-03-01.");
+});
 
 test("the four invented payments are declared through MCP, and their occurrences of 2026 read", async ({
   app,
