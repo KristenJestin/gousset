@@ -54,7 +54,7 @@ import { useDebouncer } from "@tanstack/react-pacer";
 import { noop, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AppFilterLink, AppLink } from "@/components/app-link";
@@ -213,10 +213,20 @@ function useFilterBar(applied: OperationsFilterValues) {
 
   const typing = useDebouncer(apply, { wait: TYPING_WAIT_MS });
 
+  // The address changed from outside (a link): what was typed before it is stale, and applying it
+  // would drop the link's filter.
+  useEffect(() => {
+    if (appliedKey !== sentKey) {
+      typing.cancel();
+    }
+  }, [appliedKey, sentKey, typing]);
+
   const change = (values: OperationsFilterValues) => {
     const typed =
       values.accountId === draft.accountId &&
       values.subjectId === draft.subjectId &&
+      values.merchantId === draft.merchantId &&
+      values.categoryId === draft.categoryId &&
       values.from === draft.from &&
       values.to === draft.to &&
       values.toReview === draft.toReview &&

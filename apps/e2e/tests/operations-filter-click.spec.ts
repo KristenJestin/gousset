@@ -205,3 +205,43 @@ test("a link has no motion of its own", async ({ page, app, user }) => {
   await expect(link).toBeVisible();
   expect(await link.evaluate((element) => getComputedStyle(element).transitionDuration)).toBe("0s");
 });
+
+test("removing a chip applies at once, and a link clicked right after keeps its filter", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.race");
+
+  await signedInAs(page, person);
+  await visit(page, "/operations");
+  await operations(page).getByRole("link", { name: SHOP }).first().click();
+  await expect(rows(page)).toHaveCount(2);
+
+  // The removal applies at once (no typing wait), so the next click builds on it, not under it.
+  await activeFilters(page)
+    .getByRole("button", { name: `Remove ${SHOP}` })
+    .click();
+  await operations(page).getByRole("link", { name: "Everyday" }).first().click();
+
+  // Past the typing wait: a stale removal must not drop the account the link added.
+  await page.waitForTimeout(600);
+  expect(addressHolds(page, "merchant")).toBeNull();
+  expect(addressHolds(page, "account")).not.toBeNull();
+});
+
+test("a link clicked while words are being typed keeps its filter once the typing wait is over", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.typing");
+
+  await signedInAs(page, person);
+  await visit(page, "/operations");
+  await page.getByRole("searchbox", { name: "Search" }).fill("a");
+  await operations(page).getByRole("link", { name: SHOP }).first().click();
+
+  await page.waitForTimeout(600);
+  expect(addressHolds(page, "merchant")).not.toBeNull();
+});
