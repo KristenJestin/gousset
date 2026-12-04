@@ -324,6 +324,24 @@ describe("searchLines: merchant and category", () => {
     ]);
   });
 
+  test("keeps a split line by any of its entries' categories, as the database does", async () => {
+    const split = {
+      ...rows,
+      lines: [
+        line(euro.id, "2026-11-05", -6000, "SUPERMARKET AND FUEL", {
+          splitCategoryIds: [bread, fuel],
+        }),
+      ],
+    };
+
+    expect((await search(split, { categoryId: fuel })).lines.map((each) => each.label)).toEqual([
+      "SUPERMARKET AND FUEL",
+    ]);
+    // A parent takes it through a child's entry.
+    expect((await search(split, { categoryId: groceries })).total).toBe(1);
+    expect((await search(split, { categoryId: memoryId() })).total).toBe(0);
+  });
+
   test("keeps the lines that meet both, and none for an id the user lacks", async () => {
     expect(await labels({ merchantId: bakery.id, categoryId: bread })).toEqual([
       "SARL ABC BOULANGE",

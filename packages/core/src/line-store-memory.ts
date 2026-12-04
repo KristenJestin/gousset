@@ -27,6 +27,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly expiresOn?: string;
   /** The category of its one entry. */
   readonly category?: LineCategory;
+  /** The categories of every entry of a split line, which `category` leaves out; as the database's. */
+  readonly splitCategoryIds?: ReadonlyArray<string>;
   /** Who it paid, as the database reads it (#204). */
   readonly merchant?: NamedMerchant;
   /** The bank a line that names no one went to (#418). */
@@ -99,7 +101,11 @@ function matches(
     (query.accountId === null || line.accountId === query.accountId) &&
     (subtree === null || (line.subjects ?? []).some((each) => subtree.has(each.id))) &&
     (query.merchantId === null || line.merchant?.id === query.merchantId) &&
-    (categories === null || (line.category !== undefined && categories.has(line.category.id))) &&
+    // Any of its entries, as the database reads it: a split line has several.
+    (categories === null ||
+      [line.category?.id, ...(line.splitCategoryIds ?? [])].some(
+        (each) => each !== undefined && categories.has(each),
+      )) &&
     (query.text === null || searchedOf(line).includes(query.text.toLowerCase())) &&
     (bounds === undefined ||
       (bounds !== null &&
