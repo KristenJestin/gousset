@@ -3,8 +3,11 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
+import { FilterLinks } from "../lib/filter-links";
+import type { RenderFilterLink } from "../lib/filter-links";
 import { MADE_UP_LOGO, MERCHANTS, madeUpOperations } from "../stories/made-up";
 import { Button } from "./button";
+import { FilterAnchor } from "./filter-link";
 import { OperationsList, OperationsListSkeleton } from "./operations-list";
 import type { OperationRow } from "./operations-list";
 
@@ -302,6 +305,80 @@ export const WithMerchants: Story = {
 /** The same on a phone: the bank's label is cut before the name, and the chip stays whole. */
 export const WithMerchantsOnPhone: Story = {
   ...WithMerchants,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** What a page gives: a link to the same list with the filter added; here, dead ones. */
+const renderFilter: RenderFilterLink = (_target, children, title) => (
+  <FilterAnchor href="#lines" title={title}>
+    {children}
+  </FilterAnchor>
+);
+
+/**
+ * What a line shows can be clicked (#415): its merchant's name, its category, its account and its
+ * subjects are links to the lines that share it, where the page gives links. A bank's name (a
+ * line that names no merchant) is plain text. A press on a link never opens the line; a press on
+ * the rest of the row does. No motion of its own: the underline comes at once.
+ */
+export const WithFilterLinks: Story = {
+  args: {
+    withAvatars: true,
+    withCategory: true,
+    withSubjects: true,
+    rows: [
+      {
+        id: "bakery",
+        day: "Nov 23",
+        label: "Riverside Bakery",
+        merchantId: "riverside-bakery",
+        bankLabel: "SARL ABC BOULANGE",
+        account: "Current account",
+        accountId: "current",
+        amount: { minor: -460, currency: "EUR" },
+        category: "Groceries › Bakery",
+        categoryId: "bakery",
+        subjects: [{ id: "van", name: "Van" }],
+        avatar: { name: "Riverside Bakery" },
+      },
+      {
+        id: "market",
+        day: "Nov 22",
+        label: "Greenmarket",
+        merchantId: "greenmarket",
+        bankLabel: "CB GREENMARKET 2110 RIVERTON 21/11 CARTE 4971",
+        account: "Current account",
+        accountId: "current",
+        amount: { minor: -5200, currency: "EUR" },
+        category: "Groceries › Supermarket",
+        categoryId: "supermarket",
+        avatar: { name: "Greenmarket", src: MADE_UP_LOGO },
+      },
+      {
+        id: "fee",
+        day: "Nov 20",
+        label: "Northbank",
+        bankLabel: "FRAIS TENUE DE COMPTE",
+        account: "Current account",
+        accountId: "current",
+        amount: { minor: -200, currency: "EUR" },
+        avatar: { name: "Northbank" },
+      },
+    ],
+    total: 3,
+  },
+  decorators: [
+    (Story) => (
+      <FilterLinks value={renderFilter}>
+        <Story />
+      </FilterLinks>
+    ),
+  ],
+};
+
+/** The same on a phone: the merchant's name is the only link a row keeps. */
+export const WithFilterLinksOnPhone: Story = {
+  ...WithFilterLinks,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 

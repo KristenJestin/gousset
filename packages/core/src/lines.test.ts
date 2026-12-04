@@ -264,6 +264,76 @@ describe("searchLines: period and account", () => {
   });
 });
 
+/** A line's category as a search reads it. */
+const shown = (id: string, name: string, parentName: string | null) => ({
+  id,
+  name,
+  parentName,
+  kind: "expense" as const,
+  icon: null,
+  color: null,
+});
+
+describe("searchLines: merchant and category", () => {
+  const euro = accountOf("Current account");
+  const bakery = { id: memoryId(), name: "Riverside Bakery", look: { color: null, logo: null } };
+  const garage = { id: memoryId(), name: "Corner Garage", look: { color: null, logo: null } };
+  const groceries = memoryId();
+  const bread = memoryId();
+  const fuel = memoryId();
+
+  const rows: MemoryLineRows = {
+    accounts: [euro],
+    categories: [
+      { id: groceries, parentId: null },
+      { id: bread, parentId: groceries },
+      { id: fuel, parentId: null },
+    ],
+    lines: [
+      line(euro.id, "2026-11-01", -460, "SARL ABC BOULANGE", {
+        merchant: bakery,
+        category: shown(bread, "Bakery", "Groceries"),
+      }),
+      line(euro.id, "2026-11-02", -520, "RIVERSIDE BAKERY LAKESIDE", {
+        merchant: bakery,
+        category: shown(groceries, "Groceries", null),
+      }),
+      line(euro.id, "2026-11-03", -4000, "CB CORNER GARAGE", {
+        merchant: garage,
+        category: shown(fuel, "Fuel", null),
+      }),
+      line(euro.id, "2026-11-04", -200, "FRAIS TENUE DE COMPTE"),
+    ],
+  };
+
+  const labels = async (asked: LineSearch) =>
+    (await search(rows, asked)).lines.map((each) => each.label);
+
+  test("keeps one merchant's lines, whatever label the bank wrote", async () => {
+    expect(await labels({ merchantId: bakery.id })).toEqual([
+      "RIVERSIDE BAKERY LAKESIDE",
+      "SARL ABC BOULANGE",
+    ]);
+  });
+
+  test("keeps a category's lines, and a parent's with its children's", async () => {
+    expect(await labels({ categoryId: bread })).toEqual(["SARL ABC BOULANGE"]);
+    expect(await labels({ categoryId: groceries })).toEqual([
+      "RIVERSIDE BAKERY LAKESIDE",
+      "SARL ABC BOULANGE",
+    ]);
+  });
+
+  test("keeps the lines that meet both, and none for an id the user lacks", async () => {
+    expect(await labels({ merchantId: bakery.id, categoryId: bread })).toEqual([
+      "SARL ABC BOULANGE",
+    ]);
+    expect(await labels({ merchantId: garage.id, categoryId: bread })).toEqual([]);
+    expect((await search(rows, { merchantId: memoryId() })).total).toBe(0);
+    expect((await search(rows, { categoryId: "not-an-id" })).total).toBe(0);
+  });
+});
+
 describe("searchLines: to review", () => {
   const euro = accountOf("Current account");
 

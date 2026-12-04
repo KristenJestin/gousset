@@ -1,7 +1,8 @@
 import { AccountId, Day } from "@gousset/core/account-values";
+import type { FilterTarget } from "@gousset/ui/lib/filter-links";
 import { MAX_FILTER_TEXT } from "@gousset/ui/lib/operations";
 import type { OperationsFilterValues } from "@gousset/ui/lib/operations";
-import { Effect, Option, Schema, SchemaGetter } from "effect";
+import { Effect, Match, Option, Schema, SchemaGetter } from "effect";
 
 import type { LineFilters } from "@/queries/line-keys";
 
@@ -42,15 +43,29 @@ const SubjectId = Schema.String.check(
   Schema.isUUID(undefined, { message: "A subject is named by its id, a UUID." }),
 );
 
+/** A merchant's id, as the database makes them. */
+const MerchantId = Schema.String.check(
+  Schema.isUUID(undefined, { message: "A merchant is named by its id, a UUID." }),
+);
+
+/** A category's id, as the database makes them. */
+const CategoryId = Schema.String.check(
+  Schema.isUUID(undefined, { message: "A category is named by its id, a UUID." }),
+);
+
 /**
  * The operations page's address: its filters, and the open line, so that an address opens the
  * same list and the same line. `month` is the older address of a month's operations
  * (`?month=2026-10`, which the review links to), read as that month's first to last day.
  * `subject` keeps one subject's expenses, its descendants' with them (#37): a subject's page and the
- * review's "by subject" link to it.
+ * review's "by subject" link to it. `merchant` keeps the lines that paid one merchant, whatever
+ * label the bank wrote, and `category` one category's, its children's with them (#415): what a
+ * line shows, its merchant, category, account and subjects, links to them.
  */
 export const OperationsSearch = Schema.Struct({
   subject: forgiving(SubjectId),
+  merchant: forgiving(MerchantId),
+  category: forgiving(CategoryId),
   q: forgiving(Typed),
   account: forgiving(AccountId),
   from: forgiving(Day),
@@ -85,6 +100,8 @@ export function filtersOf(search: OperationsSearch): OperationsFilterValues {
     search: textOf(search.q),
     accountId: search.account ?? null,
     subjectId: search.subject ?? null,
+    merchantId: search.merchant ?? null,
+    categoryId: search.category ?? null,
     from: search.from ?? (month === undefined ? null : `${month}-01`),
     to: search.to ?? (month === undefined ? null : lastDayOf(month)),
     min: textOf(search.min),
@@ -118,6 +135,8 @@ export function searchOf(
 ): OperationsSearch {
   return {
     subject: values.subjectId ?? undefined,
+    merchant: values.merchantId ?? undefined,
+    category: values.categoryId ?? undefined,
     q: blankAsNone(values.search),
     account: values.accountId ?? undefined,
     from: values.from ?? undefined,
@@ -135,6 +154,8 @@ export function lineFiltersOf(values: OperationsFilterValues): LineFilters {
     text: blankAsNone(values.search),
     accountId: values.accountId ?? undefined,
     subjectId: values.subjectId ?? undefined,
+    merchantId: values.merchantId ?? undefined,
+    categoryId: values.categoryId ?? undefined,
     from: values.from ?? undefined,
     to: values.to ?? undefined,
     amountMin: blankAsNone(values.min),
@@ -149,10 +170,29 @@ export function filtersKey(values: OperationsFilterValues): string {
     values.search,
     values.accountId,
     values.subjectId,
+    values.merchantId,
+    values.categoryId,
     values.from,
     values.to,
     values.min,
     values.max,
     values.toReview,
   ]);
+}
+
+/**
+ * The address of the same list with the filter `target` added to those set, the open line closed:
+ * what a line's merchant, category, account or subject links to (#415). A filter of that kind
+ * already set is replaced.
+ */
+export function withFilter(search: OperationsSearch, target: FilterTarget): OperationsSearch {
+  const { line: _closed, ...kept } = search;
+
+  return Match.value(target.kind).pipe(
+    Match.when("merchant", () => ({ ...kept, merchant: target.id })),
+    Match.when("category", () => ({ ...kept, category: target.id })),
+    Match.when("account", () => ({ ...kept, account: target.id })),
+    Match.when("subject", () => ({ ...kept, subject: target.id })),
+    Match.exhaustive,
+  );
 }

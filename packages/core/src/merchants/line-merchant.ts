@@ -546,6 +546,76 @@ export async function merchantsOfLines(
   return { merchants, rests };
 }
 
+/** How many lines `merchantsOfLines` is asked about at once. */
+const NAMING_CHUNK = 5000;
+
+/**
+ * The lines, counted or held, that paid the merchant `merchantId`, as `merchantsOfLines` reads
+ * them, so that the operations list shows a line under the merchant it was filtered by (#415).
+ * A line's merchant is not stored, a cleaned label being read from its raw label: the lines whose
+ * cleaned label is one of the merchant's, those whose entry was given it and the top-ups of its
+ * purchases are read again as the list reads them, the merchant that comes out being the one
+ * asked for. An id that is no merchant of the user's gives no line.
+ */
+export async function linesOfMerchant(
+  transaction: UserTransaction,
+  merchantId: string,
+): Promise<ReadonlyArray<string>> {
+  const [found] = await transaction
+    .select({ id: merchant.id })
+    .from(merchant)
+    .where(eq(merchant.id, merchantId));
+
+  if (found === undefined) {
+    return [];
+  }
+
+  const aliases = await transaction
+    .select({ alias: merchantAlias.alias })
+    .from(merchantAlias)
+    .where(eq(merchantAlias.merchantId, merchantId));
+
+  const names = new Set(aliases.map((row) => row.alias));
+
+  const given = await transaction
+    .selectDistinct({ lineId: entryPart.lineId })
+    .from(entry)
+    .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+    .where(eq(entry.merchantId, merchantId));
+
+  const rests = await restLinesOf(transaction, names);
+  const chosen = new Set([...given.map((row) => row.lineId), ...rests]);
+
+  const every = await transaction
+    .select({
+      id: statementLine.id,
+      label: statementLine.label,
+      counterpartyName: statementLine.counterpartyName,
+    })
+    .from(statementLine)
+    .where(ne(statementLine.state, "discarded"));
+
+  const candidates = every.filter((line) => {
+    const key = merchantKey(line.label, line.counterpartyName);
+
+    return chosen.has(line.id) || (key !== null && names.has(key));
+  });
+
+  const own: Array<string> = [];
+
+  for (let from = 0; from < candidates.length; from += NAMING_CHUNK) {
+    const named = await merchantsOfLines(transaction, candidates.slice(from, from + NAMING_CHUNK));
+
+    for (const [lineId, paid] of named.merchants) {
+      if (paid.id === merchantId) {
+        own.push(lineId);
+      }
+    }
+  }
+
+  return own;
+}
+
 /** The line's merchant and intermediary, in `owner`'s transaction; undefined for no such line. */
 export async function lineMerchantIn(
   transaction: UserTransaction,

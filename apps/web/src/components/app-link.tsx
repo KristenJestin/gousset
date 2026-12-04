@@ -1,6 +1,7 @@
 import { AccountRow } from "@gousset/ui/components/accounts-overview";
 import { NavLink, SectionLink, TabLink } from "@gousset/ui/components/app-shell";
 import { ButtonLink } from "@gousset/ui/components/button-link";
+import { FilterAnchor } from "@gousset/ui/components/filter-link";
 import { ListLinkItem } from "@gousset/ui/components/list";
 import { PaybackWaitingItem } from "@gousset/ui/components/payback-waiting";
 import { PlannedListItem } from "@gousset/ui/components/planned-list";
@@ -14,6 +15,9 @@ import { createLink } from "@tanstack/react-router";
 // one `aria-current="page"`, which the frame's links read.
 
 export const AppLink = createLink(TextLink);
+
+/** A name a line shows, a link to the lines that share it (#415). */
+export const AppFilterLink = createLink(FilterAnchor);
 
 /** A link that looks like a button: the next step of a task, on another page. */
 export const AppButtonLink = createLink(ButtonLink);

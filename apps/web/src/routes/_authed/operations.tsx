@@ -44,6 +44,8 @@ import { ReviewAnnouncer } from "@gousset/ui/components/review-proposal";
 import { LineSubjects } from "@gousset/ui/components/subject-chips";
 import type { SubjectChipView } from "@gousset/ui/components/subject-chips";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
+import { FilterLinks } from "@gousset/ui/lib/filter-links";
+import type { RenderFilterLink } from "@gousset/ui/lib/filter-links";
 import { formatMoney, minorDigits, toDecimalString } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { hasOperationsFilters } from "@gousset/ui/lib/operations";
@@ -55,7 +57,7 @@ import { Schema } from "effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { AppLink } from "@/components/app-link";
+import { AppFilterLink, AppLink } from "@/components/app-link";
 import { LineReceiptsOf } from "@/components/line-receipts";
 import { LineReview, proposalText } from "@/components/line-review";
 import { ProposedRule } from "@/components/proposed-rule";
@@ -96,6 +98,7 @@ import {
   filtersOf,
   lineFiltersOf,
   searchOf,
+  withFilter,
 } from "@/lib/operations-search";
 import { subjectChoices } from "@/lib/subjects";
 import { accountQueries } from "@/queries/accounts";
@@ -132,6 +135,13 @@ export const Route = createFileRoute("/_authed/operations")({
       queryClient.ensureQueryData(accountQueries.list()).then(noop),
       // The subject filter is drawn with the page, among the others (#37).
       queryClient.ensureQueryData(subjectQueries.list()).then(noop),
+      // The names of the merchant and the category a click set, as their chips say them (#415).
+      ...(deps.merchant === undefined
+        ? []
+        : [queryClient.ensureQueryData(merchantQueries.detail(deps.merchant)).then(noop)]),
+      ...(deps.category === undefined
+        ? []
+        : [queryClient.ensureQueryData(categoryQueries.list()).then(noop)]),
       ...(deps.line === undefined
         ? []
         : [
@@ -431,6 +441,15 @@ function Operations() {
   const { data: subjects } = useQuery(subjectQueries.list());
   const nameOf = accountNames(accounts);
   const dayOf = shortDays(locale, currentMonth);
+  const filteredMerchant = useFilteredMerchant(applied.merchantId);
+  const filteredCategory = useFilteredCategory(applied.categoryId);
+
+  // What a line shows links to the lines that share it: this page, the filter added to the ones set.
+  const renderFilter: RenderFilterLink = (target, children, title) => (
+    <AppFilterLink to="/operations" search={withFilter(search, target)} title={title}>
+      {children}
+    </AppFilterLink>
+  );
 
   const loaded = pages.flatMap((page) =>
     page.lines.map((line): OperationRow => toRow(line, currentMonth, dayOf, nameOf)),
@@ -480,90 +499,127 @@ function Operations() {
   }
 
   return (
-    <Page title={m.operationsTitle()} fill>
-      <OperationsLayout
-        filters={
-          <FilterBar
-            draft={draft}
-            onChange={change}
-            refusal={refusal}
-            accounts={accountChoices(accounts, nameOf)}
-            subjects={filterSubjects(subjects)}
-            count={shownTotal}
-            locale={locale}
-          />
-        }
-        count={shownTotal}
-        countAction={<ClearFilters values={draft} onChange={change} />}
-        list={
-          failed ? (
-            <ErrorState onRetry={() => void lines.refetch()} />
-          ) : shownTotal === undefined ? (
-            <OperationsListSkeleton />
-          ) : (
-            <OperationsList
-              rows={rows}
-              total={shownTotal}
-              openId={open?.line.id}
-              onOpen={reviewing ? (id) => void goTo(id) : openLine}
-              onEnd={readOn}
-              loadingMore={lines.isFetchingNextPage}
-              label={m.operationsTitle()}
-              emptyText={m.operationsNoMatch()}
+    <FilterLinks value={renderFilter}>
+      <Page title={m.operationsTitle()} fill>
+        <OperationsLayout
+          filters={
+            <FilterBar
+              draft={draft}
+              onChange={change}
+              refusal={refusal}
+              accounts={accountChoices(accounts, nameOf)}
+              subjects={filterSubjects(subjects)}
+              merchantName={filteredMerchant}
+              categoryName={filteredCategory}
+              count={shownTotal}
               locale={locale}
-              withAvatars
-              withCategory
-              withSubjects
-              foldingId={foldingId}
             />
-          )
-        }
-        detail={
-          open === undefined ? undefined : (
-            <OpenLine
-              key={open.line.id}
-              line={open.line}
-              review={
-                queued === undefined ? undefined : (
-                  <LineReview
-                    line={open.line}
-                    queued={queued.queued}
-                    seen={queued.key}
-                    label={lineLabel(open.line)}
-                    nameOf={nameOf}
-                    locale={locale}
-                    currentMonth={currentMonth}
-                    onReviewed={reviewedLine}
-                  />
-                )
-              }
-              transfer={open.transfer}
-              expenses={open.expenses}
-              balanceAccounts={balanceAccountsFor(open.line, accounts, nameOf)}
-              nameOf={nameOf}
-              locale={locale}
-              onOpen={openLine}
-              onClose={close}
-              onRuleJob={(jobId) => setRuleJobs([...ruleJobs, jobId])}
-            />
-          )
-        }
-        locale={locale}
-      />
-      {ruleJobs.map((jobId) => (
-        <RuleJobNotice key={jobId} jobId={jobId} />
-      ))}
-      {ruleProposal === undefined ? null : (
-        <ProposedRule
-          key={ruleProposal.turn}
-          lineId={ruleProposal.lineId}
-          sets={ruleProposal.sets}
-          onApplied={(jobId) => setRuleJobs([...ruleJobs, jobId])}
+          }
+          count={shownTotal}
+          countAction={<ClearFilters values={draft} onChange={change} />}
+          list={
+            failed ? (
+              <ErrorState onRetry={() => void lines.refetch()} />
+            ) : shownTotal === undefined ? (
+              <OperationsListSkeleton />
+            ) : (
+              <OperationsList
+                rows={rows}
+                total={shownTotal}
+                openId={open?.line.id}
+                onOpen={reviewing ? (id) => void goTo(id) : openLine}
+                onEnd={readOn}
+                loadingMore={lines.isFetchingNextPage}
+                label={m.operationsTitle()}
+                emptyText={m.operationsNoMatch()}
+                locale={locale}
+                withAvatars
+                withCategory
+                withSubjects
+                foldingId={foldingId}
+              />
+            )
+          }
+          detail={
+            open === undefined ? undefined : (
+              <OpenLine
+                key={open.line.id}
+                line={open.line}
+                review={
+                  queued === undefined ? undefined : (
+                    <LineReview
+                      line={open.line}
+                      queued={queued.queued}
+                      seen={queued.key}
+                      label={lineLabel(open.line)}
+                      nameOf={nameOf}
+                      locale={locale}
+                      currentMonth={currentMonth}
+                      onReviewed={reviewedLine}
+                    />
+                  )
+                }
+                transfer={open.transfer}
+                expenses={open.expenses}
+                balanceAccounts={balanceAccountsFor(open.line, accounts, nameOf)}
+                nameOf={nameOf}
+                locale={locale}
+                onOpen={openLine}
+                onClose={close}
+                onRuleJob={(jobId) => setRuleJobs([...ruleJobs, jobId])}
+              />
+            )
+          }
+          locale={locale}
         />
-      )}
-      <ReviewAnnouncer message={announcementOf(queued?.queued, locale, currentMonth, nameOf)} />
-    </Page>
+        {ruleJobs.map((jobId) => (
+          <RuleJobNotice key={jobId} jobId={jobId} />
+        ))}
+        {ruleProposal === undefined ? null : (
+          <ProposedRule
+            key={ruleProposal.turn}
+            lineId={ruleProposal.lineId}
+            sets={ruleProposal.sets}
+            onApplied={(jobId) => setRuleJobs([...ruleJobs, jobId])}
+          />
+        )}
+        <ReviewAnnouncer message={announcementOf(queued?.queued, locale, currentMonth, nameOf)} />
+      </Page>
+    </FilterLinks>
   );
+}
+
+/** The name of the merchant the address filters by, once read; none while it loads or is gone. */
+function useFilteredMerchant(merchantId: string | null) {
+  const { data } = useQuery({
+    ...merchantQueries.detail(merchantId ?? ""),
+    enabled: merchantId !== null,
+  });
+
+  return data?.ok === true ? data.merchant.name : undefined;
+}
+
+/** The path of the category the address filters by ("Food › Groceries"), once read. */
+function useFilteredCategory(categoryId: string | null) {
+  const { data: tree } = useQuery({ ...categoryQueries.list(), enabled: categoryId !== null });
+
+  if (categoryId === null || tree === undefined) {
+    return undefined;
+  }
+
+  for (const top of [...tree.expense, ...tree.income]) {
+    if (top.id === categoryId) {
+      return top.name;
+    }
+
+    const child = top.children.find((each) => each.id === categoryId);
+
+    if (child !== undefined) {
+      return categoryPath({ name: child.name, parentName: top.name });
+    }
+  }
+
+  return undefined;
 }
 
 /**
@@ -592,6 +648,8 @@ type FilterBarProps = {
   refusal: ReturnType<typeof useShownLines>["refusal"];
   accounts: ReturnType<typeof accountChoices>;
   subjects: ReturnType<typeof filterSubjects>;
+  merchantName: string | undefined;
+  categoryName: string | undefined;
   count: number | undefined;
   locale: string;
 };
@@ -603,6 +661,8 @@ function FilterBar({
   refusal,
   accounts,
   subjects,
+  merchantName,
+  categoryName,
   count,
   locale,
 }: FilterBarProps) {
@@ -615,6 +675,8 @@ function FilterBar({
         onChange={onChange}
         accounts={accounts}
         subjects={subjects}
+        merchantName={merchantName}
+        categoryName={categoryName}
         minError={draft.min.trim() === "" ? undefined : amountError}
         maxError={draft.max.trim() === "" ? undefined : amountError}
         count={count}
@@ -638,7 +700,10 @@ function toRow(
     day: dayOf(line.bookedOn),
     year: otherYear(line.bookedOn, currentMonth),
     ...readingOf(line),
+    // Only a merchant's name is a link: a bank's, which names no merchant, is not (#415).
+    merchantId: line.fromBalance || line.merchant === null ? undefined : line.merchant.id,
     account: nameOf(line.account),
+    accountId: line.account.id,
     amount: line.amount,
     toReview: line.toReview,
     restOf: line.restOf === null ? undefined : restOfText(line.restOf, dayOf),
@@ -649,6 +714,7 @@ function toRow(
         : line.category === null
           ? undefined
           : categoryPath(line.category),
+    categoryId: line.payback !== null ? undefined : line.category?.id,
     subjects: line.subjects,
     avatar: avatarOf(line),
     categoryIcon: line.category?.icon ?? null,
@@ -895,6 +961,7 @@ function LineMerchantOf({ line, onRuleJob }: { line: Line; onRuleJob: (jobId: st
     <>
       <LineMerchant
         merchant={merchant?.name ?? null}
+        merchantId={merchant?.id}
         avatar={merchant === null || asks ? undefined : merchantAvatar(merchant)}
         intermediary={intermediary?.name ?? null}
         asks={asks}
@@ -1776,6 +1843,11 @@ function OpenLine({
           <LineCategoryPicker line={line} onRuleJob={onRuleJob} />
         )
       }
+      categoryFilter={
+        line.category === null || line.payback !== null
+          ? undefined
+          : { id: line.category.id, name: categoryPath(line.category) }
+      }
       merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
       bank={bankAvatarOf(line)}
       restOf={
@@ -1788,6 +1860,7 @@ function OpenLine({
       {...readingOf(line)}
       amount={line.amount}
       account={nameOf(line.account)}
+      accountId={line.account.id}
       bookedOn={longDay(line.bookedOn, locale)}
       valueOn={line.valueOn === null ? undefined : longDay(line.valueOn, locale)}
       rawLabel={line.label}
