@@ -244,3 +244,38 @@ test("amount_from without amount nor approx is refused, saying what to send, and
     "- 2026-04-05: late (its window passed with no line)",
   ]);
 });
+
+test("an edit without a day on a payment with earlier amounts corrects the latest one only: the history is kept", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const client = await netcoOf(page, app, user, "planned-amount-correction", mcpClientId);
+
+  const changed = await callTool(client, "planned", {
+    action: "edit",
+    name: NETCO,
+    amount: "29.99",
+    amount_from: "2026-04-05",
+  });
+
+  expect(changed.isError, changed.text).toBe(false);
+
+  const corrected = await callTool(client, "planned", {
+    action: "edit",
+    name: NETCO,
+    amount: "31.00",
+  });
+
+  expect(corrected.isError, corrected.text).toBe(false);
+  expect(corrected.text).toContain(
+    "Amounts: 24.99 EUR exact from 2026-01-05, 31.00 EUR exact from 2026-04-05.",
+  );
+
+  // April's 29.99 no longer fits; the three paid at the earlier amount stay.
+  expect(await netcoStates(client)).toEqual([
+    ...PAID_AT_OLD,
+    "- 2026-04-05: late (its window passed with no line)",
+  ]);
+});
