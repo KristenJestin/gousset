@@ -616,11 +616,15 @@ function showRun(
     const listed =
       span === undefined ? [...past, ...coming.slice(0, NEXT_SHOWN)] : shown.occurrences;
 
+    const [first] = listed;
+
     return [
       paymentText(shown.payment),
       `Occurrences from ${shown.from} to ${shown.to}, as of ${shown.today}, public holidays of ${shown.country} (due day: state):`,
       ...(listed.length === 0 ? ["- none"] : listed.map(occurrenceText)),
-      `Skip one with ${call({ action: "skip", name: shown.payment.name, on: listed[0]?.dueOn ?? shown.today })}.`,
+      first === undefined
+        ? `No occurrence here to skip: read another span with ${call({ action: "show", name: shown.payment.name, from: "2026-01-01", to: "2026-12-31" })}.`
+        : `Skip one with ${call({ action: "skip", name: shown.payment.name, on: first.dueOn })}.`,
     ].join("\n");
   }).pipe(Effect.catchTags(NOT_FOUND));
 }
