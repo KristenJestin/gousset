@@ -312,7 +312,11 @@ top as `testReadCsv` does. Each row is an `OperationRow`, in the file's order:
   broker may write a purchase with its minus or without; a minus on a kind that brings money in
   contradicts it and is refused, as is an amount of zero. Read from the digits (`readAmount`);
 - `isin`: upper case, its check digit checked (ISO 6166), a purchase's, a sale's and a dividend's,
-  a fee's when it names one; a deposit's and a withdrawal's is read past;
+  a fee's when it names one; a deposit's and a withdrawal's is read past. A purchase, a sale or a
+  dividend that names its security by `securityName` alone, with no ISIN (Fortuneo's export names
+  none, #453), is read with `isin` null: the import asks the user which ISIN that name is, once,
+  and never guesses (`packages/core`, `imports/security-names.ts`). One with neither is refused
+  (`MissingField`, `isin`);
 - `securityName`, `securityCurrency`: the security's name and the ISO 4217 code it is quoted in,
   when the file gives them, for a security the account does not know yet; a currency that is no
   such code (`GBX`, pence) leaves it in the account's, never refusing the file;
