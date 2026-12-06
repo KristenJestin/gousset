@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { askedAnswers, namedOperations, securityNameKey } from "./security-names";
+import { askedAnswers, namedOperations, securityNameKey, stillAsked } from "./security-names";
 
 // The names of securities a broker's file gives without their ISIN (#453): each asked once, by the
 // name as compared, and never guessed.
@@ -58,16 +58,13 @@ describe("the names a file asks", () => {
 });
 
 describe("the answers to the names asked", () => {
-  test("keep each ISIN checked, by its name as compared, and say the names still asked", () => {
+  test("keep each ISIN checked, by its name as compared", () => {
     expect(
       askedAnswers(
         [NAME, "OTHER FUND"],
         [{ name: ` ${NAME.toLowerCase()} `, isin: "xx 0000 0000 02" }],
       ),
-    ).toEqual({
-      kept: [{ name: securityNameKey(NAME), isin: ISIN }],
-      left: ["OTHER FUND"],
-    });
+    ).toEqual({ kept: [{ name: securityNameKey(NAME), isin: ISIN }] });
   });
 
   test("refuse an ISIN whose check digit does not hold, and a name the import did not ask", () => {
@@ -77,5 +74,22 @@ describe("the answers to the names asked", () => {
     expect(askedAnswers([NAME], [{ name: "OTHER FUND", isin: ISIN }])).toEqual({
       refused: { notAsked: "OTHER FUND" },
     });
+  });
+});
+
+describe("what an import still asks", () => {
+  test("is what no answer kept for the user names yet, whoever gave it, as the file writes it", () => {
+    const asked = [NAME, "OTHER FUND"];
+
+    expect(stillAsked(asked, new Map([[securityNameKey(NAME), ISIN]]))).toEqual(["OTHER FUND"]);
+    expect(
+      stillAsked(
+        asked,
+        new Map([
+          [securityNameKey(NAME), ISIN],
+          ["OTHER FUND", "XX0000000028"],
+        ]),
+      ),
+    ).toEqual([]);
   });
 });

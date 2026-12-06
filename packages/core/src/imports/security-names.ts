@@ -88,18 +88,15 @@ export function namedOperations<Row extends Named>(
 export type SecurityNameAnswer = { readonly name: string; readonly isin: string };
 
 /**
- * The answers kept (each name as compared, its ISIN checked and written upper case without spaces)
- * and the names still asked; or the first answer refused: an ISIN whose check digit does not hold
- * (ISO 6166), or a name the import did not ask.
+ * The answers kept (each name as compared, its ISIN checked and written upper case without spaces),
+ * or the first answer refused: an ISIN whose check digit does not hold (ISO 6166), or a name the
+ * import did not ask.
  */
 export function askedAnswers(
   asked: ReadonlyArray<string>,
   answers: ReadonlyArray<SecurityNameAnswer>,
 ):
-  | {
-      readonly kept: ReadonlyArray<SecurityNameAnswer>;
-      readonly left: ReadonlyArray<string>;
-    }
+  | { readonly kept: ReadonlyArray<SecurityNameAnswer> }
   | { readonly refused: { readonly invalidIsin: string } | { readonly notAsked: string } } {
   const askedKeys = new Set(asked.map(securityNameKey));
   const kept = new Map<string, string>();
@@ -120,10 +117,15 @@ export function askedAnswers(
     kept.set(name, isin.success);
   }
 
-  return {
-    kept: [...kept].map(([name, isin]) => ({ name, isin })),
-    left: asked.filter((name) => !kept.has(securityNameKey(name))),
-  };
+  return { kept: [...kept].map(([name, isin]) => ({ name, isin })) };
+}
+
+/** The names asked that the user has given no ISIN for (`known`, by the name as compared). */
+export function stillAsked(
+  asked: ReadonlyArray<string>,
+  known: ReadonlyMap<string, string>,
+): ReadonlyArray<string> {
+  return asked.filter((name) => !known.has(securityNameKey(name)));
 }
 
 /** The ISINs the user gave for these names as compared, by name. */

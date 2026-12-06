@@ -5,6 +5,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { DatabaseAccountStore, Today, investmentOperations, investmentsLayer } from "@gousset/core";
 import { account } from "@gousset/db/schema/ledger";
 import {
+  BROKER_ISINS,
   FORTUNEO_PEA_FUND,
   FORTUNEO_PEA_ROWS,
   fortuneoPeaExport,
@@ -106,6 +107,21 @@ const LATER_ROWS = [
 ];
 
 const LATER_PURCHASE = ["2026-11-05", "purchase", -3150, "5", "6.3", 0, ISIN];
+
+/** A second fund the same PEA holds, named without its ISIN too. */
+const BONDS = "EXAMPLE EURO GOVERNMENT BOND UCITS ETF - Dist";
+const BONDS_ISIN = BROKER_ISINS.bond;
+
+const BONDS_ROW = fortuneoPeaRow({
+  name: BONDS,
+  kind: "Achat Comptant",
+  date: "12/11/2026",
+  quantity: "3.0",
+  price: "10.5",
+  amount: "-31.50",
+});
+
+const BONDS_PURCHASE = ["2026-11-12", "purchase", -3150, "3", "10.5", 0, BONDS_ISIN];
 
 async function exportFile(testInfo: TestInfo, fileName: string, rows = FORTUNEO_PEA_ROWS) {
   const path = testInfo.outputPath(fileName);
@@ -256,5 +272,68 @@ test("the same through MCP imports: the ISIN given in the call the waiting impor
   expect(later.isError, later.text).toBe(false);
   expect(later.text).toContain("1 operations read: 1 added");
   expect(later.text).not.toContain("give_isins");
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
+});
+
+// The review's cases (#453): an agent may answer several names at once, and two files may wait on the
+// same name. No browser: the imports run on the database as the app runs them.
+
+test("two partial answers given at once end with the import queued again", async ({
+  app,
+  user,
+}) => {
+  const { owner, pea } = await investor(app, user, "at-once");
+  const imports = importsOn(data);
+
+  const waiting = await imports.importFile(owner, pea, {
+    fileName: "two-funds.csv",
+    bytes: fortuneoPeaExport([...FORTUNEO_PEA_ROWS, BONDS_ROW]),
+  });
+
+  expect(waiting.securityNamesAsked).toEqual([FUND, BONDS]);
+
+  const give = (name: string, isin: string) =>
+    imports.withImports((service) => service.nameSecurities(owner, waiting.id, [{ name, isin }]));
+
+  await Promise.all([give(FUND, ISIN), give(BONDS, BONDS_ISIN)]);
+
+  expect(await imports.show(owner, waiting.id)).toMatchObject({
+    status: "queued",
+    securityNamesAsked: [],
+  });
+
+  await imports.run(owner, waiting.id);
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, BONDS_PURCHASE]);
+});
+
+test("an ISIN given in one import reads the others waiting on its name, and narrows those asking more", async ({
+  app,
+  user,
+}) => {
+  const { owner, pea } = await investor(app, user, "several");
+  const imports = importsOn(data);
+
+  const wait = (fileName: string, rows: ReadonlyArray<ReadonlyArray<string>>) =>
+    imports.importFile(owner, pea, { fileName, bytes: fortuneoPeaExport(rows) });
+
+  const first = await wait("first.csv", FORTUNEO_PEA_ROWS);
+  const same = await wait("same-fund.csv", LATER_ROWS);
+  const more = await wait("two-funds.csv", [...LATER_ROWS, BONDS_ROW]);
+
+  expect([first.status, same.status, more.status]).toEqual(["waiting", "waiting", "waiting"]);
+
+  await imports.withImports((service) =>
+    service.nameSecurities(owner, first.id, [{ name: FUND, isin: ISIN }]),
+  );
+
+  expect(await imports.show(owner, same.id)).toMatchObject({ status: "queued" });
+  expect(await imports.show(owner, more.id)).toMatchObject({
+    status: "waiting",
+    waitingFor: "securities",
+    securityNamesAsked: [BONDS],
+  });
+
+  await imports.run(owner, first.id);
+  await imports.run(owner, same.id);
   expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
 });
