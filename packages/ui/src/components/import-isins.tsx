@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { cn } from "../lib/utils";
 import { TextField } from "./text-field";
 
 export type ImportIsinsItem = {
@@ -7,8 +8,10 @@ export type ImportIsinsItem = {
   name: string;
   /** Its field's label for screen readers ("ISIN of <name>"): the name is its visible label. */
   label: string;
-  /** The name its ISIN submits under. */
+  /** The name its ISIN submits under: its security's own, the list narrowing as ISINs are given. */
   field: string;
+  /** Why this field's ISIN was refused, under it. */
+  error?: string;
 };
 
 export type ImportIsinsProps = {
@@ -20,7 +23,7 @@ export type ImportIsinsProps = {
   placeholder: string;
   /** The buttons, the main one last: on a phone it comes first, full width. */
   actions: ReactNode;
-  /** Why the answer was refused, under the lines; announced, and faded in. */
+  /** Why the answer as a whole was refused, under the lines; announced, and faded in. */
   error?: string;
 };
 
@@ -30,7 +33,8 @@ export type ImportIsinsProps = {
  * the file writes it beside a field for its ISIN, then the buttons. On a wide screen each name and
  * its field share a line; on a phone they stack, the main button first. It draws the same inset as
  * `ImportPrompt`, which asks one question on one line: this one asks one per security. The page
- * puts it inside its form; every field is required.
+ * puts it inside its form. No field is required: the user may give some now and the others later.
+ * A field refused says why under it.
  *
  * The refusal's alert is always in the page, empty until a refusal comes, so that screen readers
  * announce it; it takes no line until then.
@@ -50,9 +54,17 @@ export function ImportIsins({ message, items, placeholder, actions, error }: Imp
           {items.map((item) => (
             <li
               key={item.field}
-              className="flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-3"
+              className={cn(
+                "flex flex-col gap-1.5 md:flex-row md:justify-between md:gap-3",
+                item.error === undefined ? "md:items-center" : "md:items-start",
+              )}
             >
-              <span className="min-w-0 text-sm font-medium break-words text-foreground">
+              <span
+                className={cn(
+                  "min-w-0 text-sm font-medium break-words text-foreground",
+                  item.error !== undefined && "md:pt-1.5",
+                )}
+              >
                 {item.name}
               </span>
               <div className="md:w-60 md:shrink-0">
@@ -64,7 +76,7 @@ export function ImportIsins({ message, items, placeholder, actions, error }: Imp
                   placeholder={placeholder}
                   autoComplete="off"
                   spellCheck={false}
-                  required
+                  error={item.error}
                 />
               </div>
             </li>

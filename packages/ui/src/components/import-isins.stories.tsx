@@ -25,7 +25,8 @@ const item = (name: string, index: number) => ({
  * the question, one line per security (its name as the file writes it, a field for its ISIN), and
  * the button that imports. On a wide screen a name and its field share a line; on a phone they
  * stack, the button first and full width. Each field's label ("ISIN of <name>") names it for screen
- * readers; the name is its visible label. A refusal shows under the lines and is announced.
+ * readers; the name is its visible label. No field is required: some may be given now. A field
+ * refused says why under it; a refusal of the whole answer shows under the lines and is announced.
  *
  * Motion: none of its own; it unfolds with its row's content (250 ms), and a refusal fades in in
  * 200 ms. Cut under reduced motion.
@@ -62,11 +63,23 @@ export const Several: Story = {
   args: { items: [item(WORLD, 0), item(BONDS, 1)] },
 };
 
-/** An ISIN refused: why, under the lines. */
+/** An ISIN refused: why, under its own field. */
 export const Refused: Story = {
   args: {
-    error: "XX0000000003 is not an ISIN: check its last digit, then try again.",
+    items: [
+      {
+        ...item(WORLD, 0),
+        error:
+          "This is not an ISIN: two letters, nine letters or digits, then a check digit. Check it, then try again.",
+      },
+      item(BONDS, 1),
+    ],
   },
+};
+
+/** The whole answer refused: why, under the lines. */
+export const Unanswered: Story = {
+  args: { error: "Give at least one ISIN." },
 };
 
 /** On a phone: each name above its field, the button first and full width. */
