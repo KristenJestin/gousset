@@ -27,6 +27,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly expiresOn?: string;
   /** The category of its one entry. */
   readonly category?: LineCategory;
+  /** The categories of every entry of a split line, which `category` leaves out; as the database's. */
+  readonly splitCategoryIds?: ReadonlyArray<string>;
   /** Who it paid, as the database reads it (#204). */
   readonly merchant?: NamedMerchant;
   /** The bank a line that names no one went to (#418). */
@@ -61,6 +63,8 @@ export type MemoryLineRows = Omit<MemoryRows, "lines" | "imports"> & {
   readonly imports?: ReadonlyArray<MemoryLineImport>;
   /** The user's subjects, whose tree a search by subject reads (#37). */
   readonly subjects?: ReadonlyArray<SubjectNode>;
+  /** The user's categories and their parents, whose tree a search by category reads (#415). */
+  readonly categories?: ReadonlyArray<{ readonly id: string; readonly parentId: string | null }>;
 };
 
 /** The text a search reads, as the database's (`label || ' ' || coalesce(memo, '') || …`). */
@@ -75,6 +79,7 @@ function matches(
   currency: string,
   query: LineQuery,
   subtree: ReadonlySet<string> | null,
+  categories: ReadonlySet<string> | null,
 ): boolean {
   const { after } = query;
   const absolute = Math.abs(line.amountMinor);
@@ -95,6 +100,12 @@ function matches(
     (query.from === null || line.bookedOn >= query.from) &&
     (query.accountId === null || line.accountId === query.accountId) &&
     (subtree === null || (line.subjects ?? []).some((each) => subtree.has(each.id))) &&
+    (query.merchantId === null || line.merchant?.id === query.merchantId) &&
+    // Any of its entries, as the database reads it: a split line has several.
+    (categories === null ||
+      [line.category?.id, ...(line.splitCategoryIds ?? [])].some(
+        (each) => each !== undefined && categories.has(each),
+      )) &&
     (query.text === null || searchedOf(line).includes(query.text.toLowerCase())) &&
     (bounds === undefined ||
       (bounds !== null &&
@@ -184,19 +195,33 @@ export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new 
         const subtree =
           query.subjectId === null ? null : subtreeOf(own.subjects ?? [], query.subjectId);
 
+        // A category and its children, as the database reads the tree: two levels.
+        const categories =
+          query.categoryId === null
+            ? null
+            : new Set(
+                (own.categories ?? []).flatMap((each) =>
+                  each.id === query.categoryId || each.parentId === query.categoryId
+                    ? [each.id]
+                    : [],
+                ),
+              );
+
         const everyMatch = (own.lines ?? [])
           .flatMap((line) => {
             const shown = withAccount(own, line);
 
             return shown !== undefined &&
-              matches(line, shown.account.currency, { ...query, after: null }, subtree)
+              matches(line, shown.account.currency, { ...query, after: null }, subtree, categories)
               ? [{ line, shown }]
               : [];
           })
           .sort((a, b) => newestFirst(a.line, b.line));
 
         const page = everyMatch
-          .filter(({ line, shown }) => matches(line, shown.account.currency, query, subtree))
+          .filter(({ line, shown }) =>
+            matches(line, shown.account.currency, query, subtree, categories),
+          )
           .slice(0, query.limit)
           .map(({ shown }) => shown);
 

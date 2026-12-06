@@ -62,6 +62,7 @@ import { Effect, Match, Schema } from "effect";
 import { ToolRefusal, defineTool } from "../tool";
 import { MOVEMENT, accountToWrite, amount, named } from "./accounts";
 import { benchmarkCurrency, namedCategory, pathText } from "./categories";
+import { merchantNamed } from "./merchants";
 import { proposedRule } from "./rules";
 import { RECEIPT_TYPES, sizeText } from "./receipt-words";
 import { detachPaybackCall, subjectPathOf } from "./subjects";
@@ -97,6 +98,9 @@ const LinesInput = Schema.Struct({
   ),
   subject: Schema.optional(
     Schema.String.annotate({ description: "search: a subject's path or name." }),
+  ),
+  merchant: Schema.optional(
+    Schema.String.annotate({ description: "search: a merchant's name, as merchants lists it." }),
   ),
   from: Schema.optional(Schema.String.annotate({ description: "search: YYYY-MM-DD, included." })),
   to: Schema.optional(Schema.String.annotate({ description: "search: YYYY-MM-DD, included." })),
@@ -148,7 +152,8 @@ const LinesInput = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["transfer", "expense", "income"])),
   category: Schema.optional(
     Schema.String.annotate({
-      description: 'classify: as categories list writes it; "Parent > Child" names a child.',
+      description:
+        'search, classify: as categories list writes it; "Parent > Child" names a child.',
     }),
   ),
 });
@@ -156,7 +161,7 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category.`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
 
@@ -191,6 +196,8 @@ const FIELD_HELP = {
     "search, pair, classify: the account's bank or issuer, when two accounts share the name.",
   subject:
     'search: the lines of the expenses attached to this subject or to one within it, by its path ("House > Garden shed") or its own name, as subjects lists it.',
+  merchant:
+    'search: the lines that paid this merchant, by its name as merchants lists it (any case), whatever labels the bank wrote for it; "Riverside Bakery" finds the lines of every label it holds. An unknown name is refused with close names.',
   from: "search: booked on or after this day, YYYY-MM-DD.",
   to: "search: booked on or before this day, YYYY-MM-DD.",
   amount_min:
@@ -216,13 +223,13 @@ const FIELD_HELP = {
   ].join("\n\n"),
   kind: "classify: what the line is: transfer (one side of money moved between two of the user's accounts), expense (money out) or income (money in), in category, or in that kind's fallback when category is left out. Left out with a category: the line's own kind.",
   category:
-    'classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
+    'search: the lines with an entry in this category, by its name as categories list writes it (any case): a parent takes its children\'s lines too, "Groceries > Bakery" only that child\'s; kind (expense or income) tells apart two categories of one name. classify, with kind expense or income: the category as categories list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Left out: the kind\'s fallback.',
 };
 
 const DESCRIPTION = `Every line of the user's accounts, as the bank wrote it: search across accounts, read one, say what it is. Use it for "when did I pay this shop?", "what was this 42.90?", "which import brought this line?", "put this line in Groceries". Use \`accounts\` instead for balances and one account's latest lines, \`month\` for where the money went, \`categories\` to list or change the categories themselves.
 
 search and show only read; the others write, with the write scope:
-- \`search\`: lines by text, account, subject, period, amount, or the lines to review; newest first, each with its handle.
+- \`search\`: lines by text, account, subject, merchant, category, period, amount, or the lines to review; newest first, each with its handle.
 - \`show\`: one line by that handle, all that is known of it.
 - \`classify\`: says what \`line\` is, by \`kind\` ("transfer", "expense" or "income"), in \`category\`.
 - \`pair\`: \`line\` and \`other\` as one transfer, never spending; \`unpair\` undoes it.
@@ -231,9 +238,7 @@ search and show only read; the others write, with the write scope:
 - \`refuse_refund\`: a line \`show\` proposes as a refund is none: an ordinary income.
 - \`delete_receipt\`: deletes one of a line's receipts and its file, for good, only on the user's word.
 
-Refused, with what to do and a valid call: an unknown or ambiguous name, a held line, a transfer's side where an expense is needed, a category of the other kind. Every action's detail and refusals are in its help: {"action":"help","about":"classify"}.
-
-Example: {"action":"classify","line":"<a handle search gave>","kind":"expense","category":"Groceries > Bakery"}`;
+Refused, with what to do and a valid call: an unknown or ambiguous name, a held line, a transfer's side where an expense is needed, a category of the other kind. Every action's detail and refusals are in its help: {"action":"help","about":"classify"}.`;
 
 const call = (input: typeof LinesInput.Encoded) => `lines ${JSON.stringify(input)}`;
 
@@ -245,6 +250,9 @@ function searchArguments(input: LinesInput): typeof LinesInput.Encoded {
     account: input.account,
     institution: input.institution,
     subject: input.subject,
+    merchant: input.merchant,
+    category: input.category,
+    kind: input.kind,
     from: input.from,
     to: input.to,
     amount_min: input.amount_min,
@@ -313,6 +321,8 @@ function filtersText(
   input: LinesInput,
   account: string | undefined,
   subject: string | undefined,
+  merchant: string | undefined,
+  category: string | undefined,
 ): string {
   const text = input.text?.trim() ?? "";
 
@@ -322,6 +332,8 @@ function filtersText(
     ...(subject === undefined
       ? []
       : [`of expenses attached to ${subject} or to a subject within it`]),
+    ...(merchant === undefined ? [] : [`that paid ${merchant}`]),
+    ...(category === undefined ? [] : [`in ${category} or a category within it`]),
     ...(input.from === undefined ? [] : [`booked from ${input.from}`]),
     ...(input.to === undefined ? [] : [`booked until ${input.to}`]),
     ...amountsText(input),
@@ -367,10 +379,14 @@ function rowText(line: LineRow): string {
 function searchText(
   page: LinePage,
   input: LinesInput,
-  account: string | undefined,
-  subject: string | undefined,
+  names: {
+    readonly account?: string;
+    readonly subject?: string;
+    readonly merchant?: string;
+    readonly category?: string;
+  },
 ): string {
-  const header = `${page.total} line(s) match: ${filtersText(input, account, subject)}. Lines booked after today are not shown.`;
+  const header = `${page.total} line(s) match: ${filtersText(input, names.account, names.subject, names.merchant, names.category)}. Lines booked after today are not shown.`;
 
   if (page.lines.length === 0) {
     return `${header}\n\nNo line on this page.`;
@@ -1712,7 +1728,7 @@ export const linesTool = defineTool<
   help: {
     actions: {
       search: {
-        line: "finds lines by text, account, subject, period, amount, or the lines to review; newest first, each with its handle (reads).",
+        line: "finds lines by text, account, subject, merchant, category, period, amount, or the lines to review; newest first, each with its handle (reads).",
         detail: [SEARCH_HELP, NAMES_HELP, EXAMPLES_HELP].join("\n\n"),
         example: { action: "search", amount_min: "40", amount_max: "45.50" },
       },
@@ -1798,6 +1814,21 @@ export const linesTool = defineTool<
           );
         }
 
+        // kind only tells apart two categories of one name: alone, it filters nothing.
+        if (input.kind !== undefined && input.category === undefined) {
+          return Effect.fail(
+            new ToolRefusal({
+              message:
+                "kind only goes with category on search: it tells apart two categories of one name. Give category, or leave kind out.",
+              example: call({
+                ...searchArguments(input),
+                category: "<a name categories list gives>",
+                kind: input.kind === "transfer" ? undefined : input.kind,
+              }),
+            }),
+          );
+        }
+
         return Effect.gen(function* () {
           const found = yield* accountOf(caller.userId, input);
 
@@ -1808,10 +1839,30 @@ export const linesTool = defineTool<
                   call({ ...searchArguments(input), subject: path }),
                 );
 
+          const merchant =
+            input.merchant === undefined
+              ? undefined
+              : yield* merchantNamed(caller.userId, input.merchant, (name) =>
+                  call({ ...searchArguments(input), merchant: name }),
+                );
+
+          const category =
+            input.category === undefined
+              ? undefined
+              : yield* namedCategory(
+                  caller.userId,
+                  input.category,
+                  // A transfer has no category: only an expense or an income tells two of a name apart.
+                  input.kind === "transfer" ? undefined : input.kind,
+                  (path, kind) => call({ ...searchArguments(input), category: path, kind }),
+                );
+
           const page = yield* searchLines(caller.userId, {
             text: input.text,
             accountId: found?.id,
             subjectId: subject?.id,
+            merchantId: merchant?.id,
+            categoryId: category?.id,
             from: input.from,
             to: input.to,
             amountMin: input.amount_min,
@@ -1821,12 +1872,12 @@ export const linesTool = defineTool<
             limit: input.limit ?? DEFAULT_LINES,
           });
 
-          return searchText(
-            page,
-            input,
-            found === undefined ? undefined : named(found),
-            subject?.path,
-          );
+          return searchText(page, input, {
+            account: found === undefined ? undefined : named(found),
+            subject: subject?.path,
+            merchant: merchant?.name,
+            category: category === undefined ? undefined : input.category?.trim(),
+          });
         }).pipe(
           Effect.catchTags({
             LineSearchRefused: (refused) => {

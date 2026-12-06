@@ -5,6 +5,7 @@ import { Avatar } from "./avatar";
 import type { AvatarFace } from "./avatar";
 import { Button } from "./button";
 import { Dialog } from "./dialog";
+import { FilterLink } from "./filter-link";
 import { Icon } from "./icon";
 import { cn } from "../lib/utils";
 import { NameField } from "./name-field";
@@ -14,6 +15,8 @@ export type LineMerchantProps = {
   merchant: string | null;
   /** Who was paid, by logo or initials (#204), 24 px before its name; none while it asks. */
   avatar?: AvatarFace;
+  /** The merchant's id: its name links to the lines that paid it (#415). */
+  merchantId?: string;
   /** The payment service the money went through ("PayPal"), by name; `null` for a direct payment. */
   intermediary: string | null;
   /** The line went through an intermediary and nobody says who was paid: it asks the user. */
@@ -54,6 +57,7 @@ export type LineMerchantProps = {
  */
 export function LineMerchant({
   merchant,
+  merchantId,
   avatar,
   intermediary,
   asks,
@@ -115,7 +119,15 @@ export function LineMerchant({
           <Avatar name={avatar.name} src={avatar.src} color={avatar.color} size="sm" />
         )}
         <span className="flex min-w-0 flex-col text-right">
-          <span className="font-medium break-words text-foreground">{merchant}</span>
+          <span className="font-medium break-words text-foreground">
+            {merchantId === undefined || merchant === null ? (
+              merchant
+            ) : (
+              <FilterLink target={{ kind: "merchant", id: merchantId, name: merchant }}>
+                {merchant}
+              </FilterLink>
+            )}
+          </span>
           {intermediary === null ? null : (
             <span className="text-xs text-muted-foreground">
               {words.merchantThrough(intermediary)}
