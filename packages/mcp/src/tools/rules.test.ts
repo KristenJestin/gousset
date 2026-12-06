@@ -64,6 +64,8 @@ function account(name: string, institution: string): AccountRecord {
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
   };
 }
 

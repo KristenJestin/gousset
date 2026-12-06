@@ -44,6 +44,7 @@ import { ImportFailed } from "./errors";
 import { dedupKeys, NEAR_DAYS, nearDuplicates } from "./keys";
 import type { ExistingLine, ImportFormat, ReadLine } from "./keys";
 import { operationDedupKeys } from "./operation-keys";
+import { learnedFrom, namedNumber } from "./learn";
 import { importPeriod } from "./period";
 import { StatementReader } from "./read";
 import type { ReadOperation, ReadStatement } from "./read";
@@ -60,12 +61,15 @@ import type { ImportStep } from "./summary";
 // and the counts are read back from the lines, never added up.
 
 /**
- * What the job is sent: the import, and how to read its CSV once the user said so, as a statement
- * or as a broker's operations.
+ * What the job is sent: the import, how to read its CSV once the user said so, as a statement or
+ * as a broker's operations, and whether the user named its account, with the upload or the answer
+ * (#458). An account recognised from the file is on the import too by a second attempt: only this
+ * tells them apart. Left out by a job sent before it: not named.
  */
 export const ImportJobInput = Schema.Struct({
   importId: Schema.String,
   csvProfile: Schema.NullOr(CsvDefinition),
+  accountNamed: Schema.optional(Schema.Boolean),
 });
 
 export type ImportJobInput = typeof ImportJobInput.Type;
@@ -127,7 +131,7 @@ async function recognise(
 ): Promise<{ id: string; currency: string } | undefined> {
   const columns = { id: account.id, currency: account.currency };
   const iban = named?.iban ?? null;
-  const number = named?.number ?? null;
+  const number = namedNumber(named);
 
   if (iban !== null) {
     const [found] = await transaction.select(columns).from(account).where(eq(account.iban, iban));
@@ -151,6 +155,31 @@ async function recognise(
   }
 
   return undefined;
+}
+
+/**
+ * Keeps on the account the user gave the file to what the file names it by (#458), so that the next
+ * one goes to it alone. Returns the other account that has the file's IBAN already, if one does:
+ * nothing is kept then. The user's turn, which an account's edit takes too, is held: no IBAN moves
+ * between the read and the write.
+ */
+async function learn(
+  transaction: UserTransaction,
+  accountId: string,
+  named: ReadStatement["account"],
+): Promise<string | null> {
+  const accounts = await transaction.select({ id: account.id, iban: account.iban }).from(account);
+  const learned = learnedFrom(named, accountId, accounts);
+
+  if ("heldBy" in learned) {
+    return learned.heldBy;
+  }
+
+  if (Object.keys(learned.keeps).length > 0) {
+    await transaction.update(account).set(learned.keeps).where(eq(account.id, accountId));
+  }
+
+  return null;
 }
 
 /**
@@ -668,6 +697,10 @@ export function runImport(
       // classification may meet (`../category-turn`): a default set meanwhile waits for it.
       await takeCategoryTurn(transaction, owner);
 
+      // Only an account the user named learns, never one recognised from the file.
+      const ibanHeldBy =
+        input.accountNamed === true ? await learn(transaction, target.id, statement.account) : null;
+
       // The balances are written again whole, so that a second attempt does not double them.
       await transaction.delete(accountBalance).where(eq(accountBalance.importId, importId));
 
@@ -753,6 +786,7 @@ export function runImport(
         .set({
           status: "done",
           errorCode: null,
+          ibanHeldByAccountId: ibanHeldBy,
           linesAdded: added,
           linesHeld: held,
           linesDuplicate: Math.max(linesRead - added - held, 0),

@@ -1,3 +1,4 @@
+import { exampleStatement } from "@gousset/fixture";
 import fc from "fast-check";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -9,11 +10,13 @@ import type { MemoryLine, MemoryRows } from "./account-store-memory";
 import { AccountStore } from "./account-store";
 import { ACCOUNT_CHOICES, AccountInput, choiceOf, storedAs } from "./account-values";
 import type { AccountChoice } from "./account-values";
+import { IbanTaken } from "./errors";
 import { InstitutionNameRefused } from "./institutions/errors";
 import {
   closeAccount,
   createAccount,
   editAccount,
+  forgetIdentifier,
   listAccounts,
   noteBalance,
   removeBalance,
@@ -63,6 +66,8 @@ function accountOf(
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
     ...change,
   };
 }
@@ -1439,5 +1444,83 @@ describe("AccountInput", () => {
     expect(input("current", { institution: "  Northbank " }).institution).toBe("Northbank");
     expect(decode({ ...base, institution: "N".repeat(100) })._tag).toBe("Success");
     expect(decode({ ...base, institution: "N".repeat(120) })._tag).toBe("Success");
+  });
+});
+
+describe("what an account is recognised by (#458)", () => {
+  const { iban } = exampleStatement.account;
+  const spaced = iban.toLowerCase().replaceAll(/(.{4})/g, "$1 ");
+
+  test("an edit keeps an IBAN compact and a number trimmed; left out, they stay; null clears", async () => {
+    const everyday = accountOf("Everyday account", "current");
+
+    const outcome = await inOrder(
+      { accounts: [everyday], lines: [] },
+      Effect.gen(function* () {
+        const kept = yield* editAccount(
+          ADA,
+          everyday.id,
+          input("current", { iban: spaced, number: " 12345678901 " }),
+        );
+
+        const same = yield* editAccount(ADA, everyday.id, input("current"));
+        const shown = yield* showAccount(ADA, everyday.id);
+
+        const cleared = yield* editAccount(
+          ADA,
+          everyday.id,
+          input("current", { iban: null, number: null }),
+        );
+
+        return { kept, same, shown, cleared };
+      }),
+    );
+
+    expect(outcome.kept).toMatchObject({ iban, number: "12345678901" });
+    expect(outcome.same).toMatchObject({ iban, number: "12345678901" });
+    expect(outcome.shown.account).toMatchObject({ iban, number: "12345678901" });
+    expect(outcome.cleared).toMatchObject({ iban: null, number: null });
+  });
+
+  test("an IBAN whose check digits are wrong is refused", () => {
+    expect(() => input("current", { iban: `${iban.slice(0, 2)}00${iban.slice(4)}` })).toThrow(
+      /check digits/,
+    );
+  });
+
+  test("an IBAN another account has is refused, naming it", async () => {
+    const everyday = accountOf("Everyday account", "current");
+    const savings = accountOf("Savings", "savings", { iban });
+
+    const refused = await inOrder(
+      { accounts: [everyday, savings], lines: [] },
+      editAccount(ADA, everyday.id, input("current", { iban })).pipe(Effect.flip),
+    );
+
+    expect(refused).toBeInstanceOf(IbanTaken);
+    expect(refused).toMatchObject({ name: "Savings" });
+  });
+
+  test("a number two accounts share is kept on both", async () => {
+    const everyday = accountOf("Everyday account", "current");
+    const savings = accountOf("Savings", "savings", { number: "12345678901" });
+
+    const kept = await inOrder(
+      { accounts: [everyday, savings], lines: [] },
+      editAccount(ADA, everyday.id, input("current", { number: "12345678901" })),
+    );
+
+    expect(kept.number).toBe("12345678901");
+  });
+
+  test("forgets the one asked, and leaves the other", async () => {
+    const everyday = accountOf("Everyday account", "current", { iban, number: "12345678901" });
+
+    const forgot = await inOrder(
+      { accounts: [everyday], lines: [] },
+      forgetIdentifier(ADA, everyday.id, "number"),
+    );
+
+    expect(forgot).toMatchObject({ iban, number: null });
   });
 });

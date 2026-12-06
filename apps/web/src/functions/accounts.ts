@@ -4,6 +4,7 @@ import {
   createAccount as createCoreAccount,
   deleteAccount as deleteCoreAccount,
   editAccount as editCoreAccount,
+  forgetIdentifier,
   listAccounts,
   noteBalance,
   removeBalance,
@@ -169,7 +170,26 @@ export const editAccount = createServerFn({ method: "POST" })
           EnvelopeRefused: (refusal) => refused(ENVELOPE_CODES[refusal.reason]),
           InstitutionNameRefused: (refusal) => refused(BANK_NAME_CODES[refusal.reason]),
           MovementHoldsReceipts: receiptsKept,
+          // The form sends no IBAN: the page only forgets one (`forgetAccountIdentifier`).
+          IbanTaken: Effect.die,
         }),
+      ),
+    ),
+  );
+
+/** Forgets the IBAN or the number imported files recognise an account by (#458). */
+export const forgetAccountIdentifier = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({ accountId: AccountId, which: Schema.Literals(["iban", "number"]) }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      forgetIdentifier(context.owner, data.accountId, data.which).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTag("AccountNotFound", () => refused("ACCOUNT_NOT_FOUND")),
       ),
     ),
   );
