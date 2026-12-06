@@ -1,0 +1,163 @@
+import { securityName } from "@gousset/db/schema/investments";
+import type { UserTransaction } from "@gousset/db/user-data";
+import type { OperationKind } from "@gousset/import";
+import { inArray, sql } from "drizzle-orm";
+import { Result } from "effect";
+
+import { parseIsin } from "../investments/isin";
+
+// The securities a broker's file names without their ISIN (#453; docs/data-model.md, v0.6): the
+// import asks the user, once per name, which ISIN each is, and keeps the answer in the user's own
+// list (`security_name`), so that the broker's next file is read alone. A name never answered keeps
+// its rows waiting: nothing is guessed.
+
+/** The kinds whose security an operation must name: a fee may name none. */
+const NAMED: ReadonlySet<OperationKind> = new Set(["purchase", "sale", "dividend"]);
+
+/**
+ * A name as compared: trimmed, its inner spaces made one, in upper case. A broker writes a fund's
+ * name in the case and spacing of its export, which may change from one export to the next; two
+ * securities whose names differ only so are none a broker lists apart.
+ */
+export function securityNameKey(name: string): string {
+  return name.trim().replaceAll(/\s+/g, " ").toUpperCase();
+}
+
+/** What a row of a broker's file says of its security. */
+type Named = {
+  readonly kind: OperationKind;
+  readonly isin: string | null;
+  readonly securityName: string | null;
+};
+
+/** The name a row asks for, when it names its security without its ISIN. */
+function askedBy(row: Named): string | null {
+  return row.isin === null && NAMED.has(row.kind) && row.securityName !== null
+    ? row.securityName
+    : null;
+}
+
+/** The names as compared that a file's rows ask, once each. */
+export function namesAskedIn(rows: ReadonlyArray<Named>): ReadonlyArray<string> {
+  return [
+    ...new Set(
+      rows.flatMap((row) => {
+        const name = askedBy(row);
+
+        return name === null ? [] : [securityNameKey(name)];
+      }),
+    ),
+  ];
+}
+
+/**
+ * A file's rows with the ISINs the user gave for their names (`known`, by the name as compared), or
+ * the names still to ask, as the file first writes each, in its order.
+ */
+export function namedOperations<Row extends Named>(
+  rows: ReadonlyArray<Row>,
+  known: ReadonlyMap<string, string>,
+): { readonly rows: ReadonlyArray<Row> } | { readonly asked: ReadonlyArray<string> } {
+  const asked = new Map<string, string>();
+
+  const filled = rows.map((row) => {
+    const name = askedBy(row);
+
+    if (name === null) {
+      return row;
+    }
+
+    const key = securityNameKey(name);
+    const isin = known.get(key);
+
+    if (isin === undefined) {
+      if (!asked.has(key)) {
+        asked.set(key, name.trim());
+      }
+
+      return row;
+    }
+
+    return { ...row, isin };
+  });
+
+  return asked.size > 0 ? { asked: [...asked.values()] } : { rows: filled };
+}
+
+/** An answer: the ISIN the user gives for a name the import asked. */
+export type SecurityNameAnswer = { readonly name: string; readonly isin: string };
+
+/**
+ * The answers kept (each name as compared, its ISIN checked and written upper case without spaces)
+ * and the names still asked; or the first answer refused: an ISIN whose check digit does not hold
+ * (ISO 6166), or a name the import did not ask.
+ */
+export function askedAnswers(
+  asked: ReadonlyArray<string>,
+  answers: ReadonlyArray<SecurityNameAnswer>,
+):
+  | {
+      readonly kept: ReadonlyArray<SecurityNameAnswer>;
+      readonly left: ReadonlyArray<string>;
+    }
+  | { readonly refused: { readonly invalidIsin: string } | { readonly notAsked: string } } {
+  const askedKeys = new Set(asked.map(securityNameKey));
+  const kept = new Map<string, string>();
+
+  for (const answer of answers) {
+    const name = securityNameKey(answer.name);
+
+    if (!askedKeys.has(name)) {
+      return { refused: { notAsked: answer.name } };
+    }
+
+    const isin = parseIsin(answer.isin);
+
+    if (Result.isFailure(isin)) {
+      return { refused: { invalidIsin: answer.isin } };
+    }
+
+    kept.set(name, isin.success);
+  }
+
+  return {
+    kept: [...kept].map(([name, isin]) => ({ name, isin })),
+    left: asked.filter((name) => !kept.has(securityNameKey(name))),
+  };
+}
+
+/** The ISINs the user gave for these names as compared, by name. */
+export async function knownIsins(
+  transaction: UserTransaction,
+  names: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, string>> {
+  if (names.length === 0) {
+    return new Map();
+  }
+
+  const rows = await transaction
+    .select({ name: securityName.name, isin: securityName.isin })
+    .from(securityName)
+    .where(inArray(securityName.name, [...names]));
+
+  return new Map(rows.map((row) => [row.name, row.isin]));
+}
+
+/** Keeps the user's answers: a name answered again takes the new ISIN. */
+export async function rememberIsins(
+  transaction: UserTransaction,
+  owner: string,
+  answers: ReadonlyArray<SecurityNameAnswer>,
+): Promise<void> {
+  if (answers.length === 0) {
+    return;
+  }
+
+  await transaction
+    .insert(securityName)
+    .values(answers.map((answer) => ({ userId: owner, name: answer.name, isin: answer.isin })))
+    .onConflictDoUpdate({
+      target: [securityName.userId, securityName.name],
+      set: { isin: sql`excluded.isin`, updatedAt: new Date() },
+    });
+}

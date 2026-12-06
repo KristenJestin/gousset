@@ -44,14 +44,18 @@ import {
   FileUploadNotFound,
   ImportBusy,
   ImportNotFound,
+  SecurityNameNotAsked,
   TooManyFileUploads,
   UnknownFormat,
 } from "./errors";
+import { InvalidIsin } from "../investments/errors";
 import { unpairForUndo } from "../transfers/pair-lines";
 import { ProfileLibrary } from "./library";
 import { resolveProfile } from "./profiles";
 import { findSummary, isId, selectSummaries, summaryOf } from "./rows";
 import type { ImportJobInput } from "./run";
+import { askedAnswers, rememberIsins } from "./security-names";
+import type { SecurityNameAnswer } from "./security-names";
 import { MAX_FILE_BYTES, TEST_READ_SHOWN } from "./summary";
 import {
   MAX_PENDING_UPLOADS,
@@ -222,6 +226,28 @@ export class Imports extends Context.Service<
       | ImportNotFound
       | ImportBusy
       | AccountNotFound
+      | ProfileNotFound
+      | ProfileUnreadable
+      | ImportUnavailable
+      | Failure
+    >;
+    /**
+     * Gives the ISINs of securities a waiting import's broker's file names without one (#453), one
+     * or several, each kept in the user's list so that the next file naming them is read alone. The
+     * import runs again, with the profile it recorded, once every name it asked is answered, and
+     * waits for the others meanwhile. Refused for an import that asks no ISIN, a name it did not ask
+     * (`SecurityNameNotAsked`), and an ISIN whose check digit does not hold (`InvalidIsin`).
+     */
+    readonly nameSecurities: (
+      owner: string,
+      importId: string,
+      answers: ReadonlyArray<SecurityNameAnswer>,
+    ) => Effect.Effect<
+      ImportSummary,
+      | ImportNotFound
+      | ImportBusy
+      | SecurityNameNotAsked
+      | InvalidIsin
       | ProfileNotFound
       | ProfileUnreadable
       | ImportUnavailable
@@ -413,6 +439,18 @@ function asRead(importId: string, found: ImportSummary, statuses: Array<ImportSt
     inArray(statementImport.status, statuses),
     found.jobId === null ? isNull(statementImport.jobId) : eq(statementImport.jobId, found.jobId),
   );
+}
+
+/** The profile an import recorded, as a choice to read its file with again; `null` for none. */
+function recordedChoice(
+  profileId: string | null,
+  shippedProfile: string | null,
+): ProfileChoice | null {
+  if (profileId !== null) {
+    return { kind: "stored", id: profileId };
+  }
+
+  return shippedProfile === null ? null : { kind: "library", key: shippedProfile };
 }
 
 /** What `work` does with the file upload a token names; a token that names none is refused. */
@@ -936,6 +974,89 @@ export const importsLayer = Layer.effect(
             csvProfile: chosen?.profile ?? answers.csvProfile,
             accountNamed: accountId !== null,
           });
+
+          return yield* show(owner, importId);
+        }),
+
+      nameSecurities: (owner, importId, answers) =>
+        Effect.gen(function* () {
+          const found = yield* show(owner, importId);
+
+          if (found.waitingFor !== "securities") {
+            return yield* new ImportBusy({ importId, status: found.status });
+          }
+
+          const answered = askedAnswers(found.securityNamesAsked, answers);
+
+          if ("refused" in answered) {
+            const { refused } = answered;
+
+            return yield* "notAsked" in refused
+              ? Effect.fail(
+                  new SecurityNameNotAsked({
+                    name: refused.notAsked,
+                    asked: [...found.securityNamesAsked],
+                  }),
+                )
+              : Effect.fail(new InvalidIsin({ isin: refused.invalidIsin }));
+          }
+
+          // The profile the import recorded reads the file again: the job would otherwise choose
+          // again, and a library profile read without being taken is never tried on its own.
+          const [stored] = yield* inTransaction(owner, (transaction) =>
+            transaction
+              .select({
+                profileId: statementImport.profileId,
+                shippedProfile: statementImport.shippedProfile,
+              })
+              .from(statementImport)
+              .where(eq(statementImport.id, importId)),
+          );
+
+          const choice = recordedChoice(stored?.profileId ?? null, stored?.shippedProfile ?? null);
+
+          const chosen =
+            choice === null
+              ? undefined
+              : yield* resolveProfile(owner, choice).pipe(
+                  Effect.provideService(UserData, userData),
+                  Effect.provideService(ProfileLibrary, library),
+                );
+
+          const outcome = yield* inTransaction(owner, async (transaction) => {
+            const [claimed] = await transaction
+              .update(statementImport)
+              .set(
+                answered.left.length > 0
+                  ? { securityNamesAsked: [...answered.left] }
+                  : { status: "queued", errorCode: null, securityNamesAsked: null, jobId: null },
+              )
+              .where(asRead(importId, found, ["waiting"]))
+              .returning({ id: statementImport.id });
+
+            if (claimed === undefined) {
+              return "busy" as const;
+            }
+
+            // Kept for good: the next file naming them is read alone.
+            await rememberIsins(transaction, owner, answered.kept);
+
+            return "kept" as const;
+          });
+
+          if (outcome === "busy") {
+            const now = yield* show(owner, importId);
+
+            return yield* new ImportBusy({ importId, status: now.status });
+          }
+
+          if (answered.left.length === 0) {
+            yield* sendJob(owner, {
+              importId,
+              csvProfile: chosen?.profile ?? null,
+              accountNamed: false,
+            });
+          }
 
           return yield* show(owner, importId);
         }),
