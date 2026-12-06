@@ -154,13 +154,28 @@ export const createPlanned = createServerFn({ method: "POST" })
     );
   });
 
-/** Changes a planned payment: the whole declaration as the sheet holds it, checked again. */
+const EditInput = Schema.Struct({
+  plannedId: Id,
+  declaration: Declaration,
+  /** The day its amount and tolerance take effect (#449); none: every occurrence of the latest. */
+  amountFrom: Schema.NullOr(Day),
+});
+
+/**
+ * Changes a planned payment: the whole declaration as the sheet holds it, checked again; its amount
+ * from a day when one is given.
+ */
 export const editPlanned = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
-  .validator(Schema.toStandardSchemaV1(Schema.Struct({ plannedId: Id, declaration: Declaration })))
+  .validator(Schema.toStandardSchemaV1(EditInput))
   .handler(({ data, context }) =>
     runCore(
-      editPlannedPayment(context.owner, data.plannedId, data.declaration).pipe(
+      editPlannedPayment(
+        context.owner,
+        data.plannedId,
+        data.declaration,
+        data.amountFrom ?? undefined,
+      ).pipe(
         Effect.map((id) => ({ ok: true as const, id })),
         Effect.catchTags(refusals),
       ),

@@ -7,6 +7,7 @@ import { Chip } from "@gousset/ui/components/chip";
 import { DatePicker } from "@gousset/ui/components/date-picker";
 import { Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { PlannedAmounts } from "@gousset/ui/components/planned-amounts";
 import { PlannedOccurrences } from "@gousset/ui/components/planned-occurrences";
 import type {
   PlannedOccurrenceAction,
@@ -80,7 +81,8 @@ function actionRefusal(code: PlannedRefusalCode | "UNKNOWN"): string | undefined
  * A planned payment's page (#282; docs/wireframes, screen 15): its name and what it is (kind,
  * account, category), its own actions alone (Edit opens the sheet of screen 13; Pause or Resume act
  * at once; End asks its day in a dialog), four figures (the amount, the rhythm and its span, the next
- * occurrence, what was paid this year), then its occurrences, the next three to come on top, each
+ * occurrence, what was paid this year), its amounts with the day each took effect when it changed
+ * from a day (#449), then its occurrences, the next three to come on top, each
  * with its state, the line that paid it, its amount and what can be done with it: Skip one to come
  * or late, Link a line to a late one (a dialog of the account's lines near its day), Unlink a paid
  * one, Take back a skip. No way back: "Planned" stays current in the navigation.
@@ -239,7 +241,7 @@ function Shown({ page }: { page: PlannedPage }) {
       note: noteOf(occurrence, locale),
       line:
         line === null ? undefined : m.plannedLineOf({ label: line.label, day: day(line.bookedOn) }),
-      amount: formatMoney(line?.amount ?? payment.amount, { locale }),
+      amount: formatMoney(line?.amount ?? occurrence.amount, { locale }),
       actions: ended && occurrence.state === "to_come" ? [] : actionsOf(occurrence),
     };
   };
@@ -273,6 +275,18 @@ function Shown({ page }: { page: PlannedPage }) {
         />
       ) : null}
       <Figures page={page} locale={locale} day={day} />
+      {payment.amounts.length > 1 ? (
+        <Block title={m.plannedAmounts()}>
+          <PlannedAmounts
+            label={m.plannedAmounts()}
+            rows={payment.amounts.map((each) => ({
+              id: each.from,
+              from: m.plannedAmountFromDay({ day: day(each.from) }),
+              amount: amountWords({ kind: payment.kind, ...each }, locale),
+            }))}
+          />
+        </Block>
+      ) : null}
       <Block title={m.plannedOccurrences()}>
         <PlannedOccurrences
           label={m.plannedOccurrences()}
