@@ -127,18 +127,19 @@ async function importMarch(
   owner: string,
   currentId: string,
   lines: ReadonlyArray<Omit<StatementLine, "reference">>,
+  batch = 0,
 ) {
   const statement: Statement = {
     ...exampleStatement,
     from: "2026-03-01",
     to: "2026-03-31",
-    lines: lines.map((line, index) => ({ ...line, reference: `LOAN20260${index + 1}` })),
+    lines: lines.map((line, index) => ({ ...line, reference: `LOAN2026${batch}${index + 1}` })),
   };
 
   const done = await imports.importFile(
     owner,
     currentId,
-    statementFile("ofx", statement, "march-2026.ofx"),
+    statementFile("ofx", statement, `march-2026-${batch}.ofx`),
   );
 
   expect(done.status).toBe("done");
@@ -817,4 +818,145 @@ test("a table with no number column starts mid-loan on the user's word (mid_loan
   expect(said.isError, said.text).toBe(false);
   expect(said.text).toContain(CAPITAL_BEFORE);
   expect(said.text).not.toMatch(BORROWED_FIGURE);
+});
+
+// Issue #460: a refund linked to a debit's expense is a part of the entry, but it does not change
+// which line paid the instalment. The insurer pays back 12.40 of March's debit.
+const DEBIT_LABEL = "PRLV NORTHBANK PRET";
+const DEBIT = { bookedOn: "2026-03-10", amountMinor: -61_240, label: DEBIT_LABEL };
+const REFUND = { bookedOn: "2026-03-20", amountMinor: 1240, label: "VIR EXAMPLE ASSURANCE" };
+
+/** 612.40 on 2026-03-10: 202.40 of interest and insurance, 410.00 of capital. */
+const REFUNDED_SCHEDULE = [HEADER, "2026-03-10;612.40;180.00;22.40;410.00;99590.00"].join("\n");
+
+/** The same day and amount, its interest and insurance 10.00: less than the 12.40 paid back. */
+const LOW_COST_SCHEDULE = [HEADER, "2026-03-10;612.40;10.00;0.00;602.40;99397.60"].join("\n");
+
+/** Links the insurer's money into the debit as its refund, as the user does; the debit's handle. */
+async function linkRefund(client: Client) {
+  const refund = await handleOf(client, "EXAMPLE ASSURANCE");
+  const debit = await handleOf(client, DEBIT_LABEL);
+  const linked = await callTool(client, "lines", { action: "link", line: refund, into: debit });
+
+  expect(linked.isError, linked.text).toBe(false);
+  expect(linked.text).toContain("Linked as a refund.");
+
+  return debit;
+}
+
+/** March's instalment, as the loan's schedule reads it. */
+async function marchInstalment(client: Client) {
+  const shown = await callTool(client, "accounts", {
+    action: "show",
+    name: LOAN,
+    instalments_from: "2026-03-10",
+  });
+
+  expect(shown.isError, shown.text).toBe(false);
+
+  return shown.text.split("\n").find((line) => line.startsWith("- 2026-03-10:"));
+}
+
+const paidByDebit = (lineId: string) =>
+  `- 2026-03-10: 612.40 EUR, interest 180.00 EUR, insurance 22.40 EUR, capital 410.00 EUR, capital left 99,590.00 EUR; paid by the line of 2026-03-10 on ${CURRENT}, "${DEBIT_LABEL}"; line: ${lineId}`;
+
+test("the invented debit with its refund linked, then the loan's schedule read: the March instalment is paid by it", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "loan-refunded-linked",
+    mcpClientId,
+  );
+
+  await createLoan(client, LOAN, "100000.00");
+  await importMarch(owner, currentId, [DEBIT, REFUND]);
+
+  const debit = await linkRefund(client);
+
+  await setSchedule(client, LOAN, REFUNDED_SCHEDULE);
+
+  expect(await marchInstalment(client)).toBe(paidByDebit(debit));
+
+  // 202.40 of interest and insurance, less the 12.40 paid back.
+  const summary = await callTool(client, "month", { action: "summary", month: "2026-03" });
+
+  expect(summary.text).toContain("Spent 190.00 EUR;");
+  expect(summary.text).toContain("of which capital repaid on loans: 410.00 EUR)");
+});
+
+test("the refund linked after the debit's import: the next match pays the instalment", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "loan-refunded-next-match",
+    mcpClientId,
+  );
+
+  await createLoan(client, LOAN, "100000.00");
+  await setSchedule(client, LOAN, REFUNDED_SCHEDULE);
+  await importMarch(owner, currentId, [DEBIT, REFUND]);
+
+  const debit = await linkRefund(client);
+
+  // The user's link frees the line first; the next import matches it again.
+  expect(await marchInstalment(client)).toContain("; no line found");
+
+  await importMarch(
+    owner,
+    currentId,
+    [{ bookedOn: "2026-03-05", amountMinor: -420, label: "CB CORNER BAKERY" }],
+    1,
+  );
+
+  expect(await marchInstalment(client)).toBe(paidByDebit(debit));
+});
+
+test("a refund above the instalment's interest and insurance leaves the debit whole: it pays nothing, and the expense never costs less than nothing", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "loan-refunded-above-cost",
+    mcpClientId,
+  );
+
+  await createLoan(client, LOAN, "100000.00");
+  await importMarch(owner, currentId, [DEBIT, REFUND]);
+
+  const debit = await linkRefund(client);
+
+  await setSchedule(client, LOAN, LOW_COST_SCHEDULE);
+
+  expect(await marchInstalment(client)).toContain("; no line found");
+
+  const summary = await callTool(client, "month", { action: "summary", month: "2026-03" });
+
+  expect(summary.text).toContain("Spent 600.00 EUR;");
+
+  // A line already paying is freed by a table of the same day and amount that costs less.
+  await setSchedule(client, LOAN, REFUNDED_SCHEDULE);
+
+  expect(await marchInstalment(client)).toBe(paidByDebit(debit));
+
+  const set = await setSchedule(client, LOAN, LOW_COST_SCHEDULE);
+
+  expect(set).toContain(`- 2026-03-10: -612.40 EUR, "${DEBIT_LABEL}"; line: ${debit}`);
+  expect(await marchInstalment(client)).toContain("; no line found");
 });
