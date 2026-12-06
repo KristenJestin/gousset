@@ -35,6 +35,11 @@ export type PlannedDraft = {
   toleranceBy: "percent" | "amount";
   tolerancePercent: string;
   toleranceMinor: number | null;
+  /**
+   * Editing: the day the amount and the tolerance take effect (#449), the occurrences before it
+   * keeping theirs; none: every occurrence of the latest amount takes them.
+   */
+  amountFrom: string | null;
   categoryId: string | null;
   merchantId: string | null;
   /** A text a line's label contains to pay it, read when no merchant is set; may be empty. */
@@ -55,6 +60,7 @@ export type PlannedEditorErrors = {
   account?: string;
   amount?: string;
   tolerance?: string;
+  amountFrom?: string;
   category?: string;
   labelPattern?: string;
   every?: string;
@@ -115,7 +121,8 @@ const NONE = "none";
 /**
  * A planned payment, new or saved, in a side sheet (#282; docs/wireframes, screens 13 and 14;
  * docs/design.md, "A long form"), its fields in the order of a sentence: what is paid (its name,
- * expense or income, the account, the amount exact or about within a percentage or an amount, its
+ * expense or income, the account, the amount exact or about within a percentage or an amount, and
+ * when editing the day that amount takes effect (none: every occurrence of the latest), its
  * category of that kind, its merchant or a text its label contains), then when (every so many
  * weeks, months or years, on which day, from when, until when, and what a weekend or a public
  * holiday does), then the next occurrences, redrawn as the rhythm is set. A weekly one has no day
@@ -258,6 +265,15 @@ export function PlannedEditor(props: PlannedEditorProps) {
               </div>
             </div>
           ) : null}
+          {props.editing === null ? null : (
+            <DatePicker
+              label={messages.amountFrom}
+              description={messages.amountFromDescription}
+              value={draft.amountFrom}
+              onValueChange={(amountFrom) => change({ amountFrom })}
+              error={errors.amountFrom}
+            />
+          )}
           <Select
             label={messages.category}
             items={[

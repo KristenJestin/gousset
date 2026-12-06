@@ -1,5 +1,5 @@
 import type { AccountDetail, AccountLine, DayBalance } from "@gousset/core";
-import { listedBy } from "@gousset/core/planned-values";
+import { listedBy, termsShown } from "@gousset/core/planned-values";
 import { m } from "@gousset/i18n/messages";
 import { AccountFigures, AccountFiguresSkeleton } from "@gousset/ui/components/account-figures";
 import { AccountLines, AccountLinesSkeleton } from "@gousset/ui/components/account-lines";
@@ -1011,7 +1011,7 @@ function AccountPlanned({ accountId }: { accountId: string }) {
             title={payment.name}
             description={[
               next === null ? m.plannedNoNext() : shortDay(next.dueOn, locale, list.today),
-              amountWords(payment, locale),
+              amountWords({ kind: payment.kind, ...termsShown(payment, next) }, locale),
             ].join(" · ")}
             tags={
               latest !== null && (latest.state === "late" || latest.state === "changed")

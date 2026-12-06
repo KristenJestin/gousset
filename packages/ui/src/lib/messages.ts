@@ -1002,6 +1002,8 @@ function uiMessages(locale: Locale) {
       withinAmount: m.uiPlannedWithinAmount({}, options),
       tolerancePercent: m.uiPlannedTolerancePercent({}, options),
       toleranceAmount: m.uiPlannedToleranceAmount({}, options),
+      amountFrom: m.uiPlannedAmountFrom({}, options),
+      amountFromDescription: m.uiPlannedAmountFromDescription({}, options),
       category: m.uiPlannedCategory({}, options),
       noCategory: m.uiPlannedNoCategory({}, options),
       merchant: m.uiPlannedMerchant({}, options),
