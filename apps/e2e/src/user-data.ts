@@ -4,7 +4,7 @@ import { relations } from "@gousset/db/relations";
 import { createHash, randomUUID } from "node:crypto";
 
 import { authOauthClient, authOauthConsent, authUser } from "@gousset/db/schema/auth";
-import { security } from "@gousset/db/schema/investments";
+import { security, securityName } from "@gousset/db/schema/investments";
 import {
   account,
   entry,
@@ -85,6 +85,7 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "security", key: "id", rows: "securities" },
   { name: "investment_operation", key: "id", rows: "investment operations" },
   { name: "security_manual_price", key: "id", rows: "prices entered by hand" },
+  { name: "security_name", key: "id", rows: "ISINs given for securities' names" },
   { name: "planned_payment", key: "id", rows: "planned payments" },
   { name: "planned_payment_skip", key: "planned_payment_id", rows: "planned payments' skips" },
   { name: "planned_payment_match", key: "line_id", rows: "planned occurrences' lines" },
@@ -478,6 +479,11 @@ export function openUserData(database: string) {
                     price: "101.25",
                   });
                 }
+
+                // The ISIN they gave for a security a broker's file names without one (#453).
+                await each
+                  .insert(securityName)
+                  .values({ userId: owner, name: "NORTHWIND WORLD ETF", isin: "XX0000000002" });
               });
 
               // A bank of the user's (#209), its colour and its logo, so that its tables hold a row

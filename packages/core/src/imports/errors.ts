@@ -32,6 +32,15 @@ export class ImportBusy extends Schema.TaggedError<ImportBusy>()("ImportBusy", {
   status: Schema.String,
 }) {}
 
+/**
+ * An answer names a security the waiting import did not ask the ISIN of (#453): `name` as given,
+ * and the names it asks, as its file writes them.
+ */
+export class SecurityNameNotAsked extends Schema.TaggedError<SecurityNameNotAsked>()(
+  "SecurityNameNotAsked",
+  { name: Schema.String, asked: Schema.Array(Schema.String) },
+) {}
+
 /** The job queue did not take the import: the database did not answer. Try again later. */
 export class ImportUnavailable extends Schema.TaggedError<ImportUnavailable>()(
   "ImportUnavailable",

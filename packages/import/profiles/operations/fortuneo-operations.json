@@ -1,13 +1,13 @@
 {
   "version": 2,
   "reads": "operations",
-  "description": "Guessed: Fortuneo's history of operations of a securities account or a PEA, as remembered from Fortuneo's public help pages, never checked on a real export. Its columns are found by their names, wherever they stand; a word of the Opération column it does not list is refused at its line.",
+  "description": "Checked: Fortuneo's \"Historique des opérations bourse\" of a PEA, on a real export of 2026-12: its columns found by their names, a decimal point, fees in Courtage/Prélèvement. It names no ISIN: Gousset asks once which ISIN a security's name is, and remembers it. It holds trades only. Still guessed: the Opération words other than Achat Comptant, and a Code ISIN column, read when a file has one. A word of Opération it does not list is refused at its line.",
   "separator": ";",
   "encoding": "windows-1252",
   "skipRows": 0,
   "headerRow": true,
   "dateFormat": "DD/MM/YYYY",
-  "decimalMark": ",",
+  "decimalMark": ".",
   "columns": {
     "bookedOn": {
       "names": [
@@ -25,7 +25,8 @@
       "names": [
         "Code ISIN",
         "ISIN"
-      ]
+      ],
+      "optional": true
     },
     "securityName": {
       "names": [
@@ -41,6 +42,7 @@
     },
     "unitPrice": {
       "names": [
+        "Prix d'éxé",
         "Prix d'exé",
         "Prix d'exécution",
         "Cours"
@@ -48,6 +50,7 @@
     },
     "fees": {
       "names": [
+        "Courtage/Prélèvement",
         "Courtage",
         "Frais"
       ],

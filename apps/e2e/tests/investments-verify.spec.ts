@@ -120,9 +120,9 @@ const PURCHASE = fortuneoRow({
   name: "VERIFY GLOBAL SHARES",
   isin: FUND,
   quantity: "10",
-  price: "25,10",
-  fees: "1,95",
-  amount: "-252,95",
+  price: "25.10",
+  fees: "1.95",
+  amount: "-252.95",
 });
 
 const SALE = fortuneoRow({
@@ -131,9 +131,9 @@ const SALE = fortuneoRow({
   name: "VERIFY GLOBAL SHARES",
   isin: FUND,
   quantity: "4",
-  price: "27,00",
-  fees: "0,99",
-  amount: "107,01",
+  price: "27.00",
+  fees: "0.99",
+  amount: "107.01",
 });
 
 test("a sale lowers the quantity", async ({ app, user }) => {
@@ -206,7 +206,7 @@ test("neither purchase nor sale counts in the month's spent or income", async ({
       date: "02/10/2026",
       kind: "Versement espèces",
       name: "VIREMENT",
-      amount: "600,00",
+      amount: "600.00",
     }),
     PURCHASE,
     SALE,

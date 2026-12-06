@@ -47,6 +47,7 @@ import { operationDedupKeys } from "./operation-keys";
 import { learnedFrom } from "./learn";
 import { importPeriod } from "./period";
 import { recognisedAmong } from "./recognise";
+import { knownIsins, namedOperations, namesAskedIn } from "./security-names";
 import { StatementReader } from "./read";
 import type { ReadOperation, ReadStatement } from "./read";
 import { ProfileLibrary } from "./library";
@@ -403,7 +404,7 @@ export function runImport(
     }
 
     yield* progress("read");
-    yield* setStatus({ status: "reading", errorCode: null });
+    yield* setStatus({ status: "reading", errorCode: null, securityNamesAsked: null });
 
     // QIF and CSV name neither their account nor their currency: the user chooses the account.
     const namesNoAccount = loaded.format === "qif" || loaded.format === "csv";
@@ -487,7 +488,31 @@ export function runImport(
       return yield* fail("CURRENCY_MISMATCH", false);
     }
 
-    const { operations } = statement;
+    // A broker's file that names a security without its ISIN (#453) waits for the user to give it,
+    // once per name: the names the user answered before are read alone, and nothing is guessed.
+    let { operations } = statement;
+
+    if (operations !== null) {
+      const rows = operations;
+
+      const known = yield* inTransaction((transaction) =>
+        knownIsins(transaction, namesAskedIn(rows)),
+      );
+
+      const named = namedOperations(rows, known);
+
+      if ("asked" in named) {
+        return yield* setStatus({
+          status: "waiting",
+          errorCode: null,
+          accountId: target.id,
+          securityNamesAsked: [...named.asked],
+        }).pipe(Effect.as(nothing));
+      }
+
+      operations = named.rows;
+    }
+
     const linesRead = operations?.length ?? statement.lines.length;
 
     // The days its lines (a broker's operations' lines) span, where near duplicates and transfers

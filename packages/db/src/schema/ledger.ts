@@ -368,6 +368,9 @@ export const statementImport = pgTable.withRLS(
     // Its key (`on delete set null (iban_held_by_account_id)`, which Drizzle cannot write) is in
     // the custom migration `*_import_iban_held_by_key`.
     ibanHeldByAccountId: uuid("iban_held_by_account_id"),
+    // The names of the securities a broker's file gives without an ISIN that the user has not
+    // named yet (#453), in the file's order: the import waits for their ISINs. Null otherwise.
+    securityNamesAsked: text("security_names_asked").array(),
   },
   (table) => [
     unique("import_user_id_id_key").on(table.userId, table.id),

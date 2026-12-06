@@ -110,6 +110,41 @@ export const resumeImport = createServerFn({ method: "POST" })
   );
 
 /**
+ * Gives the ISINs of the securities a waiting broker's file names without one (#453): kept for the
+ * user, and the import runs again once every name it asked is answered, as do the others waiting on
+ * them.
+ */
+export const nameImportSecurities = createServerFn({ method: "POST" })
+  .middleware([signedIn])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        importId: Schema.String,
+        isins: Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })),
+      }),
+    ),
+  )
+  .handler(({ data, context }) =>
+    runCore(
+      Imports.use((imports) =>
+        imports.nameSecurities(context.owner, data.importId, data.isins),
+      ).pipe(
+        Effect.map((named): { named: ImportSummary } | Refused => ({ named })),
+        Effect.catchTags({
+          ImportNotFound: () => Effect.succeed({ refused: "IMPORT_NOT_FOUND" }),
+          ImportBusy: () => Effect.succeed({ refused: "IMPORT_BUSY" }),
+          SecurityNameNotAsked: () => Effect.succeed({ refused: "SECURITY_NAME_NOT_ASKED" }),
+          // The one refused, as sent, so that the screen says which field it is in.
+          InvalidIsin: ({ isin }) => Effect.succeed({ refused: "INVALID_ISIN", isin }),
+          ProfileNotFound: () => Effect.succeed({ refused: "PROFILE_NOT_FOUND" }),
+          ProfileUnreadable: () => Effect.succeed({ refused: "PROFILE_UNREADABLE" }),
+          ImportUnavailable: () => Effect.succeed({ refused: "IMPORT_UNAVAILABLE" }),
+        }),
+      ),
+    ),
+  );
+
+/**
  * Undoes an import: removes exactly its lines and balances, and counts again the lines of other
  * imports held as near duplicates of them. Refused while it runs.
  */

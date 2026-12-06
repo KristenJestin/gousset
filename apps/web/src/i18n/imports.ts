@@ -27,6 +27,19 @@ export const IMPORT_STEP_LABELS = {
   save: () => m.importStepSave(),
 } satisfies { readonly [Step in ImportStep]: () => string };
 
+/** What a waiting import waits for, in a word or two. */
+function waitingName(waitingFor: ImportSummary["waitingFor"]): string {
+  switch (waitingFor) {
+    case "profile":
+      return m.importStateWaitingProfile();
+    case "securities":
+      return m.importStateWaitingSecurities();
+    case "account":
+    case null:
+      return m.importStateWaitingAccount();
+  }
+}
+
 /** Where an import stands, in a word or two. */
 export function stateName(summary: ImportSummary): string {
   switch (summary.status) {
@@ -37,9 +50,7 @@ export function stateName(summary: ImportSummary): string {
     case "saving":
       return m.importStateSaving();
     case "waiting":
-      return summary.waitingFor === "profile"
-        ? m.importStateWaitingProfile()
-        : m.importStateWaitingAccount();
+      return waitingName(summary.waitingFor);
     case "done":
       return m.importStateDone();
     case "failed":
@@ -88,6 +99,10 @@ export function importFailureMessage(code: string | null): string {
       return m.importRefusedNotFound();
     case "ACCOUNT_NOT_FOUND":
       return m.importRefusedAccount();
+    case "INVALID_ISIN":
+      return m.importRefusedIsin();
+    case "SECURITY_NAME_NOT_ASKED":
+      return m.importRefusedIsinNotAsked();
     case "READ_TIMEOUT":
       return m.importFailureReadTimeout();
     case "READ_CRASHED":
