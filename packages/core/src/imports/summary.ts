@@ -60,6 +60,11 @@ export type ImportSummary = {
    * refused (`OperationRefused`, `InvalidIsin`, `InvalidQuantity`)…
    */
   readonly errorCode: string | null;
+  /**
+   * The name of the other account that has the file's IBAN already (#458): the account the user
+   * gave the file to kept none of what the file names. `null` otherwise, and once it is undone.
+   */
+  readonly ibanHeldBy: string | null;
   /** The job that runs it, for the screen to follow. */
   readonly jobId: string | null;
   readonly createdAt: string;

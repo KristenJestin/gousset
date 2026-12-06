@@ -1,6 +1,6 @@
 import { exampleStatement } from "@gousset/fixture";
 import type { Statement, StatementLine } from "@gousset/fixture";
-import { accountBalance, statementImport, statementLine } from "@gousset/db/schema/ledger";
+import { account, accountBalance, statementImport, statementLine } from "@gousset/db/schema/ledger";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -257,6 +257,15 @@ test("a job run again doubles no line", async () => {
 });
 
 test("a file that names its account goes to it", async () => {
+  // Earlier tests uploaded this statement naming accounts of their own, and one has learned its
+  // IBAN since (#458): it gives it up, an IBAN being one account's at a time.
+  await data.asUser(owner, (transaction) =>
+    transaction
+      .update(account)
+      .set({ iban: null })
+      .where(eq(account.iban, exampleStatement.account.iban)),
+  );
+
   const accountId = await imports.createAccount(
     owner,
     "Recognised by its IBAN",

@@ -281,6 +281,12 @@ function uiMessages(locale: Locale) {
       settingsCreditOrder: m.uiAccountsSettingsCreditOrder({}, options),
       /** An account kept by its balance: the category its movements go to. */
       settingsBalanceCategory: m.uiAccountsSettingsBalanceCategory({}, options),
+      settingsIban: m.uiAccountsSettingsIban({}, options),
+      settingsNumber: m.uiAccountsSettingsNumber({}, options),
+      settingsRecognised: m.uiAccountsSettingsRecognised({}, options),
+      settingsForget: m.uiAccountsSettingsForget({}, options),
+      settingsForgetIban: m.uiAccountsSettingsForgetIban({}, options),
+      settingsForgetNumber: m.uiAccountsSettingsForgetNumber({}, options),
       /** `BenefitCredits`: a benefit account's credits and when they expire. */
       creditsTitle: m.uiAccountsCreditsTitle({}, options),
       creditsExpiring: m.uiAccountsCreditsExpiring({}, options),

@@ -77,6 +77,7 @@ import {
   Day,
   LineId,
   MAX_TOP_UP_DAYS,
+  Iban,
   choiceOf,
 } from "@gousset/core/account-values";
 import { KEPT_APART, hasMovementCategory } from "@gousset/core/account-values";
@@ -251,6 +252,16 @@ const AccountsInput = Schema.Struct({
   ),
   new_institution: Schema.optional(
     Schema.String.annotate({ description: 'edit: its new bank or issuer; "" removes it.' }),
+  ),
+  iban: Schema.optional(
+    Schema.String.annotate({
+      description: 'edit: the IBAN imported files recognise it by; "" clears it. See help.',
+    }),
+  ),
+  number: Schema.optional(
+    Schema.String.annotate({
+      description: 'edit: the account number OFX files give (ACCTID); "" clears it.',
+    }),
   ),
   color: Schema.optional(
     Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
@@ -577,6 +588,16 @@ function movementsText(kind: string, category: BalanceCategory | null): string {
   return `${made} One that is an ${category.kind} goes to ${category.name}; one that is an ${other} goes to the ${other} fallback.`;
 }
 
+/** What an imported file recognises the account by (#458), as `show` and a write give it. */
+function recognisedText(account: AccountDetail["account"]): ReadonlyArray<string> {
+  const by = [
+    ...(account.iban === null ? [] : [`IBAN ${account.iban}`]),
+    ...(account.number === null ? [] : [`account number ${account.number}`]),
+  ];
+
+  return by.length === 0 ? [] : [`Recognised in imported files by: ${by.join(", ")}.`];
+}
+
 const LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** `1 line`, `3 lines`. */
@@ -795,6 +816,7 @@ function showText(
       ...settles,
       ...movements,
       ...envelope,
+      ...recognisedText(account),
     ].join("\n"),
     checkText(detail),
     ...(credits === null ? [] : [credits]),
@@ -1481,6 +1503,7 @@ function settingsText(detail: AccountDetail): string {
     ...(account.envelopeFigures === null
       ? []
       : [envelopeText(account.envelopeFigures, account.currency)]),
+    ...recognisedText(account),
     `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
   ].join("\n");
 }
@@ -1664,6 +1687,8 @@ const changesSomething = (input: AccountsInput) =>
     input.category,
     input.new_name,
     input.new_institution,
+    input.iban,
+    input.number,
   ].some((value) => value !== undefined);
 
 /** The settings an edit leaves as they are, as the edit form sends them back with the rest. */
@@ -1673,7 +1698,7 @@ const edit = (owner: string, input: AccountsInput) =>
 
     if (name === undefined || !changesSomething(input)) {
       return yield* refuse(
-        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, borrowed, category, new_name or new_institution.",
+        "edit needs the account's name, as list writes it, and what to change: kind, currency, mode, opening_balance, opened_on, settles_into, credit_order, top_up_days, top_up_cap, issuer_aliases, envelope, contribution_cap, envelope_key_date, borrowed, category, new_name, new_institution, iban or number.",
         { action: "edit", name: name ?? "Current account", new_name: "Everyday account" },
       );
     }
@@ -1687,6 +1712,16 @@ const edit = (owner: string, input: AccountsInput) =>
     );
 
     const retry: Encoded = { ...input, ...namedBy(found) };
+    const iban = clearedByEmpty(input.iban);
+
+    // Decoded apart from the other settings, for its refusal to write a call that passes.
+    if (iban !== undefined && iban !== null && !Schema.is(Iban)(iban)) {
+      return yield* refuse(
+        'iban is not an IBAN: its check digits do not hold. Copy it whole, as the bank writes it, or "" to clear the account\'s.',
+        { ...retry, iban: "" },
+      );
+    }
+
     const choice = input.kind ?? choiceOf(found.kind, found.envelope);
     const currency = input.currency ?? found.currency;
 
@@ -1750,6 +1785,8 @@ const edit = (owner: string, input: AccountsInput) =>
         contributionCapMinor: yield* contributionCapOf(input, currency, retry),
         envelopeKeyDate: clearedByEmpty(input.envelope_key_date),
         borrowedMinor: yield* borrowedOf(input, currency, retry),
+        iban,
+        number: clearedByEmpty(input.number),
       },
       retry,
     );
@@ -1782,6 +1819,11 @@ const edit = (owner: string, input: AccountsInput) =>
           receiptsKept(
             refusal,
             `Keeping ${named(found)} by its lines would delete its balance movements`,
+          ),
+        IbanTaken: (taken) =>
+          refuse(
+            `${named(taken)} has this IBAN already, and one IBAN is one account's. If it is ${named(found)}'s, clear it there first.`,
+            { action: "edit", ...namedBy(taken), iban: "" },
           ),
         QueryFailed: Effect.die,
       }),
@@ -2703,6 +2745,8 @@ export const accountsTool = defineTool<
       },
       edit: {
         line: "changes only what it is given (writes).",
+        detail:
+          "iban and number are what an imported file recognises the account by, so that it goes to it with no question; show gives them. An account learns them from the first file given to it, by imports' account or by the user's answer on the import screen, and learns them again from each file given to it so. Set one here, or \"\" to clear one learned by mistake: the next file naming it then waits for its account. An IBAN is checked (its check digits) and is one account's only: one another account has is refused, naming it. A number is the file's ACCTID, exactly as written; two accounts may share one, and their file then waits for the user's choice.",
         example: { action: "edit", name: "Livret A", new_name: "Rainy day" },
       },
       close: {

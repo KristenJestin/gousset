@@ -55,6 +55,10 @@ export type AccountRecord = {
   readonly issuerAliases: Array<string>;
   /** Read for a loan only (#396): what was borrowed, as the user enters it; null when unknown. */
   readonly borrowedMinor: number | null;
+  /** What an imported file recognises it by (#458): its IBAN, compact; unique among the user's. */
+  readonly iban: string | null;
+  /** The account number an OFX or QFX file gives (`ACCTID`); two accounts may share one. */
+  readonly number: string | null;
 };
 
 /** A category an account's movement may go to, as a write checks it. */

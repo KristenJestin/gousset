@@ -622,6 +622,8 @@ function lineRowsOf(state: Store): MemoryLineRows {
     envelopeName: null,
     issuerAliases: Array.of<string>(),
     borrowedMinor: null,
+    iban: null,
+    number: null,
   } as const;
 
   return { accounts: [account], lines: (state.paid ?? []).map((each) => each.line), imports: [] };

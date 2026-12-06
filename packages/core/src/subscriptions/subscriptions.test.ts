@@ -72,6 +72,8 @@ function account(name: string, change: Partial<AccountRecord>): AccountRecord {
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
     ...change,
   };
 }

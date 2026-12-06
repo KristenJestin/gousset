@@ -364,6 +364,10 @@ export const statementImport = pgTable.withRLS(
     createdAt: createdAt(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     undoneAt: timestamp("undone_at", { withTimezone: true }),
+    // The other account that had the file's IBAN already, when the account named kept none (#458).
+    // Its key (`on delete set null (iban_held_by_account_id)`, which Drizzle cannot write) is in
+    // the custom migration `*_import_iban_held_by_key`.
+    ibanHeldByAccountId: uuid("iban_held_by_account_id"),
   },
   (table) => [
     unique("import_user_id_id_key").on(table.userId, table.id),
@@ -373,6 +377,7 @@ export const statementImport = pgTable.withRLS(
       foreignColumns: [account.userId, account.id],
     }).onDelete("cascade"),
     index("import_account_id_idx").on(table.accountId),
+    index("import_iban_held_by_account_id_idx").on(table.ibanHeldByAccountId),
     index("import_user_id_file_sha256_idx").on(table.userId, table.fileSha256),
     check("import_one_profile", sql`${table.profileId} is null or ${table.shippedProfile} is null`),
     ownRowsOnly("import"),

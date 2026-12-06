@@ -8,7 +8,8 @@ import { Button } from "./button";
  * An account's settings, read only (docs/wireframes, screen 7, block 4): its kind, tracking,
  * currency, when it was opened and its institution; a card also shows what it settles into, a
  * benefit account the order its credits are used in (`creditOrder`), an account kept by its
- * balance the category its movements go to (`balanceCategory`).
+ * balance the category its movements go to (`balanceCategory`), and one that imported files name
+ * the IBAN and number they recognise it by (`iban`, `number`), each with a "Forget" button.
  * `action` holds the "Edit" button.
  *
  * Loading: `AccountSettingsSkeleton`, the same number of rows.
@@ -72,6 +73,14 @@ export const KeptByBalance: Story = {
     institution: "PerksHub",
     creditOrder: "Oldest first",
     balanceCategory: "Leisure › Sport",
+  },
+};
+
+/** What imported files recognise the account by, learned from them: each can be forgotten. */
+export const Recognised: Story = {
+  args: {
+    iban: { value: "FR7699999000010001234567809", onForget: () => {} },
+    number: { value: "12345678901", onForget: () => {} },
   },
 };
 

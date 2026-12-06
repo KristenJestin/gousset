@@ -3,6 +3,7 @@ import { account, importProfile, statementImport, statementLine } from "@gousset
 import type { UserTransaction } from "@gousset/db/user-data";
 import { LIBRARY } from "@gousset/import";
 import { eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type { ImportSummary } from "./summary";
 
@@ -11,6 +12,9 @@ import type { ImportSummary } from "./summary";
 /** Gousset's ids are uuids: anything else names no row, rather than a query Postgres refuses. */
 export const isId = (id: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
+
+/** The account that had an import's IBAN already (#458), read by its name of today. */
+const ibanHolder = alias(account, "iban_holder");
 
 /**
  * Each library profile's name, by its key: an import read with one without taking it, or with a
@@ -48,6 +52,7 @@ const summaryColumns = {
   shippedProfile: statementImport.shippedProfile,
   balanceIgnored: statementImport.balanceIgnored,
   errorCode: statementImport.errorCode,
+  ibanHeldBy: ibanHolder.name,
   jobId: statementImport.jobId,
   createdAt: statementImport.createdAt,
   finishedAt: statementImport.finishedAt,
@@ -60,7 +65,8 @@ export function selectSummaries(transaction: UserTransaction) {
     .select(summaryColumns)
     .from(statementImport)
     .leftJoin(account, eq(account.id, statementImport.accountId))
-    .leftJoin(importProfile, eq(importProfile.id, statementImport.profileId));
+    .leftJoin(importProfile, eq(importProfile.id, statementImport.profileId))
+    .leftJoin(ibanHolder, eq(ibanHolder.id, statementImport.ibanHeldByAccountId));
 }
 
 type SummaryRow = Awaited<ReturnType<typeof selectSummaries>>[number];
@@ -90,6 +96,7 @@ export function summaryOf(row: SummaryRow): ImportSummary {
       (row.shippedProfile === null ? null : (LIBRARY_NAMES.get(row.shippedProfile) ?? null)),
     balanceIgnored: row.balanceIgnored,
     errorCode: row.errorCode,
+    ibanHeldBy: row.status === "done" ? row.ibanHeldBy : null,
     jobId: row.jobId,
     createdAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

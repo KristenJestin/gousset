@@ -94,6 +94,8 @@ const record = (row: AccountRow, institutions: InstitutionsById): AccountRecord 
   envelopeName: row.envelopeName,
   issuerAliases: row.issuerAliases,
   borrowedMinor: row.borrowedMinor,
+  iban: row.iban,
+  number: row.number,
 });
 
 /** Every category of the user's, as a write checks the one an account names. */
