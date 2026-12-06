@@ -18,14 +18,19 @@ import { openUserData } from "../src/user-data";
 
 const EVERYDAY = "Everyday account";
 const SAVINGS = "Savings";
+const DOLLARS = "Dollar account";
 const NUMBER = "12345678901";
 const { iban } = exampleStatement.account;
 
 /** The example statement's month, moved to `month` of 2026, its account numbered `NUMBER`. */
-function statementOf(format: "ofx" | "camt053", month: "08" | "09" | "10") {
+function statementOf(
+  format: "ofx" | "camt053",
+  month: "08" | "09" | "10",
+  currency: "EUR" | "USD" = "EUR",
+) {
   return writeStatement(format, {
     ...exampleStatement,
-    account: { ...exampleStatement.account, number: NUMBER },
+    account: { ...exampleStatement.account, number: NUMBER, currency },
     from: `2026-${month}-01`,
     to: `2026-${month}-28`,
     lines: exampleStatement.lines.map((line) => ({
@@ -90,9 +95,9 @@ const question = (page: Page, file: string) =>
   page.getByRole("combobox", { name: `Account of ${file}` });
 
 /** Answers the account of a waiting file, and waits for its summary. */
-async function pickEveryday(page: Page, file: string) {
+async function pick(page: Page, file: string, into = EVERYDAY) {
   await question(page, file).click();
-  await page.getByRole("option", { name: EVERYDAY }).click();
+  await page.getByRole("option", { name: into }).click();
   await page.getByRole("button", { name: "Import into this account" }).click();
   await expect(summaryOf(page, file)).toBeVisible({ timeout: 30_000 });
 }
@@ -112,7 +117,7 @@ test("an invented OFX file with ACCTID 12345678901 waits, the user picks Everyda
   const first = await drop(page, testInfo, statementOf("ofx", "08"));
 
   await expect(question(page, first)).toBeVisible({ timeout: 30_000 });
-  await pickEveryday(page, first);
+  await pick(page, first);
 
   const second = await drop(page, testInfo, statementOf("ofx", "09"));
 
@@ -149,7 +154,7 @@ test("a CAMT.053 file waits, the user picks Everyday account, and a second file 
   const first = await drop(page, testInfo, statementOf("camt053", "08"));
 
   await expect(question(page, first)).toBeVisible({ timeout: 30_000 });
-  await pickEveryday(page, first);
+  await pick(page, first);
 
   const second = await drop(page, testInfo, statementOf("camt053", "09"));
 
@@ -202,9 +207,51 @@ test("an account named for a file whose IBAN another account has keeps none, and
     await data.close();
   }
 
-  await pickEveryday(page, file);
+  await pick(page, file);
   await expect(summaryOf(page, file)).toContainText(
     `${EVERYDAY} did not keep this file's IBAN: ${SAVINGS} has it`,
+  );
+  await animationsDone(page);
+});
+
+// Issue #461: some banks keep several currencies under one IBAN.
+test("of the two invented statements under one IBAN, the USD one waits for its account instead of failing", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+
+  const { person } = await holder(app, user, testInfo, "other-currency");
+  const data = openUserData(app.database);
+
+  try {
+    const owner = await data.ownerOf(person.email);
+
+    await data.asUser(owner, (transaction) =>
+      transaction
+        .insert(account)
+        .values({ userId: owner, name: DOLLARS, kind: "current", currency: "USD" }),
+    );
+  } finally {
+    await data.close();
+  }
+
+  await page.context().addCookies([...person.cookies]);
+  await visit(page, "/import");
+
+  const euros = await drop(page, testInfo, statementOf("camt053", "08"));
+
+  await expect(question(page, euros)).toBeVisible({ timeout: 30_000 });
+  await pick(page, euros);
+
+  // Everyday account has the IBAN now, in euros: the file in dollars is not taken for it.
+  const dollars = await drop(page, testInfo, statementOf("camt053", "09", "USD"));
+
+  await expect(question(page, dollars)).toBeVisible({ timeout: 30_000 });
+  await pick(page, dollars, DOLLARS);
+  await expect(summaryOf(page, dollars)).toContainText(
+    `${DOLLARS} did not keep this file's IBAN: ${EVERYDAY} has it`,
   );
   await animationsDone(page);
 });

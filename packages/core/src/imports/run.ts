@@ -44,8 +44,9 @@ import { ImportFailed } from "./errors";
 import { dedupKeys, NEAR_DAYS, nearDuplicates } from "./keys";
 import type { ExistingLine, ImportFormat, ReadLine } from "./keys";
 import { operationDedupKeys } from "./operation-keys";
-import { learnedFrom, namedNumber } from "./learn";
+import { learnedFrom } from "./learn";
 import { importPeriod } from "./period";
+import { recognisedAmong } from "./recognise";
 import { knownIsins, namedOperations, namesAskedIn } from "./security-names";
 import { StatementReader } from "./read";
 import type { ReadOperation, ReadStatement } from "./read";
@@ -125,37 +126,18 @@ function shiftDay(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** The account a statement names, when exactly one of the user's accounts is it. */
-async function recognise(
-  transaction: UserTransaction,
-  named: ReadStatement["account"],
-): Promise<{ id: string; currency: string } | undefined> {
-  const columns = { id: account.id, currency: account.currency };
-  const iban = named?.iban ?? null;
-  const number = namedNumber(named);
+/** The account a statement names, when exactly one of the user's in its currency is it. */
+async function recognise(transaction: UserTransaction, statement: ReadStatement) {
+  const accounts = await transaction
+    .select({
+      id: account.id,
+      currency: account.currency,
+      iban: account.iban,
+      number: account.number,
+    })
+    .from(account);
 
-  if (iban !== null) {
-    const [found] = await transaction.select(columns).from(account).where(eq(account.iban, iban));
-
-    if (found !== undefined) {
-      return found;
-    }
-  }
-
-  if (number !== null) {
-    // A number is unique only with its bank: two accounts with it, and the user chooses.
-    const found = await transaction
-      .select(columns)
-      .from(account)
-      .where(eq(account.number, number))
-      .limit(2);
-
-    if (found.length === 1) {
-      return found[0];
-    }
-  }
-
-  return undefined;
+  return recognisedAmong(statement.account, statement.currency, accounts);
 }
 
 /**
@@ -496,8 +478,7 @@ export function runImport(
       .pipe(Effect.catchTag("ReadFailed", (failed) => fail(failed.code, false)));
 
     const target =
-      loaded.account ??
-      (yield* inTransaction((transaction) => recognise(transaction, statement.account)));
+      loaded.account ?? (yield* inTransaction((transaction) => recognise(transaction, statement)));
 
     if (target === undefined) {
       return yield* wait;
