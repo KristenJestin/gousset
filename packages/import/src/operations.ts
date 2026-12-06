@@ -35,7 +35,11 @@ export type OperationRow = {
    * and a withdrawal, positive for the others, never zero. Read from the file's digits.
    */
   readonly amountMinor: number;
-  /** Upper case, its check digit checked: a purchase's, a sale's and a dividend's; a fee's maybe. */
+  /**
+   * Upper case, its check digit checked: a purchase's, a sale's and a dividend's, unless the file
+   * names their security by its name alone (`securityName`, never `null` then), whose ISIN the
+   * import asks the user (#453); a fee's maybe.
+   */
   readonly isin: string | null;
   readonly securityName: string | null;
   /** The ISO 4217 code the security is quoted in, when the file says. */
@@ -341,8 +345,12 @@ const readOperation = (row: CsvRow, reading: Reading): Effect.Effect<OperationRo
     const isinField = CASH.has(kind) ? undefined : fieldAt(row, "isin", reading);
 
     const isin = isinField === undefined || isinField.text === "" ? null : yield* isinOf(isinField);
+    const name = CASH.has(kind) ? null : textAt(row, "securityName", reading);
 
-    if (isin === null && NAMED.has(kind)) {
+    // A security named without its ISIN (Fortuneo's export names none, #453) is kept by its name:
+    // the import asks the user which ISIN it is, once, and never guesses. One with neither is
+    // refused.
+    if (isin === null && name === null && NAMED.has(kind)) {
       return yield* missing(row, "isin", reading);
     }
 
@@ -357,8 +365,9 @@ const readOperation = (row: CsvRow, reading: Reading): Effect.Effect<OperationRo
       valueOn,
       amountMinor: OUT.has(kind) ? -Math.abs(written) : written,
       isin,
-      securityName: isin === null ? null : textAt(row, "securityName", reading),
-      securityCurrency: isin === null ? null : yield* securityCurrencyOf(row, reading),
+      securityName: isin === null && !NAMED.has(kind) ? null : name,
+      securityCurrency:
+        isin === null && !NAMED.has(kind) ? null : yield* securityCurrencyOf(row, reading),
       quantity,
       unitPrice,
       feesMinor,

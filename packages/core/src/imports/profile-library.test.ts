@@ -196,6 +196,8 @@ const DEGIRO_KEYS = [
 const LIBRARY = [
   {
     file: "operations/fortuneo-operations.json",
+    // On a real export of a PEA's history (#453).
+    checked: true,
     files: [
       {
         name: "its export",
@@ -219,6 +221,7 @@ const LIBRARY = [
   },
   {
     file: "operations/degiro-transactions.json",
+    checked: false,
     files: [
       {
         name: "its Transactions.csv",
@@ -232,14 +235,14 @@ const LIBRARY = [
   },
 ];
 
-describe.each(LIBRARY)("the library's $file", ({ file, files }) => {
-  test("is the JSON a profile's export writes, marked as guessed", () => {
+describe.each(LIBRARY)("the library's $file", ({ file, checked, files }) => {
+  test("is the JSON a profile's export writes, marked as checked or guessed", () => {
     const profile = imported(file);
 
     expect(`${JSON.stringify(Schema.encodeSync(CsvDefinition)(profile), null, 2)}\n`).toBe(
       libraryFile(file),
     );
-    expect(profile.description).toMatch(/^Guessed/);
+    expect(profile.description).toMatch(checked ? /^Checked:/ : /^Guessed:/);
   });
 
   test.each(files)(
