@@ -1,0 +1,260 @@
+import { writeFile } from "node:fs/promises";
+
+import type { Client } from "@modelcontextprotocol/client";
+import type { Page, TestInfo } from "@playwright/test";
+import { DatabaseAccountStore, Today, investmentOperations, investmentsLayer } from "@gousset/core";
+import { account } from "@gousset/db/schema/ledger";
+import {
+  FORTUNEO_PEA_FUND,
+  FORTUNEO_PEA_ROWS,
+  fortuneoPeaExport,
+  fortuneoPeaRow,
+} from "@gousset/fixture";
+import { Effect, Layer, Schema } from "effect";
+
+import { addUser } from "../src/auth";
+import { importsOn } from "../src/imports";
+import { animationsDone, connectMcp, expect, test, visit } from "../src/test";
+import { openUserData } from "../src/user-data";
+
+// Issue #453: Fortuneo's export of a PEA's history names its securities without their ISIN. With
+// the library's Fortuneo profile, taken by the user, the import waits on each security's name, the
+// user (or an agent over MCP, in the call the waiting answer writes) gives its ISIN once, and the
+// next file naming it is read with no question. The export is the issue's, invented
+// (`@gousset/fixture`, `fortuneoPeaExport`): ISO-8859-1, CRLF, a decimal point, every row ended by a
+// `;`. The ISIN is in the country code XX, which no country has. Each test has a user of its own.
+
+const PEA = "Harbour PEA";
+const { name: FUND, isin: ISIN } = FORTUNEO_PEA_FUND;
+
+let data: ReturnType<typeof openUserData>;
+
+test.beforeAll(({ app }) => {
+  data = openUserData(app.database);
+});
+
+test.afterAll(async () => {
+  await data.close();
+});
+
+/** A user of the test's own with a PEA kept by its lines, who took the library's Fortuneo profile. */
+async function investor(
+  app: { baseURL: string; slot: number },
+  admin: Parameters<typeof addUser>[1],
+  name: string,
+) {
+  const person = await addUser(app.baseURL, admin, {
+    name: "Ines Example",
+    email: `ines.${name}.worker${String(app.slot)}.${crypto.randomUUID().slice(0, 8)}@example.com`,
+    password: `e2e-ines-password-${String(app.slot)}`,
+  });
+
+  const owner = await data.ownerOf(person.email);
+
+  const [pea] = await data.asUser(owner, (transaction) =>
+    transaction
+      .insert(account)
+      .values({ userId: owner, name: PEA, kind: "investment", envelope: "pea", currency: "EUR" })
+      .returning({ id: account.id }),
+  );
+
+  await importsOn(data).withProfiles((service) => service.take(owner, "fortuneo-operations"));
+
+  return { person, owner, pea: pea?.id ?? "" };
+}
+
+/** The PEA's operations, oldest first: kind, amount, quantity, unit price, fees and ISIN. */
+async function operationsOf(owner: string, pea: string) {
+  const page = await Effect.runPromise(
+    investmentOperations(owner, pea, { limit: 500 }).pipe(
+      Effect.provide(
+        Layer.mergeAll(investmentsLayer, DatabaseAccountStore).pipe(Layer.provideMerge(data.layer)),
+      ),
+      Effect.provideService(Today, { day: Effect.succeed("2026-12-31") }),
+    ),
+  );
+
+  return page.operations
+    .map((each) => [
+      each.bookedOn,
+      each.kind,
+      each.amount.minor,
+      each.quantity,
+      each.unitPrice?.value ?? null,
+      each.fees.minor,
+      each.security?.isin ?? null,
+    ])
+    .toReversed();
+}
+
+/** The two purchases of the issue's file, as read once the ISIN is given. */
+const TWO_PURCHASES = [
+  ["2026-09-03", "purchase", -4816, "8", "6.02", 0, ISIN],
+  ["2026-10-14", "purchase", -7458, "12", "6.215", 0, ISIN],
+];
+
+/** A later export of the same PEA: one more purchase of the same fund, no fees. */
+const LATER_ROWS = [
+  fortuneoPeaRow({
+    name: FUND,
+    kind: "Achat Comptant",
+    date: "05/11/2026",
+    quantity: "5.0",
+    price: "6.3",
+    amount: "-31.50",
+  }),
+];
+
+const LATER_PURCHASE = ["2026-11-05", "purchase", -3150, "5", "6.3", 0, ISIN];
+
+async function exportFile(testInfo: TestInfo, fileName: string, rows = FORTUNEO_PEA_ROWS) {
+  const path = testInfo.outputPath(fileName);
+
+  await writeFile(path, fortuneoPeaExport(rows));
+
+  return path;
+}
+
+/** Drops the file on the import screen and chooses the PEA. */
+async function dropIntoPea(page: Page, path: string, file: string) {
+  await page.locator('[data-slot="file-drop-input"]').setInputFiles(path);
+  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.getByRole("combobox", { name: `Account of ${file}` }).click();
+  await page.getByRole("option", { name: PEA, exact: true }).click();
+  await page.getByRole("button", { name: "Import into this account" }).click();
+}
+
+const summaryOf = (page: Page, file: string) =>
+  page.getByRole("region", { name: `What ${file} brought` });
+
+const figure = (page: Page, file: string, name: string) =>
+  summaryOf(page, file).first().locator(`[data-figure="${name}"] dd .sr-only`);
+
+test("the invented Fortuneo PEA export with the library's profile waits on its fund, read once its ISIN is given; a second file with the same name is read with no question", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "screen");
+
+  await page.context().addCookies([...person.cookies]);
+  await visit(page, "/import");
+
+  const file = "HistoriqueOperationsBourse_du_01_09_2026_au_31_10_2026.csv";
+
+  await dropIntoPea(page, await exportFile(testInfo, file), file);
+
+  // It waits on the fund's name, never guessing its ISIN.
+  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(FUND, { exact: true })).toBeVisible();
+  expect(await operationsOf(owner, pea)).toEqual([]);
+
+  // An ISIN whose check digit does not hold is refused, and nothing is kept.
+  await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill("XX0000000003");
+  await page.getByRole("button", { name: "Import with these ISINs" }).click();
+  await expect(page.getByText("One of these is not an ISIN")).toBeVisible();
+
+  await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill(ISIN);
+  await page.getByRole("button", { name: "Import with these ISINs" }).click();
+  await expect(figure(page, file, "added")).toHaveText("2", { timeout: 30_000 });
+  await expect(summaryOf(page, file)).toContainText("Operations read");
+
+  // Two purchases: 8 at 6.02 for 48.16 and 12 at 6.215 for 74.58, no fees.
+  expect(await operationsOf(owner, pea)).toEqual(TWO_PURCHASES);
+
+  // The next export naming the same fund is read alone.
+  const later = "HistoriqueOperationsBourse_du_01_11_2026_au_30_11_2026.csv";
+
+  await dropIntoPea(page, await exportFile(testInfo, later, LATER_ROWS), later);
+  await expect(figure(page, later, "added")).toHaveText("1", { timeout: 30_000 });
+  await expect(page.getByRole("cell", { name: "ISINs to give" })).toHaveCount(0);
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
+
+  await animationsDone(page);
+});
+
+const allowReadAndWrite = (page: Page) =>
+  page.getByRole("button", { name: "Allow read and write" }).click();
+
+type Arguments = {
+  readonly [key: string]: string | ReadonlyArray<{ readonly name: string; readonly isin: string }>;
+};
+
+/** The text of a tool's answer, and whether it is an error. */
+async function callText(client: Client, args: Arguments) {
+  const result = await client.callTool({ name: "imports", arguments: args });
+  const [first] = result.content ?? [];
+
+  return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
+}
+
+const GiveIsins = Schema.fromJsonString(
+  Schema.Struct({
+    action: Schema.String,
+    import: Schema.String,
+    isins: Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })),
+  }),
+);
+
+/** The give_isins call a waiting answer writes, its ISINs given: what an agent sends back. */
+function giveIsinsCall(text: string, isin: string): Arguments {
+  const written = /imports (\{"action":"give_isins".*\})$/m.exec(text)?.[1] ?? "";
+
+  return Schema.decodeUnknownSync(GiveIsins)(written.replaceAll("<its ISIN>", isin));
+}
+
+test("the same through MCP imports: the ISIN given in the call the waiting import's result writes", async ({
+  app,
+  user,
+  page,
+  baseURL,
+  mcpClientId,
+}) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "mcp");
+
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const upload = (fileName: string, bytes: Uint8Array) =>
+    callText(session.client, {
+      action: "upload",
+      file_name: fileName,
+      content_base64: Buffer.from(bytes).toString("base64"),
+      account: PEA,
+    });
+
+  const waiting = await upload("HistoriqueOperationsBourse.csv", fortuneoPeaExport());
+
+  expect(waiting.isError, waiting.text).toBe(false);
+  expect(waiting.text).toContain(`"${FUND}"`);
+  expect(waiting.text).toContain("never guess one");
+  expect(await operationsOf(owner, pea)).toEqual([]);
+
+  const answered = await callText(session.client, giveIsinsCall(waiting.text, ISIN));
+
+  expect(answered.isError, answered.text).toBe(false);
+  expect(answered.text).toContain(`Imported HistoriqueOperationsBourse.csv into ${PEA}`);
+  expect(answered.text).toContain("2 operations read: 2 added, 0 already known (duplicates).");
+  expect(await operationsOf(owner, pea)).toEqual(TWO_PURCHASES);
+
+  // The next export naming the same fund is read with no question.
+  const later = await upload("HistoriqueOperationsBourse-later.csv", fortuneoPeaExport(LATER_ROWS));
+
+  expect(later.isError, later.text).toBe(false);
+  expect(later.text).toContain("1 operations read: 1 added");
+  expect(later.text).not.toContain("give_isins");
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
+});
