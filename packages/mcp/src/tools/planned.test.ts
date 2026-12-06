@@ -84,6 +84,8 @@ async function connect(caller: Caller) {
   return { client, countries };
 }
 
+const euros = (minor: number) => ({ minor, currency: "EUR" });
+
 describe("planned", () => {
   test("is listed with its title, and writes: not read only", async () => {
     const { client } = await connect(reader);
@@ -203,6 +205,13 @@ describe("planned", () => {
         kind: "expense",
         amount: { minor: 999, currency: "EUR" },
         tolerance: { kind: "exact" },
+        amounts: [
+          {
+            from: "2026-01-01",
+            amount: { minor: 999, currency: "EUR" },
+            tolerance: { kind: "exact" },
+          },
+        ],
         account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
         category: null,
         merchant: null,
@@ -294,6 +303,114 @@ describe("planned", () => {
     );
   });
 
+  test("help about amount_from says what a new amount from a day keeps, with a call", async () => {
+    const { client } = await connect(reader);
+    const { text } = await callText(client, "planned", { action: "help", about: "amount_from" });
+
+    expect(text).toContain("keep the amount they had");
+
+    expect(text).toContain(
+      'planned {"action":"edit","name":"Internet - Netco","amount":"29.99","amount_from":"2026-04-05"}',
+    );
+  });
+
+  test("a list gives each amount of a payment with the day it took effect", () => {
+    const text = listText({
+      today: "2026-12-03",
+      country: "FR",
+      payments: [
+        {
+          payment: {
+            id: "0190a7f0-0000-7000-8000-000000000449",
+            name: "Internet - Netco",
+            kind: "expense",
+            amount: euros(2999),
+            tolerance: { kind: "exact" },
+            amounts: [
+              { from: "2023-01-05", amount: euros(2499), tolerance: { kind: "exact" } },
+              { from: "2026-04-05", amount: euros(2999), tolerance: { kind: "exact" } },
+            ],
+            account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
+            category: null,
+            merchant: null,
+            labelPattern: "NETCO",
+            schedule: {
+              rhythm: "monthly",
+              every: 1,
+              dayRule: "start_day",
+              shift: "none",
+              startsOn: "2023-01-05",
+              endsOn: null,
+              count: null,
+              endedOn: null,
+            },
+            pausedSince: null,
+            endedOn: null,
+          },
+          status: "active",
+          next: null,
+          latest: null,
+        },
+      ],
+    });
+
+    expect(text).toContain(
+      "Amounts: 24.99 EUR exact from 2023-01-05, 29.99 EUR exact from 2026-04-05.",
+    );
+  });
+
+  test("a list gives what the next occurrence expects, not a price still to come", () => {
+    const exact = { kind: "exact" } as const;
+
+    const text = listText({
+      today: "2026-12-03",
+      country: "FR",
+      payments: [
+        {
+          payment: {
+            id: "0190a7f0-0000-7000-8000-000000000449",
+            name: "Internet - Netco",
+            kind: "expense",
+            amount: euros(2999),
+            tolerance: exact,
+            amounts: [
+              { from: "2023-01-05", amount: euros(2499), tolerance: exact },
+              { from: "2027-04-05", amount: euros(2999), tolerance: exact },
+            ],
+            account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
+            category: null,
+            merchant: null,
+            labelPattern: "NETCO",
+            schedule: {
+              rhythm: "monthly",
+              every: 1,
+              dayRule: "start_day",
+              shift: "none",
+              startsOn: "2023-01-05",
+              endsOn: null,
+              count: null,
+              endedOn: null,
+            },
+            pausedSince: null,
+            endedOn: null,
+          },
+          status: "active",
+          next: {
+            index: 47,
+            occursOn: "2026-12-05",
+            dueOn: "2026-12-05",
+            amount: euros(2499),
+            state: "to_come",
+            paidBy: null,
+          },
+          latest: null,
+        },
+      ],
+    });
+
+    expect(text).toContain("Internet - Netco: expense from Everyday account, 24.99 EUR exact");
+  });
+
   test("help says how a line pays an occurrence, and how to unlink it", async () => {
     const { client } = await connect(reader);
     const link = await callText(client, "planned", { action: "help", about: "link" });
@@ -306,7 +423,6 @@ describe("planned", () => {
 });
 
 // An occurrence in `show`'s words (#279): its state, and the line that paid it, by its label.
-const euros = (minor: number) => ({ minor, currency: "EUR" });
 
 describe("an occurrence, in words", () => {
   test("paid of another amount: the difference, the line's day, amount and label", () => {
@@ -315,6 +431,7 @@ describe("an occurrence, in words", () => {
         index: 0,
         occursOn: "2026-03-15",
         dueOn: "2026-03-16",
+        amount: euros(64_000),
         state: "changed",
         paidBy: {
           id: "0190a7f0-0000-7000-8000-000000000001",
@@ -331,7 +448,13 @@ describe("an occurrence, in words", () => {
   });
 
   test("late and still to come say so, with no line", () => {
-    const phone = { index: 2, occursOn: "2026-03-01", dueOn: "2026-03-01", paidBy: null };
+    const phone = {
+      index: 2,
+      occursOn: "2026-03-01",
+      dueOn: "2026-03-01",
+      amount: euros(999),
+      paidBy: null,
+    };
 
     expect(occurrenceText({ ...phone, state: "late" })).toBe(
       "- 2026-03-01: late (its window passed with no line)",

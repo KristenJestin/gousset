@@ -856,6 +856,37 @@ export const PLANNED_PAYMENT_REFUSALS: ExportTable = {
   orderedBy: ["planned_payment_id", "line_id"],
 };
 
+export const PLANNED_PAYMENT_AMOUNTS: ExportTable = {
+  table: "planned_payment_amount",
+  file: "planned-payment-amounts",
+  holds:
+    "the earlier amounts of your planned payments: the occurrences before the day it was replaced expect it",
+  columns: [
+    OWNER,
+    { name: "planned_payment_id", holds: "its planned payment (planned-payments.id)" },
+    {
+      name: "replaced_on",
+      holds:
+        "the day the next amount took effect: an occurrence whose own day is before it, and after the earlier ones', expects this one",
+    },
+    {
+      name: "amount_minor",
+      holds: "what was expected, positive, in minor units of the account's currency",
+    },
+    {
+      name: "tolerance_percent",
+      holds: "approximate: within this percentage of the amount; empty otherwise",
+    },
+    {
+      name: "tolerance_minor",
+      holds:
+        "approximate: within this amount, in minor units of the account's currency; empty otherwise",
+    },
+    CREATED_AT,
+  ],
+  orderedBy: ["planned_payment_id", "replaced_on"],
+};
+
 /** Every table an export writes, in the manifest's order. */
 export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   ACCOUNTS,
@@ -888,6 +919,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   PLANNED_PAYMENT_SKIPS,
   PLANNED_PAYMENT_MATCHES,
   PLANNED_PAYMENT_REFUSALS,
+  PLANNED_PAYMENT_AMOUNTS,
 ];
 
 /** Where the files imported go: one folder per import, named by its id. */

@@ -7,19 +7,23 @@ import {
 } from "@gousset/db/schema/ledger";
 import {
   plannedPayment,
+  plannedPaymentAmount,
   plannedPaymentMatch,
   plannedPaymentRefusal,
   plannedPaymentSkip,
 } from "@gousset/db/schema/planned";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { AnyColumn, SQL } from "drizzle-orm";
+import { Schema } from "effect";
 
 import type { EntryKind } from "../category-store";
 import { addDays } from "../balances";
 import { isId } from "../imports/rows";
 import { classifyByMerchants } from "../merchants/default-classification";
 import { merchantsOfLines } from "../merchants/line-merchant";
+import { termsOn } from "./amounts";
+import type { AmountHistory, EarlierAmount } from "./amounts";
 import type { Tolerance } from "./declaration";
 import { categoryOfMatch, matchOccurrences, mayBeLinked, mayPay } from "./matching";
 import type { ExpectedOccurrence, MatchingLine } from "./matching";
@@ -36,8 +40,8 @@ export type Payable = {
   readonly id: string;
   readonly accountId: string;
   readonly kind: EntryKind;
-  readonly amountMinor: number;
-  readonly tolerance: Tolerance;
+  /** Its amounts over time (#449): each occurrence expects the one of its own day. */
+  readonly amounts: AmountHistory;
   readonly merchantId: string | null;
   readonly labelPattern: string | null;
   /** Its category, when it has one that is not archived. */
@@ -59,6 +63,7 @@ async function payablesIn(
       amountMinor: plannedPayment.amountMinor,
       tolerancePercent: plannedPayment.tolerancePercent,
       toleranceMinor: plannedPayment.toleranceMinor,
+      earlier: earlierAmountsOf(plannedPayment.id),
       merchantId: plannedPayment.merchantId,
       labelPattern: plannedPayment.labelPattern,
       categoryId: category.id,
@@ -84,8 +89,10 @@ async function payablesIn(
     id: row.id,
     accountId: row.accountId,
     kind: row.kind,
-    amountMinor: row.amountMinor,
-    tolerance: toleranceOf(row),
+    amounts: {
+      current: { amountMinor: row.amountMinor, tolerance: toleranceOf(row) },
+      earlier: row.earlier,
+    },
     merchantId: row.merchantId,
     labelPattern: row.labelPattern,
     categoryId: row.categoryId,
@@ -117,22 +124,51 @@ export function toleranceOf(row: {
     : { kind: "amount", minor: row.toleranceMinor };
 }
 
-/** An occurrence of `payment` as the matching reads it. */
+const EarlierRows = Schema.Array(
+  Schema.Struct({
+    replacedOn: Schema.String,
+    amountMinor: Schema.Number,
+    tolerancePercent: Schema.NullOr(Schema.Number),
+    toleranceMinor: Schema.NullOr(Schema.Number),
+  }),
+);
+
+const decodeEarlier = Schema.decodeUnknownSync(EarlierRows);
+
+/**
+ * The earlier amounts of the planned payment whose id is `paymentId` (#449), by the day each was
+ * replaced: one subquery, so that every read of a payment holds them.
+ */
+export const earlierAmountsOf = (paymentId: AnyColumn) =>
+  sql`coalesce((select json_agg(json_build_object('replacedOn', earlier.replaced_on, 'amountMinor', earlier.amount_minor, 'tolerancePercent', earlier.tolerance_percent, 'toleranceMinor', earlier.tolerance_minor) order by earlier.replaced_on) from ${plannedPaymentAmount} earlier where earlier.planned_payment_id = ${paymentId}), '[]'::json)`.mapWith(
+    (value): ReadonlyArray<EarlierAmount> =>
+      decodeEarlier(value).map((each) => ({
+        replacedOn: each.replacedOn,
+        amountMinor: each.amountMinor,
+        tolerance: toleranceOf(each),
+      })),
+  );
+
+/** An occurrence of `payment` as the matching reads it, with the amount of its own day (#449). */
 const expectedOf = (
   payment: Payable,
   occurrence: { readonly occursOn: string; readonly dueOn: string },
-): ExpectedOccurrence => ({
-  paymentId: payment.id,
-  occursOn: occurrence.occursOn,
-  dueOn: occurrence.dueOn,
-  rhythm: payment.schedule.rhythm,
-  accountId: payment.accountId,
-  kind: payment.kind,
-  amountMinor: payment.amountMinor,
-  tolerance: payment.tolerance,
-  merchantId: payment.merchantId,
-  labelPattern: payment.labelPattern,
-});
+): ExpectedOccurrence => {
+  const terms = termsOn(payment.amounts, occurrence.occursOn);
+
+  return {
+    paymentId: payment.id,
+    occursOn: occurrence.occursOn,
+    dueOn: occurrence.dueOn,
+    rhythm: payment.schedule.rhythm,
+    accountId: payment.accountId,
+    kind: payment.kind,
+    amountMinor: terms.amountMinor,
+    tolerance: terms.tolerance,
+    merchantId: payment.merchantId,
+    labelPattern: payment.labelPattern,
+  };
+};
 
 /**
  * The lines `where` selects that may pay an occurrence: counted, imported or entered by hand, one
@@ -457,7 +493,8 @@ export async function matchPlannedIn(
 /**
  * Drops the matches of `paymentId` its edit leaves stale, before it is matched again: a match whose
  * occurrence is no longer one of the payment's, and a match the matching made whose line can no
- * longer pay it (its account, amount, merchant, pattern or window changed). A line the user linked
+ * longer pay it (its account, amount, merchant, pattern or window changed), each occurrence read with
+ * the amount of its own day (#449): a new amount from a day leaves the matches before it. A line the user linked
  * is kept while its occurrence still is one and the line is still on the payment's account and goes
  * its kind's way. Each line freed goes back where it would be without the match. How many.
  */
@@ -686,7 +723,10 @@ export type LinePlanned = {
     readonly id: string;
     readonly name: string;
     readonly kind: EntryKind;
-    /** What it plans, in minor units of the line's currency, positive (#282: the gap said). */
+    /**
+     * What it plans for the occurrence paid (its amount of that day, #449), in minor units of the
+     * line's currency, positive (#282: the gap said).
+     */
     readonly amountMinor: number;
     readonly tolerance: Tolerance;
   };
@@ -716,25 +756,36 @@ export async function plannedOfLines(
       amountMinor: plannedPayment.amountMinor,
       tolerancePercent: plannedPayment.tolerancePercent,
       toleranceMinor: plannedPayment.toleranceMinor,
+      earlier: earlierAmountsOf(plannedPayment.id),
     })
     .from(plannedPaymentMatch)
     .innerJoin(plannedPayment, eq(plannedPayment.id, plannedPaymentMatch.plannedPaymentId))
     .where(inArray(plannedPaymentMatch.lineId, ids));
 
   return new Map(
-    rows.map((row) => [
-      row.lineId,
-      {
-        payment: {
-          id: row.id,
-          name: row.name,
-          kind: row.kind,
-          amountMinor: row.amountMinor,
-          tolerance: toleranceOf(row),
+    rows.map((row) => {
+      const terms = termsOn(
+        {
+          current: { amountMinor: row.amountMinor, tolerance: toleranceOf(row) },
+          earlier: row.earlier,
         },
-        occursOn: row.occursOn,
-        byUser: row.byUser,
-      },
-    ]),
+        row.occursOn,
+      );
+
+      return [
+        row.lineId,
+        {
+          payment: {
+            id: row.id,
+            name: row.name,
+            kind: row.kind,
+            amountMinor: terms.amountMinor,
+            tolerance: terms.tolerance,
+          },
+          occursOn: row.occursOn,
+          byUser: row.byUser,
+        },
+      ] as const;
+    }),
   );
 }

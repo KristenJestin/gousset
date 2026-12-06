@@ -37,6 +37,7 @@ import {
   PLANNED_PAYMENTS,
   PLANNED_PAYMENT_MATCHES,
   PLANNED_PAYMENT_REFUSALS,
+  PLANNED_PAYMENT_AMOUNTS,
   PLANNED_PAYMENT_SKIPS,
   MERCHANTS,
   MERCHANT_ALIASES,
@@ -565,6 +566,19 @@ function madeUpExport(): ExportData {
     }),
   ];
 
+  // Its earlier amount (#449): 7.99 until 2026-02-01.
+  const plannedAmounts = [
+    row(PLANNED_PAYMENT_AMOUNTS, {
+      user_id: OWNER,
+      planned_payment_id: plannedId,
+      replaced_on: "2026-02-01",
+      amount_minor: 799,
+      tolerance_percent: null,
+      tolerance_minor: null,
+      created_at: "2026-10-07T10:00:00+00:00",
+    }),
+  ];
+
   // The van's loan (#295), the first account standing for it.
   const subjectLoans = [
     row(SUBJECT_LOANS, {
@@ -605,6 +619,7 @@ function madeUpExport(): ExportData {
     [PLANNED_PAYMENT_SKIPS, plannedSkips],
     [PLANNED_PAYMENT_MATCHES, plannedMatches],
     [PLANNED_PAYMENT_REFUSALS, plannedRefusals],
+    [PLANNED_PAYMENT_AMOUNTS, plannedAmounts],
   ]);
 
   return {

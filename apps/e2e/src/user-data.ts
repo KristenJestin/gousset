@@ -29,6 +29,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import {
   plannedPayment,
+  plannedPaymentAmount,
   plannedPaymentMatch,
   plannedPaymentRefusal,
   plannedPaymentSkip,
@@ -89,6 +90,11 @@ export const USER_TABLES: ReadonlyArray<UserTable> = [
   { name: "planned_payment_skip", key: "planned_payment_id", rows: "planned payments' skips" },
   { name: "planned_payment_match", key: "line_id", rows: "planned occurrences' lines" },
   { name: "planned_payment_refusal", key: "line_id", rows: "lines unlinked from planned payments" },
+  {
+    name: "planned_payment_amount",
+    key: "planned_payment_id",
+    rows: "planned payments' earlier amounts",
+  },
 ];
 
 /**
@@ -658,8 +664,8 @@ export function openUserData(database: string) {
               });
 
               // A planned payment (#278), one of #277's invented four, an occurrence of it the user
-              // skipped, the line that paid another and a line unlinked from it (#279): rows alone,
-              // which no figure reads.
+              // skipped, the line that paid another and a line unlinked from it (#279), and an
+              // earlier amount (#449): rows alone, which no figure reads.
               yield* userData.transaction(owner, async (each) => {
                 const [first] = await each
                   .select({ id: account.id })
@@ -691,6 +697,14 @@ export function openUserData(database: string) {
                 await each
                   .insert(plannedPaymentSkip)
                   .values({ userId: owner, plannedPaymentId: phone.id, occursOn: "2026-08-01" });
+
+                // Its earlier amount (#449): 7.99 until 2026-02-01.
+                await each.insert(plannedPaymentAmount).values({
+                  userId: owner,
+                  plannedPaymentId: phone.id,
+                  replacedOn: "2026-02-01",
+                  amountMinor: 799,
+                });
 
                 const [paid, unlinked] = await each
                   .select({ id: statementLine.id })

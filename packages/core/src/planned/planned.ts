@@ -7,6 +7,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import {
   plannedPayment,
+  plannedPaymentAmount,
   plannedPaymentMatch,
   plannedPaymentSkip,
 } from "@gousset/db/schema/planned";
@@ -29,6 +30,8 @@ import { logoShaOf } from "../merchants/look-columns";
 import type { Money } from "../month";
 import { today } from "../today";
 import { addMonths } from "../values";
+import { changedFrom, ignoredFrom, periodOn, periodsOf } from "./amounts";
+import type { AmountPeriod, AmountTerms } from "./amounts";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
@@ -36,6 +39,8 @@ import { monthFigures, pageFigures, statusOf } from "./figures";
 import {
   WINDOW_DAYS,
   coveredByPause,
+  dayOfChange,
+  occurrenceOn,
   occurrencesBetween,
   readableFrom,
   staleSkips,
@@ -44,6 +49,7 @@ import {
 import type { IsHoliday, Occurrence, OccurrenceState, Schedule } from "./occurrences";
 import {
   dropStaleMatches,
+  earlierAmountsOf,
   linkLineIn,
   matchPlannedIn,
   retakeCategory,
@@ -62,13 +68,27 @@ import type { PlannedStatus } from "./values";
 /** A planned payment's account: its name, its bank and its currency, the amount's. */
 export type PlannedAccount = LineAccount & { readonly currency: string };
 
+/** An amount of a planned payment and the day it took effect (#449). */
+export type PlannedAmount = {
+  /** Its start for the first; the day of the change for the others. */
+  readonly from: string;
+  readonly amount: Money;
+  readonly tolerance: Tolerance;
+};
+
 /** A planned payment as it is read. */
 export type PlannedPayment = {
   readonly id: string;
   readonly name: string;
   readonly kind: EntryKind;
+  /** The latest amount: the one a new occurrence expects, and the one an edit changes. */
   readonly amount: Money;
   readonly tolerance: Tolerance;
+  /**
+   * Every amount, the first from its start, each with the day it took effect (#449): an occurrence
+   * expects the one of its own day. One alone when its amount never changed from a day.
+   */
+  readonly amounts: readonly [PlannedAmount, ...ReadonlyArray<PlannedAmount>];
   readonly account: PlannedAccount;
   readonly category: {
     readonly id: string;
@@ -98,6 +118,8 @@ export type PaidLine = {
 
 /** An occurrence, its state on the day read, and the line that paid it, if any. */
 export type PlannedOccurrence = Occurrence & {
+  /** What it expects: its payment's amount of its own day (#449). */
+  readonly amount: Money;
   readonly state: OccurrenceState;
   readonly paidBy: PaidLine | null;
 };
@@ -128,7 +150,10 @@ export type PlannedShown = {
   readonly occurrences: ReadonlyArray<PlannedOccurrence>;
 };
 
-/** What an edit changes: any field of the declaration, the others kept. */
+/**
+ * What an edit changes: any field of the declaration, the others kept. The amount and the tolerance
+ * change every occurrence's, or from a day alone (`editPlannedPayment`'s `amountFrom`, #449).
+ */
 export type PlannedChange = Partial<PlannedDeclaration>;
 
 /** How far ahead the next occurrence of a list is looked for: past a yearly one's. */
@@ -148,6 +173,7 @@ export const rowsOf = (transaction: UserTransaction) =>
       amountMinor: plannedPayment.amountMinor,
       tolerancePercent: plannedPayment.tolerancePercent,
       toleranceMinor: plannedPayment.toleranceMinor,
+      earlier: earlierAmountsOf(plannedPayment.id),
       accountId: account.id,
       accountName: account.name,
       institution: institutionNameOf(account.institutionId),
@@ -177,12 +203,22 @@ export const rowsOf = (transaction: UserTransaction) =>
 export type Row = Awaited<ReturnType<typeof rowsOf>>[number];
 
 export function paymentOf(row: Row): PlannedPayment {
+  const current = { amountMinor: row.amountMinor, tolerance: toleranceOf(row) };
+  const [first, ...later] = periodsOf({ current, earlier: row.earlier }, row.startsOn);
+
+  const amountOf = (each: AmountPeriod): PlannedAmount => ({
+    from: each.from,
+    amount: { minor: each.amountMinor, currency: row.currency },
+    tolerance: each.tolerance,
+  });
+
   return {
     id: row.id,
     name: row.name,
     kind: row.kind,
     amount: { minor: row.amountMinor, currency: row.currency },
-    tolerance: toleranceOf(row),
+    tolerance: current.tolerance,
+    amounts: [amountOf(first), ...later.map(amountOf)],
     account: {
       id: row.accountId,
       name: row.accountName,
@@ -389,6 +425,10 @@ export function matchesIn(
     .where(where);
 }
 
+/** The amount the occurrence of `payment` whose own day is `occursOn` expects (#449). */
+export const amountOn = (payment: PlannedPayment, occursOn: string): PlannedAmount =>
+  periodOn(payment.amounts, occursOn);
+
 /** The line that paid an occurrence of `payment`, as an occurrence names it. */
 function paidLineOf(payment: PlannedPayment, row: MatchRow): PaidLine {
   const { currency } = payment.amount;
@@ -399,7 +439,7 @@ function paidLineOf(payment: PlannedPayment, row: MatchRow): PaidLine {
     label: row.label,
     bookedOn: row.bookedOn,
     amount: { minor: value, currency },
-    difference: { minor: value - payment.amount.minor, currency },
+    difference: { minor: value - amountOn(payment, row.occursOn).amount.minor, currency },
     byUser: row.byUser,
   };
 }
@@ -427,6 +467,7 @@ export function occurrencesOf(
 
   return occurrencesBetween(payment.schedule, span.from, span.to, isHoliday).map((occurrence) => ({
     ...occurrence,
+    amount: amountOn(payment, occurrence.occursOn).amount,
     state: stateOf(occurrence, marks, day, payment.schedule.rhythm),
     paidBy: paidBy.get(occurrence.occursOn) ?? null,
   }));
@@ -609,6 +650,66 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
     return yield* Effect.fromResult(made);
   });
 
+/** The amounts of `paymentId` the latest replaced, by the day each was, ascending. */
+async function earlierIn(transaction: UserTransaction, paymentId: string) {
+  const [held] = await transaction
+    .select({ earlier: earlierAmountsOf(plannedPayment.id) })
+    .from(plannedPayment)
+    .where(eq(plannedPayment.id, paymentId));
+
+  return held?.earlier ?? [];
+}
+
+/**
+ * Writes the earlier amounts of `paymentId` once its latest is `change.current`, from `change.from`
+ * (`changedFrom`), when they change; none for `change` null, a move to another currency.
+ */
+async function keepAmounts(
+  transaction: UserTransaction,
+  owner: string,
+  paymentId: string,
+  change: {
+    /** The latest amount before the edit, and after it. */
+    readonly previous: AmountTerms;
+    readonly current: AmountTerms;
+    readonly from: string | null;
+    readonly startsOn: string;
+  } | null,
+) {
+  const before = await earlierIn(transaction, paymentId);
+
+  const earlier =
+    change === null
+      ? []
+      : changedFrom(
+          { current: change.previous, earlier: before },
+          change.current,
+          change.from,
+          change.startsOn,
+        ).earlier;
+
+  if (JSON.stringify(earlier) === JSON.stringify(before)) {
+    return;
+  }
+
+  await transaction
+    .delete(plannedPaymentAmount)
+    .where(eq(plannedPaymentAmount.plannedPaymentId, paymentId));
+
+  if (earlier.length > 0) {
+    await transaction.insert(plannedPaymentAmount).values(
+      earlier.map((each) => ({
+        userId: owner,
+        plannedPaymentId: paymentId,
+        replacedOn: each.replacedOn,
+        amountMinor: each.amountMinor,
+        tolerancePercent: each.tolerance.kind === "percent" ? each.tolerance.percent : null,
+        toleranceMinor: each.tolerance.kind === "amount" ? each.tolerance.minor : null,
+      })),
+    );
+  }
+}
+
 /**
  * Changes a planned payment: the fields given, the others kept, the whole checked again. Moved to an
  * account of another currency, it needs a new amount (the held one is in the old currency's minor
@@ -616,8 +717,21 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
  * days leave pointing at no occurrence are dropped (`staleSkips`). Its occurrences are then matched
  * again (#279): the matches the edit leaves stale are dropped (`dropStaleMatches`), the lines the
  * user linked kept while their occurrence still is one, and the past lines matched anew.
+ *
+ * The amount and the tolerance (#449): without `amountFrom`, a correction of the latest amount,
+ * every occurrence that expects it changed and the earlier amounts kept; with it, they hold from
+ * that day on (`changedFrom`), the occurrences before it keep theirs, and so their matches; a day an
+ * occurrence is due names that occurrence (`dayOfChange`). A move
+ * to another currency drops the earlier amounts, which were in the old one's minor units: a day with
+ * it is refused (`amount_from`). A day that would be ignored is refused too (`amount_from_unchanged`):
+ * with neither the amount nor the tolerance, or with those already expected from it (`ignoredFrom`).
  */
-export const editPlannedPayment = (owner: string, id: string, change: PlannedChange) =>
+export const editPlannedPayment = (
+  owner: string,
+  id: string,
+  change: PlannedChange,
+  amountFrom?: string,
+) =>
   Effect.gen(function* () {
     const day = yield* today;
     const { isHoliday } = yield* holidaysOfUser(owner);
@@ -641,6 +755,8 @@ export const editPlannedPayment = (owner: string, id: string, change: PlannedCha
         return refuse(late);
       }
 
+      let currency = payment.account.currency;
+
       if (checked.success.accountId !== payment.account.id) {
         const [moved] = await transaction
           .select({ currency: account.currency })
@@ -659,29 +775,59 @@ export const editPlannedPayment = (owner: string, id: string, change: PlannedCha
         if (unchanged !== null) {
           return refuse(unchanged);
         }
+
+        currency = moved?.currency ?? currency;
+      }
+
+      if (amountFrom !== undefined && currency !== payment.account.currency) {
+        return refuse("amount_from");
+      }
+
+      const declared = checked.success;
+
+      const schedule: Schedule = {
+        ...payment.schedule,
+        rhythm: declared.rhythm,
+        every: declared.every,
+        dayRule: declared.dayRule,
+        shift: declared.shift,
+        startsOn: declared.startsOn,
+        endsOn: declared.endsOn,
+        count: declared.count,
+      };
+
+      const previous = { amountMinor: payment.amount.minor, tolerance: payment.tolerance };
+      const current = { amountMinor: declared.amountMinor, tolerance: declared.tolerance };
+      const from = amountFrom === undefined ? null : dayOfChange(schedule, amountFrom, isHoliday);
+
+      if (
+        from !== null &&
+        ((change.amountMinor === undefined && change.tolerance === undefined) ||
+          ignoredFrom(
+            { current: previous, earlier: await earlierIn(transaction, id) },
+            current,
+            from,
+            declared.startsOn,
+          ))
+      ) {
+        return refuse("amount_from_unchanged");
       }
 
       await transaction
         .update(plannedPayment)
-        .set(columnsOf(checked.success))
+        .set(columnsOf(declared))
         .where(eq(plannedPayment.id, id));
 
-      const declared = checked.success;
-
-      const stale = staleSkips(
-        payment.schedule,
-        {
-          ...payment.schedule,
-          rhythm: declared.rhythm,
-          every: declared.every,
-          dayRule: declared.dayRule,
-          shift: declared.shift,
-          startsOn: declared.startsOn,
-          endsOn: declared.endsOn,
-          count: declared.count,
-        },
-        await skippedOf(transaction, id),
+      await keepAmounts(
+        transaction,
+        owner,
+        id,
+        currency === payment.account.currency
+          ? { previous, current, from, startsOn: declared.startsOn }
+          : null,
       );
+
+      const stale = staleSkips(payment.schedule, schedule, await skippedOf(transaction, id));
 
       if (stale.length > 0) {
         await transaction
@@ -815,20 +961,6 @@ export const endPlannedPayment = (owner: string, id: string, day?: string) =>
   });
 
 /**
- * The occurrence a day names: the one whose own day or due day it is. Searched a month around it,
- * since a shift moves a due day a few days at most.
- */
-function occurrenceOn(
-  payment: PlannedPayment,
-  day: string,
-  isHoliday: IsHoliday,
-): Occurrence | undefined {
-  return occurrencesBetween(payment.schedule, addDays(day, -31), addDays(day, 31), isHoliday).find(
-    (each) => each.occursOn === day || each.dueOn === day,
-  );
-}
-
-/**
  * Skips the occurrence a day names (its own day or its due day), or takes the skip back (`skip`
  * false): its own day.
  */
@@ -837,7 +969,7 @@ export const skipOccurrence = (owner: string, id: string, day: string, skip: boo
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -874,7 +1006,7 @@ export const linkOccurrence = (owner: string, id: string, day: string, lineId: s
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -917,7 +1049,7 @@ export const unlinkOccurrence = (owner: string, id: string, day: string) =>
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -1019,8 +1151,9 @@ export const monthPlanned = (owner: string, month: string) =>
                 ...payment.merchant,
                 look: looks.get(payment.merchant.id) ?? lookOf(null, null),
               },
-        amount: payment.amount,
-        tolerance: payment.tolerance,
+        // The amount of the day read (#449): a past month's, as it was then.
+        amount: amountOn(payment, asOf).amount,
+        tolerance: amountOn(payment, asOf).tolerance,
         schedule: payment.schedule,
         ...monthFigures(occurrences, asOf),
       };
@@ -1122,7 +1255,7 @@ export const linkableLines = (owner: string, id: string, day: string) =>
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -1155,12 +1288,14 @@ export const linkableLines = (owner: string, id: string, day: string) =>
       const distance = (bookedOn: string) =>
         Math.abs(Date.parse(bookedOn) - Date.parse(occurrence.dueOn));
 
+      const planned = amountOn(payment, occurrence.occursOn).amount.minor;
+
       const lines = rows
         .toSorted(
           (a, b) =>
             distance(a.bookedOn) - distance(b.bookedOn) ||
-            Math.abs(Math.abs(a.amountMinor) - payment.amount.minor) -
-              Math.abs(Math.abs(b.amountMinor) - payment.amount.minor),
+            Math.abs(Math.abs(a.amountMinor) - planned) -
+              Math.abs(Math.abs(b.amountMinor) - planned),
         )
         .slice(0, LINKABLE_MOST)
         .map((row): LinkableLine => ({

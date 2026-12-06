@@ -182,6 +182,29 @@ export function occurrencesBetween(
 }
 
 /**
+ * The occurrence a day names: the one whose own day or due day it is. Searched a month around it,
+ * since a shift moves a due day a few days at most.
+ */
+export function occurrenceOn(
+  schedule: Schedule,
+  day: string,
+  isHoliday: IsHoliday,
+): Occurrence | undefined {
+  return occurrencesBetween(schedule, addDays(day, -31), addDays(day, 31), isHoliday).find(
+    (each) => each.occursOn === day || each.dueOn === day,
+  );
+}
+
+/**
+ * The day a new amount holds from (#449), as it is compared with the occurrences' own days: a day
+ * some occurrence is due is read as that occurrence's own day, so that it takes the new amount even
+ * when a shift carried it past its own; any other day as given.
+ */
+export function dayOfChange(schedule: Schedule, day: string, isHoliday: IsHoliday): string {
+  return occurrenceOn(schedule, day, isHoliday)?.occursOn ?? day;
+}
+
+/**
  * What is known of a planned payment's occurrences: those the user skipped, a pause, and those a
  * line paid.
  */

@@ -130,7 +130,7 @@ export function plannedOccurrenceOf(
     account: { id: payment.account.id, name: payment.account.name },
     occursOn: occurrence.occursOn,
     dueOn: occurrence.dueOn,
-    amount: payment.amount,
+    amount: occurrence.amount,
     state: occurrence.state,
     paidBy: occurrence.paidBy,
   };

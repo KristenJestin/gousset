@@ -116,7 +116,7 @@ export type { PlannedPreview, PreviewOccurrence } from "./planned/preview";
 
 export { MAX_NAME } from "./planned/declaration";
 
-export { MAX_COUNT, MAX_EVERY, listedBy } from "./planned/values";
+export { MAX_COUNT, MAX_EVERY, listedBy, termsShown } from "./planned/values";
 
 export type { PlannedStatus } from "./planned/values";
 
