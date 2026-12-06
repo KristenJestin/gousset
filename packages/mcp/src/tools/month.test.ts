@@ -437,6 +437,8 @@ function toReview(current: MonthAccount): MemoryLineRows {
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
   };
 
   return {

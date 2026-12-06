@@ -242,3 +242,47 @@ export const plannedPaymentRefusal = pgTable.withRLS(
     }),
   ],
 );
+
+/**
+ * An earlier amount of a planned payment (#449): the occurrences whose own day is before
+ * `replaced_on` expect it, the first one replaced after their day; `planned_payment` holds the
+ * latest. A change of amount from a day writes one; a payment no such change touched has none.
+ */
+export const plannedPaymentAmount = pgTable.withRLS(
+  "planned_payment_amount",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    plannedPaymentId: uuid("planned_payment_id").notNull(),
+    // The day the next amount took effect: an own day on or after it expects the next.
+    replacedOn: date("replaced_on", { mode: "string" }).notNull(),
+    // As `planned_payment`'s, in minor units of its account's currency.
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    tolerancePercent: integer("tolerance_percent"),
+    toleranceMinor: bigint("tolerance_minor", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "planned_payment_amount_pkey",
+      columns: [table.plannedPaymentId, table.replacedOn],
+    }),
+    foreignKey({
+      name: "planned_payment_amount_planned_payment_fk",
+      columns: [table.userId, table.plannedPaymentId],
+      foreignColumns: [plannedPayment.userId, plannedPayment.id],
+    }).onDelete("cascade"),
+    check("planned_payment_amount_amount", sql`${table.amountMinor} > 0`),
+    check(
+      "planned_payment_amount_tolerance",
+      sql`num_nonnulls(${table.tolerancePercent}, ${table.toleranceMinor}) <= 1 and (${table.tolerancePercent} is null or ${table.tolerancePercent} between 1 and 100) and (${table.toleranceMinor} is null or ${table.toleranceMinor} > 0)`,
+    ),
+    pgPolicy("planned_payment_amount_own_rows_only", {
+      as: "permissive",
+      for: "all",
+      using: sql`"user_id" = current_setting('gousset.user_id', true)`,
+      withCheck: sql`"user_id" = current_setting('gousset.user_id', true)`,
+    }),
+  ],
+);

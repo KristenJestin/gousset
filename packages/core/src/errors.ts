@@ -259,6 +259,12 @@ export class CurrencyLocked extends Schema.TaggedError<CurrencyLocked>()("Curren
   accountId: Schema.String,
 }) {}
 
+/** Another of the user's accounts, named here, has this IBAN already: one IBAN, one account. */
+export class IbanTaken extends Schema.TaggedError<IbanTaken>()("IbanTaken", {
+  name: Schema.String,
+  institution: Schema.NullOr(Schema.String),
+}) {}
+
 /**
  * A card's current account is wrong: a card needs one (`required`), only a card has one
  * (`only_a_card`), and it must be one of the user's open current accounts (`not_open_current`).
@@ -511,6 +517,8 @@ export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefu
       "line_taken",
       "occurrence_paid",
       "not_paid",
+      "amount_from",
+      "amount_from_unchanged",
     ]),
   },
 ) {}

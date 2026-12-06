@@ -19,6 +19,7 @@ import {
   MAX_CHART_DAYS,
   MAX_LINES,
   choiceOf,
+  compactIban,
   groupOf,
   storedAs,
   hasMovementCategory,
@@ -62,6 +63,7 @@ import {
   DayRangeRefused,
   EnvelopeRefused,
   ExpiryBeforeCredit,
+  IbanTaken,
   NotACredit,
   SettlementRefused,
 } from "./errors";
@@ -219,6 +221,9 @@ export type AccountDetail = {
     };
     /** Read for a benefit account: other names its issuer goes by on bank lines (#215). */
     readonly issuerAliases: ReadonlyArray<string>;
+    /** What an imported file recognises the account by (#458); null for none. */
+    readonly iban: string | null;
+    readonly number: string | null;
   };
   readonly day: string;
   readonly balance: Money;
@@ -521,6 +526,8 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
           account.borrowedMinor === null ? null : money(account.borrowedMinor, account.currency),
         envelopeOwn: { capMinor: account.contributionCapMinor, keyDate: account.envelopeKeyDate },
         issuerAliases: account.issuerAliases,
+        iban: account.iban,
+        number: account.number,
       },
       day,
       balance: money(
@@ -877,6 +884,9 @@ function decideNew(
       null,
     ),
     closedOn: null,
+    // Learned from its first file, or set by an edit (#458).
+    iban: null,
+    number: null,
   }));
 }
 
@@ -886,7 +896,8 @@ function decideNew(
  * `AccountNotFound`, `CurrencyLocked` (a new currency once the account has a line or a balance),
  * `SettlementRefused`, `BalanceCategoryRefused`, `EnvelopeRefused`, `InstitutionNameRefused` (a bank to make over 100
  * characters; one the user has is kept, however long), or `MovementHoldsReceipts` (kept by its
- * lines, its movements would go with their receipts, #347). An account kept by its balance has its
+ * lines, its movements would go with their receipts, #347), or `IbanTaken` (another account has
+ * the IBAN given, #458). An account kept by its balance has its
  * movement lines made again in the same transaction: its opening balance, mode and category shape
  * them.
  */
@@ -908,8 +919,21 @@ function decideEdit(
   | EnvelopeRefused
   | InstitutionNameRefused
   | MovementHoldsReceipts
+  | IbanTaken
 > {
   const { account, accounts, hasEntries, categories, banks, movementReceipts } = facts;
+
+  const iban =
+    input.iban === undefined || input.iban === null ? input.iban : compactIban(input.iban);
+
+  // An account's IBAN is unique among the user's: refused here, never by the database.
+  const holder = accounts.find(
+    (each) => each.id !== account.id && each.iban !== null && each.iban === iban,
+  );
+
+  if (holder !== undefined) {
+    return Result.fail(new IbanTaken({ name: holder.name, institution: holder.institution }));
+  }
 
   if (hasEntries && input.currency !== account.currency) {
     return Result.fail(new CurrencyLocked({ accountId: account.id }));
@@ -942,8 +966,8 @@ function decideEdit(
 
   const category = balanceCategoryOf(input, categories, account.balanceCategoryId);
 
-  return Result.map(category, (chosen) =>
-    settingsOf(
+  return Result.map(category, (chosen) => ({
+    ...settingsOf(
       input,
       bank.success,
       settlesInto.success,
@@ -957,8 +981,23 @@ function decideEdit(
       envelope.success,
       account.borrowedMinor,
     ),
-  );
+    iban: iban === undefined ? account.iban : iban,
+    number: input.number === undefined ? account.number : input.number,
+  }));
 }
+
+/**
+ * Forgets the IBAN or the number an account is recognised by (#458), as one learned by mistake:
+ * the next file naming it waits for its account again. Fails with `AccountNotFound`.
+ */
+export const forgetIdentifier = (owner: string, accountId: string, which: "iban" | "number") =>
+  Effect.gen(function* () {
+    const store = yield* AccountStore;
+
+    return yield* store.update(owner, accountId, () =>
+      Result.succeed(which === "iban" ? { iban: null } : { number: null }),
+    );
+  });
 
 /**
  * Closes an account on a day: it keeps its lines and leaves the totals. Fails with

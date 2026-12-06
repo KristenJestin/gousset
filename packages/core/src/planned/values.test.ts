@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { listedBy } from "./values";
+import { listedBy, termsShown } from "./values";
 
 // The planned payments a list shows, by state and account, the next due first (#282): read once, by
 // the list page and by an account's block.
+
+const euros = (minor: number) => ({ minor, currency: "EUR" });
 
 const row = (
   id: string,
@@ -41,5 +43,28 @@ describe("listedBy", () => {
   test("paused and ended are their own", () => {
     expect(listedBy(ROWS, { status: "paused", accountId: undefined })).toHaveLength(1);
     expect(listedBy(ROWS, { status: "ended", accountId: undefined })).toHaveLength(1);
+  });
+});
+
+describe("termsShown", () => {
+  const exact = { kind: "exact" } as const;
+
+  /** 29.99 from April 2027: not yet the price of what comes next. */
+  const netco = {
+    amount: euros(2999),
+    tolerance: exact,
+    amounts: [
+      { from: "2023-01-05", amount: euros(2499), tolerance: exact },
+      { from: "2027-04-05", amount: euros(2999), tolerance: exact },
+    ],
+  } as const;
+
+  test("a row says what its next occurrence expects, not a change still to come", () => {
+    expect(termsShown(netco, { occursOn: "2027-01-05" }).amount).toEqual(euros(2499));
+    expect(termsShown(netco, { occursOn: "2027-04-05" }).amount).toEqual(euros(2999));
+  });
+
+  test("with nothing to come, the latest amount", () => {
+    expect(termsShown(netco, null).amount).toEqual(euros(2999));
   });
 });

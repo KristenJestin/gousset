@@ -1,3 +1,4 @@
+import { onPhone } from "../src/frame";
 import { importsOn } from "../src/imports";
 import { fullMotion, expect, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -19,6 +20,9 @@ import { and, eq, isNull } from "drizzle-orm";
 // lead to the filtered operations. Motion: a link has none of its own (its underline comes at once),
 // and the rows move as they do for any filter, cut under reduced motion, which these tests run
 // under. Each test has a user of its own. Every shop, label and amount is invented.
+//
+// A narrow list has no Category nor Account column (#468): the tests that click one of those in a row
+// skip a phone, whose row keeps the merchant's link; there, the line's detail links the others.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
@@ -47,6 +51,8 @@ test("clicking a merchant lists the lines of both its labels, then its category 
   app,
   user,
 }) => {
+  test.skip(onPhone(page), "A phone's row is too narrow for the Category column");
+
   const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.click");
 
   await signedInAs(page, person);
@@ -84,7 +90,36 @@ test("clicking a merchant lists the lines of both its labels, then its category 
   expect(addressHolds(page, "merchant")).toBeNull();
 });
 
+test("on a phone, a row's merchant filters, and the row shows no category nor account link", async ({
+  page,
+  app,
+  user,
+}) => {
+  test.skip(!onPhone(page), "A phone's width only: a wide row's links are clicked above");
+
+  const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.phone");
+
+  await signedInAs(page, person);
+  await visit(page, "/operations");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(operations(page).getByRole("link", { name: "Groceries › Bakery" })).toHaveCount(0);
+  await expect(operations(page).getByRole("link", { name: "Everyday" })).toHaveCount(0);
+
+  await operations(page).getByRole("link", { name: SHOP }).first().click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({ hasText: SHOP_LABELS[0] })).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: SHOP_LABELS[1] })).toHaveCount(1);
+  expect(addressHolds(page, "merchant")).not.toBeNull();
+
+  await activeFilters(page)
+    .getByRole("button", { name: `Remove ${SHOP}` })
+    .click();
+  await expect(rows(page)).toHaveCount(4);
+});
+
 test("a parent category lists its children's lines", async ({ page, app, user }) => {
+  test.skip(onPhone(page), "A phone's row is too narrow for the Category column");
+
   const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.parent");
 
   await signedInAs(page, person);
@@ -153,10 +188,11 @@ test("a press on a link never opens the line, a press on the day's button or its
   await signedInAs(page, person);
   await visit(page, "/operations");
 
-  // The account's link filters; no line opens.
-  await operations(page).getByRole("link", { name: "Everyday" }).first().click();
+  // The merchant's link, the one a row shows at every width, filters; no line opens.
+  await operations(page).getByRole("link", { name: SHOP }).first().click();
+  await expect(rows(page)).toHaveCount(2);
   await expect(page.getByRole("dialog")).toBeHidden();
-  expect(addressHolds(page, "account")).not.toBeNull();
+  expect(addressHolds(page, "merchant")).not.toBeNull();
   expect(addressHolds(page, "line")).toBeNull();
 
   // The keyboard: the row's button is named by the whole row, and Enter opens the line.
@@ -210,6 +246,8 @@ test("removing a chip applies at once, and a link clicked right after keeps its 
   app,
   user,
 }) => {
+  test.skip(onPhone(page), "A phone's row is too narrow for the Account column");
+
   const { person } = await bakeryShopper(data, imports, app.baseURL, user, "bakery.race");
 
   await signedInAs(page, person);

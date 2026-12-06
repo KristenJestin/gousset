@@ -9,7 +9,7 @@ import {
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { AnyColumn, SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
 
@@ -280,7 +280,8 @@ async function wholeAgain(transaction: UserTransaction, lineIds: ReadonlyArray<s
  * Frees the lines among `lineIds` from the instalments they pay, before the user makes them
  * something else (a split, a link, a transfer), once nothing refuses that change: each is its
  * expense's whole again, its entry kept (`wholeAgain`). The user's act wins: no matching takes such
- * a line again, since it is no longer one expense of its own classified by default or by a rule.
+ * a line again, since it is no longer one expense of its own classified by default or by a rule. One
+ * whose expense only gained a refund still is, and the next matching takes it again (#460).
  */
 export async function releaseInstalmentLines(
   transaction: UserTransaction,
@@ -331,9 +332,21 @@ export async function freeScheduleLines(
 }
 
 /**
+ * What the refunds linked to the entry come to. A line that pays an instalment keeps its interest
+ * and insurance alone as its payment, which they must not pass: an expense never costs less than
+ * nothing (#27).
+ */
+const refundedOf = (entryId: AnyColumn) =>
+  sql<number>`(select coalesce(sum(other.amount_minor), 0) from entry_part other where other.entry_id = ${entryId} and other.role = 'refund')`.mapWith(
+    Number,
+  );
+
+/**
  * The lines `where` selects that may pay an instalment: money out, counted, on an account that is
  * no loan, imported or entered by hand, one expense of its own, whole, never classified by the
- * user, paying no instalment nor planned occurrence yet; each with its account's currency, its part and its entry.
+ * user, paying no instalment nor planned occurrence yet; each with its account's currency, its part,
+ * its entry and what was refunded to it. The refunds linked to its expense do not keep it out
+ * (#460): they change what it costs, not which line paid.
  */
 function payingLines(transaction: UserTransaction, where: SQL | undefined) {
   return transaction
@@ -346,6 +359,7 @@ function payingLines(transaction: UserTransaction, where: SQL | undefined) {
       partId: entryPart.id,
       entryId: entry.id,
       classifiedBy: entry.classifiedBy,
+      refundedMinor: refundedOf(entry.id),
     })
     .from(statementLine)
     .innerJoin(account, eq(account.id, statementLine.accountId))
@@ -362,7 +376,7 @@ function payingLines(transaction: UserTransaction, where: SQL | undefined) {
         eq(entry.kind, "expense"),
         ne(entry.classifiedBy, "user"),
         sql`not exists (select 1 from entry_part other where other.line_id = ${statementLine.id} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.role = 'payment' and other.id <> ${entryPart.id})`,
         sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
         // A line pays one thing, whichever matched it first (#279): a planned occurrence's line stays.
         sql`not exists (select 1 from planned_payment_match paid where paid.line_id = ${statementLine.id})`,
@@ -461,7 +475,8 @@ export async function matchLoanInstalments(
     const instalment = due.find((row) => row.id === match.instalmentId);
     const line = still.find((row) => row.id === match.lineId);
 
-    if (instalment === undefined || line === undefined) {
+    // More was refunded than the instalment costs: the line stays whole.
+    if (instalment === undefined || line === undefined || line.refundedMinor > costOf(instalment)) {
       continue;
     }
 
@@ -712,8 +727,9 @@ async function freedLinesIn(
  * read again: one that is no loan any longer, or of another currency than the schedule was read in,
  * is refused (`changed`). A line that paid an instalment of the one before keeps paying the
  * instalment of the same day and amount in this one, as the user left it (its category, a hand
- * classification), its part following the new interest and insurance; the others are freed, each a
- * whole expense again (`wholeAgain`), and named. Then the lines that pay the new instalments are
+ * classification), its part following the new interest and insurance, unless these are now less than
+ * what was refunded to it (`refundedOf`); the others are freed, each a whole expense again
+ * (`wholeAgain`), and named. Then the lines that pay the new instalments are
  * matched (`matchLoanInstalments`), a freed one among them.
  */
 async function setScheduleIn(
@@ -742,8 +758,13 @@ async function setScheduleIn(
       insuranceMinor: loanInstalment.insuranceMinor,
       capitalMinor: loanInstalment.capitalMinor,
       capitalLeftMinor: loanInstalment.capitalLeftMinor,
+      refundedMinor: refundedOf(entryPart.entryId),
     })
     .from(loanInstalment)
+    .leftJoin(
+      entryPart,
+      and(eq(entryPart.lineId, loanInstalment.lineId), eq(entryPart.role, "payment")),
+    )
     .where(and(eq(loanInstalment.accountId, kept.id), isNotNull(loanInstalment.lineId)));
 
   await lockLines(
@@ -773,7 +794,7 @@ async function setScheduleIn(
     const same = rows.find((row) => sameInstalment(row, paid));
     const sameId = written.find((row) => row.dueOn === paid.dueOn)?.id;
 
-    if (same === undefined || sameId === undefined) {
+    if (same === undefined || sameId === undefined || paid.refundedMinor > costOf(same)) {
       freedIds.push(paid.lineId);
       continue;
     }

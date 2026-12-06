@@ -46,13 +46,15 @@ function payment(
   kind: "expense" | "income",
   minor: number,
   schedule: Partial<PlannedPayment["schedule"]> = {},
+  tolerance: PlannedPayment["tolerance"] = { kind: "exact" },
 ): PlannedPayment {
   return {
     id,
     name,
     kind,
     amount: eur(minor),
-    tolerance: { kind: "exact" },
+    tolerance,
+    amounts: [{ from: schedule.startsOn ?? "2026-01-01", amount: eur(minor), tolerance }],
     account: CURRENT,
     category: null,
     merchant: null,
@@ -76,22 +78,23 @@ function payment(
 const MARCH: PlannedRows = {
   country: "FR",
   payments: [
-    {
-      ...payment("insurance", "Car insurance", "expense", 64_000, {
-        rhythm: "yearly",
-        startsOn: "2026-03-15",
-        shift: "after",
-      }),
-      tolerance: { kind: "percent", percent: 5 },
-    },
+    payment(
+      "insurance",
+      "Car insurance",
+      "expense",
+      64_000,
+      { rhythm: "yearly", startsOn: "2026-03-15", shift: "after" },
+      { kind: "percent", percent: 5 },
+    ),
     payment("phone", "Phone - Mobileco", "expense", 999),
-    {
-      ...payment("salary", "Salary - Example Corp", "income", 215_000, {
-        dayRule: "last_business_day",
-        startsOn: "2026-01-30",
-      }),
-      tolerance: { kind: "percent", percent: 5 },
-    },
+    payment(
+      "salary",
+      "Salary - Example Corp",
+      "income",
+      215_000,
+      { dayRule: "last_business_day", startsOn: "2026-01-30" },
+      { kind: "percent", percent: 5 },
+    ),
   ],
   skips: [],
   matches: [
@@ -129,6 +132,8 @@ const CURRENT_RECORD: AccountRecord = {
   envelopeName: null,
   issuerAliases: [],
   borrowedMinor: null,
+  iban: null,
+  number: null,
 };
 
 /** The official client, on `rows` and Ada's current account, today being `day`. */

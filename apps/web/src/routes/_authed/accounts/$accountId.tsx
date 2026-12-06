@@ -1,5 +1,5 @@
 import type { AccountDetail, AccountLine, DayBalance } from "@gousset/core";
-import { listedBy } from "@gousset/core/planned-values";
+import { listedBy, termsShown } from "@gousset/core/planned-values";
 import { m } from "@gousset/i18n/messages";
 import { AccountFigures, AccountFiguresSkeleton } from "@gousset/ui/components/account-figures";
 import { AccountLines, AccountLinesSkeleton } from "@gousset/ui/components/account-lines";
@@ -35,6 +35,7 @@ import {
   closeAccount,
   deleteAccount,
   editAccount,
+  forgetAccountIdentifier,
   getAccount,
   getAccountDeletion,
   noteAccountBalance,
@@ -680,8 +681,28 @@ function ExpiryDialog({
 function Settings({ accountId, onEdit }: { accountId: string; onEdit: () => void }) {
   const { account } = useAccountDetail(accountId);
   const locale = usePageLanguage();
+  const queryClient = useQueryClient();
+  const [forgetError, setForgetError] = useState<string>();
 
-  return (
+  /** The row of what the account is recognised by, while it has it. */
+  function identifier(which: "iban" | "number") {
+    const value = account[which];
+
+    if (value === null) {
+      return;
+    }
+
+    async function onForget() {
+      const result = await forgetAccountIdentifier({ data: { accountId, which } });
+
+      setForgetError(result.ok ? undefined : accountRefusalMessage(result.code));
+      await invalidateAccounts(queryClient);
+    }
+
+    return { value, onForget };
+  }
+
+  const settings = (
     <AccountSettings
       kind={accountChoiceLabel(account.choice)}
       tracking={account.mode}
@@ -691,12 +712,21 @@ function Settings({ accountId, onEdit }: { accountId: string; onEdit: () => void
       settlesInto={account.settlesInto?.name}
       creditOrder={account.kind === "benefit" ? creditOrderLabel(account.creditOrder) : undefined}
       balanceCategory={account.mode === "balance" ? balanceCategoryLabel(account) : undefined}
+      iban={identifier("iban")}
+      number={identifier("number")}
       action={
         <Button variant="secondary" size="sm" icon="edit" onClick={onEdit}>
           {m.accountEdit()}
         </Button>
       }
     />
+  );
+
+  return (
+    <>
+      <FormMessage message={forgetError} />
+      {settings}
+    </>
   );
 }
 
@@ -981,7 +1011,7 @@ function AccountPlanned({ accountId }: { accountId: string }) {
             title={payment.name}
             description={[
               next === null ? m.plannedNoNext() : shortDay(next.dueOn, locale, list.today),
-              amountWords(payment, locale),
+              amountWords({ kind: payment.kind, ...termsShown(payment, next) }, locale),
             ].join(" · ")}
             tags={
               latest !== null && (latest.state === "late" || latest.state === "changed")

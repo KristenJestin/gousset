@@ -301,6 +301,15 @@ function failureText(code: string | null): string {
   }
 }
 
+/** What a done import says when another account has the file's IBAN already (#458). */
+function ibanText(summary: ImportSummary): string {
+  const holder = summary.ibanHeldBy;
+
+  return holder === null
+    ? ""
+    : `${accountName(summary)} did not keep the file's IBAN: ${holder} has it, and the next file naming it goes there. If it is ${accountName(summary)}'s, clear it first: accounts ${JSON.stringify({ action: "edit", name: holder, iban: "" })}`;
+}
+
 /** One import, as status answers it. */
 function statusText(summary: ImportSummary): string {
   return [
@@ -308,6 +317,7 @@ function statusText(summary: ImportSummary): string {
     `Account: ${accountName(summary)}. Period: ${period(summary)}.`,
     `${counts(summary)}.`,
     balanceText(summary),
+    ibanText(summary),
     summary.status === "failed" ? failureText(summary.errorCode) : "",
     `Import id: ${summary.id}`,
   ]
@@ -350,6 +360,7 @@ function doneText(summary: ImportSummary): string {
       ? "The lines held wait for the user's review: they count only once confirmed."
       : "",
     balanceText(summary),
+    ibanText(summary),
     `Import id: ${summary.id} (to undo it: ${call({ action: "undo", import: summary.id })})`,
   ]
     .filter((line) => line !== "")
@@ -1602,6 +1613,8 @@ export const importsTool = defineTool<
     actions: {
       upload: {
         line: "imports one file, given in the call or through a file upload, and answers its summary (writes).",
+        detail:
+          "An OFX, QFX, CAMT.053 or MT940 file names its account (an IBAN or a number): the account named with account keeps it once the import is done, so that the next file naming it needs no account. When another account has the IBAN already, the file is imported all the same, nothing is kept, and the answer says so. accounts show gives what an account is recognised by; accounts edit sets or clears it.",
         example: {
           action: "upload",
           file_name: "october.ofx",

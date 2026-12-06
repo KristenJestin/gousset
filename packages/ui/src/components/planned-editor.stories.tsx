@@ -36,6 +36,7 @@ const HOME_LOAN: PlannedDraft = {
   toleranceBy: "percent",
   tolerancePercent: "5",
   toleranceMinor: null,
+  amountFrom: null,
   categoryId: "loan",
   merchantId: "harbor",
   labelPattern: "",
@@ -166,6 +167,28 @@ export const Default: Story = {};
 /** Editing the salary: an income, about ±5 %, on the last business day, never ending. */
 export const Saved: Story = {
   args: { editing: "Salary - Example Corp", initial: SALARY, preview: SALARY_PREVIEW },
+};
+
+/**
+ * Editing the "Internet - Netco" box (#449): 29.99 from 5 April 2026, the occurrences before it
+ * keeping 24.99.
+ */
+export const AmountFrom: Story = {
+  args: {
+    editing: "Internet - Netco",
+    initial: {
+      ...HOME_LOAN,
+      name: "Internet - Netco",
+      amountMinor: 2999,
+      amountFrom: "2026-04-05",
+      categoryId: null,
+      merchantId: null,
+      labelPattern: "NETCO",
+      startsOn: "2023-01-05",
+      ends: "never",
+      endsOn: null,
+    },
+  },
 };
 
 /** The name taken: refused under the field, the sheet staying open. */

@@ -245,6 +245,46 @@ export const IssuerAliases = Schema.Array(IssuerAlias).check(
   }),
 );
 
+/** An IBAN as it is kept and compared (docs/data-model.md, `account.iban`): no space, upper case. */
+export const compactIban = (written: string) => written.replaceAll(/\s/g, "").toUpperCase();
+
+/** Whether a compact IBAN has its shape and its check digits hold (ISO 13616, mod 97). */
+export function isIban(compact: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z\d]{11,30}$/.test(compact)) {
+    return false;
+  }
+
+  let remainder = 0;
+
+  // The country and the check digits go to the end; a letter counts as 10 to 35.
+  for (const character of `${compact.slice(4)}${compact.slice(0, 4)}`) {
+    const value = Number.parseInt(character, 36);
+
+    remainder = (remainder * (value < 10 ? 10 : 100) + value) % 97;
+  }
+
+  return remainder === 1;
+}
+
+/** An IBAN someone writes, in any case, with or without spaces; kept compact. */
+export const Iban = Schema.String.check(
+  Schema.makeFilter((written: string) => isIban(compactIban(written)), {
+    message:
+      "This is not an IBAN: its check digits do not hold. Copy it whole, as the bank writes it.",
+  }),
+);
+
+/** The longest account number someone writes; an OFX `ACCTID` is 22 characters at most. */
+export const MAX_ACCOUNT_NUMBER = 100;
+
+/** An account number, as the bank's files write it (an OFX `ACCTID`). */
+export const AccountNumber = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "An account number is not blank." }),
+  Schema.isMaxLength(MAX_ACCOUNT_NUMBER, {
+    message: `An account number is ${MAX_ACCOUNT_NUMBER} characters at most.`,
+  }),
+);
+
 /**
  * An account's settings, as the create and edit forms send them. `settlesIntoAccountId` is a card's
  * only, and a card needs it: the current account the card is debited from each month.
@@ -309,6 +349,12 @@ export const AccountInput = Schema.Struct({
    * unchanged on edit.
    */
   borrowedMinor: Schema.optional(Schema.NullOr(Borrowed)),
+  /**
+   * Read by an edit only (#458): the IBAN and the number an imported file recognises the account
+   * by; `null` clears one. Left out: unchanged. A new account has none until it learns one.
+   */
+  iban: Schema.optional(Schema.NullOr(Iban)),
+  number: Schema.optional(Schema.NullOr(AccountNumber)),
 });
 
 export type AccountInput = typeof AccountInput.Type;

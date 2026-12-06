@@ -67,6 +67,8 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
     ...change,
   };
 }
@@ -1636,6 +1638,66 @@ describe("the accounts tool's help, its banks", () => {
     expectRefusal(
       wrong,
       `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}.`,
+    );
+  });
+});
+
+describe("what an account is recognised by (#458)", () => {
+  // The first of the invented IBANs (`packages/fixture/src/ibans.ts`).
+  const iban = "FR7699999000010001234567809";
+
+  test('edit takes iban and number, show gives them, and "" clears each', async () => {
+    const call = await connect();
+
+    const before = await call({ action: "show", name: "Current account" });
+
+    expect(before.text).not.toContain("Recognised in imported files by");
+
+    const set = await call({
+      action: "edit",
+      name: "Current account",
+      iban: iban.toLowerCase(),
+      number: "12345678901",
+    });
+
+    expect(set.isError, set.text).toBe(false);
+
+    const shown = await call({ action: "show", name: "Current account" });
+
+    expect(shown.text).toContain(
+      `Recognised in imported files by: IBAN ${iban}, account number 12345678901.`,
+    );
+
+    await call({ action: "edit", name: "Current account", number: "" });
+
+    const cleared = await call({ action: "show", name: "Current account" });
+
+    expect(cleared.text).toContain(`Recognised in imported files by: IBAN ${iban}.`);
+
+    await call({ action: "edit", name: "Current account", iban: "" });
+
+    const none = await call({ action: "show", name: "Current account" });
+
+    expect(none.text).not.toContain("Recognised in imported files by");
+  });
+
+  test("an IBAN another account has, or one whose check digits are wrong, is refused", async () => {
+    const call = await connect();
+
+    await call({ action: "edit", name: "Current account", iban });
+
+    expectRefusal(
+      await call({ action: "edit", name: "Savings", iban }),
+      "Current account (Riverside Bank) has this IBAN already",
+    );
+
+    expectRefusal(
+      await call({
+        action: "edit",
+        name: "Savings",
+        iban: `${iban.slice(0, 2)}00${iban.slice(4)}`,
+      }),
+      "check digits do not hold",
     );
   });
 });
