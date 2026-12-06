@@ -148,6 +148,9 @@ const PlannedInput = Schema.Struct({
   starts_on: Schema.optional(
     Day.annotate({ description: "create, edit: its first day, YYYY-MM-DD." }),
   ),
+  amount_from: Schema.optional(
+    Day.annotate({ description: "edit: amount and approx from that day only (help about it)." }),
+  ),
   ends_on: Schema.optional(
     Schema.String.annotate({
       description: 'create, edit: its last day, YYYY-MM-DD; edit: "none" makes it go on.',
@@ -224,7 +227,7 @@ const CREATE_EXAMPLE: Encoded = {
 const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a yearly insurance, an instalment), declared once, and their occurrences, computed from the declaration: never lines, which only imports make. Use it for "what is due this month?", "when is my salary expected?", or to declare, change, pause or end one. A detected subscription is \`month\`'s; a loan with an amortization schedule is \`accounts\`', not declared here.
 
 - \`list\`: every planned payment, its amount, rhythm and next occurrence. \`show\`: one, and its occurrences from the month's start (or \`from\` to \`to\`) with their state: to come, paid (the line that paid it), paid with the amount changed, late (its window passed with no line), skipped, paused. \`month\` (month, the current one if left out): every occurrence due in it with its state, and the loans' instalments from their schedule; what is still to come, and each available account's expected end of month.
-- \`create\` needs name, account, kind, amount, rhythm, starts_on (or from_subscription, a merchant of \`month\` subscriptions); optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name).
+- \`create\` needs name, account, kind, amount, rhythm, starts_on (or from_subscription, a merchant of \`month\` subscriptions); optional approx (exact, "5%", "20.00"), category, merchant (or label, a text the line's label contains), every, day_rule, shift, and ends_on or count (neither: it goes on). \`edit\` changes the fields given (rename for the name); amount_from: a new price from a day.
 - Each import, a create and an edit link the lines that pay an occurrence: its account, amount, merchant or label, near its day. \`link\` a line by hand (on, line), \`unlink\` it (on): never linked again by itself.
 - A day: day_rule start_day is starts_on's day of the month, held to a shorter month's last (a 31st is 30 April, 02-29 is 02-28 in a common year), or its weekday weekly; last_day; last_business_day. shift moves a weekend or a public holiday to the business day before or after.
 - \`pause\` (from on, today by default) stops expecting it; \`resume\` expects it again from today, the occurrences of the pause skipped. \`end\` (on, today by default) keeps its past occurrences, ends it for good. \`skip\` and \`unskip\`: an occurrence, by its day.
@@ -341,6 +344,20 @@ function statusText(payment: PlannedPayment): string {
   return payment.pausedSince === null ? "" : ` Paused since ${payment.pausedSince}.`;
 }
 
+/** Its amounts with the day each took effect (#449), when it has more than one. */
+function amountsText(payment: PlannedPayment): string {
+  if (payment.amounts.length < 2) {
+    return "";
+  }
+
+  const each = payment.amounts.map(
+    (one) =>
+      `${amount(one.amount)} ${toleranceText(one.tolerance, one.amount.currency)} from ${one.from}`,
+  );
+
+  return ` Amounts: ${each.join(", ")}.`;
+}
+
 /** What a planned payment is, in one paragraph. */
 function paymentText(payment: PlannedPayment): string {
   const direction = payment.kind === "expense" ? "expense from" : "income into";
@@ -353,7 +370,7 @@ function paymentText(payment: PlannedPayment): string {
         : `, label holding ${JSON.stringify(payment.labelPattern)}`
       : `, ${payment.merchant.name}`;
 
-  return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(payment.amount)} ${toleranceText(payment.tolerance, payment.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}`;
+  return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(payment.amount)} ${toleranceText(payment.tolerance, payment.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}${amountsText(payment)}`;
 }
 
 /** The payment a call names, or the refusal with the user's names. */
@@ -543,6 +560,8 @@ const REFUSALS = {
     "That line pays another planned occurrence (unlink it there first) or a loan's instalment (the loan's schedule frees it: accounts schedule).",
   occurrence_paid: "A line paid that occurrence already: unlink it first, then link the other.",
   not_paid: "No line paid that occurrence: there is nothing to unlink.",
+  amount_from:
+    "amount_from cannot come with a move to an account of another currency: the earlier amounts are in the old one. Move it first (with the new amount), then change the amount from a day.",
 } as const;
 
 /** A planned payment found by name a moment before, then gone. */
@@ -816,7 +835,12 @@ function editRun(
     const change = yield* changeOf(owner, input, account.currency, kind);
     const name = input.rename?.trim() ?? current.payment.name;
 
-    yield* editPlannedPayment(owner, id, { ...change, accountId: account.id, name });
+    yield* editPlannedPayment(
+      owner,
+      id,
+      { ...change, accountId: account.id, name },
+      input.amount_from,
+    );
 
     return yield* shownAfter(owner, name, "is changed");
   }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith(retry) }));
@@ -1040,7 +1064,7 @@ export const plannedTool = defineTool<
       edit: {
         line: "changes the fields given of a planned payment (writes).",
         detail:
-          'rename changes its name; category and merchant take "none" to clear; ends_on "none" makes it go on; a count clears ends_on, an ends_on clears the count. Its occurrences follow at once: they are computed, never stored. Moving it to an account of another currency needs the new amount (and approx when it is an amount), which are in that currency: a call without them is refused. Changing the first day, the rhythm, every or day_rule drops the skips that fall on no occurrence of the new days (a skip that still does stays); an end or a shift drops none. starts_on cannot come after the day it was paused or ended.',
+          'rename changes its name; category and merchant take "none" to clear; ends_on "none" makes it go on; a count clears ends_on, an ends_on clears the count. Its occurrences follow at once: they are computed, never stored. Moving it to an account of another currency needs the new amount (and approx when it is an amount), which are in that currency: a call without them is refused. Changing the first day, the rhythm, every or day_rule drops the skips that fall on no occurrence of the new days (a skip that still does stays); an end or a shift drops none. starts_on cannot come after the day it was paused or ended. amount and approx change every occurrence\'s of the latest amount, the earlier amounts kept; with amount_from, from that day only (help about amount_from).',
         example: { action: "edit", name: "Home loan", ends_on: "2045-06-10" },
       },
       pause: {
@@ -1094,6 +1118,7 @@ export const plannedTool = defineTool<
       },
     },
     fields: {
+      amount_from: `edit: the day amount and approx take effect, YYYY-MM-DD; the occurrences whose own day is before it keep the amount they had, and the lines that paid them stay theirs; from it on, the new amount is expected and matched (a late occurrence of the new price is paid at once). Without it, amount and approx correct the latest amount: its occurrences' lines that no longer fit are unlinked, those of earlier amounts stay. A day that is no occurrence's: from the first one after it. On or before starts_on: every occurrence. A second change on the same day replaces the first; a change before a later one replaces it too: the new amount holds from the day given on. show and list give each amount with its day ("Amounts: 24.99 EUR exact from 2023-01-05, 29.99 EUR exact from 2026-04-05"). Refused with a move to an account of another currency. Example: ${call({ action: "edit", name: "Internet - Netco", amount: "29.99", amount_from: "2026-04-05" })}`,
       from_subscription: `create: a merchant whose subscription month subscriptions detects today, made a planned payment from its series: named after the merchant (or name), an expense on the account its newest payment came from, of its price (the new one after a rise), exact when every payment was the same, else approx within the largest gap between a payment and that price; its rhythm, from its first payment on the next expected day's date, with no end. account and kind are refused with it (edit afterwards); the other fields of create, given, replace what it prefills. The series' past lines pay its occurrences at once, and month subscriptions no longer lists it: it shows once, in planned. A merchant with several subscriptions needs on, a day one was paid. Example: ${call({ action: "create", from_subscription: "Mobileco", name: "Phone - Mobileco" })}`,
     },
   },
