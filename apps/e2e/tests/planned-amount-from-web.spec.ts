@@ -125,4 +125,24 @@ test('the edit sheet takes a day for the amount: "Internet - Netco" at 29.99 fro
 
   await expect(occurrenceOf(page, "Apr 5")).toContainText("paid");
   await expect(occurrenceOf(page, "Apr 5")).toContainText("€29.99");
+
+  // 31.00 from next April: what comes next, 5 June, still expects 29.99, and the rows say so.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await edited.getByRole("textbox", { name: "Amount", exact: true }).fill("31.00");
+  await typeDay(edited, "Amount from", "04/05/2027");
+  await edited.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edited).toBeHidden();
+  await expect(amounts).toHaveCount(3);
+
+  await visit(page, "/planned");
+
+  const listed = page.getByRole("list", { name: "Your planned payments" });
+
+  await expect(listed.getByRole("link", { name: /Internet - Netco/ })).toContainText("€29.99");
+
+  await visit(page, `/accounts/${accountId}`);
+
+  const block = page.getByRole("region", { name: "Planned payments" });
+
+  await expect(block.getByRole("link", { name: /Internet - Netco/ })).toContainText("€29.99");
 });

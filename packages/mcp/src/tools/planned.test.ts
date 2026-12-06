@@ -359,6 +359,58 @@ describe("planned", () => {
     );
   });
 
+  test("a list gives what the next occurrence expects, not a price still to come", () => {
+    const exact = { kind: "exact" } as const;
+
+    const text = listText({
+      today: "2026-12-03",
+      country: "FR",
+      payments: [
+        {
+          payment: {
+            id: "0190a7f0-0000-7000-8000-000000000449",
+            name: "Internet - Netco",
+            kind: "expense",
+            amount: euros(2999),
+            tolerance: exact,
+            amounts: [
+              { from: "2023-01-05", amount: euros(2499), tolerance: exact },
+              { from: "2027-04-05", amount: euros(2999), tolerance: exact },
+            ],
+            account: { id: "a", name: "Everyday account", institution: null, currency: "EUR" },
+            category: null,
+            merchant: null,
+            labelPattern: "NETCO",
+            schedule: {
+              rhythm: "monthly",
+              every: 1,
+              dayRule: "start_day",
+              shift: "none",
+              startsOn: "2023-01-05",
+              endsOn: null,
+              count: null,
+              endedOn: null,
+            },
+            pausedSince: null,
+            endedOn: null,
+          },
+          status: "active",
+          next: {
+            index: 47,
+            occursOn: "2026-12-05",
+            dueOn: "2026-12-05",
+            amount: euros(2499),
+            state: "to_come",
+            paidBy: null,
+          },
+          latest: null,
+        },
+      ],
+    });
+
+    expect(text).toContain("Internet - Netco: expense from Everyday account, 24.99 EUR exact");
+  });
+
   test("help says how a line pays an occurrence, and how to unlink it", async () => {
     const { client } = await connect(reader);
     const link = await callText(client, "planned", { action: "help", about: "link" });

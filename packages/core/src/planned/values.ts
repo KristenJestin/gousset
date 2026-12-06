@@ -1,5 +1,8 @@
 // What the planned payments' screens read without the server: the limits a declaration keeps to, and
-// how a list of payments is shown (#282). No import beyond types, so the browser can load it.
+// how a list of payments is shown (#282). No import beyond types and pure logic, so the browser can
+// load it.
+import { periodOn } from "./amounts";
+import type { PlannedPayment } from "./planned";
 
 /** The most occurrences a count declares: a century of monthly payments. */
 export const MAX_COUNT = 1200;
@@ -32,4 +35,17 @@ export function listedBy<Row extends Listed>(
         (shown.accountId === undefined || row.payment.account.id === shown.accountId),
     )
     .toSorted((a, b) => (a.next?.dueOn ?? "9999").localeCompare(b.next?.dueOn ?? "9999"));
+}
+
+/**
+ * What a payment's row says it expects (#449): the amount and tolerance of its next occurrence,
+ * which a change from a later day does not touch yet; the latest ones with nothing to come.
+ */
+export function termsShown(
+  payment: Pick<PlannedPayment, "amount" | "tolerance" | "amounts">,
+  next: { readonly occursOn: string } | null,
+): Pick<PlannedPayment, "amount" | "tolerance"> {
+  const { amount, tolerance } = next === null ? payment : periodOn(payment.amounts, next.occursOn);
+
+  return { amount, tolerance };
 }

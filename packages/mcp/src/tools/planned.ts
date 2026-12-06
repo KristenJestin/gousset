@@ -19,6 +19,7 @@ import {
   setHolidayCountry,
   showPlannedPayment,
   skipOccurrence,
+  termsShown,
   subscriptionToPlan,
   unlinkOccurrence,
 } from "@gousset/core";
@@ -358,8 +359,11 @@ function amountsText(payment: PlannedPayment): string {
   return ` Amounts: ${each.join(", ")}.`;
 }
 
-/** What a planned payment is, in one paragraph. */
-function paymentText(payment: PlannedPayment): string {
+/** What a planned payment is, in one paragraph, expecting `terms`: its latest, or a list's next. */
+function paymentText(
+  payment: PlannedPayment,
+  terms: Pick<PlannedPayment, "amount" | "tolerance"> = payment,
+): string {
   const direction = payment.kind === "expense" ? "expense from" : "income into";
   const category = payment.category === null ? "" : `, ${pathText(payment.category)}`;
 
@@ -370,7 +374,7 @@ function paymentText(payment: PlannedPayment): string {
         : `, label holding ${JSON.stringify(payment.labelPattern)}`
       : `, ${payment.merchant.name}`;
 
-  return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(payment.amount)} ${toleranceText(payment.tolerance, payment.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}${amountsText(payment)}`;
+  return `${payment.name}: ${direction} ${named(payment.account)}, ${amount(terms.amount)} ${toleranceText(terms.tolerance, terms.amount.currency)}${category}${merchant}; ${rhythmText(payment.schedule)}.${statusText(payment)}${amountsText(payment)}`;
 }
 
 /** The payment a call names, or the refusal with the user's names. */
@@ -590,7 +594,7 @@ export function listText(list: PlannedList): string {
     ...list.payments.map(({ payment, next }) => {
       const nextText = next === null ? " Nothing to come." : ` Next: ${next.dueOn}.`;
 
-      return `- ${paymentText(payment)}${nextText}`;
+      return `- ${paymentText(payment, termsShown(payment, next))}${nextText}`;
     }),
     `Its occurrences: ${call({ action: "show", name: list.payments[0]?.payment.name ?? "" })}`,
   ].join("\n");
