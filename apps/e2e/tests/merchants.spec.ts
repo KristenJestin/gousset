@@ -444,12 +444,13 @@ test("from a merchant's page, the user reaches the merchants list again", async 
   await signedInAs(page, xavier);
   await openMerchant(page, "Quillbrook");
 
-  // The merchant's header holds its actions alone; the way back is the settings' Merchants
-  // section, marked current and at the top of the page on a phone too.
+  // The merchant's header holds its actions alone ("Show its lines", #415, is a link to the
+  // operations; none leads back to the list); the way back is the settings' Merchants section,
+  // marked current and at the top of the page on a phone too.
   const header = block(page, "Quillbrook");
 
   await expect(header.getByRole("button")).toHaveText(["Edit", "Merge into…", "Delete"]);
-  await expect(header.getByRole("link")).toHaveCount(0);
+  await expect(header.getByRole("link")).toHaveText(["Show its lines"]);
   await expect(merchantsSection(page)).toHaveAttribute("aria-current", "page");
   await expect(merchantsSection(page)).toBeInViewport({ ratio: 1 });
 

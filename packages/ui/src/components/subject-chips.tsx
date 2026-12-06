@@ -7,6 +7,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { Chip } from "./chip";
 import { Combobox } from "./combobox";
+import { FilterLink } from "./filter-link";
 import { FormMessage } from "./form-message";
 import { Icon } from "./icon";
 
@@ -39,7 +40,8 @@ export type SubjectChipsProps = {
 
 /**
  * An expense's subjects, read only: a chip each, on one line, the last ones said as "+N" past
- * `limit`. Nothing for none.
+ * `limit`. Nothing for none. Each name is a link to the lines of that subject where the page gives
+ * links (`FilterLinks`, #415).
  *
  * Motion: a chip that comes fades in, one that goes fades out, in 150 ms (ease-out); those drawn
  * with the page are there at once. Cut under reduced motion.
@@ -63,7 +65,11 @@ export function SubjectChips({ subjects, limit }: SubjectChipsProps) {
               exit={{ opacity: 0 }}
               transition={transition.fast}
             >
-              <Chip>{subject.name}</Chip>
+              <Chip>
+                <FilterLink target={{ kind: "subject", id: subject.id, name: subject.name }}>
+                  {subject.name}
+                </FilterLink>
+              </Chip>
             </m.span>
           ))}
         </AnimatePresence>
@@ -152,7 +158,11 @@ export function SubjectsField({
                 transition={transition.fast}
                 className="peer inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-muted ps-2.5 pe-0.5 text-xs font-medium"
               >
-                <span className="truncate">{subject.name}</span>
+                <span className="truncate">
+                  <FilterLink target={{ kind: "subject", id: subject.id, name: subject.name }}>
+                    {subject.name}
+                  </FilterLink>
+                </span>
                 <button
                   type="button"
                   aria-label={ui.pieces.remove(subject.name)}

@@ -15,6 +15,10 @@ export type OperationsFilterValues = {
   accountId: string | null;
   /** One subject's id, its descendants' expenses with its own (#37); `null` for any line. */
   subjectId: string | null;
+  /** One merchant's id: every line that paid it, whatever the bank wrote (#415); `null` for any. */
+  merchantId: string | null;
+  /** One category's id, its children's lines with its own (#415); `null` for any line. */
+  categoryId: string | null;
   /** The first and last days, as ISO dates ("2026-10-01"); `null` for no bound. */
   from: string | null;
   to: string | null;
@@ -30,6 +34,8 @@ export const NO_OPERATIONS_FILTERS: OperationsFilterValues = {
   search: "",
   accountId: null,
   subjectId: null,
+  merchantId: null,
+  categoryId: null,
   from: null,
   to: null,
   min: "",
@@ -58,6 +64,8 @@ export function hasOperationsFilters(values: OperationsFilterValues) {
     values.search !== "" ||
     values.accountId !== null ||
     values.subjectId !== null ||
+    values.merchantId !== null ||
+    values.categoryId !== null ||
     values.from !== null ||
     values.to !== null ||
     values.min !== "" ||
