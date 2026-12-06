@@ -461,10 +461,7 @@ export const plannedPayments = (owner: string) =>
 
       const occurrences = occurrencesOf(payment, skipped, matches, span, isHoliday, day);
 
-      const next =
-        occurrences.find(
-          (occurrence) => occurrence.dueOn >= day && occurrence.state === "to_come",
-        ) ?? null;
+      const next = occurrences.find((occurrence) => occurrence.state === "to_come") ?? null;
 
       const latest = occurrences.findLast((occurrence) => occurrence.dueOn <= day) ?? null;
 
