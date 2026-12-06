@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 // A line reads by its merchant's name, the bank's label under it, smaller and muted (#413): in the
@@ -6,13 +7,20 @@ import { expect, test } from "@playwright/test";
 
 const story = (id: string) => `/iframe.html?id=${id}&viewMode=story`;
 
+/**
+ * The list's row (the list item) whose button is named like `name`: the button is the day alone
+ * (#415), the row holds the name, the bank's label and the chips.
+ */
+const rowNamed = (page: Page, name: RegExp) =>
+  page.locator('[data-slot="operation-row"]').filter({ has: page.getByRole("button", { name }) });
+
 test.describe("A line read by its merchant's name", () => {
   test("the list names the merchant, with the bank's label under it, and none under a label alone", async ({
     page,
   }) => {
     await page.goto(story("operations-operationslist--with-merchants"));
 
-    const bakery = page.getByRole("button", { name: /Riverside Bakery/ });
+    const bakery = rowNamed(page, /Riverside Bakery/);
 
     await expect(bakery.getByText("Riverside Bakery")).toBeVisible();
     await expect(bakery.locator('[data-slot="operation-bank-label"]')).toHaveText(
@@ -20,7 +28,7 @@ test.describe("A line read by its merchant's name", () => {
     );
 
     // A transfer with no merchant reads by its label, with nothing under it.
-    const savings = page.getByRole("button", { name: /MONTHLY SAVINGS TO LIVRET A/ });
+    const savings = rowNamed(page, /MONTHLY SAVINGS TO LIVRET A/);
 
     await expect(savings).toBeVisible();
     await expect(savings.locator('[data-slot="operation-bank-label"]')).toHaveCount(0);
@@ -29,7 +37,7 @@ test.describe("A line read by its merchant's name", () => {
   test("the bank's label is smaller and muted, and the row keeps its height", async ({ page }) => {
     await page.goto(story("operations-operationslist--with-merchants"));
 
-    const bakery = page.getByRole("button", { name: /Riverside Bakery/ });
+    const bakery = rowNamed(page, /Riverside Bakery/);
     const name = bakery.getByText("Riverside Bakery");
     const bank = bakery.locator('[data-slot="operation-bank-label"]');
 
@@ -42,15 +50,10 @@ test.describe("A line read by its merchant's name", () => {
       await name.evaluate((n) => getComputedStyle(n).color),
     );
 
-    // The row is the list item (h-12, its bottom border included), not the button inside it: a
-    // row with a bank's label beneath is as high as one without.
-    const rowOf = (button: typeof bakery) =>
-      page.locator('[data-slot="operation-row"]').filter({ has: button });
-
-    expect((await rowOf(bakery).boundingBox())?.height).toBe(48);
-    expect(
-      (await rowOf(page.getByRole("button", { name: /MONTHLY SAVINGS/ })).boundingBox())?.height,
-    ).toBe(48);
+    // The row is the list item (h-12, its bottom border included): a row with a bank's label
+    // beneath is as high as one without.
+    expect((await bakery.boundingBox())?.height).toBe(48);
+    expect((await rowNamed(page, /MONTHLY SAVINGS/).boundingBox())?.height).toBe(48);
   });
 
   test("on a phone, the chip and the amount stay whole beside a long bank's label", async ({
@@ -59,7 +62,7 @@ test.describe("A line read by its merchant's name", () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(story("operations-operationslist--with-merchants-on-phone"));
 
-    const market = page.getByRole("button", { name: /Greenmarket/ });
+    const market = rowNamed(page, /Greenmarket/);
 
     await expect(market.getByText("To review")).toBeVisible();
     await expect(market.getByText("€52.00")).toBeVisible();

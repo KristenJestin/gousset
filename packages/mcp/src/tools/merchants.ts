@@ -396,9 +396,10 @@ function mergedText(merged: Merged): string {
 
 /**
  * The merchant of that name, or the refusal to give: close names to choose from, read through a
- * call that only reads.
+ * call that only reads. `retry`, for a caller that is another tool (`lines` search), writes the same
+ * call with another merchant's name, as the example in place of this tool's own.
  */
-export function merchantNamed(owner: string, name: string) {
+export function merchantNamed(owner: string, name: string, retry?: (name: string) => string) {
   return Effect.gen(function* () {
     const merchants = yield* Merchants;
 
@@ -408,15 +409,23 @@ export function merchantNamed(owner: string, name: string) {
       MerchantNameUnknown: (unknown) => {
         const [first] = unknown.close;
 
+        const refused =
+          first === undefined
+            ? `No merchant of the user's is named "${clip(unknown.name)}", nor has a name containing it. Find the name with merchants search (a piece of the name or of the bank's label) or list, then call again with the name as it is written.`
+            : `No merchant of the user's is named "${clip(unknown.name)}". Close names: ${unknown.close.join(", ")}. Call again with one of them, as it is written.`;
+
+        if (retry !== undefined) {
+          return Effect.fail(
+            new ToolRefusal({
+              message: refused,
+              example: retry(first ?? "<a name merchants list gives>"),
+            }),
+          );
+        }
+
         return first === undefined
-          ? refuse(
-              `No merchant of the user's is named "${clip(unknown.name)}", nor has a name containing it. Find the name with search (a piece of the name or of the bank's label) or list, then call again with the name as it is written.`,
-              { action: "list" },
-            )
-          : refuse(
-              `No merchant of the user's is named "${clip(unknown.name)}". Close names: ${unknown.close.join(", ")}. Call again with one of them, as it is written.`,
-              { action: "show", merchant: first },
-            );
+          ? refuse(refused, { action: "list" })
+          : refuse(refused, { action: "show", merchant: first });
       },
       QueryFailed: Effect.die,
     }),

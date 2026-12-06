@@ -74,6 +74,9 @@ export const LineSearchInput = Schema.Struct({
   accountId: Schema.optional(AccountId),
   // One the user does not have gives no line (#37).
   subjectId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  // Likewise a merchant or a category the user does not have (#415).
+  merchantId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  categoryId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   from: Schema.optional(Words),
   to: Schema.optional(Words),
   amountMin: Schema.optional(Words),

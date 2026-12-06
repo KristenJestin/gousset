@@ -132,7 +132,8 @@ async function foldFrames(page: Page, button: string): Promise<Array<FoldFrame>>
       const drawnIn = (row: Element) => {
         const box = row.getBoundingClientRect();
         const band = row.querySelector('[data-slot="month-separator"]');
-        const line = row.querySelector("button");
+        // The row's own box under its separator: its button is the day alone (#415).
+        const line = row.lastElementChild;
 
         return [band !== null && drawn(band) ? band : null, line].flatMap((piece) => {
           if (piece === null) {

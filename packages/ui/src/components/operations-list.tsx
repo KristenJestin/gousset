@@ -6,6 +6,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,6 +30,7 @@ import { Avatar } from "./avatar";
 import type { AvatarFace } from "./avatar";
 import { Chip } from "./chip";
 import { EmptyState } from "./empty-state";
+import { FilterLink } from "./filter-link";
 import { Icon } from "./icon";
 import type { CategoryIconName } from "./icons";
 import { Loader } from "./loader";
@@ -56,8 +58,15 @@ export type OperationRow = {
    * merchant's name; left out, `label` is the bank's own.
    */
   bankLabel?: string;
+  /**
+   * The merchant's id when the label is its name (#415): the name links to the lines that paid it,
+   * when the page gives links (`FilterLinks`). A line that names no merchant (a bank's) has none.
+   */
+  merchantId?: string;
   /** The account's name, already worded. */
   account: string;
+  /** The account's id: its name links to that account's lines (#415). */
+  accountId?: string;
   amount: Money;
   /** Held for review: a "To review" chip beside the label. */
   toReview?: boolean;
@@ -68,6 +77,8 @@ export type OperationRow = {
   restOf?: string;
   /** Its category's name, already worded ("Food › Groceries"); shown with `withCategory`. */
   category?: string;
+  /** Its category's id: its name links to the lines of that category, its children's too (#415). */
+  categoryId?: string;
   /** What its expense is for (#37), by name; shown with `withSubjects`. */
   subjects?: ReadonlyArray<SubjectChipView>;
   /** Who it paid (#204), by logo or initials before its label; shown with `withAvatars`. */
@@ -320,6 +331,13 @@ const COLUMN = {
  * A meal card's top-up on the bank card (#417) says, beside its label, in the muted colour, the
  * purchase it paid the rest of ("Rest of Riverside Market, May 6"): no motion of its own, it comes
  * and goes with its row; on a narrow row the label and it give way alike, truncated.
+ *
+ * Filters (#415): a row's merchant (its name, when it has one), category, account and subjects are
+ * links, when the page gives them (`FilterLinks`), each to the operations with that filter added to
+ * those set. The row is the list item's own box, which a press anywhere on it opens; its button is
+ * the day, named by every cell of the row, and the focus ring is drawn around the whole row. A link
+ * is never inside the button, and a press on one never opens the line. They have no motion of
+ * their own: the underline comes at once; the rows move as they do for any filter.
  *
  * Motion of the subjects: a chip that comes to a row fades in, one that goes fades out, in 150 ms
  * (ease-out), as `SubjectChips` does; cut under reduced motion.
@@ -680,12 +698,21 @@ function RowButton({
   register: (button: HTMLButtonElement | null) => void;
 }) {
   const messages = useUiMessages().operations;
+  const named = useId();
   // A maybe refund listed once for its group (#207): said at every width.
   const refundsWith = row.maybeRefund === true ? messages.refundsWith(row.refundsWith ?? 0) : "";
 
+  const merchantName = <span className="truncate">{row.label}</span>;
+
   const labelled = (
     <>
-      <span className="truncate">{row.label}</span>
+      {row.merchantId === undefined ? (
+        merchantName
+      ) : (
+        <FilterLink target={{ kind: "merchant", id: row.merchantId, name: row.label }}>
+          {merchantName}
+        </FilterLink>
+      )}
       {row.restOf === undefined ? null : (
         // Beside the name, which is the shop's: the purchase it ends. Both give way.
         <span data-slot="operation-rest-of" className="truncate text-muted-foreground">
@@ -731,28 +758,62 @@ function RowButton({
       </span>
     );
 
+  const categoryText = (
+    <>
+      {row.category === undefined || row.maybeRefund === true ? null : (
+        <span
+          data-slot="operation-category-icon"
+          data-icon={row.categoryIcon ?? "other"}
+          data-color={row.categoryColor ?? undefined}
+          className={cn(
+            "flex shrink-0",
+            row.categoryColor === undefined || row.categoryColor === null
+              ? undefined
+              : paletteText[row.categoryColor],
+          )}
+        >
+          <Icon name={row.categoryIcon ?? "other"} size="sm" />
+        </span>
+      )}
+      <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
+    </>
+  );
+
+  const cells = ["day", "line", "category", "subjects", "account", "amount"] as const;
+  const cellId = (cell: (typeof cells)[number]) => `${named}-${cell}`;
+
+  // The row is the list item's own box: a press anywhere on it opens the line, and the day's button
+  // is its way in for the keyboard and for assistive technology, named by every cell. The links a
+  // row holds (#415) are no descendants of a button: a link in a button is invalid markup, and a
+  // browser parsing the server's page would pull it out. A press on one never opens the line.
   return (
-    <button
-      ref={register}
-      type="button"
-      aria-current={open ? "true" : undefined}
+    <div
       data-open={open ? "" : undefined}
       className={cn(
-        "relative flex min-h-0 w-full flex-1 cursor-pointer items-center gap-3 px-3 text-left text-sm outline-none",
+        "relative flex min-h-0 w-full flex-1 cursor-pointer items-center gap-3 px-3 text-left text-sm",
         "transition-colors duration-150 ease-out hover:bg-muted data-open:bg-muted",
-        "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        "has-[button:focus-visible]:outline-2 has-[button:focus-visible]:-outline-offset-2 has-[button:focus-visible]:outline-ring",
       )}
       onClick={() => onOpen(row.id)}
       onFocus={() => onFocusChange(true)}
       onBlur={() => onFocusChange(false)}
     >
-      <span
-        data-slot="operation-day"
-        className={cn(COLUMN.day, "text-muted-foreground tabular-nums")}
+      <button
+        ref={register}
+        type="button"
+        aria-current={open ? "true" : undefined}
+        aria-labelledby={cells.map(cellId).join(" ")}
+        className={cn(COLUMN.day, "cursor-pointer text-left outline-none")}
       >
-        {row.day}
-      </span>
-      <span className={COLUMN.line}>
+        <span
+          id={cellId("day")}
+          data-slot="operation-day"
+          className="block text-muted-foreground tabular-nums"
+        >
+          {row.day}
+        </span>
+      </button>
+      <span id={cellId("line")} className={COLUMN.line}>
         {withAvatars ? (
           <span className="flex size-6 shrink-0" data-slot="operation-avatar">
             {row.avatar === undefined ? null : (
@@ -777,32 +838,36 @@ function RowButton({
         )}
       </span>
       {withCategory ? (
-        <span className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}>
-          {row.category === undefined || row.maybeRefund === true ? null : (
-            <span
-              data-slot="operation-category-icon"
-              data-icon={row.categoryIcon ?? "other"}
-              data-color={row.categoryColor ?? undefined}
-              className={cn(
-                "flex shrink-0",
-                row.categoryColor === undefined || row.categoryColor === null
-                  ? undefined
-                  : paletteText[row.categoryColor],
-              )}
-            >
-              <Icon name={row.categoryIcon ?? "other"} size="sm" />
-            </span>
+        <span
+          id={cellId("category")}
+          className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}
+        >
+          {row.categoryId === undefined ||
+          row.category === undefined ||
+          row.maybeRefund === true ? (
+            categoryText
+          ) : (
+            <FilterLink target={{ kind: "category", id: row.categoryId, name: row.category }}>
+              <span className="flex min-w-0 items-center gap-1.5">{categoryText}</span>
+            </FilterLink>
           )}
-          <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
         </span>
       ) : null}
       {withSubjects ? (
-        <span className={COLUMN.subjects}>
+        <span id={cellId("subjects")} className={COLUMN.subjects}>
           <SubjectChips subjects={row.subjects ?? []} limit={ROW_SUBJECTS} />
         </span>
       ) : null}
-      <span className={cn(COLUMN.account, "text-muted-foreground")}>{row.account}</span>
-      <span className={COLUMN.amount}>
+      <span id={cellId("account")} className={cn(COLUMN.account, "text-muted-foreground")}>
+        {row.accountId === undefined ? (
+          row.account
+        ) : (
+          <FilterLink target={{ kind: "account", id: row.accountId, name: row.account }}>
+            {row.account}
+          </FilterLink>
+        )}
+      </span>
+      <span id={cellId("amount")} className={COLUMN.amount}>
         {/* Money in is green with its plus, money out keeps the text's colour with its minus: the
             sign is always written, so the direction reads without the colour. */}
         <Amount
@@ -814,7 +879,7 @@ function RowButton({
           tone={row.valueChange === true ? "value" : row.amount.minor > 0 ? "in" : "neutral"}
         />
       </span>
-    </button>
+    </div>
   );
 }
 

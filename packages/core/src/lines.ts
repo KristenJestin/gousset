@@ -32,6 +32,17 @@ export type LineSearch = {
    * that names none of the user's subjects gives no line.
    */
   readonly subjectId?: string;
+  /**
+   * The lines that paid this merchant, as a line's merchant is read (`./merchants/line-merchant`):
+   * whatever cleaned label the bank wrote (#415); an id that names none of the user's merchants gives
+   * no line.
+   */
+  readonly merchantId?: string;
+  /**
+   * The lines with an entry in this category or in one of its children (#415); an id that names
+   * none of the user's categories gives no line.
+   */
+  readonly categoryId?: string;
   /** Booked on or after this day, `YYYY-MM-DD`. */
   readonly from?: string;
   /** Booked on or before this day, `YYYY-MM-DD`. */
@@ -316,6 +327,8 @@ function queryOf(search: LineSearch, day: string): Result.Result<LineQuery, Line
     text: text === "" ? null : text,
     accountId: search.accountId ?? null,
     subjectId: search.subjectId ?? null,
+    merchantId: search.merchantId ?? null,
+    categoryId: search.categoryId ?? null,
     from: from ?? null,
     // As on the account page, a line booked after today is not shown: it is not counted in any
     // balance yet either (./accounts, `showAccount`).
@@ -443,6 +456,8 @@ export const lineToReview = (owner: string, lineId: string) =>
       text: null,
       accountId: null,
       subjectId: null,
+      merchantId: null,
+      categoryId: null,
       from: null,
       to: day,
       amount: null,

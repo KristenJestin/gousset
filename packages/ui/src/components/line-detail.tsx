@@ -5,10 +5,12 @@ import { useHydrated } from "../hooks/use-hydrated";
 import { usePageLanguage } from "../hooks/use-page-language";
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { DetailCameWithPage, DetailClosing, DetailSheetClose } from "../lib/detail-closing";
+import { FilterLinks } from "../lib/filter-links";
 import type { Money } from "../lib/money";
 import { Amount, AmountSkeleton } from "./amount";
 import { Avatar } from "./avatar";
 import type { AvatarFace } from "./avatar";
+import { FilterLink } from "./filter-link";
 import { Sheet, SheetBody, SheetFrame, SheetHeader } from "./sheet";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
@@ -36,6 +38,8 @@ export type LineDetailProps = {
   amount: Money;
   /** The account's name, already worded. */
   account: string;
+  /** The account's id: its name links to that account's lines (#415). */
+  accountId?: string;
   /** Already worded ("21 October 2026"), as every date below. */
   bookedOn: string;
   valueOn?: string;
@@ -72,6 +76,11 @@ export type LineDetailProps = {
   valueChange?: boolean;
   /** Its category, to see and change: a `CategoryPicker`; left out for a line with none. */
   category?: ReactNode;
+  /**
+   * The category the picker shows, by id and its name as the list reads it ("Food › Groceries"):
+   * a link under the picker lists that category's lines, its children's too (#415).
+   */
+  categoryFilter?: { readonly id: string; readonly name: string };
   /** Who the line paid (`LineMerchant`), under its category; left out for a line with none. */
   merchant?: ReactNode;
   /**
@@ -166,14 +175,19 @@ function BankWords({
  * `OperationsLayout`'s own, kept open from one line to the next (it draws that sheet's head and
  * body, and the focus goes back to the sheet), or one of its own elsewhere.
  *
+ * The names it shows are links to the lines that share them, where the page gives links
+ * (`FilterLinks`, #415): its account, its category (under the picker), who it paid and its subjects.
+ *
  * Motion: the sheet slides in from its edge in 300 ms and back out in 200 ms. A detail that came
- * with the page (a line opened from the address) shows at once. Cut under reduced motion.
+ * with the page (a line opened from the address) shows at once. The links have none of their own.
+ * Cut under reduced motion.
  */
 export function LineDetail({
   label,
   bankLabel,
   amount,
   account,
+  accountId,
   bookedOn,
   valueOn,
   rawLabel,
@@ -187,6 +201,7 @@ export function LineDetail({
   review,
   valueChange = false,
   category,
+  categoryFilter,
   merchant,
   bank,
   restOf,
@@ -210,6 +225,8 @@ export function LineDetail({
   // In the layout's sheet, which stays open from one line to the next: what closing it does.
   const sheetClose = use(DetailSheetClose);
   const body = useRef<HTMLDivElement>(null);
+  // Links to the lines of what the line shows, when the page gives them (#415).
+  const linked = use(FilterLinks) !== undefined;
 
   // Before the sheet can be closed: closing it closes this line.
   useLayoutEffect(() => {
@@ -251,7 +268,20 @@ export function LineDetail({
           <span className="text-muted-foreground">{words.valueChangeDescription}</span>
         </div>
       ) : null}
-      {category === undefined ? null : <div data-slot="line-category">{category}</div>}
+      {category === undefined ? null : (
+        <div data-slot="line-category" className="flex flex-col gap-1">
+          {category}
+          {categoryFilter === undefined || !linked ? null : (
+            <p className="text-xs text-muted-foreground">
+              <FilterLink
+                target={{ kind: "category", id: categoryFilter.id, name: categoryFilter.name }}
+              >
+                {words.linesOfCategory(categoryFilter.name)}
+              </FilterLink>
+            </p>
+          )}
+        </div>
+      )}
       {merchant}
       {bank === undefined ? null : (
         <dl data-slot="line-bank" className="flex items-center justify-between gap-4 text-sm">
@@ -275,7 +305,15 @@ export function LineDetail({
         </p>
       )}
       <DetailGroup>
-        <DetailRow label={words.account}>{account}</DetailRow>
+        <DetailRow label={words.account}>
+          {accountId === undefined ? (
+            account
+          ) : (
+            <FilterLink target={{ kind: "account", id: accountId, name: account }}>
+              {account}
+            </FilterLink>
+          )}
+        </DetailRow>
         <DetailRow label={words.bookedOn}>{bookedOn}</DetailRow>
         {valueOn === undefined ? null : <DetailRow label={words.valueOn}>{valueOn}</DetailRow>}
         {originalAmount === undefined ? null : (

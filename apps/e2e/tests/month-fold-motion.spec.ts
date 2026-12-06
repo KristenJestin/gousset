@@ -123,7 +123,8 @@ async function frameOf(page: Page, month: string, accepted: string, next: string
           [...row.querySelectorAll("span")].some((span) => span.textContent === label),
         );
       const leaving = of(${JSON.stringify(accepted)});
-      const line = of(${JSON.stringify(next)})?.querySelector("button");
+      // The row's own box under its separator: its button is the day alone (#415).
+      const line = of(${JSON.stringify(next)})?.lastElementChild;
       const separators = [...scroller.querySelectorAll('[data-slot="month-separator"]')]
         .filter(
           (each) =>

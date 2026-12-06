@@ -18,6 +18,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { AppButtonLink } from "@/components/app-link";
 import { MerchantForm } from "@/components/merchant-form";
 import { readAgainAfterAnswer } from "@/components/recurring-block";
 import { deleteMerchant, mergeMerchant, moveMerchantLabel } from "@/functions/merchants";
@@ -135,6 +136,9 @@ function MerchantPage() {
           <Button variant="secondary" onClick={() => show({ kind: "merge", opened })}>
             {m.merchantMerge()}
           </Button>
+          <AppButtonLink variant="secondary" to="/operations" search={{ merchant: merchantId }}>
+            {m.merchantShowLines()}
+          </AppButtonLink>
           <DeleteMerchant merchant={merchant} locale={locale} />
         </Actions>
       </Block>

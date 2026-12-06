@@ -1,5 +1,6 @@
 import {
   account,
+  category,
   entry,
   entryPart,
   entrySubject,
@@ -19,7 +20,7 @@ import { receiptsOfLineIn } from "./attachments/attachments";
 import { categoriesOfLines } from "./category-store-database";
 import { banksOfLines } from "./merchants/bank-lines";
 import type { LineBank } from "./merchants/bank-lines";
-import { merchantsOfLines } from "./merchants/line-merchant";
+import { linesOfMerchant, merchantsOfLines } from "./merchants/line-merchant";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
@@ -104,10 +105,24 @@ const byDefault = and(
   ),
 );
 
+/** A condition on a line's entries: one is in any of `categoryIds` (a category and its children). */
+function inCategories(lineId: SQL, categoryIds: ReadonlyArray<string>): SQL {
+  return categoryIds.length === 0
+    ? sql`false`
+    : sql`exists (select 1 from ${entryPart} p join ${entry} e on e.id = p.entry_id where p.line_id = ${lineId} and e.category_id in (${sql.join(
+        categoryIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )}))`;
+}
+
 function conditions(
   accounts: ReadonlyArray<AccountColumns>,
   query: LineQuery,
-  subtree: ReadonlyArray<string> | null,
+  scope: {
+    readonly subtree: ReadonlyArray<string> | null;
+    readonly merchantLines: ReadonlyArray<string> | null;
+    readonly categories: ReadonlyArray<string> | null;
+  },
 ) {
   const ofState = eq(statementLine.state, query.state);
   const ids = query.alsoLineIds.filter(isId);
@@ -126,7 +141,15 @@ function conditions(
     lte(statementLine.bookedOn, query.to),
     query.from === null ? undefined : gte(statementLine.bookedOn, query.from),
     query.accountId === null ? undefined : eq(statementLine.accountId, query.accountId),
-    subtree === null ? undefined : attachedToAny(sql`${statementLine.id}`, subtree),
+    scope.subtree === null ? undefined : attachedToAny(sql`${statementLine.id}`, scope.subtree),
+    scope.merchantLines === null
+      ? undefined
+      : scope.merchantLines.length === 0
+        ? sql`false`
+        : inArray(statementLine.id, [...scope.merchantLines]),
+    scope.categories === null
+      ? undefined
+      : inCategories(sql`${statementLine.id}`, scope.categories),
     query.text === null ? undefined : sql`${searched} ilike ${substring(query.text)}`,
     query.amount === null ? undefined : amountCondition(accounts, query.amount),
     only === undefined
@@ -246,7 +269,9 @@ function found(
 async function search(transaction: UserTransaction, query: LineQuery) {
   if (
     (query.accountId !== null && !isId(query.accountId)) ||
-    (query.subjectId !== null && !isId(query.subjectId))
+    (query.subjectId !== null && !isId(query.subjectId)) ||
+    (query.merchantId !== null && !isId(query.merchantId)) ||
+    (query.categoryId !== null && !isId(query.categoryId))
   ) {
     return { lines: [], total: 0 };
   }
@@ -256,6 +281,23 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     query.subjectId === null
       ? null
       : [...subtreeOf(await subjectNodesIn(transaction), query.subjectId)];
+
+  // A merchant's lines are read as the list names them (#415); a category's are its children's too,
+  // one level down (a third is refused, docs/data-model.md).
+  const merchantLines =
+    query.merchantId === null ? null : await linesOfMerchant(transaction, query.merchantId);
+
+  const categoryId = query.categoryId;
+
+  const categoryTree =
+    categoryId === null
+      ? null
+      : (
+          await transaction
+            .select({ id: category.id })
+            .from(category)
+            .where(or(eq(category.id, categoryId), eq(category.parentId, categoryId)))
+        ).map((row) => row.id);
 
   const accounts = await transaction
     .select({
@@ -268,7 +310,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     .from(account);
 
   const accountOf = new Map(accounts.map((each) => [each.id, each]));
-  const where = conditions(accounts, query, subtree);
+  const where = conditions(accounts, query, { subtree, merchantLines, categories: categoryTree });
   const { after } = query;
 
   const older = after === null ? undefined : olderThan(after);
