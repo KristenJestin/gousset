@@ -472,15 +472,17 @@ export const importsLayer = Layer.effect(
       });
 
     /** Sends the import's job and keeps its id; an import the queue did not take has failed. */
-    const sendJob = (owner: string, importId: string, csvProfile: CsvDefinition | null) =>
-      jobs.send(owner, { importId, csvProfile }).pipe(
+    const sendJob = (owner: string, input: ImportJobInput) =>
+      jobs.send(owner, input).pipe(
         Effect.tapError(() =>
           inTransaction(owner, (transaction) =>
             transaction
               .update(statementImport)
               .set({ status: "failed", errorCode: "QUEUE_UNAVAILABLE" })
               // Unless it was undone or answered meanwhile.
-              .where(and(eq(statementImport.id, importId), eq(statementImport.status, "queued"))),
+              .where(
+                and(eq(statementImport.id, input.importId), eq(statementImport.status, "queued")),
+              ),
           ).pipe(Effect.ignore),
         ),
         Effect.flatMap((jobId) =>
@@ -488,7 +490,7 @@ export const importsLayer = Layer.effect(
             transaction
               .update(statementImport)
               .set({ jobId })
-              .where(eq(statementImport.id, importId)),
+              .where(eq(statementImport.id, input.importId)),
           ),
         ),
       );
@@ -571,7 +573,11 @@ export const importsLayer = Layer.effect(
             : Effect.fail(new FileUploadNotFound());
         }
 
-        yield* sendJob(owner, created.id, null);
+        yield* sendJob(owner, {
+          importId: created.id,
+          csvProfile: null,
+          accountNamed: accountId !== null,
+        });
 
         return {
           started: yield* show(owner, created.id).pipe(Effect.orDie),
@@ -925,7 +931,11 @@ export const importsLayer = Layer.effect(
             return yield* new ImportBusy({ importId, status: now.status });
           }
 
-          yield* sendJob(owner, importId, chosen?.profile ?? answers.csvProfile);
+          yield* sendJob(owner, {
+            importId,
+            csvProfile: chosen?.profile ?? answers.csvProfile,
+            accountNamed: accountId !== null,
+          });
 
           return yield* show(owner, importId);
         }),

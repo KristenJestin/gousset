@@ -114,6 +114,7 @@ function summary(changes: Partial<ImportSummary> = {}): ImportSummary {
     profile: null,
     balanceIgnored: false,
     errorCode: null,
+    ibanHeldBy: null,
     jobId: "job-1",
     createdAt: "2026-11-20T10:00:00.000Z",
     finishedAt: "2026-11-20T10:00:02.000Z",
@@ -572,6 +573,19 @@ describe("imports upload", () => {
     const kept = await imports(fake(), upload());
 
     expect(kept.text).not.toContain("looks empty");
+  });
+
+  test("says when another account has the file's IBAN, and how to move it (#458)", async () => {
+    const held = await imports(fake({ started: summary({ ibanHeldBy: "Savings" }) }), upload());
+
+    expect(held.isError).toBe(false);
+    expect(held.text).toContain(
+      'Current account did not keep the file\'s IBAN: Savings has it, and the next file naming it goes there. If it is Current account\'s, clear it first: accounts {"action":"edit","name":"Savings","iban":""}',
+    );
+
+    const kept = await imports(fake(), upload());
+
+    expect(kept.text).not.toContain("IBAN:");
   });
 
   test("says first that the same file was already imported, and that nothing is added twice", async () => {

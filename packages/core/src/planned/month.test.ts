@@ -357,6 +357,8 @@ const CURRENT_RECORD: AccountRecord = {
   envelopeName: null,
   issuerAliases: [],
   borrowedMinor: null,
+  iban: null,
+  number: null,
 };
 
 describe("plannedInMonth", () => {

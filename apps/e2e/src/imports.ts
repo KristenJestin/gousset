@@ -87,11 +87,9 @@ export function importsOn(
    */
   const run = (owner: string, importId: string, progress: ImportProgress = () => Effect.void) =>
     Effect.runPromise(
-      runImport(
-        owner,
-        { importId, csvProfile: sent.get(importId)?.csvProfile ?? null },
-        progress,
-      ).pipe(Effect.provide(Layer.mergeAll(data.layer, inlineStatementReader, library))),
+      runImport(owner, sent.get(importId) ?? { importId, csvProfile: null }, progress).pipe(
+        Effect.provide(Layer.mergeAll(data.layer, inlineStatementReader, library)),
+      ),
     );
 
   /** Keeps the file as the upload does, its job not run yet; the import's summary. */

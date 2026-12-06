@@ -246,6 +246,12 @@ export const IMPORTS: ExportTable = {
       name: "balance_ignored",
       holds: "true when the file's balance of 0 looked empty, its account's lines saying otherwise",
     },
+    // Added after balance_ignored (#458).
+    {
+      name: "iban_held_by_account_id",
+      holds:
+        "the account that had the file's IBAN already, the one chosen keeping none (accounts.id)",
+    },
   ],
 };
 

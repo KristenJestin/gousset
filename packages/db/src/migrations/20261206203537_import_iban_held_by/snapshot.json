@@ -1,0 +1,75 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1cf6bfe2-c3a4-48b8-a90e-8e975cef1fca",
+  "prevIds": ["c97f7f20-5e99-4ed4-8080-cebee69175e9"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "import", "iban_held_by_account_id"],
+      "writes": [
+        "s|col|public.import.iban_held_by_account_id",
+        "n|col|public.import.iban_held_by_account_id",
+        "e|col|public.import.iban_held_by_account_id"
+      ],
+      "reads": ["n|tbl|public.import", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "import", "import_iban_held_by_account_id_idx"],
+      "writes": [
+        "s|idx|public.import_iban_held_by_account_id_idx",
+        "n|idx|public.import_iban_held_by_account_id_idx",
+        "e|idx|public.import_iban_held_by_account_id_idx",
+        "n|rel|public.import_iban_held_by_account_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.import",
+        "n|sch|public",
+        "n|col|public.import.iban_held_by_account_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import",
+        "name": "iban_held_by_account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import",
+        "name": "import_iban_held_by_account_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "iban_held_by_account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
