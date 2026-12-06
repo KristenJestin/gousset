@@ -2020,6 +2020,7 @@
   "plannedRefusalAmount": "Give an amount of more than nothing.",
   "plannedRefusalCurrency": "This account has another currency: give the amount in it.",
   "plannedRefusalAmountFrom": "A move to an account in another currency changes every amount: leave the day empty, then give one once it is moved.",
+  "plannedRefusalAmountFromUnchanged": "Nothing changes from that day: give the new amount (29.99, say) or tolerance, or leave the day empty.",
   "plannedRefusalTolerance": "Give a percentage from 1 to 100, or an amount of more than nothing.",
   "plannedRefusalAccount": "Choose one of your accounts.",
   "plannedRefusalCategory": "Choose a category of this kind.",

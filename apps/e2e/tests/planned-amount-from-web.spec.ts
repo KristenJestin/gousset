@@ -101,8 +101,12 @@ test('the edit sheet takes a day for the amount: "Internet - Netco" at 29.99 fro
 
   const edited = page.getByRole("dialog", { name: NETCO });
 
-  await edited.getByRole("textbox", { name: "Amount", exact: true }).fill("29.99");
+  // A day with the amount left as it was would be ignored: it is refused under the day.
   await typeDay(edited, "Amount from", "04/05/2026");
+  await edited.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edited.getByText("Nothing changes from that day")).toBeVisible();
+
+  await edited.getByRole("textbox", { name: "Amount", exact: true }).fill("29.99");
   await edited.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edited).toBeHidden();
 

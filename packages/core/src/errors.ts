@@ -512,6 +512,7 @@ export class PlannedPaymentRefused extends Schema.TaggedError<PlannedPaymentRefu
       "occurrence_paid",
       "not_paid",
       "amount_from",
+      "amount_from_unchanged",
     ]),
   },
 ) {}

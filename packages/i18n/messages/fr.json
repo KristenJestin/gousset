@@ -2020,6 +2020,7 @@
   "plannedRefusalAmount": "Indiquez un montant supérieur à zéro.",
   "plannedRefusalCurrency": "Ce compte est dans une autre devise : indiquez le montant dans celle-ci.",
   "plannedRefusalAmountFrom": "Un passage sur un compte d'une autre devise change tous les montants : laissez le jour vide, puis indiquez-en un une fois le compte changé.",
+  "plannedRefusalAmountFromUnchanged": "Rien ne change à partir de ce jour : indiquez le nouveau montant (29,99, par exemple) ou la nouvelle tolérance, ou laissez le jour vide.",
   "plannedRefusalTolerance": "Indiquez un pourcentage de 1 à 100, ou un montant supérieur à zéro.",
   "plannedRefusalAccount": "Choisissez l'un de vos comptes.",
   "plannedRefusalCategory": "Choisissez une catégorie de ce sens.",

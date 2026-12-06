@@ -93,6 +93,30 @@ export function changedFrom(
 }
 
 /**
+ * Whether `terms` from `from` would leave every amount as it is, so that the day would be silently
+ * ignored. Not so on the day the latest amount took effect: that is a change sent again.
+ */
+export function ignoredFrom(
+  history: AmountHistory,
+  terms: AmountTerms,
+  from: string,
+  startsOn: string,
+): boolean {
+  const before = periodsOf(history, startsOn);
+  const after = periodsOf(changedFrom(history, terms, from, startsOn), startsOn);
+
+  const same =
+    before.length === after.length &&
+    after.every((each, index) => {
+      const held = before[index];
+
+      return held !== undefined && held.from === each.from && sameTerms(held, each);
+    });
+
+  return same && before.at(-1)?.from !== from;
+}
+
+/**
  * Each amount with the day it took effect, the first from `startsOn`: an amount replaced on or
  * before the start covers no occurrence and is left out.
  */

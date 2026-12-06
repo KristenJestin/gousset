@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { changedFrom, periodOn, periodsOf, termsOn } from "./amounts";
+import { changedFrom, ignoredFrom, periodOn, periodsOf, termsOn } from "./amounts";
 import type { AmountHistory, AmountPeriod, AmountTerms } from "./amounts";
 import { dayOfChange } from "./occurrences";
 import type { Schedule } from "./occurrences";
@@ -125,6 +125,28 @@ describe("changedFrom", () => {
       current: about,
       earlier: [{ replacedOn: "2026-04-05", ...exact(2499) }],
     });
+  });
+});
+
+describe("ignoredFrom", () => {
+  test("the amount already expected from that day: the day would change nothing", () => {
+    expect(ignoredFrom(ONE, exact(2499), "2026-04-05", START)).toBe(true);
+    expect(ignoredFrom(RAISED, exact(2999), "2026-06-05", START)).toBe(true);
+  });
+
+  test("a new amount or tolerance changes something", () => {
+    const about: AmountTerms = { amountMinor: 2499, tolerance: { kind: "percent", percent: 5 } };
+
+    expect(ignoredFrom(ONE, exact(2999), "2026-04-05", START)).toBe(false);
+    expect(ignoredFrom(ONE, about, "2026-04-05", START)).toBe(false);
+  });
+
+  test("the latest amount from an earlier day moves its day: it changes something", () => {
+    expect(ignoredFrom(RAISED, exact(2999), "2026-01-05", START)).toBe(false);
+  });
+
+  test("a change sent again, on the day the latest amount took effect, is no mistake", () => {
+    expect(ignoredFrom(RAISED, exact(2999), "2026-04-05", START)).toBe(false);
   });
 });
 

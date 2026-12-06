@@ -218,3 +218,29 @@ test("a day an occurrence is due, moved past its own day, is read as that occurr
     '- 2026-04-07 (its own day 2026-04-05): paid, by 29.99 EUR on 2026-04-06, "PRLV NETCO BOX 0426"',
   ]);
 });
+
+test("amount_from without amount nor approx is refused, saying what to send, and nothing changes", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const client = await netcoOf(page, app, user, "planned-amount-from-alone", mcpClientId);
+
+  const refused = await callTool(client, "planned", {
+    action: "edit",
+    name: NETCO,
+    amount_from: "2026-04-05",
+  });
+
+  expect(refused.isError, refused.text).toBe(true);
+  expect(refused.text).toContain("Send the new amount (or approx) with it");
+  expect(refused.text).toContain(
+    'planned {"action":"edit","name":"Internet - Netco","amount":"9.99","amount_from":"2026-04-05"}',
+  );
+
+  expect(await netcoStates(client)).toEqual([
+    ...PAID_AT_OLD,
+    "- 2026-04-05: late (its window passed with no line)",
+  ]);
+});

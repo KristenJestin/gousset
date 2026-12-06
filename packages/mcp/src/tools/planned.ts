@@ -562,6 +562,8 @@ const REFUSALS = {
   not_paid: "No line paid that occurrence: there is nothing to unlink.",
   amount_from:
     "amount_from cannot come with a move to an account of another currency: the earlier amounts are in the old one. Move it first (with the new amount), then change the amount from a day.",
+  amount_from_unchanged:
+    'Nothing would change from amount_from: it is the day a new amount or tolerance takes effect. Send the new amount (or approx) with it, as amount "29.99" with amount_from "2026-04-05", or leave amount_from out.',
 } as const;
 
 /** A planned payment found by name a moment before, then gone. */
@@ -817,7 +819,7 @@ function editRun(
   // With the account the call names, so that a move to another currency is shown with its amount.
   const retry: Encoded =
     input.account === undefined
-      ? { action: "edit", name: input.name ?? "", amount: "9.99" }
+      ? { action: "edit", name: input.name ?? "", amount: "9.99", amount_from: input.amount_from }
       : { action: "edit", name: input.name ?? "", account: input.account, amount: "9.99" };
 
   return Effect.gen(function* () {
@@ -1118,7 +1120,7 @@ export const plannedTool = defineTool<
       },
     },
     fields: {
-      amount_from: `edit: the day amount and approx take effect, YYYY-MM-DD; the occurrences whose own day is before it keep the amount they had, and the lines that paid them stay theirs; from it on, the new amount is expected and matched (a late occurrence of the new price is paid at once). Without it, amount and approx correct the latest amount: its occurrences' lines that no longer fit are unlinked, those of earlier amounts stay. A day an occurrence is due (moved off a weekend or a holiday) names that occurrence; any other day that is no occurrence's own: from the first own day after it. On or before starts_on: every occurrence. A second change on the same day replaces the first; a change before a later one replaces it too: the new amount holds from the day given on. show and list give each amount with its day ("Amounts: 24.99 EUR exact from 2023-01-05, 29.99 EUR exact from 2026-04-05"). Refused with a move to an account of another currency. Example: ${call({ action: "edit", name: "Internet - Netco", amount: "29.99", amount_from: "2026-04-05" })}`,
+      amount_from: `edit: the day amount and approx take effect, YYYY-MM-DD; the occurrences whose own day is before it keep the amount they had, and the lines that paid them stay theirs; from it on, the new amount is expected and matched (a late occurrence of the new price is paid at once). Without it, amount and approx correct the latest amount: its occurrences' lines that no longer fit are unlinked, those of earlier amounts stay. A day an occurrence is due (moved off a weekend or a holiday) names that occurrence; any other day that is no occurrence's own: from the first own day after it. On or before starts_on: every occurrence. A second change on the same day replaces the first; a change before a later one replaces it too: the new amount holds from the day given on. show and list give each amount with its day ("Amounts: 24.99 EUR exact from 2023-01-05, 29.99 EUR exact from 2026-04-05"). Send amount or approx with it: without them, or with those already expected from that day, it is refused. Refused with a move to an account of another currency. Example: ${call({ action: "edit", name: "Internet - Netco", amount: "29.99", amount_from: "2026-04-05" })}`,
       from_subscription: `create: a merchant whose subscription month subscriptions detects today, made a planned payment from its series: named after the merchant (or name), an expense on the account its newest payment came from, of its price (the new one after a rise), exact when every payment was the same, else approx within the largest gap between a payment and that price; its rhythm, from its first payment on the next expected day's date, with no end. account and kind are refused with it (edit afterwards); the other fields of create, given, replace what it prefills. The series' past lines pay its occurrences at once, and month subscriptions no longer lists it: it shows once, in planned. A merchant with several subscriptions needs on, a day one was paid. Example: ${call({ action: "create", from_subscription: "Mobileco", name: "Phone - Mobileco" })}`,
     },
   },

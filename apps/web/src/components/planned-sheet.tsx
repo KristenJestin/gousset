@@ -46,6 +46,7 @@ function fieldOf(code: PlannedRefusalCode | "UNKNOWN"): keyof PlannedEditorError
     case "tolerance":
       return "tolerance";
     case "amount_from":
+    case "amount_from_unchanged":
       return "amountFrom";
     case "account":
       return "account";
@@ -83,6 +84,8 @@ function refusalMessage(code: PlannedRefusalCode | "UNKNOWN"): string {
       return m.plannedRefusalTolerance();
     case "amount_from":
       return m.plannedRefusalAmountFrom();
+    case "amount_from_unchanged":
+      return m.plannedRefusalAmountFromUnchanged();
     case "account":
       return m.plannedRefusalAccount();
     case "category":

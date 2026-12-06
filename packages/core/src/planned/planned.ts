@@ -30,7 +30,7 @@ import { logoShaOf } from "../merchants/look-columns";
 import type { Money } from "../month";
 import { today } from "../today";
 import { addMonths } from "../values";
-import { changedFrom, periodOn, periodsOf } from "./amounts";
+import { changedFrom, ignoredFrom, periodOn, periodsOf } from "./amounts";
 import type { AmountPeriod, AmountTerms } from "./amounts";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
@@ -650,6 +650,16 @@ export const createPlannedPayment = (owner: string, declared: PlannedDeclaration
     return yield* Effect.fromResult(made);
   });
 
+/** The amounts of `paymentId` the latest replaced, by the day each was, ascending. */
+async function earlierIn(transaction: UserTransaction, paymentId: string) {
+  const [held] = await transaction
+    .select({ earlier: earlierAmountsOf(plannedPayment.id) })
+    .from(plannedPayment)
+    .where(eq(plannedPayment.id, paymentId));
+
+  return held?.earlier ?? [];
+}
+
 /**
  * Writes the earlier amounts of `paymentId` once its latest is `change.current`, from `change.from`
  * (`changedFrom`), when they change; none for `change` null, a move to another currency.
@@ -666,12 +676,7 @@ async function keepAmounts(
     readonly startsOn: string;
   } | null,
 ) {
-  const [held] = await transaction
-    .select({ earlier: earlierAmountsOf(plannedPayment.id) })
-    .from(plannedPayment)
-    .where(eq(plannedPayment.id, paymentId));
-
-  const before = held?.earlier ?? [];
+  const before = await earlierIn(transaction, paymentId);
 
   const earlier =
     change === null
@@ -718,7 +723,8 @@ async function keepAmounts(
  * that day on (`changedFrom`), the occurrences before it keep theirs, and so their matches; a day an
  * occurrence is due names that occurrence (`dayOfChange`). A move
  * to another currency drops the earlier amounts, which were in the old one's minor units: a day with
- * it is refused (`amount_from`).
+ * it is refused (`amount_from`). A day that would be ignored is refused too (`amount_from_unchanged`):
+ * with neither the amount nor the tolerance, or with those already expected from it (`ignoredFrom`).
  */
 export const editPlannedPayment = (
   owner: string,
@@ -777,11 +783,6 @@ export const editPlannedPayment = (
         return refuse("amount_from");
       }
 
-      await transaction
-        .update(plannedPayment)
-        .set(columnsOf(checked.success))
-        .where(eq(plannedPayment.id, id));
-
       const declared = checked.success;
 
       const schedule: Schedule = {
@@ -795,17 +796,34 @@ export const editPlannedPayment = (
         count: declared.count,
       };
 
+      const previous = { amountMinor: payment.amount.minor, tolerance: payment.tolerance };
+      const current = { amountMinor: declared.amountMinor, tolerance: declared.tolerance };
+      const from = amountFrom === undefined ? null : dayOfChange(schedule, amountFrom, isHoliday);
+
+      if (
+        from !== null &&
+        ((change.amountMinor === undefined && change.tolerance === undefined) ||
+          ignoredFrom(
+            { current: previous, earlier: await earlierIn(transaction, id) },
+            current,
+            from,
+            declared.startsOn,
+          ))
+      ) {
+        return refuse("amount_from_unchanged");
+      }
+
+      await transaction
+        .update(plannedPayment)
+        .set(columnsOf(declared))
+        .where(eq(plannedPayment.id, id));
+
       await keepAmounts(
         transaction,
         owner,
         id,
         currency === payment.account.currency
-          ? {
-              previous: { amountMinor: payment.amount.minor, tolerance: payment.tolerance },
-              current: { amountMinor: declared.amountMinor, tolerance: declared.tolerance },
-              from: amountFrom === undefined ? null : dayOfChange(schedule, amountFrom, isHoliday),
-              startsOn: declared.startsOn,
-            }
+          ? { previous, current, from, startsOn: declared.startsOn }
           : null,
       );
 
