@@ -136,9 +136,11 @@ const expectedOf = (
 
 /**
  * The lines `where` selects that may pay an occurrence: counted, imported or entered by hand, one
- * expense (money out) or one income (money in) of their own, whole (not split, not linked, no side
- * of a transfer, which has no entry), paying neither a loan's instalment nor an occurrence yet.
- * However the entry is classified: a line the user classified pays too, and keeps its category.
+ * expense (money out) or one income (money in) of their own, whole (not split, not linked into
+ * another expense, no side of a transfer, which has no entry), paying neither a loan's instalment
+ * nor an occurrence yet. The refunds linked to its expense do not count (#448): they change what it
+ * costs, not which line paid. However the entry is classified: a line the user classified pays too,
+ * and keeps its category.
  */
 function payableLines(transaction: UserTransaction, where: SQL | undefined) {
   return transaction
@@ -165,7 +167,7 @@ function payableLines(transaction: UserTransaction, where: SQL | undefined) {
         sql`${entryPart.amountMinor} = abs(${statementLine.amountMinor})`,
         sql`${entry.kind} = (case when ${statementLine.amountMinor} < 0 then 'expense' else 'income' end)::entry_kind`,
         sql`not exists (select 1 from entry_part other where other.line_id = ${statementLine.id} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.role = 'payment' and other.id <> ${entryPart.id})`,
         sql`not exists (select 1 from ${loanInstalment} paid where paid.line_id = ${statementLine.id})`,
         sql`not exists (select 1 from ${plannedPaymentMatch} paid where paid.line_id = ${statementLine.id})`,
         where,
@@ -224,7 +226,7 @@ async function takeCategory(
   }
 }
 
-/** The whole entry of each line among `lineIds`, as `payableLines` reads it; a split one has none. */
+/** The whole entry of each line among `lineIds`, as `payableLines` reads it; a split or linked one has none. */
 async function entriesOfLines(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
   if (lineIds.length === 0) {
     return [];
@@ -239,7 +241,7 @@ async function entriesOfLines(transaction: UserTransaction, lineIds: ReadonlyArr
         inArray(entryPart.lineId, [...lineIds]),
         eq(entryPart.role, "payment"),
         sql`not exists (select 1 from entry_part other where other.line_id = ${entryPart.lineId} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.role = 'payment' and other.id <> ${entryPart.id})`,
       ),
     );
 }
@@ -632,7 +634,7 @@ export async function linkLineIn(
         eq(entryPart.lineId, lineId),
         eq(entryPart.role, "payment"),
         sql`not exists (select 1 from entry_part other where other.line_id = ${lineId} and other.id <> ${entryPart.id})`,
-        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.id <> ${entryPart.id})`,
+        sql`not exists (select 1 from entry_part other where other.entry_id = ${entry.id} and other.role = 'payment' and other.id <> ${entryPart.id})`,
       ),
     );
 
