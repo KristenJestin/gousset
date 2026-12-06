@@ -373,3 +373,38 @@ test("a first day after the day it was paused or ended, or its last, is refused"
   expect(ending.isError).toBe(true);
   expect(ending.text).toContain("ends_on is from starts_on on");
 });
+
+test("show of an ended payment with no occurrence in its span writes no skip call, a running one keeps it", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-show-skip-hint");
+  const phone = { name: "Phone - Mobileco", from: "2026-01-01", to: "2026-06-30" };
+  const ended = { name: phone.name, from: "2026-04-01", to: "2026-06-30" };
+
+  expect((await planned({ action: "create", account: ACCOUNT, ...FOUR[1] })).isError).toBe(false);
+
+  // Running: the hint's call names a listed occurrence's day, and skip takes it.
+  const running = (await planned({ action: "show", ...phone })).text;
+  const hint = running.match(/Skip one with planned (\{[^}]*\})/u)?.[1];
+
+  expect(dueDays(running)).toContain("2026-01-01");
+  expect(hint, running).toBe('{"action":"skip","name":"Phone - Mobileco","on":"2026-01-01"}');
+  expect((await planned({ action: "skip", name: phone.name, on: "2026-01-01" })).isError).toBe(
+    false,
+  );
+
+  expect((await planned({ action: "end", name: phone.name, on: "2026-03-20" })).isError).toBe(
+    false,
+  );
+
+  // Ended: nothing in the span after the end, so no skip call, a show of another span instead.
+  const after = (await planned({ action: "show", ...ended })).text;
+
+  expect(dueDays(after)).toEqual([]);
+  expect(after).toContain("- none");
+  expect(after).not.toContain('"action":"skip"');
+  expect(after).toContain('planned {"action":"show"');
+});

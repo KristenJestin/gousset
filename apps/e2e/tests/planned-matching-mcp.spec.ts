@@ -53,7 +53,7 @@ const INSURANCE_LINE = {
 /** A line no planned payment expects. */
 const BAKERY_LINE = { bookedOn: "2026-03-05", amountMinor: -420, label: "CB CORNER BAKERY" };
 
-type Arguments = { readonly [key: string]: string };
+type Arguments = { readonly [key: string]: string | number };
 
 /** The text of a tool's answer, and whether it is an error. */
 async function callTool(client: Client, name: string, args: Arguments) {
@@ -99,18 +99,19 @@ async function importSpring(
   owner: string,
   currentId: string,
   lines: ReadonlyArray<Omit<StatementLine, "reference">>,
+  batch = 0,
 ) {
   const statement: Statement = {
     ...exampleStatement,
     from: "2026-03-01",
     to: "2026-04-30",
-    lines: lines.map((line, index) => ({ ...line, reference: `PLAN20260${index + 1}` })),
+    lines: lines.map((line, index) => ({ ...line, reference: `PLAN2026${batch}${index + 1}` })),
   };
 
   const done = await imports.importFile(
     owner,
     currentId,
-    statementFile("ofx", statement, "spring-2026.ofx"),
+    statementFile("ofx", statement, `spring-2026-${batch}.ofx`),
   );
 
   expect(done.status).toBe("done");
@@ -538,4 +539,126 @@ test("an edit drops a line the user linked when it no longer fits the payment's 
 
   expect(moved.isError, moved.text).toBe(false);
   expect(await phoneMarch(client)).toBe(LATE);
+});
+
+// Issue #448: a refund linked to a debit's expense is a part of the entry, but it does not change
+// which line paid the occurrence. The works council pays back each debit of the gym.
+const GYM = "Gym - Fitclub";
+
+const GYM_MARCH_LINE = { bookedOn: "2026-03-06", amountMinor: -1999, label: "PRLV FITCLUB 0326" };
+const GYM_APRIL_LINE = { bookedOn: "2026-04-03", amountMinor: -1999, label: "PRLV FITCLUB 0426" };
+
+const GYM_REFUND_LINE = {
+  bookedOn: "2026-03-10",
+  amountMinor: 1999,
+  label: "VIR COMITE ENTREPRISE EXAMPLE",
+};
+
+const GYM_SPAN = { from: "2026-03-01", to: "2026-04-30" } as const;
+
+/** Declares the gym: 19.99 exact, every 4 weeks from Friday 2026-03-06, its lines' label holding FITCLUB. */
+const declareGym = (client: Client) =>
+  callTool(client, "planned", {
+    action: "create",
+    name: GYM,
+    account: CURRENT,
+    kind: "expense",
+    amount: "19.99",
+    rhythm: "weekly",
+    every: 4,
+    starts_on: "2026-03-06",
+    label: "FITCLUB",
+  });
+
+/** Links the refund of the works council into the debit of `debitLabel`, as the user does. */
+async function linkGymRefund(client: Client, debitLabel: string) {
+  const refund = await handleOf(client, "COMITE ENTREPRISE");
+  const debit = await handleOf(client, debitLabel);
+  const linked = await callTool(client, "lines", { action: "link", line: refund, into: debit });
+
+  expect(linked.isError, linked.text).toBe(false);
+  expect(linked.text).toContain("Linked as a refund.");
+
+  return debit;
+}
+
+test("a debit whose expense has a refund linked pays its planned occurrence, when the payment is created", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "planned-refunded-created",
+    mcpClientId,
+  );
+
+  await importSpring(owner, currentId, [GYM_MARCH_LINE, GYM_APRIL_LINE, GYM_REFUND_LINE]);
+
+  const refunded = await linkGymRefund(client, "FITCLUB 0326");
+  const created = await declareGym(client);
+
+  expect(created.isError, created.text).toBe(false);
+
+  const other = await handleOf(client, "FITCLUB 0426");
+  const shown = await callTool(client, "planned", { action: "show", name: GYM, ...GYM_SPAN });
+
+  expect(occurrenceOn(shown.text, "2026-03-06")).toBe(
+    `- 2026-03-06: paid, by 19.99 EUR on 2026-03-06, "PRLV FITCLUB 0326" (line: ${refunded})`,
+  );
+  expect(occurrenceOn(shown.text, "2026-04-03")).toBe(
+    `- 2026-04-03: paid, by 19.99 EUR on 2026-04-03, "PRLV FITCLUB 0426" (line: ${other})`,
+  );
+});
+
+test("a debit whose refund is linked after its import pays its occurrence at the next import", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const { client, owner, currentId } = await connected(
+    page,
+    app,
+    user,
+    "planned-refunded-next-import",
+    mcpClientId,
+  );
+
+  const created = await declareGym(client);
+
+  expect(created.isError, created.text).toBe(false);
+
+  // Skipped, the occurrence is not matched by the import that brings its debit and its refund.
+  const skipped = await callTool(client, "planned", {
+    action: "skip",
+    name: GYM,
+    on: "2026-03-06",
+  });
+
+  expect(skipped.isError, skipped.text).toBe(false);
+
+  await importSpring(owner, currentId, [GYM_MARCH_LINE, GYM_REFUND_LINE]);
+
+  const refunded = await linkGymRefund(client, "FITCLUB 0326");
+
+  const unskipped = await callTool(client, "planned", {
+    action: "unskip",
+    name: GYM,
+    on: "2026-03-06",
+  });
+
+  expect(unskipped.isError, unskipped.text).toBe(false);
+
+  // Unskipping matches nothing: the next import does.
+  await importSpring(owner, currentId, [BAKERY_LINE], 1);
+
+  const shown = await callTool(client, "planned", { action: "show", name: GYM, ...GYM_SPAN });
+
+  expect(occurrenceOn(shown.text, "2026-03-06")).toBe(
+    `- 2026-03-06: paid, by 19.99 EUR on 2026-03-06, "PRLV FITCLUB 0326" (line: ${refunded})`,
+  );
 });
