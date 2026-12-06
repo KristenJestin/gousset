@@ -67,6 +67,16 @@ describe("pageFigures, what this year paid", () => {
     expect(figures.next?.dueOn).toBe("2026-04-25");
   });
 
+  test("the day after a due day, with no line yet, the next is that occurrence", () => {
+    const figures = pageFigures(
+      [occurrence("2026-03-01", "to_come"), occurrence("2026-04-01", "to_come")],
+      "2026-03-04",
+      EUR,
+    );
+
+    expect(figures.next?.dueOn).toBe("2026-03-01");
+  });
+
   test("a paused occurrence is not due, a skipped one neither", () => {
     const figures = pageFigures(
       [
@@ -110,6 +120,15 @@ describe("monthFigures, what the month's subscriptions say", () => {
     );
 
     expect(figures).toEqual({ paid: 1, nextOn: "2026-03-25" });
+  });
+
+  test("the day after a due day, with no line yet, the next is that occurrence", () => {
+    const figures = monthFigures(
+      [occurrence("2026-03-01", "to_come"), occurrence("2026-04-01", "to_come")],
+      "2026-03-04",
+    );
+
+    expect(figures).toEqual({ paid: 0, nextOn: "2026-03-01" });
   });
 });
 
