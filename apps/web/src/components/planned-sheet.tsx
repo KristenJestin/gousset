@@ -45,6 +45,9 @@ function fieldOf(code: PlannedRefusalCode | "UNKNOWN"): keyof PlannedEditorError
       return "amount";
     case "tolerance":
       return "tolerance";
+    case "amount_from":
+    case "amount_from_unchanged":
+      return "amountFrom";
     case "account":
       return "account";
     case "category":
@@ -79,6 +82,10 @@ function refusalMessage(code: PlannedRefusalCode | "UNKNOWN"): string {
       return m.plannedRefusalCurrency();
     case "tolerance":
       return m.plannedRefusalTolerance();
+    case "amount_from":
+      return m.plannedRefusalAmountFrom();
+    case "amount_from_unchanged":
+      return m.plannedRefusalAmountFromUnchanged();
     case "account":
       return m.plannedRefusalAccount();
     case "category":
@@ -113,6 +120,7 @@ function draftOf(declared: PlannedDeclaration): PlannedDraft {
     toleranceBy: tolerance.kind === "amount" ? "amount" : "percent",
     tolerancePercent: tolerance.kind === "percent" ? String(tolerance.percent) : "5",
     toleranceMinor: tolerance.kind === "amount" ? tolerance.minor : null,
+    amountFrom: null,
     categoryId: declared.categoryId,
     merchantId: declared.merchantId,
     labelPattern: declared.labelPattern ?? "",
@@ -153,6 +161,7 @@ function blankDraft(today: string, accountId: string | null): PlannedDraft {
     toleranceBy: "percent",
     tolerancePercent: "5",
     toleranceMinor: null,
+    amountFrom: null,
     categoryId: null,
     merchantId: null,
     labelPattern: "",
@@ -405,7 +414,13 @@ export function PlannedSheet({
 
     const answer = await answerOf(
       subject.kind === "edit"
-        ? editPlanned({ data: { plannedId: subject.payment.id, declaration: input.declaration } })
+        ? editPlanned({
+            data: {
+              plannedId: subject.payment.id,
+              declaration: input.declaration,
+              amountFrom: sent.amountFrom,
+            },
+          })
         : createPlanned({
             data: {
               declaration: input.declaration,

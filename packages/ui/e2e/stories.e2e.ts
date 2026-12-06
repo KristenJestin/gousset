@@ -312,6 +312,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "planned-plannededitor--default" },
   { id: "planned-plannededitor--refused" },
   { id: "planned-plannededitor--phone", width: 390 },
+  // A payment's amounts over time (#449), and its sheet with the day a new amount takes effect.
+  { id: "planned-plannedamounts--default" },
+  { id: "planned-plannededitor--amount-from" },
   { id: "operations-lineplanned--default" },
   // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
   // sheet, on a desktop and a phone.

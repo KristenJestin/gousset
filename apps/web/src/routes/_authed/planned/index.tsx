@@ -1,4 +1,4 @@
-import { listedBy } from "@gousset/core/planned-values";
+import { listedBy, termsShown } from "@gousset/core/planned-values";
 import { m } from "@gousset/i18n/messages";
 import { Block, Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
@@ -169,7 +169,7 @@ function PlannedPage() {
                 account={payment.account.name}
                 rhythm={rhythmWords(payment.schedule, locale)}
                 next={next === null ? undefined : day(next.dueOn)}
-                amount={amountWords(payment, locale)}
+                amount={amountWords({ kind: payment.kind, ...termsShown(payment, next) }, locale)}
                 latest={
                   latest === null
                     ? undefined

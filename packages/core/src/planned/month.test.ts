@@ -16,7 +16,8 @@ import {
 } from "./month";
 import { withPlannedFlags } from "./flags";
 import type { MonthOccurrence, PlannedRows } from "./month";
-import type { PlannedOccurrence, PlannedPayment } from "./planned";
+import { occurrencesOf } from "./planned";
+import type { MatchRow, PlannedOccurrence, PlannedPayment } from "./planned";
 
 // The planned payments in the monthly review (#281; docs/data-model.md, "v0.7: Planned payments",
 // "In the monthly review"). The invented March of #277, read on 2026-03-20: the salary still to
@@ -41,6 +42,7 @@ function payment(
     kind,
     amount: eur(minor),
     tolerance: { kind: "exact" },
+    amounts: [{ from: "2026-01-01", amount: eur(minor), tolerance: { kind: "exact" } }],
     account: CURRENT,
     category: null,
     merchant: null,
@@ -68,6 +70,7 @@ const salaryOccurrence: PlannedOccurrence = {
   index: 2,
   occursOn: "2026-03-31",
   dueOn: "2026-03-31",
+  amount: eur(215_000),
   state: "to_come",
   paidBy: null,
 };
@@ -76,6 +79,7 @@ const phoneOccurrence: PlannedOccurrence = {
   index: 2,
   occursOn: "2026-03-01",
   dueOn: "2026-03-01",
+  amount: eur(999),
   state: "late",
   paidBy: null,
 };
@@ -84,6 +88,7 @@ const insuranceOccurrence: PlannedOccurrence = {
   index: 0,
   occursOn: "2026-03-15",
   dueOn: "2026-03-16",
+  amount: eur(64_000),
   state: "changed",
   paidBy: {
     id: "line-insurance",
@@ -122,6 +127,62 @@ describe("plannedOccurrenceOf", () => {
       state: "to_come",
       paidBy: null,
     });
+  });
+});
+
+/** A line of the "Internet - Netco" box (#449) that paid its occurrence of `occursOn`. */
+const paid = (occursOn: string, bookedOn: string, minor: number): MatchRow => ({
+  paymentId: "netco",
+  occursOn,
+  lineId: `line-${occursOn}`,
+  byUser: false,
+  label: "PRLV NETCO BOX",
+  bookedOn,
+  amountMinor: -minor,
+});
+
+describe("occurrencesOf", () => {
+  // "Internet - Netco" (#449): 24.99 from 2026-01-05, 29.99 from 2026-04-05.
+  const netco: PlannedPayment = {
+    ...payment("netco", "Internet - Netco", "expense", 2999),
+    schedule: { ...PHONE.schedule, startsOn: "2026-01-05" },
+    amounts: [
+      { from: "2026-01-05", amount: eur(2499), tolerance: { kind: "exact" } },
+      { from: "2026-04-05", amount: eur(2999), tolerance: { kind: "exact" } },
+    ],
+  };
+
+  const read = occurrencesOf(
+    netco,
+    new Set(),
+    [paid("2026-03-05", "2026-03-05", 2499), paid("2026-04-05", "2026-04-06", 2999)],
+    { from: "2026-03-01", to: "2026-05-31" },
+    () => false,
+    "2026-05-20",
+  );
+
+  test("each occurrence expects the amount of its own day", () => {
+    expect(read.map((each) => [each.occursOn, each.amount.minor])).toEqual([
+      ["2026-03-05", 2499],
+      ["2026-04-05", 2999],
+      ["2026-05-05", 2999],
+    ]);
+  });
+
+  test("a line of the old amount before the change and of the new one after are both paid, not changed", () => {
+    expect(read.map((each) => [each.state, each.paidBy?.difference.minor ?? null])).toEqual([
+      ["paid", 0],
+      ["paid", 0],
+      ["late", null],
+    ]);
+  });
+
+  test("the month reads the amount of the occurrence's day", () => {
+    const [march] = read;
+
+    expect(march === undefined ? null : plannedOccurrenceOf(netco, march).amount).toEqual(
+      eur(2499),
+    );
   });
 });
 
