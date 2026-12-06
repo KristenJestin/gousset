@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vite-plus/test";
 
-import { dayRange, longDay, monthLabel, shortDay } from "./account-day";
+import { dayRange, longDay, monthLabel, separatorMonth, shortDay } from "./account-day";
 
 // A bank day has no time zone: it is parsed as UTC midnight and must be formatted in UTC too
 // (docs/data-model.md, "Dates"), or a reader west of the bank sees the day before. `TZ` is read by
@@ -44,6 +44,16 @@ describe("account-day", () => {
     expect(shortDay("2024-01-23", "en", "2026-11")).toBe("Jan 23, 2024");
     expect(shortDay("2026-01-23", "fr", "2026-11")).toBe("23 janv.");
     expect(shortDay("2024-01-23", "fr", "2026-11")).toBe("23 janv. 2024");
+  });
+
+  // A list of lines says where each month starts (#456).
+  test("names a line's month, with its year only when it is not the current one", () => {
+    inWesternZone(() => {
+      expect(separatorMonth("2026-03-01", "en", "2026-03")).toBe("March");
+      expect(separatorMonth("2025-12-31", "en", "2026-03")).toBe("December 2025");
+      expect(separatorMonth("2026-03-01", "fr", "2026-03")).toBe("mars");
+      expect(separatorMonth("2025-12-31", "fr", "2026-03")).toBe("décembre 2025");
+    });
   });
 
   // The server and the browser format a range with their own ICU: Node puts thin spaces around

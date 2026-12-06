@@ -276,8 +276,15 @@ test("on 10,000 lines, scrolling stays smooth", async ({ page, app, user }) => {
   await expect(count(page)).toHaveText("10,000 lines");
   await hydrated(page);
 
-  // Row 3,001 at the top: fifteen pages of 200 lines, read as the list nears its end.
-  const target = 3000 * 48;
+  // Row 3,001 at the top: fifteen pages of 200 lines, read as the list nears its end. Above it,
+  // 3,000 rows of 48 px, and 32 px more at each month's first (#456).
+  const monthsAbove = new Set(
+    Array.from({ length: 3000 }, (_, i) =>
+      new Date(Date.parse(TODAY) - i * 86_400_000).toISOString().slice(0, 7),
+    ),
+  ).size;
+
+  const target = 3000 * 48 + monthsAbove * 32;
 
   // The scroll and the frames are the page's own: the list moves 240 px a frame (five rows, a
   // fast fling), and waits at the end of what is loaded until the next page comes. Each frame's
@@ -939,18 +946,19 @@ for (const reduced of [false, true]) {
     await hydrated(page);
     await expect(page.locator("html")).toHaveAttribute("data-motion", reduced ? "reduced" : "full");
 
-    // The hardware store's row is the fourth (top 144 px); among the card payments, the third (96).
+    // The hardware store's row is the fourth, under November's and October's separators (top 208 px);
+    // among the card payments, the third, which opens October (128).
     const boxes = await sampleBoxes(page, '[data-slot="operation-row"]', HARDWARE);
 
     await page.getByRole("searchbox", { name: "Search" }).fill("CB");
     await expect(count(page)).toHaveText("3 lines");
-    await expect.poll(async () => (await boxes.read()).at(-1)?.top).toBe(96);
+    await expect.poll(async () => (await boxes.read()).at(-1)?.top).toBe(128);
     await boxes.stop();
 
     const tops = (await boxes.read()).map((box) => box.top);
-    const between = tops.filter((top) => top > 97 && top < 143);
+    const between = tops.filter((top) => top > 129 && top < 207);
 
-    expect(tops[0]).toBe(144);
+    expect(tops[0]).toBe(208);
 
     if (reduced) {
       // From one place to the other at once.

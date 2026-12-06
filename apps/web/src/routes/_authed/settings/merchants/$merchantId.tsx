@@ -25,7 +25,7 @@ import { deleteMerchant, mergeMerchant, moveMerchantLabel } from "@/functions/me
 import { setSubscriptionDismissed } from "@/functions/subscriptions";
 import type { MerchantRefusalCode } from "@/functions/merchants";
 import { merchantRefusalMessage } from "@/i18n/messages";
-import { otherYear, shortDays } from "@/lib/account-day";
+import { separatorMonth, shortDays } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import { deletionLines, labelsCount, rulesRefusal } from "@/lib/merchant-words";
@@ -116,7 +116,7 @@ function MerchantPage() {
   const rows = merchant.lines.map((line): AccountLineRow => ({
     id: line.id,
     day: dayOf(line.bookedOn),
-    year: otherYear(line.bookedOn, currentMonth),
+    month: separatorMonth(line.bookedOn, locale, currentMonth),
     label: line.label,
     tag: line.account.name,
     amount: line.amount,

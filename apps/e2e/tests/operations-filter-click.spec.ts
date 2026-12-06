@@ -10,7 +10,7 @@ import {
   bakeryShopper,
   signedInAs,
 } from "../src/bakery-lines";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { category } from "@gousset/db/schema/ledger";
 import { and, eq, isNull } from "drizzle-orm";
 
@@ -39,6 +39,9 @@ test.afterAll(async () => {
 const operations = (page: Page) => page.getByRole("list", { name: "Operations" });
 const rows = (page: Page) => operations(page).getByRole("listitem");
 const activeFilters = (page: Page) => page.getByRole("list", { name: "Active filters" });
+
+/** A row's line, under the month's separator when the row starts one (#456), which opens nothing. */
+const lineOf = (row: Locator) => row.locator(":scope > :last-child");
 
 /** What the address holds of a filter: its value, or null when it is not there. */
 const addressHolds = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
@@ -153,9 +156,7 @@ test("a line's detail links its merchant, category and account, and a link close
   await visit(page, "/operations");
 
   // A press on the row, anywhere but a link, opens its line.
-  await rows(page)
-    .filter({ hasText: SHOP_LABELS[0] })
-    .click({ position: { x: 4, y: 4 } });
+  await lineOf(rows(page).filter({ hasText: SHOP_LABELS[0] })).click({ position: { x: 4, y: 4 } });
 
   const detail = page.getByRole("dialog", { name: SHOP });
 
@@ -170,9 +171,7 @@ test("a line's detail links its merchant, category and account, and a link close
   expect(addressHolds(page, "line")).toBeNull();
 
   // The merchant, from another line's detail, keeps the category.
-  await rows(page)
-    .first()
-    .click({ position: { x: 4, y: 4 } });
+  await lineOf(rows(page).first()).click({ position: { x: 4, y: 4 } });
   await page.getByRole("dialog", { name: SHOP }).getByRole("link", { name: SHOP }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(addressHolds(page, "merchant")).not.toBeNull();

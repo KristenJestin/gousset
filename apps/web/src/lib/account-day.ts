@@ -7,25 +7,25 @@ function asDate(day: string): Date {
 // A bank day has no time zone (docs/data-model.md, "Dates"): parsed as UTC midnight above, it is
 // formatted in UTC too, or a reader west of the bank would see the day before.
 
-/** The short forms, built once per language: building a formatter is slow, and rows are many. */
-const shortForms = new Map<string, Intl.DateTimeFormat>();
+/** The forms of a list's rows, built once per language: building one is slow, rows are many. */
+const rowForms = new Map<string, Intl.DateTimeFormat>();
 
-function shortForm(locale: string, withYear: boolean): Intl.DateTimeFormat {
-  const key = `${locale}:${withYear ? "year" : "day"}`;
-  const known = shortForms.get(key);
+function rowForm(locale: string, form: "day" | "month", withYear: boolean): Intl.DateTimeFormat {
+  const key = `${locale}:${form}:${String(withYear)}`;
+  const known = rowForms.get(key);
 
   if (known !== undefined) {
     return known;
   }
 
-  const made = new Intl.DateTimeFormat(
-    locale,
-    withYear
-      ? { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }
-      : { day: "numeric", month: "short", timeZone: "UTC" },
-  );
+  const made = new Intl.DateTimeFormat(locale, {
+    day: form === "day" ? "numeric" : undefined,
+    month: form === "day" ? "short" : "long",
+    year: withYear ? "numeric" : undefined,
+    timeZone: "UTC",
+  });
 
-  shortForms.set(key, made);
+  rowForms.set(key, made);
 
   return made;
 }
@@ -36,21 +36,21 @@ function yearOf(dayOrMonth: string): string {
 }
 
 /**
- * A day's year when it is not `now`'s ("2024"), for the year separators of a list of lines (#288);
- * none for a day of the current year.
- */
-export function otherYear(day: string, now: string): string | undefined {
-  return yearOf(day) === yearOf(now) ? undefined : yearOf(day);
-}
-
-/**
  * "Oct 31": a statement's day, a line's day. A day of another year than `now`'s carries its year,
  * "Oct 31, 2024": on a list over several years, "Jan 24" and "Jan 25" may be ten years apart
  * (#288). `now` is today or the current month on the server's clock (the route context's
  * `currentMonth`): the server and the browser write the same text.
  */
 export function shortDay(day: string, locale: string, now: string): string {
-  return shortForm(locale, otherYear(day, now) !== undefined).format(asDate(day));
+  return rowForm(locale, "day", yearOf(day) !== yearOf(now)).format(asDate(day));
+}
+
+/**
+ * A day's month as the separators of a list of lines say it (#456): "March" in `now`'s year,
+ * "December 2025" in another. Two months of a list are never worded alike.
+ */
+export function separatorMonth(day: string, locale: string, now: string): string {
+  return rowForm(locale, "month", yearOf(day) !== yearOf(now)).format(asDate(day));
 }
 
 /** `shortDay` for many days at once, as the operations' rows need. */

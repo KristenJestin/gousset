@@ -85,7 +85,7 @@ import {
   merchantRefusalMessage,
   subjectRefusalMessage,
 } from "@/i18n/messages";
-import { dayRange, longDay, otherYear, shortDay, shortDays } from "@/lib/account-day";
+import { dayRange, longDay, separatorMonth, shortDay, shortDays } from "@/lib/account-day";
 import { amountWords } from "@/lib/planned-words";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
@@ -451,6 +451,7 @@ function Operations() {
   const { data: subjects } = useQuery(subjectQueries.list());
   const nameOf = accountNames(accounts);
   const dayOf = shortDays(locale, currentMonth);
+  const monthOf = (day: string) => separatorMonth(day, locale, currentMonth);
   const filteredMerchant = useFilteredMerchant(applied.merchantId);
   const filteredCategory = useFilteredCategory(applied.categoryId);
 
@@ -462,7 +463,7 @@ function Operations() {
   );
 
   const loaded = pages.flatMap((page) =>
-    page.lines.map((line): OperationRow => toRow(line, currentMonth, dayOf, nameOf)),
+    page.lines.map((line): OperationRow => toRow(line, monthOf, dayOf, nameOf)),
   );
 
   const openId = search.line;
@@ -701,14 +702,14 @@ function FilterBar({
 
 function toRow(
   line: LineRow,
-  currentMonth: string,
+  monthOf: (day: string) => string,
   dayOf: (day: string) => string,
   nameOf: (account: LineAccount) => string,
 ): OperationRow {
   return {
     id: line.id,
     day: dayOf(line.bookedOn),
-    year: otherYear(line.bookedOn, currentMonth),
+    month: monthOf(line.bookedOn),
     ...readingOf(line),
     // Only a merchant's name is a link: a bank's, which names no merchant, is not (#415).
     merchantId: line.fromBalance || line.merchant === null ? undefined : line.merchant.id,

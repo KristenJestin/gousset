@@ -2,13 +2,24 @@ import { createVirtualizer } from "@ui-sdk/core";
 import type { VirtualItem } from "@ui-sdk/core";
 import { AnimatePresence, domMax, LazyMotion, m, useIsPresent } from "motion/react";
 import type { Variants } from "motion/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 
 import { useHydrated } from "../hooks/use-hydrated";
 import { usePageLanguage } from "../hooks/use-page-language";
 import { useUiMessages } from "../hooks/use-ui-messages";
 import type { Money } from "../lib/money";
+import { monthHandover, monthStartedBy } from "../lib/month-handover";
+import type { MonthHandover } from "../lib/month-handover";
 import { transition } from "../lib/motion";
 import { asksNextPage, rowsMark } from "../lib/next-page";
 import { paletteText } from "../lib/palette";
@@ -23,20 +34,20 @@ import { FilterLink } from "./filter-link";
 import { Icon } from "./icon";
 import type { CategoryIconName } from "./icons";
 import { Loader } from "./loader";
+import { MonthSeparator } from "./month-separator";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
-import { YearSeparator } from "./year-separator";
 
 export type OperationRow = {
   id: string;
   /** Already worded ("Oct 21", or "Oct 21, 2024" in another year than the current one). */
   day: string;
   /**
-   * Its year when it is not the current one ("2024", #288): where the rows cross into another
-   * year, a `YearSeparator` says it over the first of them.
+   * Its month, already worded ("March", or "December 2025" in another year than the current one,
+   * #456): a `MonthSeparator` says it over the first row of each. Left out, no separator.
    */
-  year?: string;
+  month?: string;
   /**
    * What the row reads by: the merchant's name when the line has one (#413), else the statement
    * line's label, as imported.
@@ -131,15 +142,8 @@ export type OperationsListProps = {
 /** Every row's height, in pixels: `h-12`. The virtualiser places rows by it. */
 const ROW_HEIGHT = 48;
 
-/** The height a `YearSeparator` adds over the first row of a year, in pixels: `h-8`. */
-const YEAR_HEIGHT = 32;
-
-/** The year a row starts, when it is the first of a year other than the current one. */
-function yearStartedBy(rows: ReadonlyArray<OperationRow>, index: number): string | undefined {
-  const year = rows[index]?.year;
-
-  return year === rows[index - 1]?.year ? undefined : year;
-}
+/** The height a `MonthSeparator` adds over the first row of a month, in pixels: `h-8`. */
+const MONTH_HEIGHT = 32;
 
 /** How many subject chips a row draws before "+N": its column is 160 px wide. */
 const ROW_SUBJECTS = 2;
@@ -150,39 +154,45 @@ const ROW_SUBJECTS = 2;
  */
 const FIRST_PAINT_ROWS = 24;
 
-/** How a row leaves: with a change of the rows or not, and the row reviewed, which folds. */
-type Leaving = { fading: boolean; foldingId: string | undefined; instant: boolean };
+/**
+ * How a row leaves: with a change of the rows or not, the row reviewed, which folds, and the one
+ * that folds down to its month's separator only, which the next row takes over (`monthHandover`).
+ */
+type Leaving = { fading: boolean; foldingId: string | undefined; holdingId: string | undefined };
 
 /**
- * Whether the row reviewed (`foldingId`) opened a year whose next row is of that year too: that row
- * takes the year's separator over, and grows by it. Folding the first while the second grows would
- * have them cover each other, or animate a height; in that rare case the change is drawn at once.
+ * What the rows on their way out are told of a handover, by context: a row leaving keeps the props
+ * it had.
  */
-function handsYearOver(
-  before: ReadonlyArray<OperationRow>,
-  foldingId: string | undefined,
-): boolean {
-  const index = before.findIndex((row) => row.id === foldingId);
-  const year = yearStartedBy(before, index);
-
-  return index >= 0 && year !== undefined && before[index + 1]?.year === year;
-}
+const Handing = createContext<
+  | {
+      /** The row that holds the month's separator as its line folds. */
+      holdingId: string;
+      /** The row reviewed last, whose fold ends the handover. */
+      lastId: string | undefined;
+      done: boolean;
+      end: () => void;
+    }
+  | undefined
+>(undefined);
 
 // A row that comes with a change of the rows fades in, one that goes fades out; a row that enters
 // or leaves the window by scrolling comes and goes at once (`custom` says which). The row just
-// reviewed folds away: its height to 0, in 200 ms, ease-out. Each row's own, to know it is that one.
+// reviewed folds away: its height to 0, in 200 ms, ease-out; when the next row takes its month's
+// separator over, its height to the separator's only, which stays. Each row's own, to know it is
+// that one.
 const rowMotion = (id: string) =>
   ({
     hidden: { opacity: 0 },
     shown: { opacity: 1 },
-    gone: ({ fading, foldingId, instant }: Leaving) =>
-      foldingId === id
-        ? instant
-          ? { opacity: 0, transition: { duration: 0 } }
-          : { height: 0, opacity: 0, transition: transition.base }
-        : fading
-          ? { opacity: 0 }
-          : { opacity: 0, transition: { duration: 0 } },
+    gone: ({ fading, foldingId, holdingId }: Leaving) =>
+      holdingId === id
+        ? { height: MONTH_HEIGHT, opacity: 1, transition: transition.base }
+        : foldingId === id
+          ? { height: 0, opacity: 0, transition: transition.base }
+          : fading
+            ? { opacity: 0 }
+            : { opacity: 0, transition: { duration: 0 } },
   }) satisfies Variants;
 
 type Followed = Pick<OperationsListProps, "rows" | "total" | "openId" | "onEnd">;
@@ -208,16 +218,16 @@ function rowWindow(first: Followed) {
   // Not the virtualiser's `onEnd`, which asks once per row count for good: the list's rows are
   // replaced, not only lengthened, and a new search with as many rows must ask again
   // (`asksNextPage`). The list stays mounted across searches so that its rows slide.
-  // A row that starts a year is taller by its separator; its key says so, so that a row that gains
+  // A row that starts a month is taller by its separator; its key says so, so that a row that gains
   // or loses one (another page, another search) is sized again.
   const virtual = createVirtualizer({
     count: () => props.rows.length,
     estimate: (index) =>
-      yearStartedBy(props.rows, index) === undefined ? ROW_HEIGHT : ROW_HEIGHT + YEAR_HEIGHT,
+      monthStartedBy(props.rows, index) === undefined ? ROW_HEIGHT : ROW_HEIGHT + MONTH_HEIGHT,
     key: (index) => {
       const id = props.rows[index]?.id ?? String(index);
 
-      return yearStartedBy(props.rows, index) === undefined ? id : `${id}:year`;
+      return monthStartedBy(props.rows, index) === undefined ? id : `${id}:month`;
     },
     keep: kept,
   });
@@ -281,7 +291,7 @@ const COLUMN = {
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
  * colour with a minus. A row opens the line (`onOpen`), by press or keyboard. Virtualised with ui-sdk's
  * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px (80 px
- * for one that starts a year), in a
+ * for one that starts a month), in a
  * scroller of its own that fills its parent's height; `onEnd` asks for the next page.
  *
  * Server rendering: the first paint carries its data, and the Content Security Policy forbids
@@ -306,14 +316,14 @@ const COLUMN = {
  * chips, two at most and "+N" for the others. An open line's detail is a sheet over the list
  * (#182), which keeps its width.
  *
- * Years (#288): a line of another year than the current one says its year in its day ("Jan 23,
- * 2024"), the day column 96 px wide to hold it. Where the rows cross into another year, a
- * `YearSeparator` over the first of them says which (that row 80 px tall): drawn by the server,
- * never focused, out of the rows' count (`aria-setsize`), and with no motion of its own: it comes
- * and goes with its row. When the row reviewed opened a year and the next row is of that year too,
- * that next row takes the separator over and grows by it: the reviewed row then goes at once, and
- * the rows under it move at once, as under reduced motion (rare: the first line of a year in the
- * review). A year is never said twice and no row covers another. Every other reviewed row folds.
+ * Months and years (#456, #288): a `MonthSeparator` over the first row of each month says which
+ * (that row 80 px tall): drawn by the server, never focused, out of the rows' count
+ * (`aria-setsize`), and with no motion of its own: it comes and goes with its row. When the row
+ * reviewed opened a month and the next row is of that month too, the separator stays still: only
+ * the reviewed line folds under it (and fades), as the next line slides up into its place, in the
+ * fold's 200 ms (ease-out), cut under reduced motion; the next row then has the separator, nothing
+ * moving. A month is never said twice and no row covers another. A line of another year than the
+ * current one says its year in its day too ("Jan 23, 2024"), the day column 96 px wide to hold it.
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
@@ -360,24 +370,40 @@ export function OperationsList({
   const items = useSyncExternalStore(shown.subscribe, shown.items, shown.none);
 
   // The rows before the last change, until the list is scrolled: a row missing from them fades in
-  // when it mounts. A row mounted by scrolling never does.
+  // when it mounts. A row mounted by scrolling never does. And the month's separator that change
+  // passes from a row to the next.
   const [change, setChange] = useState<{
     rows: ReadonlyArray<OperationRow>;
     before: ReadonlySet<string> | null;
-    /** The change hands a year's separator over (`handsYearOver`): drawn at once. */
-    instant: boolean;
-  }>({ rows, before: null, instant: false });
+    handover: MonthHandover | undefined;
+  }>({ rows, before: null, handover: undefined });
 
   if (change.rows !== rows) {
     setChange({
       rows,
       before: new Set(change.rows.map((row) => row.id)),
-      instant: handsYearOver(change.rows, foldingId),
+      // `items` are still those of the rows before: the virtualiser follows after the commit.
+      handover: monthHandover(
+        change.handover,
+        change.rows,
+        rows,
+        foldingId,
+        items.some((item) => change.rows[item.index]?.id === foldingId),
+      ),
     });
   }
 
+  // The line folded: the row that takes its month's separator over now draws it.
+  const endHandover = () =>
+    setChange((current) =>
+      current.handover?.done === false
+        ? { ...current, handover: { ...current.handover, done: true } }
+        : current,
+    );
+
   const fading = change.before !== null;
-  const leaving: Leaving = { fading, foldingId, instant: change.instant };
+  const { handover } = change;
+  const leaving: Leaving = { fading, foldingId, holdingId: handover?.from };
 
   useLayoutEffect(() => {
     shown.follow({ rows, total, openId, onEnd });
@@ -438,50 +464,65 @@ export function OperationsList({
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
           onScroll={() => {
             if (change.before !== null) {
-              setChange({ rows, before: null, instant: false });
+              // From the current state: a handover may have ended since this render.
+              setChange((current) => ({ ...current, before: null }));
             }
           }}
         >
           {/* One list and one `AnimatePresence` from the server's first paint on, so that a row that
               goes always fades out, even the last one. */}
           <ul ref={box} aria-label={label} className="relative">
-            <AnimatePresence initial={false} custom={leaving}>
-              {hydrated
-                ? items.map((item) => {
-                    const row = rows[item.index];
+            <Handing
+              value={
+                handover === undefined
+                  ? undefined
+                  : {
+                      holdingId: handover.from,
+                      lastId: foldingId,
+                      done: handover.done,
+                      end: endHandover,
+                    }
+              }
+            >
+              <AnimatePresence initial={false} custom={leaving}>
+                {hydrated
+                  ? items.map((item) => {
+                      const row = rows[item.index];
 
-                    return row === undefined ? null : (
-                      <PlacedRow
+                      return row === undefined ? null : (
+                        <PlacedRow
+                          key={row.id}
+                          id={row.id}
+                          month={monthStartedBy(rows, item.index)}
+                          takes={handover?.to === row.id ? handover : undefined}
+                          start={item.start}
+                          leaving={leaving}
+                          fadesIn={change.before !== null && !change.before.has(row.id)}
+                          total={total}
+                          position={item.index + 1}
+                        >
+                          {rowButton(row)}
+                        </PlacedRow>
+                      );
+                    })
+                  : // The server's rows, in the flow, with no `style` attribute (see above).
+                    rows.slice(0, FIRST_PAINT_ROWS).map((row, index) => (
+                      <li
                         key={row.id}
-                        id={row.id}
-                        year={yearStartedBy(rows, item.index)}
-                        start={item.start}
-                        leaving={leaving}
-                        fadesIn={change.before !== null && !change.before.has(row.id)}
-                        total={total}
-                        position={item.index + 1}
+                        aria-setsize={total}
+                        aria-posinset={index + 1}
+                        data-slot="operation-row"
+                        className={cn(
+                          "flex flex-col border-b bg-card",
+                          monthStartedBy(rows, index) === undefined ? "h-12" : "h-20",
+                        )}
                       >
+                        <RowMonth month={monthStartedBy(rows, index)} />
                         {rowButton(row)}
-                      </PlacedRow>
-                    );
-                  })
-                : // The server's rows, in the flow, with no `style` attribute (see above).
-                  rows.slice(0, FIRST_PAINT_ROWS).map((row, index) => (
-                    <li
-                      key={row.id}
-                      aria-setsize={total}
-                      aria-posinset={index + 1}
-                      data-slot="operation-row"
-                      className={cn(
-                        "flex flex-col border-b bg-card",
-                        yearStartedBy(rows, index) === undefined ? "h-12" : "h-20",
-                      )}
-                    >
-                      <RowYear year={yearStartedBy(rows, index)} />
-                      {rowButton(row)}
-                    </li>
-                  ))}
-            </AnimatePresence>
+                      </li>
+                    ))}
+              </AnimatePresence>
+            </Handing>
           </ul>
           {rows.length === 0 ? (
             <div className="absolute inset-0 flex items-center justify-center">
@@ -512,7 +553,8 @@ export function OperationsList({
  */
 function PlacedRow({
   id,
-  year,
+  month,
+  takes,
   start,
   leaving,
   fadesIn,
@@ -521,10 +563,12 @@ function PlacedRow({
   children,
 }: {
   id: string;
-  /** The year the row starts, drawn over it: the row is taller by its separator. */
-  year: string | undefined;
+  /** The month the row starts, drawn over it: the row is taller by its separator. */
+  month: string | undefined;
+  /** The handover this row takes its month's separator from, if any. */
+  takes: MonthHandover | undefined;
   start: number;
-  /** How rows leave; when the change hands a year's separator over, every row moves at once. */
+  /** How rows leave. */
   leaving: Leaving;
   /** Came with a change of the rows, not by scrolling. */
   fadesIn: boolean;
@@ -534,48 +578,75 @@ function PlacedRow({
 }) {
   const element = useRef<HTMLLIElement>(null);
   const present = useIsPresent();
+  const handing = useContext(Handing);
+  const holding = !present && handing?.holdingId === id;
+  // Taking a separator over, while the line above folds under it: no separator of its own yet, and
+  // placed under that one.
+  const waits = takes?.done === false;
+  const top = waits ? start + MONTH_HEIGHT : start;
 
   useLayoutEffect(() => {
     if (element.current !== null) {
-      element.current.style.top = `${start}px`;
+      element.current.style.top = `${top}px`;
     }
-  }, [start]);
+  }, [top]);
 
   return (
     <m.li
       ref={element}
       layout="position"
+      // A row that takes a separator over moves only when its line does, `MONTH_HEIGHT` under its
+      // start: when the separator comes to it, the row grows upwards by it and nothing is to slide.
+      layoutDependency={takes === undefined ? undefined : start + MONTH_HEIGHT}
       variants={rowMotion(id)}
       custom={leaving}
       initial={fadesIn ? "hidden" : false}
       animate="shown"
       exit="gone"
-      transition={leaving.instant ? { duration: 0 } : transition.base}
+      transition={transition.base}
+      // Not `AnimatePresence`'s `onExitComplete`, which may run a paint after the row is gone,
+      // leaving a frame with no separator.
+      onAnimationComplete={(played) => {
+        if (played === "gone" && handing?.lastId === id) {
+          handing.end();
+        }
+      }}
       aria-setsize={total}
       aria-posinset={position}
       data-slot="operation-row"
       // Hidden overflow: a row folding away takes its content with it.
       className={cn(
         "absolute inset-x-0 flex flex-col overflow-hidden border-b bg-card",
-        year === undefined ? "h-12" : "h-20",
+        month === undefined || waits ? "h-12" : "h-20",
       )}
     >
       {/* Leaving, its separator keeps its room but is no longer drawn: the next row, of the same
-          year, has it now, and a year is never said twice. */}
-      <RowYear year={year} shown={present} />
-      {children}
+          month, has it now, and a month is never said twice. Unless it holds it for that row while
+          its line folds. */}
+      <RowMonth
+        month={waits ? undefined : month}
+        shown={present || (holding && handing?.done === false)}
+      />
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col transition-opacity duration-200 ease-out",
+          holding && "opacity-0",
+        )}
+      >
+        {children}
+      </div>
     </m.li>
   );
 }
 
 /**
- * The year a row starts, over it; nothing for a row of the year above. Not `shown` (its row
+ * The month a row starts, over it; nothing for a row of the month above. Not `shown` (its row
  * leaves), it keeps its room, undrawn.
  */
-function RowYear({ year, shown = true }: { year: string | undefined; shown?: boolean }) {
-  return year === undefined ? null : (
+function RowMonth({ month, shown = true }: { month: string | undefined; shown?: boolean }) {
+  return month === undefined ? null : (
     <div className={cn("flex shrink-0 flex-col", !shown && "invisible")}>
-      <YearSeparator year={year} inset />
+      <MonthSeparator month={month} inset />
     </div>
   );
 }
@@ -812,13 +883,19 @@ function RowButton({
   );
 }
 
-/** `OperationsList` on its way: its column titles and `rows` rows, at the same heights. */
+/**
+ * `OperationsList` on its way: its column titles and `rows` rows, at the same heights, the first
+ * under the room of its month.
+ */
 export function OperationsListSkeleton({ rows = 10 }: { rows?: number }) {
   return (
     <SkeletonFrame>
       <div className="@container flex h-full min-h-0 flex-col overflow-hidden">
         <div className="flex h-9 shrink-0 items-center gap-3 border-b px-3">
           <Skeleton className="h-3 w-10" />
+        </div>
+        <div className="flex h-8 shrink-0 items-center border-b px-3">
+          <Skeleton className="h-3 w-16" />
         </div>
         {Array.from({ length: rows }, (_, row) => (
           <div key={row} className="flex h-12 shrink-0 items-center gap-3 border-b px-3">

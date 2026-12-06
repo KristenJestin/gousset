@@ -406,9 +406,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-enveloperules--phone", width: 390 },
   { id: "forms-envelopefields--pea-changed" },
   { id: "forms-envelopefields--phone", width: 390 },
-  // Lines over several years (#288): a separator where each other year starts, the days of other
-  // years with their year, on a desktop and on the narrowest phone.
-  { id: "data-yearseparator--default" },
+  // Lines over several months and years (#456, #288): a separator where each month starts, with its
+  // year in another, the days of other years with their year, on a desktop and on the narrowest
+  // phone.
+  { id: "data-monthseparator--default" },
+  { id: "operations-operationslist--over-several-months" },
+  { id: "accounts-accountlines--over-several-months" },
   { id: "operations-operationslist--over-several-years" },
   { id: "operations-operationslist--over-several-years-on-phone", width: 320 },
   { id: "accounts-accountlines--over-several-years" },
