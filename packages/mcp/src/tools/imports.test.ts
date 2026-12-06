@@ -1102,6 +1102,25 @@ describe("imports waiting for ISINs (#453)", () => {
     expect(state.named).toEqual([]);
   });
 
+  test("give_isins on an import that took none says it may have changed meanwhile, and to read it", async () => {
+    // What a lost race answers: the import still says it waits, no longer for ISINs.
+    const state = fake({
+      imports: [{ ...waiting, waitingFor: "account", securityNamesAsked: [] }],
+    });
+
+    const { text, isError } = await imports(state, {
+      action: "give_isins",
+      import: idOf(1),
+      isins: [{ name: NAME, isin: "XX0000000002" }],
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("it is waiting, and may have changed meanwhile");
+    expect(text).toContain("Read it again");
+    expect(text).toContain(`imports {"action":"status","import":"${idOf(1)}"}`);
+    expect(state.named).toEqual([]);
+  });
+
   test("give_isins needs a connection allowed to write", async () => {
     const state = fake({ imports: [waiting] });
 

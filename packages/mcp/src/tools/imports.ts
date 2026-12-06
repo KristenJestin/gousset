@@ -1665,7 +1665,7 @@ function giveIsins(input: ImportsInput, owner: string) {
       ImportNotFound: (missing) => IMPORT_NOT_FOUND(missing.importId),
       ImportBusy: (busy) =>
         refuse(
-          `This import is ${busy.status} and asks no ISIN: only an import waiting for the ISINs of its securities takes them. Its state: status.`,
+          `This import took no ISIN: it is ${busy.status}, and may have changed meanwhile. Only an import waiting for the ISINs of its securities takes them. Read it again with status.`,
           { action: "status", import: busy.importId },
         ),
       SecurityNameNotAsked: (notAsked) =>
@@ -1806,7 +1806,7 @@ export const importsTool = defineTool<
       give_isins: {
         line: "gives the ISINs of the securities a waiting broker's file names without one (writes).",
         detail:
-          "A broker's export may name its securities without their ISIN (Fortuneo's): the import waits, asking once for each name, and the waiting answer writes the call with every name. Ask the user which ISIN each is; never guess one. One or several at a time: each is kept for the user, so that the broker's next file naming it is read alone, and the import runs again once every name is answered. Refused: an import that asks no ISIN, a name it did not ask (the refusal lists those it asks), an ISIN whose check digit does not hold.",
+          "A broker's export may name its securities without their ISIN (Fortuneo's): the import waits, asking once for each name, and the waiting answer writes the call with every name. Ask the user which ISIN each is; never guess one. One or several at a time: each is kept for the user, so that the broker's next file naming it is read alone, and the import runs again once every name is answered, as do the other imports waiting on these names. Refused: an import that asks no ISIN, a name it did not ask (the refusal lists those it asks), an ISIN whose check digit does not hold.",
         example: {
           action: "give_isins",
           import: "<the id of the import waiting for ISINs>",
