@@ -43,6 +43,7 @@ import {
   RULES,
   SECURITIES,
   SECURITY_MANUAL_PRICES,
+  SECURITY_NAMES,
   STATEMENT_LINES,
   SUBJECTS,
   SUBJECT_ACCOUNTS,
@@ -310,6 +311,18 @@ function madeUpExport(): ExportData {
       security_id: securityIds.get(each.isin) ?? null,
       day: "2026-10-30",
       price: "101.2575",
+      created_at: "2026-10-30T10:00:00+00:00",
+      updated_at: "2026-10-30T10:00:00+00:00",
+    }),
+  );
+
+  // The ISIN given for a security a broker's file named without one (#453).
+  const securityNames = madeUpSecurities.slice(0, 1).map((each) =>
+    row(SECURITY_NAMES, {
+      id: nextId(),
+      user_id: OWNER,
+      name: each.name.toUpperCase(),
+      isin: each.isin,
       created_at: "2026-10-30T10:00:00+00:00",
       updated_at: "2026-10-30T10:00:00+00:00",
     }),
@@ -587,6 +600,7 @@ function madeUpExport(): ExportData {
     [SECURITIES, securities],
     [INVESTMENT_OPERATIONS, operations],
     [SECURITY_MANUAL_PRICES, handPrices],
+    [SECURITY_NAMES, securityNames],
     [PLANNED_PAYMENTS, planned],
     [PLANNED_PAYMENT_SKIPS, plannedSkips],
     [PLANNED_PAYMENT_MATCHES, plannedMatches],
