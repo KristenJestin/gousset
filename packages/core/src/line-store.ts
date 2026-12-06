@@ -30,6 +30,13 @@ export type LineQuery = {
    * any line. An id that names none of the user's subjects gives no line.
    */
   readonly subjectId: string | null;
+  /** The lines that paid this merchant (#415); null for any. An id of no merchant gives no line. */
+  readonly merchantId: string | null;
+  /**
+   * The lines with an entry in this category or one of its children (#415); null for any. An id of
+   * no category gives no line.
+   */
+  readonly categoryId: string | null;
   /** Booked on or after this day; null for no start. */
   readonly from: string | null;
   /** Booked on or before this day: never after today. */

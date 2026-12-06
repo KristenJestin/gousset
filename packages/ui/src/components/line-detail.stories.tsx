@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { InFrench } from "../stories/in-french";
+import { FilterLinks } from "../lib/filter-links";
+import type { RenderFilterLink } from "../lib/filter-links";
 import { MADE_UP_LOGO } from "../stories/made-up";
 import { CategoryPicker } from "./category-picker";
+import { FilterAnchor } from "./filter-link";
 import { LineDetail, LineDetailSkeleton } from "./line-detail";
 import { LineMerchant } from "./line-merchant";
 import { LineTransfer } from "./line-transfer";
@@ -246,6 +249,72 @@ export const WithSubjects: Story = {
       />
     ),
   },
+};
+
+/** What a page gives: a link to the same list with the filter added; here, dead ones. */
+const renderFilter: RenderFilterLink = (_target, children, title) => (
+  <FilterAnchor href="#lines" title={title}>
+    {children}
+  </FilterAnchor>
+);
+
+/**
+ * What the line shows can be clicked (#415), where the page gives links: its merchant, its account,
+ * its subjects and, under the category picker, "All lines of <category>", each a link to the lines
+ * that share it. No motion of its own.
+ */
+export const WithFilterLinks: Story = {
+  args: {
+    label: "Riverside Bakery",
+    bankLabel: "SARL ABC BOULANGE",
+    rawLabel: "SARL ABC BOULANGE CARTE 4971",
+    amount: eur(-460),
+    memo: undefined,
+    counterparty: undefined,
+    accountId: "current",
+    categoryFilter: { id: "bakery", name: "Groceries › Bakery" },
+    category: (
+      <CategoryPicker
+        label="Category"
+        placeholder="Search a category"
+        size="sm"
+        categories={[
+          { id: "groceries", name: "Groceries", children: [{ id: "bakery", name: "Bakery" }] },
+          { id: "other", name: "Other" },
+        ]}
+        value="bakery"
+        onValueChange={() => undefined}
+      />
+    ),
+    merchant: (
+      <LineMerchant
+        merchant="Riverside Bakery"
+        merchantId="riverside-bakery"
+        intermediary={null}
+        asks={false}
+        merchants={["Greenmarket", "Riverside Bakery"]}
+        onAssign={() => Promise.resolve(true)}
+      />
+    ),
+    subjects: (
+      <LineSubjects
+        chosen={[{ id: "van", name: "Van" }]}
+        choices={[
+          { id: "house", name: "House" },
+          { id: "van", name: "Van" },
+        ]}
+        onAdd={() => undefined}
+        onRemove={() => undefined}
+      />
+    ),
+  },
+  decorators: [
+    (Story) => (
+      <FilterLinks value={renderFilter}>
+        <Story />
+      </FilterLinks>
+    ),
+  ],
 };
 
 /** A line held for review: the line it looks like comes first. */

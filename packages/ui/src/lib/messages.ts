@@ -481,6 +481,13 @@ function uiMessages(locale: Locale) {
       /** The subject filter (#37): one subject's expenses, its descendants' with them. */
       subject: m.uiOperationsSubject({}, options),
       allSubjects: m.uiOperationsAllSubjects({}, options),
+      /** The chips of the filters a click on a line set (#415), a list's name. */
+      activeFilters: m.uiOperationsActiveFilters({}, options),
+      category: m.uiOperationsColumnCategory({}, options),
+      /** A name a line shows, a link to the lines that share it (#415): the link's description. */
+      filterBy: (name: string) => m.uiOperationsFilterBy({ name }, options),
+      /** In a line's detail, under its category: the link to the lines of that category. */
+      linesOfCategory: (name: string) => m.uiOperationsLinesOfCategory({ name }, options),
       from: m.uiOperationsFrom({}, options),
       to: m.uiOperationsTo({}, options),
       min: m.uiOperationsMin({}, options),

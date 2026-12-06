@@ -257,12 +257,14 @@ test("an uploaded logo shows in the list and the line's detail; a removed one gi
 
   await visit(page, "/operations");
 
+  // The row holds the avatar; its button is the day alone, named by every cell (#415).
   const operation = page
     .getByRole("list", { name: "Operations" })
-    .getByRole("button", { name: new RegExp(JUNIPER_LABEL) });
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: new RegExp(JUNIPER_LABEL) }) });
 
   await expectLogoShown(operation.locator('[data-slot="avatar"]'));
-  await operation.click();
+  await operation.getByRole("button").click();
 
   const said = lineDetail(page, JUNIPER_LABEL).locator('[data-slot="line-merchant"]');
 
