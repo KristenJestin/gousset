@@ -172,7 +172,7 @@ test("the invented Fortuneo PEA export with the library's profile waits on its f
   // An ISIN whose check digit does not hold is refused, and nothing is kept.
   await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill("XX0000000003");
   await page.getByRole("button", { name: "Import with these ISINs" }).click();
-  await expect(page.getByText("One of these is not an ISIN")).toBeVisible();
+  await expect(page.getByText("This is not an ISIN")).toBeVisible();
 
   await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill(ISIN);
   await page.getByRole("button", { name: "Import with these ISINs" }).click();
@@ -189,6 +189,52 @@ test("the invented Fortuneo PEA export with the library's profile waits on its f
   await expect(figure(page, later, "added")).toHaveText("1", { timeout: 30_000 });
   await expect(page.getByRole("cell", { name: "ISINs to give" })).toHaveCount(0);
   expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
+
+  await animationsDone(page);
+});
+
+test("the import screen takes the ISINs filled, and says under its field which one is none", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "partial");
+
+  await page.context().addCookies([...person.cookies]);
+  await visit(page, "/import");
+
+  const file = "two-funds.csv";
+  const path = await exportFile(testInfo, file, [...FORTUNEO_PEA_ROWS, BONDS_ROW]);
+
+  await dropIntoPea(page, path, file);
+  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+
+  const fund = page.getByRole("textbox", { name: `ISIN of ${FUND}` });
+  const bonds = page.getByRole("textbox", { name: `ISIN of ${BONDS}` });
+  const give = page.getByRole("button", { name: "Import with these ISINs" });
+
+  // One field wrong, the other left empty: the refusal is the wrong field's.
+  await fund.fill("XX0000000003");
+  await give.click();
+  await expect(fund).toHaveAccessibleDescription(/This is not an ISIN/);
+  await expect(fund).toHaveAttribute("aria-invalid", "true");
+  await expect(bonds).not.toHaveAttribute("aria-invalid", "true");
+
+  // The one filled is kept; the other is still asked, its field empty.
+  await fund.fill(ISIN);
+  await give.click();
+  await expect(fund).toHaveCount(0);
+  await expect(bonds).toHaveValue("");
+
+  await give.click();
+  await expect(page.getByText("Give at least one ISIN.")).toBeVisible();
+
+  await bonds.fill(BONDS_ISIN);
+  await give.click();
+  await expect(figure(page, file, "added")).toHaveText("3", { timeout: 30_000 });
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, BONDS_PURCHASE]);
 
   await animationsDone(page);
 });

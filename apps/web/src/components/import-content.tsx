@@ -130,13 +130,19 @@ function ChooseAccount({ summary }: { summary: Import }) {
 }
 
 /**
+ * The name a security's ISIN submits under: its own, not its place, since the list narrows as ISINs
+ * are given and what is typed in a field must stay with its security.
+ */
+const isinField = (name: string) => `isin:${name}`;
+
+/**
  * The broker's file names securities without their ISIN (#453): the user gives each one's, kept for
- * the next files, and the import runs again once all are given.
+ * the next files, some now or all, and the import runs again once all are given.
  */
 function GiveIsins({ summary }: { summary: Import }) {
   const refresh = useRefreshImports();
   const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<string>();
+  const [refused, setRefused] = useState<{ message: string; names: ReadonlyArray<string> }>();
   const names = summary.securityNamesAsked;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -144,15 +150,33 @@ function GiveIsins({ summary }: { summary: Import }) {
 
     const form = new FormData(event.currentTarget);
 
-    const isins = names.map((name, index) => ({
-      name,
-      isin: formText(form, `isin-${String(index)}`),
-    }));
+    // Only the fields filled are sent: the others are still asked.
+    const isins = names.flatMap((name) => {
+      const isin = formText(form, isinField(name)).trim();
+
+      return isin === "" ? [] : [{ name, isin }];
+    });
+
+    if (isins.length === 0) {
+      setRefused({ message: m.importIsinsNone(), names: [] });
+
+      return;
+    }
 
     void whileBusy(setBusy, async () => {
       const answer = await nameImportSecurities({ data: { importId: summary.id, isins } });
 
-      setRefused("refused" in answer ? importFailureMessage(answer.refused) : undefined);
+      if ("refused" in answer) {
+        const wrong = "isin" in answer ? answer.isin : undefined;
+
+        setRefused({
+          message: importFailureMessage(answer.refused),
+          names: isins.flatMap((each) => (each.isin === wrong ? [each.name] : [])),
+        });
+      } else {
+        setRefused(undefined);
+      }
+
       await refresh();
     });
   }
@@ -161,10 +185,11 @@ function GiveIsins({ summary }: { summary: Import }) {
     <Form onSubmit={submit}>
       <ImportIsins
         message={m.importIsinsQuestion()}
-        items={names.map((name, index) => ({
+        items={names.map((name) => ({
           name,
           label: m.importIsinsLabel({ name }),
-          field: `isin-${String(index)}`,
+          field: isinField(name),
+          error: refused?.names.includes(name) ? refused.message : undefined,
         }))}
         placeholder={m.importIsinsPlaceholder()}
         actions={
@@ -172,7 +197,8 @@ function GiveIsins({ summary }: { summary: Import }) {
             {m.importIsinsGo()}
           </Button>
         }
-        error={refused}
+        // Under the lines unless it is a field's own.
+        error={refused?.names.length === 0 ? refused.message : undefined}
       />
     </Form>
   );
