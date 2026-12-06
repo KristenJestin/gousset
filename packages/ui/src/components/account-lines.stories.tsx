@@ -119,6 +119,41 @@ export const French: Story = {
 
 export const Phone: Story = { globals: { viewport: { value: "mobile1", isRotated: false } } };
 
+/** Lines that paid a planned payment's occurrence (#454): a mark after the label. */
+export const WithPlannedMarks: Story = {
+  args: {
+    rows: [
+      {
+        id: "salary",
+        day: "Mar 31",
+        label: "VIR EXAMPLE CORP",
+        amount: eur(220_340),
+        balanceAfter: eur(405_931),
+        planned: {
+          payment: "Salary - Example Corp",
+          day: "Mar 31",
+          change: { gap: "+€53.40", expected: "€2,150.00" },
+        },
+      },
+      {
+        id: "greenmarket",
+        day: "Mar 2",
+        label: "CB GREENMARKET",
+        amount: eur(-4210),
+        balanceAfter: eur(185_591),
+      },
+      {
+        id: "mobileco",
+        day: "Mar 1",
+        label: "PRLV MOBILECO",
+        amount: eur(-999),
+        balanceAfter: eur(189_801),
+        planned: { payment: "Phone - Mobileco", day: "Mar 1" },
+      },
+    ],
+  },
+};
+
 /** Lines of one year, newest first, seen in March 2026 (#456): a separator at each month. */
 const OVER_SEVERAL_MONTHS: ReadonlyArray<AccountLineRow> = [
   { day: "Mar 2", month: "March", label: "Corner Bakery", minor: -640 },

@@ -30,7 +30,10 @@ import { LineStore } from "./line-store";
 import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
 import { instalmentsOfLines } from "./loans/loans";
+import type { IsHoliday } from "./planned/occurrences";
 import { plannedOfLines } from "./planned/paying";
+import type { LinePlanned } from "./planned/paying";
+import { holidaysOfUser } from "./planned/planned";
 import { paybackSubjectsOfLines } from "./subjects/payback";
 import type { SubjectName } from "./subjects/counting";
 import { attachedToAny, subjectNodesIn } from "./subjects/subjects";
@@ -233,6 +236,7 @@ function found(
   maybeRefund: boolean,
   subjects: ReadonlyArray<SubjectName>,
   payback: SubjectName | null,
+  planned: LinePlanned | null,
   refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
@@ -260,13 +264,14 @@ function found(
     payback,
     maybeRefund,
     refundsWith,
+    planned,
   };
 }
 
 // The accounts are read apart, not joined: a user has tens of them, and with a join Postgres reads
 // each account's lines in turn, about three times the pages of reading the user's lines once by
 // `user_id` (measured for #21 on 30,000 lines: 60 ms against 22 ms for a text search).
-async function search(transaction: UserTransaction, query: LineQuery) {
+async function search(transaction: UserTransaction, query: LineQuery, isHoliday: IsHoliday) {
   if (
     (query.accountId !== null && !isId(query.accountId)) ||
     (query.subjectId !== null && !isId(query.subjectId)) ||
@@ -353,6 +358,12 @@ async function search(transaction: UserTransaction, query: LineQuery) {
     rows.map((row) => row.id),
   );
 
+  const planned = await plannedOfLines(
+    transaction,
+    rows.map((row) => row.id),
+    isHoliday,
+  );
+
   const named = await merchantsOfLines(transaction, rows);
   const banks = await banksOfLines(transaction, rows, new Set(named.merchants.keys()));
 
@@ -389,6 +400,7 @@ async function search(transaction: UserTransaction, query: LineQuery) {
             maybeRefunds.has(row.id),
             subjects.get(row.id) ?? [],
             paybacks.get(row.id) ?? null,
+            planned.get(row.id) ?? null,
             refundsWith.get(row.id) ?? [],
           ),
         ];
@@ -404,6 +416,7 @@ async function show(
   transaction: UserTransaction,
   lineId: string,
   day: string,
+  isHoliday: IsHoliday,
 ): Promise<FoundLineDetail | undefined> {
   if (!isId(lineId)) {
     return undefined;
@@ -453,7 +466,7 @@ async function show(
   const banks = await banksOfLines(transaction, [row], new Set(named.merchants.keys()));
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
   const instalments = await instalmentsOfLines(transaction, [row.id]);
-  const planned = await plannedOfLines(transaction, [row.id]);
+  const planned = await plannedOfLines(transaction, [row.id], isHoliday);
 
   return {
     ...found(
@@ -465,9 +478,9 @@ async function show(
       maybeRefunds.has(row.id),
       subjects.get(row.id) ?? [],
       paybacks.get(row.id) ?? null,
+      planned.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
-    planned: planned.get(row.id) ?? null,
     source: row.source,
     originalAmountMinor: row.originalAmountMinor,
     originalCurrency: row.originalCurrency,
@@ -511,12 +524,20 @@ export const DatabaseLineStore = Layer.effect(
   Effect.gen(function* () {
     const userData = yield* UserData;
 
+    // The user's holidays, which move a planned payment's due day (#454).
+    const holidays = (owner: string) =>
+      holidaysOfUser(owner).pipe(Effect.provideService(UserData, userData));
+
     return {
       search: (owner, query) =>
-        userData.transaction(owner, (transaction) => search(transaction, query)),
+        Effect.flatMap(holidays(owner), ({ isHoliday }) =>
+          userData.transaction(owner, (transaction) => search(transaction, query, isHoliday)),
+        ),
 
       show: (owner, lineId, day) =>
-        userData.transaction(owner, (transaction) => show(transaction, lineId, day)),
+        Effect.flatMap(holidays(owner), ({ isHoliday }) =>
+          userData.transaction(owner, (transaction) => show(transaction, lineId, day, isHoliday)),
+        ),
 
       severalCandidates: (owner, day) =>
         userData.transaction(owner, (transaction) => linesWithSeveralCandidates(transaction, day)),

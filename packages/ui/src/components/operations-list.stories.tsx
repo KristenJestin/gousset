@@ -532,6 +532,55 @@ export const TopUpRestPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+const PLANNED_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-salary",
+    day: "Mar 31",
+    label: "VIR EXAMPLE CORP",
+    account: "Current account",
+    amount: { minor: 220_340, currency: "EUR" },
+    category: "Salary › Pay",
+    planned: {
+      payment: "Salary - Example Corp",
+      day: "Mar 31",
+      change: { gap: "+€53.40", expected: "€2,150.00" },
+    },
+  },
+  {
+    id: "line-greenmarket",
+    day: "Mar 2",
+    label: "CB GREENMARKET",
+    account: "Current account",
+    amount: { minor: -4210, currency: "EUR" },
+    category: "Groceries",
+  },
+  {
+    id: "line-mobileco",
+    day: "Mar 1",
+    label: "Mobileco",
+    bankLabel: "PRLV MOBILECO",
+    account: "Current account",
+    amount: { minor: -999, currency: "EUR" },
+    category: "Subscriptions › Phone",
+    toReview: true,
+    planned: { payment: "Phone - Mobileco", day: "Mar 1" },
+  },
+];
+
+/**
+ * Lines that paid a planned payment's occurrence (#454): a mark after the name and its chips, the
+ * row as tall as any other; the line expected by no one carries none.
+ */
+export const WithPlannedMarks: Story = {
+  args: { withCategory: true, rows: PLANNED_ROWS, total: PLANNED_ROWS.length },
+};
+
+/** The same on a phone: the name gives way, never the mark. */
+export const WithPlannedMarksOnPhone: Story = {
+  ...WithPlannedMarks,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** Rows with a noted balance's movement on an investment account, beside an income and a spend. */
 const VALUE_CHANGE_ROWS: ReadonlyArray<OperationRow> = [
   {

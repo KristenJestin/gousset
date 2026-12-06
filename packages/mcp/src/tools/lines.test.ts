@@ -1685,6 +1685,7 @@ describe("a line paying a planned occurrence, in words", () => {
           tolerance: { kind: "exact" },
         },
         occursOn: "2026-03-01",
+        dueOn: "2026-03-02",
         byUser: false,
       }),
     ).toEqual(["Pays Phone - Mobileco, planned on 2026-03-01."]);
@@ -1699,6 +1700,7 @@ describe("a line paying a planned occurrence, in words", () => {
           tolerance: { kind: "exact" },
         },
         occursOn: "2026-03-01",
+        dueOn: "2026-03-02",
         byUser: true,
       }),
     ).toEqual(["Pays Phone - Mobileco, planned on 2026-03-01 (linked by hand)."]);
@@ -1706,5 +1708,41 @@ describe("a line paying a planned occurrence, in words", () => {
 
   test("says nothing of a line that pays none", () => {
     expect(plannedText(null)).toEqual([]);
+  });
+});
+
+describe("lines search, a line that pays a planned payment (#454)", () => {
+  const phone = line(current.id, "2026-11-02", -999, "PRLV MOBILECO", {
+    planned: {
+      payment: {
+        id: memoryId(),
+        name: "Phone - Mobileco",
+        kind: "expense",
+        amountMinor: 999,
+        tolerance: { kind: "exact" },
+      },
+      // Its own day is a Sunday; it is due the Monday after.
+      occursOn: "2026-11-01",
+      dueOn: "2026-11-02",
+      byUser: false,
+    },
+  });
+
+  const groceries = line(current.id, "2026-11-03", -4210, "CB GREENMARKET");
+
+  const ROWS_PAID: MemoryLineRows = { accounts: [current], lines: [phone, groceries] };
+
+  test("names the planned payment and its due day on that line alone", async () => {
+    const { text, isError } = await lines({ action: "search" }, ROWS_PAID);
+
+    expect(isError, text).toBe(false);
+
+    const written = text.split("\n").filter((each) => each.startsWith("- "));
+
+    expect(written).toHaveLength(2);
+    expect(written[0]).not.toContain("pays ");
+    expect(written[1]).toContain(`; pays Phone - Mobileco (2026-11-02); line: ${phone.id}`);
+    // The handle stays where it is read.
+    expect(handlesOf(text)).toEqual([groceries.id, phone.id]);
   });
 });

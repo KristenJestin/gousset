@@ -42,6 +42,8 @@ import { contributionLine } from "./investments/contribution-line";
 import { institutionIdIn, institutionsIn } from "./institutions/institutions";
 import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
 import { subjectsOfLines } from "./line-store-database";
+import { plannedOfLines } from "./planned/paying";
+import { holidaysOfUser } from "./planned/planned";
 import { freeScheduleLines, schedulesOf } from "./loans/loans";
 import type { ScheduleRow } from "./loans/schedule";
 import { classifyByMerchants } from "./merchants/default-classification";
@@ -454,53 +456,70 @@ export const DatabaseAccountStore = Layer.effect(
         userData.transaction(owner, (transaction) => readFacts(transaction, day)),
 
       lines: (owner, accountId, { before, limit, day }) =>
-        userData.transaction(owner, async (transaction) => {
-          if (!isId(accountId) || (before !== undefined && !isId(before))) {
-            return { lines: [], olderMinor: 0, more: false };
-          }
+        Effect.flatMap(
+          // The user's holidays, which move a planned payment's due day (#454).
+          holidaysOfUser(owner).pipe(Effect.provideService(UserData, userData)),
+          ({ isHoliday }) =>
+            userData.transaction(owner, async (transaction) => {
+              if (!isId(accountId) || (before !== undefined && !isId(before))) {
+                return { lines: [], olderMinor: 0, more: false };
+              }
 
-          // A cursor of another account's, or of no line, matches nothing: an empty page.
-          const older = before === undefined ? undefined : olderThanLine(accountId, before);
+              // A cursor of another account's, or of no line, matches nothing: an empty page.
+              const older = before === undefined ? undefined : olderThanLine(accountId, before);
 
-          const rows = await transaction
-            .select({
-              id: statementLine.id,
-              bookedOn: statementLine.bookedOn,
-              valueOn: statementLine.valueOn,
-              amountMinor: statementLine.amountMinor,
-              label: statementLine.label,
-              memo: statementLine.memo,
-              counterpartyName: statementLine.counterpartyName,
-              expiresOn: statementLine.expiresOn,
-              source: statementLine.source,
-            })
-            .from(statementLine)
-            .where(and(counted(accountId), lte(statementLine.bookedOn, day), older))
-            .orderBy(...NEWEST_FIRST)
-            .limit(limit + 1);
+              const rows = await transaction
+                .select({
+                  id: statementLine.id,
+                  bookedOn: statementLine.bookedOn,
+                  valueOn: statementLine.valueOn,
+                  amountMinor: statementLine.amountMinor,
+                  label: statementLine.label,
+                  memo: statementLine.memo,
+                  counterpartyName: statementLine.counterpartyName,
+                  expiresOn: statementLine.expiresOn,
+                  source: statementLine.source,
+                })
+                .from(statementLine)
+                .where(and(counted(accountId), lte(statementLine.bookedOn, day), older))
+                .orderBy(...NEWEST_FIRST)
+                .limit(limit + 1);
 
-          const shown = rows.slice(0, limit);
+              const shown = rows.slice(0, limit);
 
-          // What each line's expense is for (#37), as the operations show it.
-          const subjects = await subjectsOfLines(
-            transaction,
-            shown.map((line) => line.id),
-          );
+              // What each line's expense is for (#37), as the operations show it.
+              const subjects = await subjectsOfLines(
+                transaction,
+                shown.map((line) => line.id),
+              );
 
-          const lines = shown.map((line) => ({ ...line, subjects: subjects.get(line.id) ?? [] }));
-          const oldest = lines.at(-1);
+              // What each line paid of the planned payments (#454), in one read for the page.
+              const planned = await plannedOfLines(
+                transaction,
+                shown.map((line) => line.id),
+                isHoliday,
+              );
 
-          if (oldest === undefined) {
-            return { lines, olderMinor: 0, more: false };
-          }
+              const lines = shown.map((line) => ({
+                ...line,
+                subjects: subjects.get(line.id) ?? [],
+                planned: planned.get(line.id) ?? null,
+              }));
 
-          const [beyond] = await transaction
-            .select({ minor: summed() })
-            .from(statementLine)
-            .where(and(counted(accountId), olderThan(keyOf(oldest))));
+              const oldest = lines.at(-1);
 
-          return { lines, olderMinor: beyond?.minor ?? 0, more: rows.length > limit };
-        }),
+              if (oldest === undefined) {
+                return { lines, olderMinor: 0, more: false };
+              }
+
+              const [beyond] = await transaction
+                .select({ minor: summed() })
+                .from(statementLine)
+                .where(and(counted(accountId), olderThan(keyOf(oldest))));
+
+              return { lines, olderMinor: beyond?.minor ?? 0, more: rows.length > limit };
+            }),
+        ),
 
       moves: (owner, accountId, { from, to }) =>
         userData.transaction(owner, async (transaction) => {

@@ -1967,6 +1967,8 @@
   "uiPlannedColumnState": "State",
   "uiPlannedColumnLine": "Line",
   "uiPlannedPlannedOn": ", planned on {day}.",
+  "uiPlannedMark": "Planned: {name}, {day}",
+  "uiPlannedMarkChanged": "{mark} · {gap} on {expected}",
   "uiPlannedShowEarlierOne": "Show {count} earlier",
   "uiPlannedShowEarlierOther": "Show {count} earlier",
   "navPlanned": "Planned",

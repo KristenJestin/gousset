@@ -35,6 +35,8 @@ import { Icon } from "./icon";
 import type { CategoryIconName } from "./icons";
 import { Loader } from "./loader";
 import { MonthSeparator } from "./month-separator";
+import { PlannedMark } from "./planned-mark";
+import type { PlannedMarkProps } from "./planned-mark";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
@@ -103,6 +105,8 @@ export type OperationRow = {
    * coming back are proposed with it as refunds of one purchase, said in place of the category.
    */
   refundsWith?: number;
+  /** The planned payment's occurrence it paid (#454): a `PlannedMark` among its marks. */
+  planned?: PlannedMarkProps;
 };
 
 export type OperationsListProps = {
@@ -324,6 +328,10 @@ const COLUMN = {
  * fold's 200 ms (ease-out), cut under reduced motion; the next row then has the separator, nothing
  * moving. A month is never said twice and no row covers another. A line of another year than the
  * current one says its year in its day too ("Jan 23, 2024"), the day column 96 px wide to hold it.
+ *
+ * A line that paid a planned payment's occurrence (#454) carries a `PlannedMark` after its name and
+ * chips, which keeps the row's height: focusable, a press on it opens the line as the rest of the
+ * row does. No motion: the mark is static and comes and goes with its row.
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
@@ -735,6 +743,7 @@ function RowButton({
           <Chip>{messages.valueChange}</Chip>
         </span>
       ) : null}
+      <RowMarks row={row} />
     </>
   );
 
@@ -880,6 +889,18 @@ function RowButton({
         />
       </span>
     </div>
+  );
+}
+
+/**
+ * A row's small marks, after its name and chips, in one place for whatever a line says by an icon:
+ * the planned payment it paid (#454). They never give way, the name does; none, nothing is drawn.
+ */
+function RowMarks({ row }: { row: OperationRow }) {
+  return row.planned === undefined ? null : (
+    <span data-slot="operation-marks" className="flex shrink-0 items-center gap-1">
+      <PlannedMark {...row.planned} />
+    </span>
   );
 }
 

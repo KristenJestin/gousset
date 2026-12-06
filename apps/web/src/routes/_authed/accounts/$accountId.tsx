@@ -49,7 +49,7 @@ import { accountRefusalMessage } from "@/i18n/messages";
 import { longDay, monthLabel, separatorMonth, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
-import { amountWords, stateWords } from "@/lib/planned-words";
+import { amountWords, markOfPlanned, stateWords } from "@/lib/planned-words";
 import {
   OPENING_CREDIT_ID,
   benefitCreditsOf,
@@ -754,6 +754,9 @@ function toRow(line: AccountLine, today: string, locale: string): AccountLineRow
     balanceAfter: line.balanceAfter ?? undefined,
     tag: creditExpiryTag(line.expiresOn, today, locale),
     subjects: line.subjects,
+    planned: markOfPlanned(line.planned, line.amount, locale, (day) =>
+      shortDay(day, locale, today),
+    ),
   };
 }
 

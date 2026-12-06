@@ -86,7 +86,7 @@ import {
   subjectRefusalMessage,
 } from "@/i18n/messages";
 import { dayRange, longDay, separatorMonth, shortDay, shortDays } from "@/lib/account-day";
-import { amountWords } from "@/lib/planned-words";
+import { amountWords, markOfPlanned } from "@/lib/planned-words";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
@@ -463,7 +463,7 @@ function Operations() {
   );
 
   const loaded = pages.flatMap((page) =>
-    page.lines.map((line): OperationRow => toRow(line, monthOf, dayOf, nameOf)),
+    page.lines.map((line): OperationRow => toRow(line, monthOf, dayOf, nameOf, locale)),
   );
 
   const openId = search.line;
@@ -705,6 +705,7 @@ function toRow(
   monthOf: (day: string) => string,
   dayOf: (day: string) => string,
   nameOf: (account: LineAccount) => string,
+  locale: string,
 ): OperationRow {
   return {
     id: line.id,
@@ -733,6 +734,7 @@ function toRow(
     maybeRefund: line.maybeRefund,
     valueChange: line.valueChange,
     refundsWith: line.refundsWith,
+    planned: markOfPlanned(line.planned, line.amount, locale, dayOf),
   };
 }
 
