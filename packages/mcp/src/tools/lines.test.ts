@@ -8,6 +8,7 @@ import {
   Institutions,
   Investments,
   LinkRefused,
+  MerchantNameUnknown,
   Merchants,
   MonthFacts,
   PlannedFacts,
@@ -227,6 +228,17 @@ const WITH_BAKERY: MemoryLineRows = {
  * which paid the bakery.
  */
 const PAID = Layer.mock(Merchants, {
+  named: (_owner, name) =>
+    name.trim().toLowerCase() === BAKERY.name.toLowerCase()
+      ? Effect.succeed({ ...BAKERY, aliases: 1, intermediary: false })
+      : Effect.fail(
+          new MerchantNameUnknown({
+            name,
+            close: BAKERY.name.toLowerCase().includes(name.trim().toLowerCase())
+              ? [BAKERY.name]
+              : [],
+          }),
+        ),
   ofLine: (_owner, lineId) =>
     Effect.succeed(
       lineId === paypal.id
@@ -347,6 +359,69 @@ async function expectValidExample(text: string, rows: MemoryLineRows = ROWS) {
 
   expect(answered.isError, answered.text).toBe(false);
 }
+
+describe("lines search, by merchant and by kind", () => {
+  test("finds a merchant's lines by its name, any case", async () => {
+    const { text, isError } = await lines(
+      { action: "search", merchant: "riverside BAKERY" },
+      WITH_BAKERY,
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("that paid Riverside Bakery");
+    expect(handlesOf(text)).toEqual([bakery.id]);
+  });
+
+  test("refuses an unknown merchant with close names and a search to retry, not another tool's call", async () => {
+    const { text, isError } = await lines({ action: "search", merchant: "Bakery" }, WITH_BAKERY);
+
+    expect(isError).toBe(true);
+    expect(text).toContain("Close names: Riverside Bakery");
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+    expect(writtenCall(text, "A valid call: ")).toEqual({
+      action: "search",
+      merchant: "Riverside Bakery",
+    });
+    await expectValidExample(text, WITH_BAKERY);
+  });
+
+  test("keeps the other filters in the retry, and writes a placeholder when no name is close", async () => {
+    const { text, isError } = await lines(
+      { action: "search", merchant: "Nowhere", account: "Current account" },
+      WITH_BAKERY,
+    );
+
+    expect(isError).toBe(true);
+    expect(text).toContain("nor has a name containing it");
+    expect(writtenCall(text, "A valid call: ")).toEqual({
+      action: "search",
+      account: "Current account",
+      merchant: "<a name merchants list gives>",
+    });
+  });
+
+  test("refuses kind without category, saying it only goes with category, with a call that works", async () => {
+    const { text, isError } = await lines({ action: "search", kind: "expense" });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("kind only goes with category on search");
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+    expect(writtenCall(text, "A valid call: ")).toEqual({
+      action: "search",
+      category: "<a name categories list gives>",
+      kind: "expense",
+    });
+
+    // A transfer has no category to tell apart: the example leaves kind out.
+    const transfer = await lines({ action: "search", kind: "transfer", text: "cafe" });
+
+    expect(writtenCall(transfer.text, "A valid call: ")).toEqual({
+      action: "search",
+      text: "cafe",
+      category: "<a name categories list gives>",
+    });
+  });
+});
 
 describe("lines search", () => {
   test("gives every counted line newest first, with its account, amount, label and handle", async () => {

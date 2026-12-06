@@ -45,6 +45,29 @@ describe("operations-search", () => {
     expect(search.line).toBeUndefined();
   });
 
+  test("reads the merchant and the category of the address, and drops an id it cannot read (#415)", () => {
+    const merchant = "0b3a8c1e-5f4d-4e0a-9c1b-2d7e6f8a9b01";
+    const category = "7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5";
+
+    const values = filtersOf(decode({ merchant, category }));
+
+    expect(values).toEqual({
+      ...NO_OPERATIONS_FILTERS,
+      merchantId: merchant,
+      categoryId: category,
+    });
+    expect(lineFiltersOf(values)).toMatchObject({ merchantId: merchant, categoryId: category });
+
+    const search = searchOf(values, undefined);
+
+    expect([search.merchant, search.category]).toEqual([merchant, category]);
+    expect(filtersKey(filtersOf(search))).toBe(filtersKey(values));
+    expect(filtersKey(values)).not.toBe(filtersKey(NO_OPERATIONS_FILTERS));
+    expect(filtersOf(decode({ merchant: "riverside", category: 12 }))).toEqual(
+      NO_OPERATIONS_FILTERS,
+    );
+  });
+
   test("cuts words and amounts longer than the server reads to its 200 characters", () => {
     const long = "a".repeat(201);
     const search = decode({ q: long, min: "1".repeat(250), max: "2".repeat(200) });

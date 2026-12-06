@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 // A line that names no one shows its bank (#418): in the list, its logo or initials before its name,
@@ -6,6 +6,10 @@ import { expect, test } from "@playwright/test";
 // of its own: it comes and goes with its row, or with the detail.
 
 const story = (id: string) => `/iframe.html?id=${id}&viewMode=story`;
+
+/** The list's row whose button, the day, is named like `name`: it holds the name and the avatar. */
+const rowNamed = (page: Page, name: RegExp) =>
+  page.locator('[data-slot="operation-row"]').filter({ has: page.getByRole("button", { name }) });
 
 /** No motion of its own: no transition, no animation. */
 async function staysStill(element: Locator) {
@@ -19,7 +23,7 @@ test.describe("OperationsList, a bank's lines", () => {
   }) => {
     await page.goto(story("operations-operationslist--bank-lines"));
 
-    const instalment = page.getByRole("button", { name: /Instalment of Mortgage/ });
+    const instalment = rowNamed(page, /Instalment of Mortgage/);
 
     await expect(instalment.locator('[data-slot="operation-bank-label"]')).toHaveText(
       "ECH PRET 0001234567801",
@@ -28,7 +32,7 @@ test.describe("OperationsList, a bank's lines", () => {
       instalment.locator('[data-slot="operation-avatar"] [data-slot="avatar"]'),
     ).toBeVisible();
 
-    const fee = page.getByRole("button", { name: /F COTISATION CARTE/ });
+    const fee = rowNamed(page, /F COTISATION CARTE/);
 
     await expect(fee.getByText("Northbank", { exact: true })).toBeVisible();
     await expect(fee.locator('[data-slot="operation-avatar"] [data-slot="avatar"]')).toBeVisible();

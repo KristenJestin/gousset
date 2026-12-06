@@ -20,6 +20,8 @@ const SET: OperationsFilterValues = {
   search: "greenmarket",
   accountId: "current",
   subjectId: null,
+  merchantId: null,
+  categoryId: null,
   from: "2026-10-01",
   to: "2026-10-31",
   min: "20",
@@ -31,9 +33,13 @@ const SET: OperationsFilterValues = {
 function Controlled({
   start,
   subjects,
+  merchantName,
+  categoryName,
 }: {
   start: OperationsFilterValues;
   subjects?: ReadonlyArray<{ value: string; label: string }>;
+  merchantName?: string;
+  categoryName?: string;
 }) {
   const [values, setValues] = useState(start);
 
@@ -44,6 +50,8 @@ function Controlled({
         onChange={setValues}
         accounts={ACCOUNT_CHOICES}
         subjects={subjects}
+        merchantName={merchantName}
+        categoryName={categoryName}
         count={1284}
       />
       <div className="flex h-8">
@@ -105,6 +113,39 @@ export const PhoneWithSubjects: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
   args: { values: { ...SET, subjectId: "van" } },
   render: (args) => <Controlled start={args.values} subjects={SUBJECT_CHOICES} />,
+};
+
+/**
+ * A merchant and a category set by a click on a line (#415): a chip each under the bar, its kind and
+ * name, with a button that removes it; "Clear filters" clears them with the others. No motion: a
+ * chip comes and goes with its filter.
+ */
+export const WithMerchantAndCategory: Story = {
+  args: {
+    values: { ...NO_OPERATIONS_FILTERS, merchantId: "riverside-bakery", categoryId: "bakery" },
+  },
+  render: (args) => (
+    <Controlled
+      start={args.values}
+      merchantName="Riverside Bakery"
+      categoryName="Groceries › Bakery"
+    />
+  ),
+};
+
+/** The chips on a phone, under the search and the Filters button, which does not count them. */
+export const PhoneWithMerchantAndCategory: Story = {
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  args: {
+    values: { ...NO_OPERATIONS_FILTERS, merchantId: "riverside-bakery", categoryId: "bakery" },
+  },
+  render: (args) => (
+    <Controlled
+      start={args.values}
+      merchantName="Riverside Bakery"
+      categoryName="Groceries › Bakery"
+    />
+  ),
 };
 
 /** A bound the page could not read, said under the row. */
