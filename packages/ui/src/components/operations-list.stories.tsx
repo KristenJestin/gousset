@@ -127,14 +127,15 @@ function NewSearch() {
  * subjects' chips with `withSubjects` (wider still, two and "+N", #37), its account (from a
  * tablet's width) and its amount, in tabular
  * figures. A row opens the line, by press, Enter or Space. Virtualised with ui-sdk: only the rows
- * in view are in the page, 48 px each (80 px for one that starts a year), in a scroller of its own
+ * in view are in the page, 48 px each (80 px for one that starts a month), in a scroller of its own
  * that fills the block the page gives it; `onEnd` asks for the next page and `loadingMore` says it
  * is coming.
  *
- * Years (#288): a day of another year carries its year, in a 96 px day column, and a
- * `YearSeparator` over the first row of each other year says which. Reviewed, a row that opened a
- * year whose next row is of that year too goes at once, with no fold, and the next row takes the
- * separator: a year is never said twice, no row covers another. Every other reviewed row folds.
+ * Months and years (#456, #288): a `MonthSeparator` over the first row of each month says which,
+ * with its year in another than the current one, where a day carries its year too, in a 96 px day
+ * column. Reviewed, a row that opened a month whose next row is of that month too folds under its
+ * separator, which stays still and passes to the next row: a month is never said twice, no row
+ * covers another. Every other reviewed row folds whole.
  *
  * The server writes the first rows in the flow, without any `style` attribute (the Content
  * Security Policy forbids them); once hydrated, the virtualiser places them where they stood.
@@ -513,28 +514,62 @@ export const ChangeInValueFrench: Story = {
 /** A savings account's long label, as a bank writes it. */
 const MONTHLY_SAVINGS = "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK CURRENT ACCOUNT";
 
+/** Lines of one year, newest first, seen in March 2026 (#456): a separator at each month. */
+const OVER_SEVERAL_MONTHS: ReadonlyArray<OperationRow> = [
+  { day: "Mar 2", month: "March", label: "CB CORNER BAKERY", minor: -640 },
+  { day: "Feb 27", month: "February", label: "CB HARBOR GROCER", minor: -4320 },
+  { day: "Feb 3", month: "February", label: "PRLV NIMBUS STREAMING", minor: -1899 },
+  { day: "Jan 30", month: "January", label: MONTHLY_SAVINGS, minor: 5000 },
+].map((row, index) => ({
+  id: `months-${String(index)}`,
+  day: row.day,
+  month: row.month,
+  label: row.label,
+  account: "Daily spending",
+  amount: { minor: row.minor, currency: "EUR" },
+}));
+
+export const OverSeveralMonths: Story = {
+  args: { rows: OVER_SEVERAL_MONTHS, total: OVER_SEVERAL_MONTHS.length },
+};
+
 /**
- * An old savings account's lines, newest first, seen in November 2026 (#288): the days of other
- * years carry their year, and a separator says where each year starts.
+ * An old savings account's lines, newest first, seen in November 2026 (#456, #288): a separator at
+ * each month, with its year in another than the current one, as the days of those years have.
  */
 const OVER_SEVERAL_YEARS: ReadonlyArray<OperationRow> = [
-  { day: "Nov 8", label: MONTHLY_SAVINGS, minor: 5000 },
-  { day: "Jan 23", label: "SAVINGS DEPOSIT WINTER", minor: 5000 },
-  { day: "Dec 31, 2025", year: "2025", label: "SAVINGS INTEREST YEAR END", minor: 1234 },
-  { day: "Dec 3, 2025", year: "2025", label: MONTHLY_SAVINGS, minor: 5000 },
-  { day: "May 31, 2025", year: "2025", label: "WITHDRAWAL TO CURRENT ACCOUNT", minor: -20_000 },
-  { day: "Jan 25, 2024", year: "2024", label: MONTHLY_SAVINGS, minor: 5000 },
-  { day: "Jan 24, 2016", year: "2016", label: "SAVINGS BOOK OPENING DEPOSIT", minor: 15_000 },
+  { day: "Nov 8", month: "November", label: MONTHLY_SAVINGS, minor: 5000 },
+  { day: "Jan 23", month: "January", label: "SAVINGS DEPOSIT WINTER", minor: 5000 },
+  {
+    day: "Dec 31, 2025",
+    month: "December 2025",
+    label: "SAVINGS INTEREST YEAR END",
+    minor: 1234,
+  },
+  { day: "Dec 3, 2025", month: "December 2025", label: MONTHLY_SAVINGS, minor: 5000 },
+  {
+    day: "May 31, 2025",
+    month: "May 2025",
+    label: "WITHDRAWAL TO CURRENT ACCOUNT",
+    minor: -20_000,
+  },
+  { day: "Jan 25, 2024", month: "January 2024", label: MONTHLY_SAVINGS, minor: 5000 },
+  {
+    day: "Jan 24, 2016",
+    month: "January 2016",
+    label: "SAVINGS BOOK OPENING DEPOSIT",
+    minor: 15_000,
+  },
 ].map((row, index) => ({
   id: `years-${String(index)}`,
   day: row.day,
-  year: row.year,
+  month: row.month,
   label: row.label,
   account: "Old savings book",
   amount: { minor: row.minor, currency: "EUR" },
 }));
 
-/** Lines over several years (#288): a separator where each other year starts. */
+/** Lines over several years: each other year's months say it. */
 export const OverSeveralYears: Story = {
   args: { rows: OVER_SEVERAL_YEARS, total: OVER_SEVERAL_YEARS.length },
 };
@@ -545,25 +580,25 @@ export const OverSeveralYearsOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
-/** The first line of 2025 in `OVER_SEVERAL_YEARS`, whose next line is of 2025 too. */
-const FIRST_OF_2025 = "years-2";
+/** The first line of December 2025 in `OVER_SEVERAL_YEARS`, whose next line is of it too. */
+const FIRST_OF_DECEMBER = "years-2";
 
-/** The second line of 2025, which opens no year. */
-const SECOND_OF_2025 = "years-3";
+/** The second line of December 2025, which opens no month. */
+const SECOND_OF_DECEMBER = "years-3";
 
-/** Reviewing over several years: the line accepted leaves, as the page does. */
-function AcceptingOverYears() {
+/** Reviewing over several months: the line accepted leaves, as the page does. */
+function AcceptingOverMonths() {
   const [accepted, setAccepted] = useState<string>();
   const rows = OVER_SEVERAL_YEARS.filter((row) => row.id !== accepted);
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-3">
-        <Button variant="secondary" size="sm" onClick={() => setAccepted(FIRST_OF_2025)}>
-          Accept the first line of 2025
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(FIRST_OF_DECEMBER)}>
+          Accept the first line of December
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => setAccepted(SECOND_OF_2025)}>
-          Accept the second line of 2025
+        <Button variant="secondary" size="sm" onClick={() => setAccepted(SECOND_OF_DECEMBER)}>
+          Accept the second line of December
         </Button>
       </div>
       <Frame>
@@ -580,10 +615,11 @@ function AcceptingOverYears() {
 }
 
 /**
- * Accepting the first line of a year when the next is of that year too (#288): it goes at once,
- * and the next takes its separator. The second line of a year folds away, as any other.
+ * Accepting the first line of a month when the next is of that month too (#456): the separator
+ * stays still, the line folds under it and the next slides up into its place. The second line of a
+ * month folds away, as any other.
  */
-export const ReviewingOverYears: Story = { render: () => <AcceptingOverYears /> };
+export const ReviewingOverMonths: Story = { render: () => <AcceptingOverMonths /> };
 
 /** A line open: its row is marked and kept in the page wherever the list is scrolled. */
 export const LineOpen: Story = { args: { openId: "line-3" } };

@@ -119,27 +119,49 @@ export const French: Story = {
 
 export const Phone: Story = { globals: { viewport: { value: "mobile1", isRotated: false } } };
 
-/**
- * An old savings account's lines, newest first, seen in November 2026 (#288): the days of other
- * years carry their year, and a separator says where each year starts.
- */
-const OVER_SEVERAL_YEARS: ReadonlyArray<AccountLineRow> = [
-  { day: "Nov 8", label: "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK", minor: 5000 },
-  { day: "Jan 23", label: "Savings deposit", minor: 5000 },
-  { day: "Dec 31, 2025", year: "2025", label: "Interest", minor: 1234 },
-  { day: "Dec 3, 2025", year: "2025", label: "Savings deposit", minor: 5000 },
-  { day: "Jan 25, 2024", year: "2024", label: "Savings deposit", minor: 5000 },
-  { day: "Jan 24, 2016", year: "2016", label: "Opening deposit", minor: 15_000 },
+/** Lines of one year, newest first, seen in March 2026 (#456): a separator at each month. */
+const OVER_SEVERAL_MONTHS: ReadonlyArray<AccountLineRow> = [
+  { day: "Mar 2", month: "March", label: "Corner Bakery", minor: -640 },
+  { day: "Feb 27", month: "February", label: "Harbor Grocer", minor: -4320 },
+  { day: "Feb 3", month: "February", label: "Nimbus Streaming", minor: -1899 },
+  { day: "Jan 30", month: "January", label: "Savings deposit", minor: 15_000 },
 ].map((row, index, all) => ({
-  id: `years-${String(index)}`,
+  id: `months-${String(index)}`,
   day: row.day,
-  year: row.year,
+  month: row.month,
   label: row.label,
   amount: eur(row.minor),
   balanceAfter: eur(all.slice(index).reduce((sum, each) => sum + each.minor, 0)),
 }));
 
-/** Lines over several years (#288): a separator where each other year starts. */
+export const OverSeveralMonths: Story = { args: { rows: OVER_SEVERAL_MONTHS } };
+
+/**
+ * An old savings account's lines, newest first, seen in November 2026 (#456, #288): a separator at
+ * each month, with its year in another than the current one, as the days of those years have.
+ */
+const OVER_SEVERAL_YEARS: ReadonlyArray<AccountLineRow> = [
+  {
+    day: "Nov 8",
+    month: "November",
+    label: "SEPA TRANSFER MONTHLY SAVINGS FROM RIVERSIDE BANK",
+    minor: 5000,
+  },
+  { day: "Jan 23", month: "January", label: "Savings deposit", minor: 5000 },
+  { day: "Dec 31, 2025", month: "December 2025", label: "Interest", minor: 1234 },
+  { day: "Dec 3, 2025", month: "December 2025", label: "Savings deposit", minor: 5000 },
+  { day: "Jan 25, 2024", month: "January 2024", label: "Savings deposit", minor: 5000 },
+  { day: "Jan 24, 2016", month: "January 2016", label: "Opening deposit", minor: 15_000 },
+].map((row, index, all) => ({
+  id: `years-${String(index)}`,
+  day: row.day,
+  month: row.month,
+  label: row.label,
+  amount: eur(row.minor),
+  balanceAfter: eur(all.slice(index).reduce((sum, each) => sum + each.minor, 0)),
+}));
+
+/** Lines over several years: each other year's months say it. */
 export const OverSeveralYears: Story = { args: { rows: OVER_SEVERAL_YEARS } };
 
 /** The same on the narrowest phone: the day column keeps its 96 px, the label gives way. */

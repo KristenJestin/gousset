@@ -77,8 +77,11 @@ async function signedIn(page: Page, baseURL: string, language: "en" | "fr"): Pro
   await fixDay(page, TODAY);
 }
 
-/** A year's separator as the server writes it, over the first line of 2024. */
-const SEPARATOR_MARKUP = /data-slot="year-separator"[^>]*>2024</g;
+/** A month's separator as the server writes it, over the first line of 2024 (#456). */
+const SEPARATOR_MARKUP = /data-slot="month-separator"[^>]*>December 2024</g;
+
+/** Every month of the lines, with its year in 2024 only. */
+const SEPARATORS = ["November", "January", "December 2024", "January 2024"];
 
 const operationRow = (page: Page, label: string) =>
   page.locator('[data-slot="operation-row"]').filter({ hasText: label });
@@ -133,27 +136,29 @@ test("lines of 2026 and 2024 in one list on 2026-11-27: the 2024 ones show 2024,
 test("a separator drawn by the server says where a list enters 2024", async ({ page, app }) => {
   await signedIn(page, app.baseURL, "en");
 
-  // In the server's markup, before any script: over the first line of 2024, and none for 2026.
+  // In the server's markup, before any script: over the first line of 2024.
   const markup = await (await page.request.get("/operations")).text();
 
   expect(markup.match(SEPARATOR_MARKUP)?.length).toBe(1);
 
   await visit(page, "/operations");
 
-  const separators = page.locator('[data-slot="year-separator"]');
+  const separators = page.locator('[data-slot="month-separator"]');
 
   const firstOf2024 = operationRow(page, "SAVINGS INTEREST YEAR END");
 
-  await expect(separators).toHaveText(["2024"]);
-  await expect(firstOf2024.locator('[data-slot="year-separator"]')).toHaveText("2024");
+  await expect(separators).toHaveText(SEPARATORS);
+  await expect(firstOf2024.locator('[data-slot="month-separator"]')).toHaveText("December 2024");
   await expect(page.locator('[data-slot="operation-row"]')).toHaveCount(LINES.length);
 
   await visit(page, `/accounts/${accountId}`);
 
   const firstLineOf2024 = accountLine(page, "SAVINGS INTEREST YEAR END");
 
-  await expect(separators).toHaveText(["2024"]);
-  await expect(firstLineOf2024.locator('[data-slot="year-separator"]')).toHaveText("2024");
+  await expect(separators).toHaveText(SEPARATORS);
+  await expect(firstLineOf2024.locator('[data-slot="month-separator"]')).toHaveText(
+    "December 2024",
+  );
 });
 
 test("in French, a day of another year shows its year", async ({ page, app }) => {

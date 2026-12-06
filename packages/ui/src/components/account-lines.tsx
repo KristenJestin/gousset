@@ -6,20 +6,20 @@ import { Amount } from "./amount";
 import { Button } from "./button";
 import { Chip } from "./chip";
 import { FormMessage } from "./form-message";
+import { MonthSeparator } from "./month-separator";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
-import { YearSeparator } from "./year-separator";
 
 export type AccountLineRow = {
   id: string;
   /** Already worded ("Oct 31", or "Oct 31, 2024" in another year than the current one). */
   day: string;
   /**
-   * Its year when it is not the current one ("2024", #288): where the lines cross into another
-   * year, a `YearSeparator` says it over the first of them.
+   * Its month, already worded ("March", or "December 2025" in another year than the current one,
+   * #456): a `MonthSeparator` says it over the first line of each. Left out, no separator.
    */
-  year?: string;
+  month?: string;
   label: string;
   /** A short tag beside the label, already worded ("+ €28 MealCard"). */
   tag?: string;
@@ -60,12 +60,12 @@ const LINE_SUBJECTS = 2;
  * adds a button under the list. A narrow list (a phone) gives up the subjects, as the operations
  * do.
  *
- * Years (#288): a line of another year than the current one says its year in its day, the day
- * column 96 px wide to hold it; where the lines cross into another year, a `YearSeparator` over the
- * first of them says which, never focused, read by no screen reader (each day says it).
+ * Months and years (#456, #288): a `MonthSeparator` over the first line of each month says which,
+ * never focused, read by no screen reader (each day says its month). A line of another year than
+ * the current one says its year in its day too, the day column 96 px wide to hold it.
  *
  * Motion: none of its own; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
- * cut under reduced motion. A year's separator has none.
+ * cut under reduced motion. A month's separator has none.
  */
 export function AccountLines({
   rows,
@@ -96,8 +96,8 @@ export function AccountLines({
             key={row.id}
             className={cn("flex flex-col text-sm", row.muted && "text-muted-foreground")}
           >
-            {row.year === undefined || row.year === rows[index - 1]?.year ? null : (
-              <YearSeparator year={row.year} />
+            {row.month === undefined || row.month === rows[index - 1]?.month ? null : (
+              <MonthSeparator month={row.month} />
             )}
             <div className="flex h-12 items-center gap-3">
               <span data-slot="account-line-day" className="w-24 shrink-0 text-muted-foreground">
@@ -136,11 +136,17 @@ export function AccountLines({
   );
 }
 
-/** `AccountLines` on its way: as many rows as the loaded block shows, at the same height. */
+/**
+ * `AccountLines` on its way: as many rows as the loaded block shows, at the same height, under the
+ * room of the first line's month.
+ */
 export function AccountLinesSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <SkeletonFrame>
       <div className="flex flex-col divide-y">
+        <div className="flex h-8 items-center">
+          <Skeleton className="h-3 w-16" />
+        </div>
         {Array.from({ length: rows }, (_, row) => (
           <div key={row} className="flex h-12 items-center gap-3">
             <Skeleton className="h-3.5 w-10 shrink-0" />

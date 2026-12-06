@@ -45,7 +45,7 @@ import {
 import type { AccountDeletionView } from "@/functions/accounts";
 import { accountDeletionDescription, accountHoldingsMessage } from "@/i18n/account-deletion";
 import { accountRefusalMessage } from "@/i18n/messages";
-import { longDay, monthLabel, otherYear, shortDay } from "@/lib/account-day";
+import { longDay, monthLabel, separatorMonth, shortDay } from "@/lib/account-day";
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
 import { amountWords, stateWords } from "@/lib/planned-words";
@@ -717,7 +717,7 @@ function toRow(line: AccountLine, today: string, locale: string): AccountLineRow
   return {
     id: line.id,
     day: shortDay(line.bookedOn, locale, today),
-    year: otherYear(line.bookedOn, today),
+    month: separatorMonth(line.bookedOn, locale, today),
     // The movement a noted balance makes has no label of its own.
     label: line.fromBalance ? m.lineFromBalance() : line.label,
     amount: line.amount,
