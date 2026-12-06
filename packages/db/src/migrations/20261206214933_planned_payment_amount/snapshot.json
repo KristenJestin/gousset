@@ -1,0 +1,276 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6a0af562-3ead-47af-88ed-3509ecf0bf56",
+  "prevIds": ["c97f7f20-5e99-4ed4-8080-cebee69175e9"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "planned_payment_amount"],
+      "writes": [
+        "s|tbl|public.planned_payment_amount",
+        "n|tbl|public.planned_payment_amount",
+        "e|tbl|public.planned_payment_amount",
+        "n|rel|public.planned_payment_amount",
+        "n|type|public.planned_payment_amount",
+        "n|rel|public.planned_payment_amount_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_amount"],
+      "writes": [
+        "s|fk|public.planned_payment_amount.planned_payment_amount_user_id_auth_user_id_fkey",
+        "n|fk|public.planned_payment_amount.planned_payment_amount_user_id_auth_user_id_fkey",
+        "e|fk|public.planned_payment_amount.planned_payment_amount_user_id_auth_user_id_fkey",
+        "n|con|public.planned_payment_amount.planned_payment_amount_user_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_amount",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.planned_payment_amount.user_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "planned_payment_amount"],
+      "writes": [
+        "s|fk|public.planned_payment_amount.planned_payment_amount_planned_payment_fk",
+        "n|fk|public.planned_payment_amount.planned_payment_amount_planned_payment_fk",
+        "e|fk|public.planned_payment_amount.planned_payment_amount_planned_payment_fk",
+        "n|con|public.planned_payment_amount.planned_payment_amount_planned_payment_fk"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_amount",
+        "n|sch|public",
+        "n|tbl|public.planned_payment",
+        "n|sch|public",
+        "n|col|public.planned_payment_amount.user_id",
+        "n|col|public.planned_payment_amount.planned_payment_id",
+        "n|col|public.planned_payment.user_id",
+        "n|col|public.planned_payment.id",
+        "e|uniqueness|public.planned_payment.id.user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "planned_payment_amount"],
+      "writes": [
+        "s|pol|public.planned_payment_amount.planned_payment_amount_own_rows_only",
+        "n|pol|public.planned_payment_amount.planned_payment_amount_own_rows_only",
+        "e|pol|public.planned_payment_amount.planned_payment_amount_own_rows_only"
+      ],
+      "reads": [
+        "n|tbl|public.planned_payment_amount",
+        "n|sch|public",
+        "e|rls|public.planned_payment_amount"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "planned_payment_amount",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "replaced_on",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "amount_minor",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "tolerance_percent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "tolerance_minor",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_user_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_planned_payment_fk",
+        "nameExplicit": true,
+        "columns": ["user_id", "planned_payment_id"],
+        "schemaTo": "public",
+        "tableTo": "planned_payment",
+        "columnsTo": ["user_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_pkey",
+        "columns": ["planned_payment_id", "replaced_on"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_amount",
+        "value": "\"amount_minor\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_tolerance",
+        "value": "num_nonnulls(\"tolerance_percent\", \"tolerance_minor\") <= 1 and (\"tolerance_percent\" is null or \"tolerance_percent\" between 1 and 100) and (\"tolerance_minor\" is null or \"tolerance_minor\" > 0)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "planned_payment_amount",
+        "name": "planned_payment_amount_own_rows_only",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "withCheck": "\"user_id\" = current_setting('gousset.user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}
