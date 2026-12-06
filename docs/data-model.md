@@ -121,6 +121,7 @@ better-auth's `auth_user` is the user; its tables keep their `auth_` prefix (its
 | `created_at`, `updated_at` | `timestamptz` | | `now()` | |
 
 - Keys: unique `(user_id, id)`; unique `(user_id, iban)` when set (nulls are distinct), so that an import recognises its account by it. `number` is not unique: an OFX `ACCTID` is unique only with its `BANKID`, and two banks, or two masked cards (`XXXX1234`), can give one user the same number. A file whose number matches several accounts waits for the user to choose (`import.status = waiting`).
+- **How an account learns `iban` and `number`** (#458, `packages/core/src/imports/learn.ts`): when the user names the account of a file that names one, with the upload or as the answer to a waiting import, the account keeps it in the transaction that ends the import, in place of what it had: the next file naming it goes there with no question. An account recognised by the file learns nothing, on a second attempt of the job either: the job is told whether the user named the account (`accountNamed`), and "Try again" on a failed import, which names none, teaches nothing. An IBAN is kept only when its check digits hold, and a number that is that IBAN (an OFX `ACCTID`) is kept once, as the IBAN. An IBAN another account has stays there, and the account named keeps nothing of the file: the import still goes where the user sent it, and its summary says so (`import.iban_held_by_account_id`, below). The account's page shows both and forgets either; MCP's `accounts` `show` gives them and `edit` sets or clears them. Undoing the import forgets nothing.
 - `settles_into_account_id`: `(user_id, settles_into_account_id) → account (user_id, id) on delete set null (settles_into_account_id)`.
 - `institution_id` (#209): `(user_id, institution_id) → institution (user_id, id) on delete set null (institution_id)`, in the custom migration `*_institutions_isolation`; `packages/core` refuses first to delete an institution an account is at.
 - Checks: `currency ~ '^[A-Z]{3}$'`; `settles_into_account_id is null or kind = 'card'`; `top_up_days between 0 and 7`; `top_up_cap_minor > 0`; `contribution_cap_minor > 0`; `borrowed_minor > 0`; `envelope is not null or (contribution_cap_minor is null and envelope_key_date is null)`; `envelope_name is null or envelope = 'other'`; `iban ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'`, so that the unique key compares like with like.
@@ -235,10 +236,11 @@ The account page's check (#15) compares the balance the app computes at the end 
 | `job_id` | `uuid` | null | | the pg-boss job that runs it, so that the import screen follows it again after a reload (#20). No foreign key: pg-boss's tables are its own schema, and it purges old jobs |
 | `created_at` | `timestamptz` | | `now()` | |
 | `finished_at`, `undone_at` | `timestamptz` | null | | |
+| `iban_held_by_account_id` (#458) | `uuid` | null | | the other account that had the file's IBAN already, so that the account named kept none: `(user_id, iban_held_by_account_id) → account on delete set null (iban_held_by_account_id)`, in the custom migration `*_import_iban_held_by_key` (`*_import_iban_held_by` adds the column and its index; no row changes) |
 
 - Keys: unique `(user_id, id)`.
 - Check: `profile_id is null or shipped_profile is null`.
-- Indexes: `(account_id)`, an account's imports, and how far its statements go (the latest `period_to` of its `done` imports, which the monthly review shows); `(user_id, file_sha256)`, the same file dropped again. The list of imports, newest first, reads the unique `(user_id, id)` backwards.
+- Indexes: `(iban_held_by_account_id)`, which the key's clearing uses; `(account_id)`, an account's imports, and how far its statements go (the latest `period_to` of its `done` imports, which the monthly review shows); `(user_id, file_sha256)`, the same file dropped again. The list of imports, newest first, reads the unique `(user_id, id)` backwards.
 
 #### The period an import covers
 

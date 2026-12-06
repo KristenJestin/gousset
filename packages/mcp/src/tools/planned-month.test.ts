@@ -132,6 +132,8 @@ const CURRENT_RECORD: AccountRecord = {
   envelopeName: null,
   issuerAliases: [],
   borrowedMinor: null,
+  iban: null,
+  number: null,
 };
 
 /** The official client, on `rows` and Ada's current account, today being `day`. */

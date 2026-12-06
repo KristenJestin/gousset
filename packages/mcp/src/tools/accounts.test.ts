@@ -68,6 +68,8 @@ function account(name: string, change: Partial<AccountRecord> = {}): AccountReco
     envelopeName: null,
     issuerAliases: [],
     borrowedMinor: null,
+    iban: null,
+    number: null,
     ...change,
   };
 }

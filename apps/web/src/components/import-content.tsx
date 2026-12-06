@@ -162,6 +162,21 @@ function useUndo(summary: Import) {
   };
 }
 
+/** What a statement's import says beyond its counts; nothing for most. */
+function statementNote(summary: Import): string | undefined {
+  const holder = summary.ibanHeldBy;
+
+  const said = [
+    summary.balanceIgnored ? m.importBalanceIgnored() : undefined,
+    // Another account has the file's IBAN (#458): this one kept none of what the file names.
+    holder === null
+      ? undefined
+      : m.importIbanHeld({ account: summary.account?.name ?? "", holder }),
+  ].filter((text) => text !== undefined);
+
+  return said.length === 0 ? undefined : said.join(" ");
+}
+
 /** The import's summary, before moving on to the review; it can be undone from here. */
 function Done({ summary }: { summary: Import }) {
   const undo = useUndo(summary);
@@ -186,9 +201,7 @@ function Done({ summary }: { summary: Import }) {
       added={{ label: m.importLinesAdded(), count: summary.linesAdded }}
       known={{ label: m.importLinesKnown(), count: summary.linesDuplicate }}
       review={{ label: m.importLinesReview(), count: summary.linesHeld }}
-      note={
-        operations ? operationsNote : summary.balanceIgnored ? m.importBalanceIgnored() : undefined
-      }
+      note={operations ? operationsNote : statementNote(summary)}
       locale={getLocale()}
       actions={
         <>
