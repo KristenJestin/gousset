@@ -39,6 +39,8 @@ import { monthFigures, pageFigures, statusOf } from "./figures";
 import {
   WINDOW_DAYS,
   coveredByPause,
+  dayOfChange,
+  occurrenceOn,
   occurrencesBetween,
   readableFrom,
   staleSkips,
@@ -713,7 +715,8 @@ async function keepAmounts(
  *
  * The amount and the tolerance (#449): without `amountFrom`, a correction of the latest amount,
  * every occurrence that expects it changed and the earlier amounts kept; with it, they hold from
- * that day on (`changedFrom`), the occurrences before it keep theirs, and so their matches. A move
+ * that day on (`changedFrom`), the occurrences before it keep theirs, and so their matches; a day an
+ * occurrence is due names that occurrence (`dayOfChange`). A move
  * to another currency drops the earlier amounts, which were in the old one's minor units: a day with
  * it is refused (`amount_from`).
  */
@@ -781,6 +784,17 @@ export const editPlannedPayment = (
 
       const declared = checked.success;
 
+      const schedule: Schedule = {
+        ...payment.schedule,
+        rhythm: declared.rhythm,
+        every: declared.every,
+        dayRule: declared.dayRule,
+        shift: declared.shift,
+        startsOn: declared.startsOn,
+        endsOn: declared.endsOn,
+        count: declared.count,
+      };
+
       await keepAmounts(
         transaction,
         owner,
@@ -789,26 +803,13 @@ export const editPlannedPayment = (
           ? {
               previous: { amountMinor: payment.amount.minor, tolerance: payment.tolerance },
               current: { amountMinor: declared.amountMinor, tolerance: declared.tolerance },
-              from: amountFrom ?? null,
+              from: amountFrom === undefined ? null : dayOfChange(schedule, amountFrom, isHoliday),
               startsOn: declared.startsOn,
             }
           : null,
       );
 
-      const stale = staleSkips(
-        payment.schedule,
-        {
-          ...payment.schedule,
-          rhythm: declared.rhythm,
-          every: declared.every,
-          dayRule: declared.dayRule,
-          shift: declared.shift,
-          startsOn: declared.startsOn,
-          endsOn: declared.endsOn,
-          count: declared.count,
-        },
-        await skippedOf(transaction, id),
-      );
+      const stale = staleSkips(payment.schedule, schedule, await skippedOf(transaction, id));
 
       if (stale.length > 0) {
         await transaction
@@ -942,20 +943,6 @@ export const endPlannedPayment = (owner: string, id: string, day?: string) =>
   });
 
 /**
- * The occurrence a day names: the one whose own day or due day it is. Searched a month around it,
- * since a shift moves a due day a few days at most.
- */
-function occurrenceOn(
-  payment: PlannedPayment,
-  day: string,
-  isHoliday: IsHoliday,
-): Occurrence | undefined {
-  return occurrencesBetween(payment.schedule, addDays(day, -31), addDays(day, 31), isHoliday).find(
-    (each) => each.occursOn === day || each.dueOn === day,
-  );
-}
-
-/**
  * Skips the occurrence a day names (its own day or its due day), or takes the skip back (`skip`
  * false): its own day.
  */
@@ -964,7 +951,7 @@ export const skipOccurrence = (owner: string, id: string, day: string, skip: boo
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -1001,7 +988,7 @@ export const linkOccurrence = (owner: string, id: string, day: string, lineId: s
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -1044,7 +1031,7 @@ export const unlinkOccurrence = (owner: string, id: string, day: string) =>
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");
@@ -1250,7 +1237,7 @@ export const linkableLines = (owner: string, id: string, day: string) =>
     const { isHoliday } = yield* holidaysOfUser(owner);
 
     return yield* onPayment(owner, id, async (transaction, payment) => {
-      const occurrence = occurrenceOn(payment, day, isHoliday);
+      const occurrence = occurrenceOn(payment.schedule, day, isHoliday);
 
       if (occurrence === undefined) {
         return refuse("no_occurrence");

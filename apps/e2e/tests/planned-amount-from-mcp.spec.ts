@@ -56,7 +56,8 @@ const allowReadAndWrite = (page: Page) =>
 
 /**
  * A user of the test's own, with Netco's four bills imported on their current account and "Internet
- * - Netco" declared at 24.99 exact, monthly on the 5th from 2026-01-05; their MCP client.
+ * - Netco" declared at 24.99 exact, monthly on the 5th from 2026-01-05, with what `declared` adds;
+ * their MCP client.
  */
 async function netcoOf(
   page: Page,
@@ -64,6 +65,7 @@ async function netcoOf(
   user: TestUser,
   local: string,
   clientId: string,
+  declared: Arguments = {},
 ) {
   const person = await addUser(app.baseURL, user, personOfItsOwn(local));
   const owner = await data.ownerOf(person.email);
@@ -103,6 +105,7 @@ async function netcoOf(
     rhythm: "monthly",
     starts_on: "2026-01-05",
     label: "NETCO",
+    ...declared,
   });
 
   expect(created.isError, created.text).toBe(false);
@@ -183,5 +186,35 @@ test("E2E: an edit of the amount without a day drops the old matches, as today",
     "- 2026-02-05: late (its window passed with no line)",
     "- 2026-03-05: late (its window passed with no line)",
     APRIL_PAID_AT_NEW,
+  ]);
+});
+
+test("a day an occurrence is due, moved past its own day, is read as that occurrence: April's takes the new amount", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  // Moved after a weekend or a holiday: 5 April 2026 is Easter Sunday, the 6th a holiday in France
+  // (the default country), so April's is due on the 7th.
+  const client = await netcoOf(page, app, user, "planned-amount-due-day", mcpClientId, {
+    shift: "after",
+  });
+
+  const edited = await callTool(client, "planned", {
+    action: "edit",
+    name: NETCO,
+    amount: "29.99",
+    amount_from: "2026-04-07",
+  });
+
+  expect(edited.isError, edited.text).toBe(false);
+  expect(edited.text).toContain(
+    "Amounts: 24.99 EUR exact from 2026-01-05, 29.99 EUR exact from 2026-04-05.",
+  );
+
+  expect(await netcoStates(client)).toEqual([
+    ...PAID_AT_OLD,
+    '- 2026-04-07 (its own day 2026-04-05): paid, by 29.99 EUR on 2026-04-06, "PRLV NETCO BOX 0426"',
   ]);
 });

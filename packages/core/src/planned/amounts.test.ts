@@ -2,6 +2,8 @@ import { describe, expect, test } from "vite-plus/test";
 
 import { changedFrom, periodOn, periodsOf, termsOn } from "./amounts";
 import type { AmountHistory, AmountPeriod, AmountTerms } from "./amounts";
+import { dayOfChange } from "./occurrences";
+import type { Schedule } from "./occurrences";
 
 // A planned payment's amounts over time (#449): the price of "Internet - Netco" rises from 24.99 to
 // 29.99 on 2026-04-05, and the occurrences before keep the old one. Invented amounts.
@@ -9,6 +11,8 @@ import type { AmountHistory, AmountPeriod, AmountTerms } from "./amounts";
 const exact = (amountMinor: number): AmountTerms => ({ amountMinor, tolerance: { kind: "exact" } });
 
 const START = "2023-01-05";
+
+const noHoliday = () => false;
 
 /** 24.99 alone: a payment no change by day ever touched. */
 const ONE: AmountHistory = { current: exact(2499), earlier: [] };
@@ -121,6 +125,38 @@ describe("changedFrom", () => {
       current: about,
       earlier: [{ replacedOn: "2026-04-05", ...exact(2499) }],
     });
+  });
+});
+
+describe("dayOfChange", () => {
+  /** Due on the 5th, moved after a weekend: April 2026's, a Sunday, is due on the 6th. */
+  const shifted: Schedule = {
+    rhythm: "monthly",
+    every: 1,
+    dayRule: "start_day",
+    shift: "after",
+    startsOn: START,
+    endsOn: null,
+    count: null,
+    endedOn: null,
+  };
+
+  test("a due day is read as its occurrence's own day, which then takes the new amount", () => {
+    const from = dayOfChange(shifted, "2026-04-06", noHoliday);
+
+    expect(from).toBe("2026-04-05");
+    expect(termsOn(changedFrom(ONE, exact(2999), from, START), "2026-04-05")).toEqual(exact(2999));
+  });
+
+  test("a due day moved before its own day is read as that own day too", () => {
+    expect(dayOfChange({ ...shifted, shift: "before" }, "2026-04-03", noHoliday)).toBe(
+      "2026-04-05",
+    );
+  });
+
+  test("an own day, and a day that is no occurrence's, are kept as given", () => {
+    expect(dayOfChange(shifted, "2026-04-05", noHoliday)).toBe("2026-04-05");
+    expect(dayOfChange(shifted, "2026-04-12", noHoliday)).toBe("2026-04-12");
   });
 });
 
