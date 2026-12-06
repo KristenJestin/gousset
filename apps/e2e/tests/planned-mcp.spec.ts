@@ -11,8 +11,9 @@ import { openUserData } from "../src/user-data";
 // the `planned` tool, and the holidays' country read and changed, by the official MCP client over
 // the real OAuth flow, against the built app and a real Postgres. Each test has a user of its own
 // and an empty current account. The occurrences are read over a span given in full (`from`, `to`),
-// so that the server's own day changes nothing in what is asserted. The four invented payments of
-// #277; every name and amount is invented.
+// so that the server's own day changes nothing in what is asserted; the next occurrence of a list
+// depends on that day, which a test cannot fix here (a client sends no cookie), so its test counts
+// from the run's own. The four invented payments of #277; every name and amount is invented.
 
 let data: ReturnType<typeof openUserData>;
 let imports: ReturnType<typeof importsOn>;
@@ -114,9 +115,47 @@ const FOUR: ReadonlyArray<Arguments> = [
   },
 ];
 
+/** The day `count` days before today, `YYYY-MM-DD`, today as the server's clock reads it. */
+function daysAgo(count: number): string {
+  const now = new Date();
+
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - count))
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** The due days a `show` lists, in order. */
 const dueDays = (text: string) =>
   [...text.matchAll(/^- (\d{4}-\d{2}-\d{2})/gmu)].map((each) => each[1]);
+
+test("planned list says the next is an occurrence still to come, though its due day has passed", async ({
+  app,
+  user,
+  page,
+  mcpClientId,
+}) => {
+  // Due three days ago, its window open for four more, and no line has paid it. The first
+  // occurrence is `starts_on` itself, with no shift, so a month's start or end changes nothing; a
+  // midnight passing during the test, or a server a day apart, still leaves it past due and open.
+  const due = daysAgo(3);
+  const planned = await planner({ app, user, page, mcpClientId }, "planned-next-to-come");
+
+  const created = await planned({
+    action: "create",
+    account: ACCOUNT,
+    name: "Phone - Mobileco",
+    kind: "expense",
+    amount: "9.99",
+    rhythm: "monthly",
+    starts_on: due,
+  });
+
+  expect(created.isError, created.text).toBe(false);
+
+  const list = await planned({ action: "list" });
+
+  expect(list.text).toContain(`Next: ${due}.`);
+});
 
 test("the four invented payments are declared through MCP, and their occurrences of 2026 read", async ({
   app,
