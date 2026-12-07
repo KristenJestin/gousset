@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { investmentOperation } from "@gousset/db/schema/investments";
 import {
   account,
   accountBalance,
@@ -44,6 +45,7 @@ import {
   FileUploadNotFound,
   ImportBusy,
   ImportNotFound,
+  SecurityNameNotAnswered,
   SecurityNameNotAsked,
   TooManyFileUploads,
   UnknownFormat,
@@ -56,6 +58,9 @@ import { findSummary, isId, selectSummaries, summaryOf } from "./rows";
 import type { ImportJobInput } from "./run";
 import {
   askedAnswers,
+  forgetIsin,
+  givenIsins,
+  isinsGivenDuring,
   knownIsins,
   rememberIsins,
   securityNameKey,
@@ -157,6 +162,8 @@ export type Undone = {
   readonly transfersRemoved: number;
   readonly laterOverlapping: number;
   readonly months: ReadonlyArray<string>;
+  /** The ISINs given with it for securities' names (#472): they stay. */
+  readonly answersKept: ReadonlyArray<SecurityNameAnswer>;
 };
 
 /** An account an import may go to. */
@@ -260,6 +267,30 @@ export class Imports extends Context.Service<
       | ImportUnavailable
       | Failure
     >;
+    /** The ISINs the user gave for securities' names (#472), by name as compared, in order. */
+    readonly securityNames: (
+      owner: string,
+    ) => Effect.Effect<ReadonlyArray<SecurityNameAnswer>, Failure>;
+    /**
+     * Gives names already answered another ISIN (#472), all or none: the next files naming them are
+     * filed under it, and no operation saved moves. Refused for a name never answered, and an ISIN
+     * whose check digit does not hold.
+     */
+    readonly changeSecurityNames: (
+      owner: string,
+      answers: ReadonlyArray<SecurityNameAnswer>,
+    ) => Effect.Effect<
+      ReadonlyArray<SecurityNameAnswer>,
+      SecurityNameNotAnswered | InvalidIsin | Failure
+    >;
+    /**
+     * Forgets the ISIN given for a name (#472): the next file naming it asks again. The answer as
+     * it was.
+     */
+    readonly forgetSecurityName: (
+      owner: string,
+      name: string,
+    ) => Effect.Effect<SecurityNameAnswer, SecurityNameNotAnswered | Failure>;
     /**
      * Makes a file upload (#129) for a file the MCP door's grant `request.grantId` will send to its
      * address: refused when it is declared empty, over `MAX_FILE_BYTES` or in too many parts, for
@@ -850,6 +881,19 @@ export const importsLayer = Layer.effect(
               .from(statementLine)
               .where(eq(statementLine.importId, importId));
 
+            // Read before its operations go: only an import of securities has ISINs to say of.
+            const [operation] = await transaction
+              .select({ id: investmentOperation.id })
+              .from(investmentOperation)
+              .innerJoin(statementLine, eq(statementLine.id, investmentOperation.lineId))
+              .where(eq(statementLine.importId, importId))
+              .limit(1);
+
+            const answersKept =
+              operation === undefined && found.securityNamesAsked.length === 0
+                ? []
+                : await isinsGivenDuring(transaction, importId);
+
             // Lines of other imports held or discarded as near duplicates of this import's lines
             // lose what they duplicated: they count again.
             const givenBack = await transaction
@@ -917,6 +961,7 @@ export const importsLayer = Layer.effect(
               transfersRemoved: unpaired.removed,
               laterOverlapping: overlapping.length,
               months: [...months].toSorted(),
+              answersKept,
             };
           });
 
@@ -1127,6 +1172,44 @@ export const importsLayer = Layer.effect(
           }
 
           return yield* show(owner, importId);
+        }),
+
+      securityNames: (owner) => inTransaction(owner, givenIsins),
+
+      changeSecurityNames: (owner, answers) =>
+        Effect.gen(function* () {
+          const changed = yield* inTransaction(owner, async (transaction) => {
+            const given = await givenIsins(transaction);
+
+            // Checked as an import's answers are: a name already given stands for one asked.
+            const checked = askedAnswers(
+              given.map((each) => each.name),
+              answers,
+            );
+
+            if ("kept" in checked) {
+              await rememberIsins(transaction, owner, checked.kept);
+            }
+
+            return checked;
+          });
+
+          if ("kept" in changed) {
+            return changed.kept;
+          }
+
+          const { refused } = changed;
+
+          return yield* "notAsked" in refused
+            ? Effect.fail(new SecurityNameNotAnswered({ name: refused.notAsked }))
+            : Effect.fail(new InvalidIsin({ isin: refused.invalidIsin }));
+        }),
+
+      forgetSecurityName: (owner, name) =>
+        Effect.gen(function* () {
+          const gone = yield* inTransaction(owner, (transaction) => forgetIsin(transaction, name));
+
+          return gone ?? (yield* new SecurityNameNotAnswered({ name }));
         }),
 
       accounts: (owner) =>

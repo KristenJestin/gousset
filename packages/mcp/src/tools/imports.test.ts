@@ -23,6 +23,7 @@ import {
   PlannedFacts,
   ReceiptStorage,
   RuleJobs,
+  SecurityNameNotAnswered,
   SecurityNameNotAsked,
   Subscriptions,
   TooManyFileUploads,
@@ -178,6 +179,8 @@ type Fake = {
   resumed: Array<{ importId: string; answers: Answers }>;
   /** Each import given ISINs (#453), with them. */
   named: Array<{ importId: string; answers: ReadonlyArray<SecurityNameAnswer> }>;
+  /** The ISINs the user gave, by the security's name as compared (#472). */
+  securityNames: Array<SecurityNameAnswer>;
 };
 
 function fake(changes: Partial<Fake> = {}): Fake {
@@ -195,6 +198,7 @@ function fake(changes: Partial<Fake> = {}): Fake {
       transfersRemoved: 0,
       laterOverlapping: 0,
       months: ["2026-10"],
+      answersKept: [],
     },
     profiles: [],
     library: [],
@@ -213,6 +217,7 @@ function fake(changes: Partial<Fake> = {}): Fake {
     saved: [],
     resumed: [],
     named: [],
+    securityNames: [],
     ...changes,
   };
 }
@@ -416,6 +421,42 @@ function importsOf(state: Fake) {
           return Effect.succeed(state.settled ?? state.started);
         },
       ),
+    securityNames: () => Effect.succeed([...state.securityNames]),
+    changeSecurityNames: (_owner, answers) => {
+      const kept: Array<SecurityNameAnswer> = [];
+
+      for (const answer of answers) {
+        const name = securityNameKey(answer.name);
+        const isin = parseIsin(answer.isin);
+
+        if (!state.securityNames.some((each) => each.name === name)) {
+          return Effect.fail(new SecurityNameNotAnswered({ name: answer.name }));
+        }
+
+        if (Result.isFailure(isin)) {
+          return Effect.fail(new InvalidIsin({ isin: answer.isin }));
+        }
+
+        kept.push({ name, isin: isin.success });
+      }
+
+      state.securityNames = state.securityNames.map(
+        (each) => kept.find((change) => change.name === each.name) ?? each,
+      );
+
+      return Effect.succeed(kept);
+    },
+    forgetSecurityName: (_owner, name) => {
+      const found = state.securityNames.find((each) => each.name === securityNameKey(name));
+
+      if (found === undefined) {
+        return Effect.fail(new SecurityNameNotAnswered({ name }));
+      }
+
+      state.securityNames = state.securityNames.filter((each) => each !== found);
+
+      return Effect.succeed(found);
+    },
     createUpload: (_owner, request) => {
       state.fileUploads.push(request);
 
@@ -1135,6 +1176,125 @@ describe("imports waiting for ISINs (#453)", () => {
   });
 });
 
+describe("imports ISINs given for security names (#472)", () => {
+  const NAME = "EXAMPLE WORLD INDEX UCITS ETF - ACC EUR ACC";
+  const given = () => fake({ securityNames: [{ name: NAME, isin: "XX0000000010" }] });
+
+  test("security_names lists each name with its ISIN, and how to change or forget one", async () => {
+    const { text, isError } = await imports(given(), { action: "security_names" }, reader);
+
+    expect(isError).toBe(false);
+    expect(text).toContain(`- "${NAME}": XX0000000010`);
+    expect(text).toContain('"action":"change_isins"');
+    expect(text).toContain('"action":"forget_isin"');
+  });
+
+  test("security_names says when no ISIN was given", async () => {
+    const { text } = await imports(fake(), { action: "security_names" });
+
+    expect(text).toContain("No ISIN given for a security's name");
+  });
+
+  test("change_isins changes it, and says that saved operations are not moved", async () => {
+    const state = given();
+
+    const { text, isError } = await imports(state, {
+      action: "change_isins",
+      isins: [{ name: NAME.toLowerCase(), isin: "XX0000000002" }],
+    });
+
+    expect(isError).toBe(false);
+    expect(state.securityNames).toEqual([{ name: NAME, isin: "XX0000000002" }]);
+    expect(text).toContain(`"${NAME}": XX0000000002`);
+    expect(text).toContain("Operations already saved are not moved");
+    expect(text).toContain("undo");
+  });
+
+  test("forget_isin forgets it: the next file naming it asks again", async () => {
+    const state = given();
+    const { text, isError } = await imports(state, { action: "forget_isin", name: NAME });
+
+    expect(isError).toBe(false);
+    expect(state.securityNames).toEqual([]);
+    expect(text).toContain("asks for its ISIN again");
+    expect(text).toContain("Operations already saved are not moved");
+  });
+
+  test("change_isins and forget_isin refuse a name never given, and an ISIN that is none", async () => {
+    const state = given();
+
+    const unknown = await imports(state, { action: "forget_isin", name: "OTHER FUND" });
+
+    const other = await imports(state, {
+      action: "change_isins",
+      isins: [{ name: "OTHER FUND", isin: "XX0000000002" }],
+    });
+
+    const wrong = await imports(state, {
+      action: "change_isins",
+      isins: [{ name: NAME, isin: "XX0000000003" }],
+    });
+
+    const none = await imports(state, { action: "change_isins" });
+    const noName = await imports(state, { action: "forget_isin" });
+
+    for (const refused of [unknown, other, wrong, none, noName]) {
+      expect(refused.isError, refused.text).toBe(true);
+      expect(refused.text).toContain("A valid call: imports ");
+    }
+
+    expect(unknown.text).toContain('No ISIN was given for "OTHER FUND"');
+    expect(other.text).toContain('No ISIN was given for "OTHER FUND"');
+    expect(wrong.text).toContain("XX0000000003 is no ISIN");
+    expect(state.securityNames).toEqual([{ name: NAME, isin: "XX0000000010" }]);
+  });
+
+  test("change_isins and forget_isin need a connection allowed to write", async () => {
+    const state = given();
+
+    const changed = await imports(
+      state,
+      { action: "change_isins", isins: [{ name: NAME, isin: "XX0000000002" }] },
+      reader,
+    );
+
+    const forgotten = await imports(state, { action: "forget_isin", name: NAME }, reader);
+
+    expect([changed.isError, forgotten.isError]).toEqual([true, true]);
+    expect(state.securityNames).toEqual([{ name: NAME, isin: "XX0000000010" }]);
+  });
+
+  test("their help says what they do", async () => {
+    for (const about of ["security_names", "change_isins", "forget_isin"]) {
+      const { text, isError } = await imports(fake(), { action: "help", about }, reader);
+
+      expect(isError, text).toBe(false);
+      expect(text).toContain(about);
+    }
+  });
+
+  test("an undone import says the ISINs given with it stay, and where to change them", async () => {
+    const state = fake({
+      imports: [summary()],
+      undoCounts: {
+        linesRemoved: 2,
+        linesGivenBack: 0,
+        transfersRemoved: 0,
+        laterOverlapping: 0,
+        months: ["2026-10"],
+        answersKept: [{ name: NAME, isin: "XX0000000010" }],
+      },
+    });
+
+    const { text } = await imports(state, { action: "undo", import: idOf(1) });
+
+    expect(text).toContain(`The ISINs given with it stay: "${NAME}": XX0000000010.`);
+    expect(text).toContain('imports {"action":"change_isins"');
+    expect(text).toContain('imports {"action":"forget_isin"');
+    expect(text).toContain("Settings, Investments");
+  });
+});
+
 describe("imports status", () => {
   test("says the import's step, counts, account and period", async () => {
     const state = fake({
@@ -1206,6 +1366,7 @@ describe("imports undo", () => {
         transfersRemoved: 1,
         laterOverlapping: 1,
         months: ["2026-10"],
+        answersKept: [],
       },
     });
 

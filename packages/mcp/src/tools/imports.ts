@@ -21,6 +21,7 @@ import type {
   ProfileChoice,
   ProfilesForImport,
   Started,
+  SecurityNameAnswer,
   Undone,
 } from "@gousset/core";
 import { CsvDefinition, findsColumnsByName, isPlace, minorDigits } from "@gousset/import";
@@ -85,6 +86,9 @@ const ImportsInput = Schema.Struct({
     "update_profile",
     "keep_profile",
     "give_isins",
+    "security_names",
+    "change_isins",
+    "forget_isin",
   ]).annotate({
     description: "See the description.",
   }),
@@ -141,7 +145,9 @@ const ImportsInput = Schema.Struct({
     }),
   ),
   name: Schema.optional(
-    Schema.String.annotate({ description: "save_profile: the profile's name, for the user." }),
+    Schema.String.annotate({
+      description: "save_profile: the profile's name, for the user. forget_isin: the security's.",
+    }),
   ),
   profile: Schema.optional(
     Schema.String.annotate({
@@ -156,7 +162,8 @@ const ImportsInput = Schema.Struct({
   ),
   isins: Schema.optional(
     Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })).annotate({
-      description: "give_isins: each security's name, as the import asks it, and its ISIN.",
+      description:
+        "give_isins, change_isins: each security's name, as asked or listed, and its ISIN.",
     }),
   ),
 });
@@ -173,6 +180,7 @@ Actions:
 - upload (writes): imports one file. Give file_name and exactly one of content (the file's text) or content_base64 (its bytes, for a file not in UTF-8); or file_upload alone, for a file sent to a file upload. The format is told from the file; name it with format when it is not. The account is recognised from the file (IBAN, number); name it with account, the user's name for it, when the file does not say it (QIF and CSV never do). It waits up to 15 seconds and answers the summary: lines read, added, already known (duplicates, never added twice) and held for review as near duplicates. A file imported before adds nothing again, and the answer says so.
 - create_upload (writes): for a file you can reach from a shell, larger than a few tens of kilobytes: file_name and size (its exact size in bytes), and account or format when needed; see help.
 - give_isins (writes): import and isins, the ISINs the user gives for the securities a waiting broker's file names without one, as its answer writes the call.
+- security_names (reads), change_isins, forget_isin (writes): the ISINs the user gave for names: see help.
 - status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.
 - list (reads): the imports, newest first, 50 a page.
 - undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
@@ -913,6 +921,107 @@ function listText(page: ImportPage): string {
   return [`Imports, newest first:`, ...lines, "", next].join("\n");
 }
 
+/** An ISIN given, as a result writes it: `"A FUND": XX0000000002`. */
+const givenText = (answer: SecurityNameAnswer) => `"${clip(answer.name, 200)}": ${answer.isin}`;
+
+const changeCall = (name: string) =>
+  `imports ${JSON.stringify({ action: "change_isins", isins: [{ name, isin: "<its ISIN>" }] })}`;
+
+const forgetCall = (name: string) => call({ action: "forget_isin", name });
+
+/** The ISINs an undone import's securities were given (#472): they stay, and where to change them. */
+function keptText(answers: ReadonlyArray<SecurityNameAnswer>): string {
+  const name = answers[0]?.name ?? "";
+
+  return `The ISINs given with it stay: ${answers.map(givenText).join("; ")}. To change one: ${changeCall(name)}; to forget one: ${forgetCall(name)}; or in Gousset's Settings, Investments.`;
+}
+
+function securityNamesText(answers: ReadonlyArray<SecurityNameAnswer>): string {
+  if (answers.length === 0) {
+    return "No ISIN given for a security's name yet: an import asks for one when a broker's file names a security without it.";
+  }
+
+  const name = "<a name above>";
+
+  return [
+    "The ISINs the user gave for securities' names: a file naming one is filed under its ISIN, unasked.",
+    ...answers.map((answer) => `- ${givenText(answer)}`),
+    "",
+    `To change one: ${changeCall(name)}`,
+    `To forget one, so that the next file naming it asks again: ${forgetCall(name)}`,
+  ].join("\n");
+}
+
+const notAnswered = (name: string) =>
+  refuse(
+    `No ISIN was given for "${clip(name, 200)}". List the names that have one, and give a name as written there.`,
+    { action: "security_names" },
+  );
+
+function listSecurityNames(owner: string) {
+  return Effect.gen(function* () {
+    const imports = yield* Imports;
+
+    return securityNamesText(yield* imports.securityNames(owner));
+  }).pipe(Effect.catchTag("QueryFailed", failure));
+}
+
+function changeIsins(input: ImportsInput, owner: string) {
+  const example = changeCall("<a name security_names lists>");
+
+  const refuseWith = (message: string) => Effect.fail(new ToolRefusal({ message, example }));
+
+  const isins = input.isins ?? [];
+
+  if (isins.length === 0) {
+    return refuseWith(
+      "change_isins needs isins: each name as security_names lists it, with its new ISIN.",
+    );
+  }
+
+  return Effect.gen(function* () {
+    const imports = yield* Imports;
+    const changed = yield* imports.changeSecurityNames(owner, isins);
+
+    return [
+      `Changed: ${changed.map(givenText).join("; ")}. The next files naming these are filed under them.`,
+      "Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN. To move them, undo the import that brought them, then import its file again.",
+    ].join("\n");
+  }).pipe(
+    Effect.catchTags({
+      SecurityNameNotAnswered: (missing) => notAnswered(missing.name),
+      InvalidIsin: (invalid) =>
+        refuseWith(
+          `${clip(invalid.isin, 40)} is no ISIN: two letters, nine letters or digits, and a check digit that holds (ISO 6166). Nothing was changed. Ask the user for it again; never guess one.`,
+        ),
+      QueryFailed: failure,
+    }),
+  );
+}
+
+function forgetSecurityIsin(input: ImportsInput, owner: string) {
+  const { name } = input;
+
+  if (name === undefined) {
+    return refuse("forget_isin needs name: the security's name, as security_names lists it.", {
+      action: "forget_isin",
+      name: "<a name security_names lists>",
+    });
+  }
+
+  return Effect.gen(function* () {
+    const imports = yield* Imports;
+    const gone = yield* imports.forgetSecurityName(owner, name);
+
+    return `Forgot ${givenText(gone)}. The next file naming it asks for its ISIN again. Operations already saved are not moved.`;
+  }).pipe(
+    Effect.catchTags({
+      SecurityNameNotAnswered: (missing) => notAnswered(missing.name),
+      QueryFailed: failure,
+    }),
+  );
+}
+
 function undoText({
   undone,
   linesRemoved,
@@ -920,6 +1029,7 @@ function undoText({
   transfersRemoved,
   laterOverlapping,
   months,
+  answersKept,
 }: Undone) {
   return [
     `Undid the import of ${undone.fileName} (${accountName(undone)}, ${period(undone)}): ${linesRemoved} lines removed.`,
@@ -933,6 +1043,7 @@ function undoText({
       ? `${laterOverlapping} later imports of this account overlap its period and skipped some of its lines as duplicates: those lines are gone now. Importing its file again brings them back.`
       : "",
     months.length > 0 ? `Months changed: ${months.join(", ")}.` : "",
+    answersKept.length > 0 ? keptText(answersKept) : "",
   ]
     .filter((line) => line !== "")
     .join("\n");
@@ -1719,6 +1830,9 @@ export const importsTool = defineTool<
     update_profile: "write",
     keep_profile: "write",
     give_isins: "write",
+    security_names: "read",
+    change_isins: "write",
+    forget_isin: "write",
   },
   help: {
     actions: {
@@ -1748,6 +1862,8 @@ export const importsTool = defineTool<
       },
       undo: {
         line: "removes exactly the lines one import added (writes, destructive).",
+        detail:
+          "The ISINs given with an import for securities its file names without one stay: the result names them, and security_names, change_isins and forget_isin read, change and forget them.",
         example: { action: "undo", import: "<the id that upload or list gave>" },
       },
       profiles: {
@@ -1811,6 +1927,30 @@ export const importsTool = defineTool<
           action: "give_isins",
           import: "<the id of the import waiting for ISINs>",
           isins: [{ name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC", isin: "XX0000000002" }],
+        },
+      },
+      security_names: {
+        line: "the ISINs the user gave for securities a broker's file names without one (reads).",
+        detail:
+          "Each name as compared (upper case, single spaces) with its ISIN: a file naming it is filed under that ISIN, unasked. Also on Gousset's Settings, Investments.",
+        example: { action: "security_names" },
+      },
+      change_isins: {
+        line: "gives names already answered another ISIN, as after a mistake (writes).",
+        detail:
+          "isins: each name as security_names lists it (any case or spacing) with its new ISIN, all or none. The next files naming it are filed under it. Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN: to move them, undo the import that brought them, then import its file again (investments edit_operation moves one by hand, but a file repeating it would still add it again). Ask the user for the ISIN; never guess one. Refused: a name no ISIN was given for, an ISIN whose check digit does not hold.",
+        example: {
+          action: "change_isins",
+          isins: [{ name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC", isin: "XX0000000002" }],
+        },
+      },
+      forget_isin: {
+        line: "forgets the ISIN given for one name: the next file naming it asks again (writes).",
+        detail:
+          "name: as security_names lists it (any case or spacing). Operations already saved are not moved. Giving it another ISIN at the next question has change_isins' effect on a file repeating them. Refused: a name no ISIN was given for.",
+        example: {
+          action: "forget_isin",
+          name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC",
         },
       },
     },
@@ -1929,6 +2069,18 @@ export const importsTool = defineTool<
 
       case "give_isins": {
         return giveIsins(input, owner);
+      }
+
+      case "security_names": {
+        return listSecurityNames(owner);
+      }
+
+      case "change_isins": {
+        return changeIsins(input, owner);
+      }
+
+      case "forget_isin": {
+        return forgetSecurityIsin(input, owner);
       }
     }
   },

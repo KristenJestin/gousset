@@ -1,7 +1,8 @@
 import { securityName } from "@gousset/db/schema/investments";
+import { statementImport } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
 import type { OperationKind } from "@gousset/import";
-import { inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { Result } from "effect";
 
 import { parseIsin } from "../investments/isin";
@@ -9,7 +10,8 @@ import { parseIsin } from "../investments/isin";
 // The securities a broker's file names without their ISIN (#453; docs/data-model.md, v0.6): the
 // import asks the user, once per name, which ISIN each is, and keeps the answer in the user's own
 // list (`security_name`), so that the broker's next file is read alone. A name never answered keeps
-// its rows waiting: nothing is guessed.
+// its rows waiting: nothing is guessed. The user reads that list, changes an ISIN given by mistake or
+// forgets it, the next file naming it then asking again (#472); neither moves what is saved.
 
 /** The kinds whose security an operation must name: a fee may name none. */
 const NAMED: ReadonlySet<OperationKind> = new Set(["purchase", "sale", "dividend"]);
@@ -162,4 +164,50 @@ export async function rememberIsins(
       target: [securityName.userId, securityName.name],
       set: { isin: sql`excluded.isin`, updatedAt: new Date() },
     });
+}
+
+/** Every ISIN the user gave, by the name as compared, in the names' order (#472). */
+export async function givenIsins(transaction: UserTransaction): Promise<Array<SecurityNameAnswer>> {
+  return transaction
+    .select({ name: securityName.name, isin: securityName.isin })
+    .from(securityName)
+    .orderBy(asc(securityName.name));
+}
+
+/** Forgets the ISIN given for a name; the answer as it was, undefined when none was given. */
+export async function forgetIsin(
+  transaction: UserTransaction,
+  name: string,
+): Promise<SecurityNameAnswer | undefined> {
+  const [gone] = await transaction
+    .delete(securityName)
+    .where(eq(securityName.name, securityNameKey(name)))
+    .returning({ name: securityName.name, isin: securityName.isin });
+
+  return gone;
+}
+
+/**
+ * The ISINs given while an import lived, from its start to its end (or now): those its question was
+ * answered with, or another import's that waited on the same names. A later change of one keeps it
+ * here: it is when the name was first answered that counts.
+ */
+export async function isinsGivenDuring(
+  transaction: UserTransaction,
+  importId: string,
+): Promise<Array<SecurityNameAnswer>> {
+  return transaction
+    .select({ name: securityName.name, isin: securityName.isin })
+    .from(securityName)
+    .innerJoin(statementImport, eq(statementImport.id, importId))
+    .where(
+      and(
+        gte(securityName.createdAt, statementImport.createdAt),
+        or(
+          isNull(statementImport.finishedAt),
+          lte(securityName.createdAt, statementImport.finishedAt),
+        ),
+      ),
+    )
+    .orderBy(asc(securityName.name));
 }
