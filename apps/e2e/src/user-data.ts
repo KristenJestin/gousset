@@ -665,7 +665,8 @@ export function openUserData(database: string) {
 
               // A planned payment (#278), one of #277's invented four, an occurrence of it the user
               // skipped, the line that paid another and a line unlinked from it (#279), and an
-              // earlier amount (#449): rows alone, which no figure reads.
+              // earlier amount (#449): rows alone, which no figure reads. The lists of lines do read
+              // the link (#454): the first line, September's salary, says it paid the phone.
               yield* userData.transaction(owner, async (each) => {
                 const [first] = await each
                   .select({ id: account.id })

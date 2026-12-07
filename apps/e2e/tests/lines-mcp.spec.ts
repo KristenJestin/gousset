@@ -83,6 +83,7 @@ test("an MCP client searches the lines by text and account, reads on with the ne
   };
 
   const seen: Array<string | undefined> = [];
+  const paying: Array<string> = [];
   let total = 0;
   let first = "";
 
@@ -91,16 +92,19 @@ test("an MCP client searches the lines by text and account, reads on with the ne
 
     expect(isError, text).toBe(false);
     expect(text).toContain('containing "acme consulting", in Current account (Riverside Bank)');
-    // Each row names its line's category: the import's fallback, unless a spec classified it.
+    // Each row names its line's category: the import's fallback, unless a spec classified it. The
+    // seed links September's salary to a planned payment (`seed` in src/user-data.ts), which that
+    // row says too (#454).
     expect(text).toMatch(
       new RegExp(
-        String.raw`\n- \d{4}-\d\d-\d\d, Current account \(Riverside Bank\): ${AMOUNT}, "Acme Consulting Salary" \(bank label "SEPA TRF ACME CONSULTING SALARY"\), in [^;\n]+; line: \S+`,
+        String.raw`\n- \d{4}-\d\d-\d\d, Current account \(Riverside Bank\): ${AMOUNT}, "Acme Consulting Salary" \(bank label "SEPA TRF ACME CONSULTING SALARY"\), in [^;\n]+(?:; pays Phone - Mobileco \(2026-03-01\))?; line: \S+`,
       ),
     );
 
     total = Number(/^(\d+) line\(s\) match/.exec(text)?.[1] ?? "0");
     first = first === "" ? text : first;
     seen.push(...handlesOf(text));
+    paying.push(...text.split("\n").filter((row) => row.includes("; pays ")));
     next = nextCall(text);
 
     expect(seen.length).toBeLessThanOrEqual(total);
@@ -110,6 +114,9 @@ test("an MCP client searches the lines by text and account, reads on with the ne
   expect(seen).toHaveLength(total);
   expect(new Set(seen).size).toBe(total);
   expect(first).toContain('"limit":1,"after":"');
+  // No other line says it paid: one link, one row.
+  expect(paying.length).toBeLessThanOrEqual(1);
+  expect(paying.every((row) => row.startsWith("- 2026-09-03, "))).toBe(true);
 
   const [newest] = seen;
   const shown = await callLines(session.client, { action: "show", line: newest ?? "" });
