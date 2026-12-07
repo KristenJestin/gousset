@@ -56,21 +56,23 @@ test.describe("A line read by its merchant's name", () => {
     expect((await rowNamed(page, /MONTHLY SAVINGS/).boundingBox())?.height).toBe(48);
   });
 
-  test("on a phone, the chip and the amount stay whole beside a long bank's label", async ({
+  test("on a phone, the badge and the amount stay whole beside a long bank's label", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(story("operations-operationslist--with-merchants-on-phone"));
 
     const market = rowNamed(page, /Greenmarket/);
+    // The chip is its icon there (#474).
+    const icon = market.locator('[data-slot="row-badge-icon"]');
 
-    await expect(market.getByText("To review")).toBeVisible();
+    await expect(icon).toBeVisible();
     await expect(market.getByText("€52.00")).toBeVisible();
 
     const box = await market.boundingBox();
-    const chip = await market.getByText("To review").boundingBox();
+    const badge = await icon.boundingBox();
 
-    expect((chip?.x ?? 0) + (chip?.width ?? 0)).toBeLessThanOrEqual(
+    expect((badge?.x ?? 0) + (badge?.width ?? 0)).toBeLessThanOrEqual(
       (box?.x ?? 0) + (box?.width ?? 0),
     );
   });

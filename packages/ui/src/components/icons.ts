@@ -12,6 +12,7 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconArrowsLeftRight,
+  IconArrowsUpDown,
   IconBabyCarriage,
   IconBarbell,
   IconBolt,
@@ -45,6 +46,7 @@ import {
   IconDeviceLaptop,
   IconDeviceTv,
   IconDots,
+  IconEye,
   IconFileImport,
   IconFileInvoice,
   IconFolder,
@@ -177,6 +179,10 @@ export const interfaceIcons = {
   // A planned payment's occurrence still to come, and one whose window passed with no line (#281).
   planned: IconCalendarDue,
   late: IconClockExclamation,
+  // A line's badges on a row too narrow for their words (#474).
+  toReview: IconEye,
+  maybeRefund: IconReceiptRefund,
+  valueChange: IconArrowsUpDown,
 } as const;
 
 /**
