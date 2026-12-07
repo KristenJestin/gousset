@@ -84,6 +84,7 @@ const ImportsInput = Schema.Struct({
     "take_profile",
     "update_profile",
     "keep_profile",
+    "give_isins",
   ]).annotate({
     description: "See the description.",
   }),
@@ -153,6 +154,11 @@ const ImportsInput = Schema.Struct({
       description: "list: an import's id, to list the older ones, as a list's last line writes it.",
     }),
   ),
+  isins: Schema.optional(
+    Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })).annotate({
+      description: "give_isins: each security's name, as the import asks it, and its ISIN.",
+    }),
+  ),
 });
 
 type ImportsInput = typeof ImportsInput.Type;
@@ -165,7 +171,8 @@ Refused: an empty file, a file over 10 MB (through content, a request carries 4 
 
 Actions:
 - upload (writes): imports one file. Give file_name and exactly one of content (the file's text) or content_base64 (its bytes, for a file not in UTF-8); or file_upload alone, for a file sent to a file upload. The format is told from the file; name it with format when it is not. The account is recognised from the file (IBAN, number); name it with account, the user's name for it, when the file does not say it (QIF and CSV never do). It waits up to 15 seconds and answers the summary: lines read, added, already known (duplicates, never added twice) and held for review as near duplicates. A file imported before adds nothing again, and the answer says so.
-- create_upload (writes): for a file you can reach from a shell, larger than a few tens of kilobytes: its bytes then never pass through the conversation. Give file_name and size (its exact size in bytes), and account or format when needed. It answers a file upload's id and its address, secret and valid ${UPLOAD_MINUTES} minutes. Send the file from your shell, as it is: curl -sS -F 'file=@statement.ofx' <address>. Then call upload with file_upload. A proxy refusing so large a request: declare parts (2 to ${MAX_UPLOAD_PARTS}) and send each part in order, with its number (-F part=1). A file upload is imported once, by this connection only, then deleted; unused, it expires.
+- create_upload (writes): for a file you can reach from a shell, larger than a few tens of kilobytes: file_name and size (its exact size in bytes), and account or format when needed; see help.
+- give_isins (writes): import and isins, the ISINs the user gives for the securities a waiting broker's file names without one, as its answer writes the call.
 - status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.
 - list (reads): the imports, newest first, 50 a page.
 - undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
@@ -223,6 +230,48 @@ function balanceText(summary: ImportSummary): string {
     : "";
 }
 
+/** What a waiting import waits for, in words. */
+function waitingStep(summary: ImportSummary): string {
+  switch (summary.waitingFor) {
+    case "profile": {
+      return "waiting: for the CSV's columns to be confirmed";
+    }
+
+    case "securities": {
+      return "waiting: for the ISINs of securities its file names without one";
+    }
+
+    case "account":
+    case null: {
+      return "waiting: for its account to be chosen";
+    }
+  }
+}
+
+/** The most names a waiting import's answer writes in its call: the next answer asks the rest. */
+const NAMES_ASKED_SHOWN = 30;
+
+/** What an import waiting for ISINs (#453) says: the names, and the call that gives them. */
+function isinsText(summary: ImportSummary): string {
+  const names = summary.securityNamesAsked
+    .slice(0, NAMES_ASKED_SHOWN)
+    .map((name) => clip(name, 200));
+
+  const more = summary.securityNamesAsked.length - names.length;
+
+  const answer = {
+    action: "give_isins",
+    import: summary.id,
+    isins: names.map((name) => ({ name, isin: "<its ISIN>" })),
+  };
+
+  return [
+    `${summary.fileName} names ${summary.securityNamesAsked.length === 1 ? "a security" : "securities"} without an ISIN, and waits for the user to give it: ${names.map((name) => `"${name}"`).join(", ")}${more > 0 ? ` (and ${more} more, asked once these are given)` : ""}.`,
+    `Ask the user which ISIN each is; never guess one. Then: imports ${JSON.stringify(answer)}`,
+    "Each ISIN is kept for the user: the broker's next file naming it is read alone. The user may also give them on Gousset's import screen, where this import waits.",
+  ].join("\n");
+}
+
 /** Where the job stands, in its steps (read, deduplicate, save). */
 function stepOf(summary: ImportSummary): string {
   const all = IMPORT_STEPS.join(", ");
@@ -245,9 +294,7 @@ function stepOf(summary: ImportSummary): string {
     }
 
     case "waiting": {
-      return summary.waitingFor === "profile"
-        ? "waiting: for the CSV's columns to be confirmed"
-        : "waiting: for its account to be chosen";
+      return waitingStep(summary);
     }
 
     case "failed": {
@@ -319,6 +366,7 @@ function statusText(summary: ImportSummary): string {
     balanceText(summary),
     ibanText(summary),
     summary.status === "failed" ? failureText(summary.errorCode) : "",
+    summary.waitingFor === "securities" ? isinsText(summary) : "",
     `Import id: ${summary.id}`,
   ]
     .filter((line) => line !== "")
@@ -330,6 +378,10 @@ function waitingText(
   accounts: ReadonlyArray<ImportAccount>,
   viaFileUpload: boolean,
 ): string {
+  if (summary.waitingFor === "securities") {
+    return `${isinsText(summary)}\nImport id: ${summary.id}`;
+  }
+
   if (summary.waitingFor === "profile") {
     return `${summary.fileName} waits for its CSV columns to be confirmed: the user confirms them on Gousset's import screen (Imports), where this import waits, then call: ${call({ action: "status", import: summary.id })}. Or map them yourself: ${call({ action: "test_profile", import: summary.id, profile_json: "…" })}, then confirm. No profile of the user's reads it; Gousset's library has ready-made ones, none the user's until taken: ${call({ action: "library" })}, and which would read it: ${call({ action: "profiles", import: summary.id })}.`;
   }
@@ -1582,6 +1634,64 @@ function confirm(input: ImportsInput, owner: string) {
   );
 }
 
+/** give_isins: the ISINs the user gives for the names a waiting import asks (#453). */
+function giveIsins(input: ImportsInput, owner: string) {
+  const example = {
+    action: "give_isins",
+    import: input.import ?? "<the id of the import waiting for ISINs>",
+    isins: [{ name: "<a name the import asks>", isin: "XX0000000002" }],
+  };
+
+  const refuseWith = (message: string) =>
+    Effect.fail(new ToolRefusal({ message, example: `imports ${JSON.stringify(example)}` }));
+
+  const importId = input.import;
+  const isins = input.isins ?? [];
+
+  if (importId === undefined || isins.length === 0) {
+    return refuseWith(
+      "give_isins needs import (the id of the import waiting for ISINs) and isins: each name the import asks, with its ISIN.",
+    );
+  }
+
+  return Effect.gen(function* () {
+    const imports = yield* Imports;
+    const answered = yield* imports.nameSecurities(owner, importId, isins);
+    const settled = yield* settle(owner, answered);
+
+    return yield* settledText(owner, { started: answered, sameFile: null }, settled, false);
+  }).pipe(
+    Effect.catchTags({
+      ImportNotFound: (missing) => IMPORT_NOT_FOUND(missing.importId),
+      ImportBusy: (busy) =>
+        refuse(
+          `This import took no ISIN: it is ${busy.status}, and may have changed meanwhile. Only an import waiting for the ISINs of its securities takes them. Read it again with status.`,
+          { action: "status", import: busy.importId },
+        ),
+      SecurityNameNotAsked: (notAsked) =>
+        refuseWith(
+          `The import does not ask for ${clip(notAsked.name, 200)}. It asks for: ${clip(notAsked.asked.map((name) => `"${name}"`).join(", "), 1200)}. Give each name as written there.`,
+        ),
+      InvalidIsin: (invalid) =>
+        refuseWith(
+          `${clip(invalid.isin, 40)} is no ISIN: two letters, nine letters or digits, and a check digit that holds (ISO 6166). Ask the user for it again; never guess one.`,
+        ),
+      ProfileNotFound: () =>
+        refuse(
+          "The profile this import was read with is no longer the user's: confirm it again with a profile, then give the ISINs.",
+          { action: "profiles", import: importId },
+        ),
+      ProfileUnreadable: () =>
+        refuse(
+          "The profile this import was read with no longer reads: confirm it again with a profile, then give the ISINs.",
+          { action: "profiles", import: importId },
+        ),
+      ImportUnavailable: UNAVAILABLE,
+      QueryFailed: failure,
+    }),
+  );
+}
+
 /** The imports family (docs/mcp.md, "Tools"): statements in, without duplicates, and undone. */
 export const importsTool = defineTool<
   ImportsInput,
@@ -1608,6 +1718,7 @@ export const importsTool = defineTool<
     take_profile: "write",
     update_profile: "write",
     keep_profile: "write",
+    give_isins: "write",
   },
   help: {
     actions: {
@@ -1623,6 +1734,8 @@ export const importsTool = defineTool<
       },
       create_upload: {
         line: "a file upload's id and address, for a file sent from a shell (writes).",
+        // Moved from the description (#453), whole.
+        detail: `For a file you can reach from a shell, larger than a few tens of kilobytes: its bytes then never pass through the conversation. Give file_name and size (its exact size in bytes), and account or format when needed. It answers a file upload's id and its address, secret and valid ${UPLOAD_MINUTES} minutes. Send the file from your shell, as it is: curl -sS -F 'file=@statement.ofx' <address>. Then call upload with file_upload. A proxy refusing so large a request: declare parts (2 to ${MAX_UPLOAD_PARTS}) and send each part in order, with its number (-F part=1). A file upload is imported once, by this connection only, then deleted; unused, it expires.`,
         example: { action: "create_upload", file_name: "2024-2026.ofx", size: 1_048_576 },
       },
       status: {
@@ -1689,6 +1802,16 @@ export const importsTool = defineTool<
         line: "keeps the user's changes to a copy of a library profile, and stops saying its newer version (writes).",
         detail:
           "profile: the name of the user's copy. Refused on a profile that is no copy of the library's.",
+      },
+      give_isins: {
+        line: "gives the ISINs of the securities a waiting broker's file names without one (writes).",
+        detail:
+          "A broker's export may name its securities without their ISIN (Fortuneo's): the import waits, asking once for each name, and the waiting answer writes the call with every name. Ask the user which ISIN each is; never guess one. One or several at a time: each is kept for the user, so that the broker's next file naming it is read alone, and the import runs again once every name is answered, as do the other imports waiting on these names. Refused: an import that asks no ISIN, a name it did not ask (the refusal lists those it asks), an ISIN whose check digit does not hold.",
+        example: {
+          action: "give_isins",
+          import: "<the id of the import waiting for ISINs>",
+          isins: [{ name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC", isin: "XX0000000002" }],
+        },
       },
     },
   },
@@ -1802,6 +1925,10 @@ export const importsTool = defineTool<
 
       case "keep_profile": {
         return chooseVersion(input, owner, true);
+      }
+
+      case "give_isins": {
+        return giveIsins(input, owner);
       }
     }
   },

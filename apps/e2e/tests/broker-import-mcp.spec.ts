@@ -221,6 +221,19 @@ test("an agent writes a broker's profile, test-reads it, keeps it and imports wi
   );
 });
 
+/**
+ * The same file as Fortuneo writes its numbers, with a decimal point, which the library's profile
+ * reads (#453).
+ */
+const fortuneoWithPoints = encodeWindows1252(
+  [
+    "Date;Opération;Libellé;Code ISIN;Qté;Prix d'exé;Montant brut;Courtage;Montant net;Devise",
+    "02/12/2026;Versement espèces;VIREMENT;;;;;;300.00;EUR",
+    "03/12/2026;Achat Comptant;FORTUNE WORLD ETF;XX0000000028;10;25.10;-251.00;-1.95;-252.95;EUR",
+    "",
+  ].join("\r\n"),
+);
+
 /** The library's Fortuneo profile file, as a user downloads it from the repository. */
 const LIBRARY_FILE = new URL(
   "../../../packages/import/profiles/operations/fortuneo-operations.json",
@@ -276,7 +289,7 @@ test("a library profile imported, then a matching file uploaded by an agent, is 
   const uploaded = await callText(session.client, "imports", {
     action: "upload",
     file_name: "fortuneo-december.csv",
-    content_base64: Buffer.from(fortuneo).toString("base64"),
+    content_base64: Buffer.from(fortuneoWithPoints).toString("base64"),
     account: PEA,
   });
 

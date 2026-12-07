@@ -53,6 +53,7 @@ const summaryColumns = {
   balanceIgnored: statementImport.balanceIgnored,
   errorCode: statementImport.errorCode,
   ibanHeldBy: ibanHolder.name,
+  securityNamesAsked: statementImport.securityNamesAsked,
   jobId: statementImport.jobId,
   createdAt: statementImport.createdAt,
   finishedAt: statementImport.finishedAt,
@@ -71,15 +72,34 @@ export function selectSummaries(transaction: UserTransaction) {
 
 type SummaryRow = Awaited<ReturnType<typeof selectSummaries>>[number];
 
+/** What a waiting import waits for: its account first, then its securities' ISINs (#453). */
+function waitingFor(
+  waiting: boolean,
+  accountId: string | null,
+  asked: ReadonlyArray<string>,
+): ImportSummary["waitingFor"] {
+  if (!waiting) {
+    return null;
+  }
+
+  if (accountId === null) {
+    return "account";
+  }
+
+  return asked.length > 0 ? "securities" : "profile";
+}
+
 export function summaryOf(row: SummaryRow): ImportSummary {
   const waiting = row.status === "waiting";
+  const asked = waiting ? (row.securityNamesAsked ?? []) : [];
 
   return {
     id: row.id,
     fileName: row.fileName,
     format: row.format,
     status: row.status,
-    waitingFor: waiting ? (row.accountId === null ? "account" : "profile") : null,
+    waitingFor: waitingFor(waiting, row.accountId, asked),
+    securityNamesAsked: asked,
     account:
       row.accountId === null || row.accountName === null
         ? null

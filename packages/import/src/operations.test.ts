@@ -4,10 +4,12 @@ import {
   BROKER_ISINS,
   DEGIRO_ROWS,
   FORTUNEO_HEADER,
+  FORTUNEO_PEA_FUND,
   FORTUNEO_ROWS,
   degiroExport,
   encodeWindows1252,
   fortuneoExport,
+  fortuneoPeaExport,
   fortuneoRow,
 } from "@gousset/fixture";
 import { Effect, Exit, Schema } from "effect";
@@ -164,7 +166,7 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
   test("refuses a row whose kind the table does not name, at its line and column", () => {
     const rows = [
       FORTUNEO_ROWS[0] ?? [],
-      fortuneoRow({ date: "07/10/2026", kind: "Opération sur titres", name: "X", amount: "1,00" }),
+      fortuneoRow({ date: "07/10/2026", kind: "Opération sur titres", name: "X", amount: "1.00" }),
     ];
 
     const cause = failed(fortuneoFile(rows), FORTUNEO_PROFILE);
@@ -175,14 +177,43 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
     expect(cause).toContain('"field":"kind"');
   });
 
-  test("refuses a purchase without its ISIN, and an ISIN whose check digit does not hold", () => {
-    const without = fortuneoRow({
+  test("reads the PEA's export as Fortuneo writes it, each security named by its name alone (#453)", () => {
+    const { name } = FORTUNEO_PEA_FUND;
+
+    // ISO-8859-1, CRLF, a decimal point, every row ended by a `;`, newest first: as the file is.
+    expect(read(fortuneoPeaExport(), FORTUNEO_PROFILE)).toEqual([
+      operation(2, "purchase", "2026-10-14", -7458, {
+        securityName: name,
+        quantity: "12",
+        unitPrice: "6.215",
+        label: name,
+      }),
+      operation(3, "purchase", "2026-09-03", -4816, {
+        securityName: name,
+        quantity: "8",
+        unitPrice: "6.02",
+        label: name,
+      }),
+    ]);
+  });
+
+  test("keeps a purchase named without its ISIN for its name to be asked, refuses one with neither, and an ISIN whose check digit does not hold", () => {
+    const named = fortuneoRow({
       date: "06/10/2026",
       kind: word("purchase"),
       name: "NORTHWIND WORLD ETF",
       quantity: "1",
       price: "10",
-      amount: "-10,00",
+      amount: "-10.00",
+    });
+
+    const nameless = fortuneoRow({
+      date: "06/10/2026",
+      kind: word("purchase"),
+      name: "",
+      quantity: "1",
+      price: "10",
+      amount: "-10.00",
     });
 
     const wrong = fortuneoRow({
@@ -192,11 +223,19 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
       isin: "XX0000000003",
       quantity: "1",
       price: "10",
-      amount: "-10,00",
+      amount: "-10.00",
     });
 
-    expect(failed(fortuneoFile([without]), FORTUNEO_PROFILE)).toContain('"_tag":"MissingField"');
-    expect(failed(fortuneoFile([without]), FORTUNEO_PROFILE)).toContain('"field":"isin"');
+    expect(read(fortuneoFile([named]), FORTUNEO_PROFILE)).toEqual([
+      operation(2, "purchase", "2026-10-06", -1000, {
+        securityName: "NORTHWIND WORLD ETF",
+        quantity: "1",
+        unitPrice: "10",
+        label: "NORTHWIND WORLD ETF",
+      }),
+    ]);
+    expect(failed(fortuneoFile([nameless]), FORTUNEO_PROFILE)).toContain('"_tag":"MissingField"');
+    expect(failed(fortuneoFile([nameless]), FORTUNEO_PROFILE)).toContain('"field":"isin"');
     expect(failed(fortuneoFile([wrong]), FORTUNEO_PROFILE)).toContain('"field":"isin"');
     expect(failed(fortuneoFile([wrong]), FORTUNEO_PROFILE)).toContain('"column":4');
   });
@@ -208,11 +247,11 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
       name: "NORTHWIND WORLD ETF",
       isin: FUND,
       quantity: "4",
-      price: "27,50",
-      amount: "-110,00",
+      price: "27.50",
+      amount: "-110.00",
     });
 
-    const zero = fortuneoRow({ date: "30/11/2026", kind: word("fee"), name: "X", amount: "0,00" });
+    const zero = fortuneoRow({ date: "30/11/2026", kind: word("fee"), name: "X", amount: "0.00" });
 
     expect(failed(fortuneoFile([minus]), FORTUNEO_PROFILE)).toContain('"field":"amount"');
     expect(failed(fortuneoFile([zero]), FORTUNEO_PROFILE)).toContain('"field":"amount"');
@@ -223,7 +262,7 @@ describe("Fortuneo's history of operations, with the library's profile", () => {
       date: "05/10/2026",
       kind: word("deposit"),
       name: "VIREMENT",
-      amount: "100,00",
+      amount: "100.00",
       currency: "USD",
     });
 

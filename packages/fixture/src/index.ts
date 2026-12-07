@@ -44,9 +44,14 @@ export {
   DEGIRO_HEADER,
   DEGIRO_ROWS,
   FORTUNEO_HEADER,
+  FORTUNEO_PEA_FUND,
+  FORTUNEO_PEA_HEADER,
+  FORTUNEO_PEA_ROWS,
   FORTUNEO_ROWS,
   degiroExport,
   fortuneoExport,
+  fortuneoPeaExport,
+  fortuneoPeaRow,
   fortuneoRow,
 } from "./statements/brokers";
 

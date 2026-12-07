@@ -14,6 +14,7 @@ import {
   ImportUnavailable,
   Imports,
   Institutions,
+  InvalidIsin,
   Investments,
   Merchants,
   ProfileNameMissing,
@@ -22,10 +23,13 @@ import {
   PlannedFacts,
   ReceiptStorage,
   RuleJobs,
+  SecurityNameNotAsked,
   Subscriptions,
   TooManyFileUploads,
   Transfers,
   UnknownFormat,
+  parseIsin,
+  securityNameKey,
   memoryAccountStore,
   memoryCategoryStore,
   memoryLineStore,
@@ -42,6 +46,7 @@ import type {
   LibraryNotices,
   ProfileDraft,
   ProfilesForImport,
+  SecurityNameAnswer,
   Started,
   Undone,
   Upload,
@@ -49,7 +54,7 @@ import type {
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { CsvDefinition } from "@gousset/import";
-import { Effect, Fiber, Layer, Schema } from "effect";
+import { Effect, Fiber, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, test } from "vite-plus/test";
 
@@ -58,6 +63,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { PROFILE_EXAMPLE, STATEMENT_EXAMPLE } from "./imports";
 import { callText, connectInProcess } from "../test-client";
+import type { CallArguments } from "../test-client";
 import type { Caller, Runner } from "../tool";
 
 const ORIGIN = "https://gousset.example.com";
@@ -103,6 +109,7 @@ function summary(changes: Partial<ImportSummary> = {}): ImportSummary {
     format: "camt053",
     status: "done",
     waitingFor: null,
+    securityNamesAsked: [],
     account: { id: CURRENT.id, name: CURRENT.name },
     periodFrom: "2026-10-01",
     periodTo: "2026-10-31",
@@ -169,6 +176,8 @@ type Fake = {
   saved: Array<ProfileDraft>;
   /** Each import `resume` ran again, with its answers. */
   resumed: Array<{ importId: string; answers: Answers }>;
+  /** Each import given ISINs (#453), with them. */
+  named: Array<{ importId: string; answers: ReadonlyArray<SecurityNameAnswer> }>;
 };
 
 function fake(changes: Partial<Fake> = {}): Fake {
@@ -203,6 +212,7 @@ function fake(changes: Partial<Fake> = {}): Fake {
     readWith: [],
     saved: [],
     resumed: [],
+    named: [],
     ...changes,
   };
 }
@@ -375,6 +385,37 @@ function importsOf(state: Fake) {
 
       return Effect.as(find(importId), state.settled ?? state.started);
     },
+    nameSecurities: (_owner, importId, answers) =>
+      Effect.flatMap(
+        find(importId),
+        (found): Effect.Effect<ImportSummary, ImportBusy | SecurityNameNotAsked | InvalidIsin> => {
+          if (found.waitingFor !== "securities") {
+            return Effect.fail(new ImportBusy({ importId, status: found.status }));
+          }
+
+          const asked = new Set(found.securityNamesAsked.map(securityNameKey));
+          const notAsked = answers.find((answer) => !asked.has(securityNameKey(answer.name)));
+
+          if (notAsked !== undefined) {
+            return Effect.fail(
+              new SecurityNameNotAsked({
+                name: notAsked.name,
+                asked: [...found.securityNamesAsked],
+              }),
+            );
+          }
+
+          const invalid = answers.find((answer) => Result.isFailure(parseIsin(answer.isin)));
+
+          if (invalid !== undefined) {
+            return Effect.fail(new InvalidIsin({ isin: invalid.isin }));
+          }
+
+          state.named.push({ importId, answers });
+
+          return Effect.succeed(state.settled ?? state.started);
+        },
+      ),
     createUpload: (_owner, request) => {
       state.fileUploads.push(request);
 
@@ -492,7 +533,7 @@ function runnerWithTime(state: Fake): Runner<GoussetServices> {
 
 async function imports(
   state: Fake,
-  args: { [key: string]: string | number },
+  args: CallArguments,
   caller: Caller = writer,
   run: Runner<GoussetServices> = runnerOf(state),
 ) {
@@ -956,7 +997,12 @@ describe("imports file uploads", () => {
     const tool = (await client.listTools()).tools.find((each) => each.name === "imports");
 
     expect(tool?.description).toContain("create_upload (writes)");
-    expect(tool?.description).toContain("curl -sS -F 'file=@statement.ofx' <address>");
+
+    // Moved to its help (#453): the command, and what a proxy refusing a large request needs.
+    const help = await imports(fake(), { action: "help", about: "create_upload" }, reader);
+
+    expect(help.text).toContain("curl -sS -F 'file=@statement.ofx' <address>");
+    expect(help.text).toContain("declare parts");
 
     // What a client that cuts at 2,048 characters still reads: the way through a file upload,
     // and the refusals.
@@ -969,6 +1015,123 @@ describe("imports file uploads", () => {
     expect(kept).toContain("Writes need a connection allowed to read and write.");
     expect(tool?.annotations?.destructiveHint).toBe(true);
     expect(tool?.annotations?.readOnlyHint).toBe(false);
+  });
+});
+
+describe("imports waiting for ISINs (#453)", () => {
+  const NAME = "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC";
+
+  const waiting = summary({
+    fileName: "HistoriqueOperationsBourse.csv",
+    format: "csv",
+    status: "waiting",
+    waitingFor: "securities",
+    securityNamesAsked: [NAME],
+    reads: "operations",
+    linesRead: 0,
+    linesAdded: 0,
+  });
+
+  test("an upload waiting for ISINs names each security and writes the call that gives them", async () => {
+    const { text, isError } = await imports(
+      fake({ started: waiting }),
+      upload({ file_name: "HistoriqueOperationsBourse.csv", account: "savings" }),
+    );
+
+    expect(isError).toBe(false);
+    expect(text).toContain(`"${NAME}"`);
+    expect(text).toContain("never guess one");
+    expect(text).toContain(
+      `imports {"action":"give_isins","import":"${idOf(1)}","isins":[{"name":"${NAME}","isin":"<its ISIN>"}]}`,
+    );
+  });
+
+  test("status of an import waiting for ISINs says so, and the call", async () => {
+    const { text } = await imports(fake({ imports: [waiting] }), {
+      action: "status",
+      import: idOf(1),
+    });
+
+    expect(text).toContain("waiting: for the ISINs of securities its file names without one");
+    expect(text).toContain('"action":"give_isins"');
+  });
+
+  test("give_isins gives them, and answers the import read with them", async () => {
+    const done = summary({
+      fileName: "HistoriqueOperationsBourse.csv",
+      format: "csv",
+      reads: "operations",
+      linesRead: 2,
+      linesAdded: 2,
+    });
+
+    const state = fake({ imports: [waiting], started: waiting, settled: done });
+    const isins = [{ name: NAME, isin: "XX0000000002" }];
+
+    const { text, isError } = await imports(state, {
+      action: "give_isins",
+      import: idOf(1),
+      isins,
+    });
+
+    expect(isError).toBe(false);
+    expect(state.named).toEqual([{ importId: idOf(1), answers: isins }]);
+    expect(text).toContain("2 operations read: 2 added");
+  });
+
+  test("give_isins refuses a name not asked, listing those asked, and an ISIN that is none", async () => {
+    const state = fake({ imports: [waiting] });
+
+    const other = await imports(state, {
+      action: "give_isins",
+      import: idOf(1),
+      isins: [{ name: "OTHER FUND", isin: "XX0000000002" }],
+    });
+
+    expect(other.isError).toBe(true);
+    expect(other.text).toContain(`It asks for: "${NAME}"`);
+
+    const wrong = await imports(state, {
+      action: "give_isins",
+      import: idOf(1),
+      isins: [{ name: NAME, isin: "XX0000000003" }],
+    });
+
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("XX0000000003 is no ISIN");
+    expect(state.named).toEqual([]);
+  });
+
+  test("give_isins on an import that took none says it may have changed meanwhile, and to read it", async () => {
+    // What a lost race answers: the import still says it waits, no longer for ISINs.
+    const state = fake({
+      imports: [{ ...waiting, waitingFor: "account", securityNamesAsked: [] }],
+    });
+
+    const { text, isError } = await imports(state, {
+      action: "give_isins",
+      import: idOf(1),
+      isins: [{ name: NAME, isin: "XX0000000002" }],
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("it is waiting, and may have changed meanwhile");
+    expect(text).toContain("Read it again");
+    expect(text).toContain(`imports {"action":"status","import":"${idOf(1)}"}`);
+    expect(state.named).toEqual([]);
+  });
+
+  test("give_isins needs a connection allowed to write", async () => {
+    const state = fake({ imports: [waiting] });
+
+    const { isError } = await imports(
+      state,
+      { action: "give_isins", import: idOf(1), isins: [{ name: NAME, isin: "XX0000000002" }] },
+      reader,
+    );
+
+    expect(isError).toBe(true);
+    expect(state.named).toEqual([]);
   });
 });
 

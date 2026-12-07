@@ -30,8 +30,16 @@ export type ImportSummary = {
   readonly fileName: string;
   readonly format: ImportFormat;
   readonly status: ImportStatus;
-  /** What a waiting import waits for: the user to choose its account, or how to read its CSV. */
-  readonly waitingFor: "account" | "profile" | null;
+  /**
+   * What a waiting import waits for: the user to choose its account, how to read its CSV, or the
+   * ISINs of the securities its broker's file names without one (#453).
+   */
+  readonly waitingFor: "account" | "profile" | "securities" | null;
+  /**
+   * The names of the securities it waits for the ISINs of, as the file writes them, in its order;
+   * empty unless it waits for them.
+   */
+  readonly securityNamesAsked: ReadonlyArray<string>;
   readonly account: { readonly id: string; readonly name: string } | null;
   readonly periodFrom: string | null;
   readonly periodTo: string | null;

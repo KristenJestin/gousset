@@ -61,7 +61,8 @@ Each profile, its file, what it reads, and whether it was checked on a real expo
 - `paypal-activity` (`statements/paypal-activity.json`): PayPal's Activity Download report.
   Guessed: from PayPal's public description of the report, shipped until 0.6.
 - `fortuneo-operations` (`operations/fortuneo-operations.json`): Fortuneo's history of operations
-  (PEA, securities accounts). Guessed: Fortuneo's public help pages, remembered, never re-checked.
+  of a PEA ("Historique des opérations bourse"). Checked on a real export of 2026-12 (#453), its
+  version 2; the words of `Opération` other than `Achat Comptant` are still guessed.
 - `degiro-transactions` (`operations/degiro-transactions.json`): Degiro's `Transactions.csv` in
   English. Guessed: Degiro's public help pages, remembered, never re-checked.
 
@@ -78,10 +79,21 @@ left aside. The US: `,`, UTF-8, `MM/DD/YYYY`, `.`, one signed amount, a running 
 whichever others its user selected and in English or French; only the rows that moved the balance
 in the account's currency count.
 
-**Fortuneo**: `;`, Windows-1252, `DD/MM/YYYY`, a decimal comma, a header row; its columns found by
-their names (`Date`, `Opération`, `Libellé`, `Code ISIN`, `Qté`, `Prix d'exé`, `Courtage`, `Montant
-net`, `Devise`, and other names it may give them); the words of its `Opération` column, fourteen,
-each mapped to a kind; no reference, so an operation is keyed by its content.
+**Fortuneo**, checked on a real export of a PEA's history (2026-12, a zip holding one CSV): `;`,
+ISO-8859-1 (read as Windows-1252, which writes its characters the same), CRLF, every row ended by a
+`;` (an empty last column), `DD/MM/YYYY`, a **decimal point**, a header row: `libellé;Opération;
+Place;Date;Qté;Prix d'éxé;Montant brut;Courtage/Prélèvement;Montant net;Devise;`. Its columns are
+found by their names (`Date`, `Opération`, `Libellé`, `Qté`, `Prix d'éxé`, `Courtage/Prélèvement`,
+`Montant net`, `Devise`, and other names it may give them; `Place` and `Montant brut` are left
+aside). **It names no ISIN**: a security is named in `libellé` alone, and the import asks the user,
+once per name, which ISIN it is, keeping the answer for the next exports (`docs/data-model.md`,
+v0.6, `security_name`); a `Code ISIN` column, guessed, is read when a file has one. It holds trades
+only: the PEA's cash deposits are in its cash export (`Date opération;Date valeur;libellé;Débit;
+Crédit;`, a decimal comma), which no profile reads yet. The words of its `Opération` column,
+fourteen, each mapped to a kind: `Achat Comptant` checked, the others guessed; no reference, so an
+operation is keyed by its content. Version 2 changed, for a copy never changed: the decimal point
+(version 1 read a comma), `Courtage/Prélèvement` among the fees' names, `Prix d'éxé` among the
+price's, `Code ISIN` optional.
 
 **Degiro**: `,`, UTF-8, `DD-MM-YYYY`, a decimal point; purchases and sales only, told by the
 quantity's sign (no column names the kind); each amount's currency in the unnamed column after it;

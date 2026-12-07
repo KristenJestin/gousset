@@ -560,11 +560,16 @@ export {
   ProfileNotFound,
   ProfileTooLong,
   ProfileUnreadable,
+  SecurityNameNotAsked,
   TooManyFileUploads,
   TooManyParts,
   TooManyProfiles,
   UnknownFormat,
 } from "./imports/errors";
+
+export { securityNameKey } from "./imports/security-names";
+
+export type { SecurityNameAnswer } from "./imports/security-names";
 
 export {
   MAX_PENDING_UPLOADS,

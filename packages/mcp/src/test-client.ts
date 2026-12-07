@@ -35,10 +35,15 @@ export async function connectInProcess<R>(
 }
 
 /** The text of a tool's result, and whether it is an error. */
+/** A call's arguments: strings and numbers, and lists of names and values (imports' `isins`). */
+export type CallArguments = {
+  readonly [key: string]: string | number | ReadonlyArray<{ readonly [key: string]: string }>;
+};
+
 export async function callText(
   client: Client,
   name: string,
-  args: { [key: string]: string | number },
+  args: CallArguments,
 ): Promise<{ text: string; isError: boolean }> {
   const result = await client.callTool({ name, arguments: args });
   const [first] = result.content ?? [];

@@ -110,7 +110,7 @@ export const LIBRARY: ReadonlyArray<LibraryProfile> = [
   described({
     key: "fortuneo-operations",
     name: "Fortuneo: history of operations",
-    version: 1,
+    version: 2,
     header: null,
     profile: decode(fortuneo),
   }),

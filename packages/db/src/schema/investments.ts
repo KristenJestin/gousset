@@ -91,6 +91,35 @@ export const security = pgTable.withRLS(
 );
 
 /**
+ * The ISIN the user gave for a security's name (#453): a broker's export that names its securities
+ * without their ISIN (Fortuneo's) is read with these, so that each name is asked once. `name` is
+ * the name as compared: trimmed, its inner spaces made one, in upper case (`packages/core`,
+ * `securityNameKey`), so that a broker writing it in another case or spacing is still read.
+ */
+export const securityName = pgTable.withRLS(
+  "security_name",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    isin: text("isin").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("security_name_user_id_id_key").on(table.userId, table.id),
+    unique("security_name_user_id_name_key").on(table.userId, table.name),
+    check("security_name_not_empty", sql`${table.name} <> ''`),
+    check("security_name_isin_format", sql`${table.isin} ~ '^[A-Z]{2}[A-Z0-9]{9}[0-9]$'`),
+    ownRowsOnly("security_name"),
+  ],
+);
+
+/**
  * What the broker says of one cash line of an investment account. The amount and the day are the
  * line's alone, never copied here. Quantities and unit prices are exact decimals (`numeric`, read
  * as strings), the unit price in the account's currency, as the broker wrote it.

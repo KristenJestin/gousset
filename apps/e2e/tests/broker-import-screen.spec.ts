@@ -129,8 +129,8 @@ async function fortuneoFile(testInfo: TestInfo, fileName: string) {
     encodeWindows1252(
       [
         "Date;Opération;Libellé;Code ISIN;Qté;Prix d'exé;Montant brut;Courtage;Montant net;Devise",
-        "02/12/2026;Versement espèces;VIREMENT;;;;;;300,00;EUR",
-        "03/12/2026;Achat Comptant;FORTUNE WORLD ETF;XX0000000028;10;25,10;-251,00;-1,95;-252,95;EUR",
+        "02/12/2026;Versement espèces;VIREMENT;;;;;;300.00;EUR",
+        "03/12/2026;Achat Comptant;FORTUNE WORLD ETF;XX0000000028;10;25.10;-251.00;-1.95;-252.95;EUR",
         "",
       ].join("\r\n"),
     ),
@@ -148,8 +148,8 @@ async function laterFortuneoFile(testInfo: TestInfo, fileName: string) {
     encodeWindows1252(
       [
         "Date;Opération;Libellé;Code ISIN;Qté;Prix d'exé;Montant brut;Courtage;Montant net;Devise",
-        "05/12/2026;Versement espèces;VIREMENT;;;;;;150,00;EUR",
-        "11/12/2026;Droits de garde;DROITS DE GARDE;;;;;;-3,00;EUR",
+        "05/12/2026;Versement espèces;VIREMENT;;;;;;150.00;EUR",
+        "11/12/2026;Droits de garde;DROITS DE GARDE;;;;;;-3.00;EUR",
         "",
       ].join("\r\n"),
     ),

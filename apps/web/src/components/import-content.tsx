@@ -4,6 +4,7 @@ import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
 import { Button } from "@gousset/ui/components/button";
 import { FormMessage } from "@gousset/ui/components/form-message";
+import { ImportIsins } from "@gousset/ui/components/import-isins";
 import { ImportPrompt } from "@gousset/ui/components/import-prompt";
 import { ImportSummary } from "@gousset/ui/components/import-summary";
 import { JobProgress } from "@gousset/ui/components/job-progress";
@@ -17,7 +18,7 @@ import type { FormEvent } from "react";
 import { AppButtonLink } from "@/components/app-link";
 import { ConfirmColumns } from "@/components/confirm-columns";
 import { useRefreshImports, useResume } from "@/components/import-resume";
-import { undoImport } from "@/functions/imports";
+import { nameImportSecurities, undoImport } from "@/functions/imports";
 import { IMPORT_STEP_LABELS, importFailureMessage } from "@/i18n/imports";
 import { jobFailureMessage } from "@/i18n/messages";
 import { isOver } from "@/jobs/view";
@@ -123,6 +124,81 @@ function ChooseAccount({ summary }: { summary: Import }) {
           </Button>
         }
         error={refused}
+      />
+    </Form>
+  );
+}
+
+/**
+ * The name a security's ISIN submits under: its own, not its place, since the list narrows as ISINs
+ * are given and what is typed in a field must stay with its security.
+ */
+const isinField = (name: string) => `isin:${name}`;
+
+/**
+ * The broker's file names securities without their ISIN (#453): the user gives each one's, kept for
+ * the next files, some now or all, and the import runs again once all are given.
+ */
+function GiveIsins({ summary }: { summary: Import }) {
+  const refresh = useRefreshImports();
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<{ message: string; names: ReadonlyArray<string> }>();
+  const names = summary.securityNamesAsked;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const form = new FormData(event.currentTarget);
+
+    // Only the fields filled are sent: the others are still asked.
+    const isins = names.flatMap((name) => {
+      const isin = formText(form, isinField(name)).trim();
+
+      return isin === "" ? [] : [{ name, isin }];
+    });
+
+    if (isins.length === 0) {
+      setRefused({ message: m.importIsinsNone(), names: [] });
+
+      return;
+    }
+
+    void whileBusy(setBusy, async () => {
+      const answer = await nameImportSecurities({ data: { importId: summary.id, isins } });
+
+      if ("refused" in answer) {
+        const wrong = "isin" in answer ? answer.isin : undefined;
+
+        setRefused({
+          message: importFailureMessage(answer.refused),
+          names: isins.flatMap((each) => (each.isin === wrong ? [each.name] : [])),
+        });
+      } else {
+        setRefused(undefined);
+      }
+
+      await refresh();
+    });
+  }
+
+  return (
+    <Form onSubmit={submit}>
+      <ImportIsins
+        message={m.importIsinsQuestion()}
+        items={names.map((name) => ({
+          name,
+          label: m.importIsinsLabel({ name }),
+          field: isinField(name),
+          error: refused?.names.includes(name) ? refused.message : undefined,
+        }))}
+        placeholder={m.importIsinsPlaceholder()}
+        actions={
+          <Button type="submit" size="sm" loading={busy}>
+            {m.importIsinsGo()}
+          </Button>
+        }
+        // Under the lines unless it is a field's own.
+        error={refused?.names.length === 0 ? refused.message : undefined}
       />
     </Form>
   );
@@ -263,6 +339,19 @@ function Failed({ summary }: { summary: Import }) {
   );
 }
 
+/** The question a waiting import asks: its account, its CSV's columns, or its securities' ISINs. */
+function Waiting({ summary, onAsk }: { summary: Import; onAsk: () => void }) {
+  switch (summary.waitingFor) {
+    case "profile":
+      return <ConfirmColumns summary={summary} onOpen={onAsk} />;
+    case "securities":
+      return <GiveIsins summary={summary} />;
+    case "account":
+    case null:
+      return <ChooseAccount summary={summary} />;
+  }
+}
+
 /**
  * What shows under an import's row, from where it stands. What a waiting import asks for a form
  * opens over the page (`onAsk`), which the page holds: the card shows the action.
@@ -274,11 +363,7 @@ export function ImportContent({ summary, onAsk }: { summary: Import; onAsk: () =
     case "saving":
       return <Running summary={summary} />;
     case "waiting":
-      return summary.waitingFor === "profile" ? (
-        <ConfirmColumns summary={summary} onOpen={onAsk} />
-      ) : (
-        <ChooseAccount summary={summary} />
-      );
+      return <Waiting summary={summary} onAsk={onAsk} />;
     case "done":
       return <Done summary={summary} />;
     case "failed":

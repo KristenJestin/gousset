@@ -1,9 +1,10 @@
 import { encodeWindows1252 } from "./samples";
 
-// Invented exports of two brokers' operations (#250), as their public help pages were remembered
-// when Gousset's profiles for them were written (`packages/import/profiles/`): guessed, never a
-// real export. Every amount and reference is made up, and the ISINs are in the country code XX,
-// which no country has, each with a check digit that holds.
+// Invented exports of two brokers' operations (#250): Fortuneo's PEA history laid out as a real
+// export is (#453), and, for the tests of a whole history, Fortuneo-shaped and Degiro files as their
+// public help pages were remembered (`packages/import/profiles/`). Every amount, name and reference
+// is made up, and the ISINs are in the country code XX, which no country has, each with a check
+// digit that holds.
 
 /** Invented ISINs: `XX`, nine digits, and the check digit ISO 6166 gives them. */
 export const BROKER_ISINS = {
@@ -12,7 +13,12 @@ export const BROKER_ISINS = {
   bond: "XX0000000028",
 } as const;
 
-/** Fortuneo's history of operations, its header as guessed: `;`, Windows-1252. */
+/**
+ * A Fortuneo-shaped history of operations that names its ISINs, in a `Code ISIN` column: Fortuneo's
+ * own export names none (`FORTUNEO_PEA_HEADER`), but the tests of a whole history (deposits,
+ * dividends, sales, fees, which that export does not hold) read their securities by ISIN. `;`,
+ * Windows-1252, a decimal point, as Fortuneo writes its numbers.
+ */
 export const FORTUNEO_HEADER: ReadonlyArray<string> = [
   "Date",
   "Opération",
@@ -71,7 +77,7 @@ export const FORTUNEO_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
     date: "05/10/2026",
     kind: "Versement espèces",
     name: "VIREMENT",
-    amount: "1 000,00",
+    amount: "1000.00",
   }),
   fortuneoRow({
     date: "06/10/2026",
@@ -79,9 +85,9 @@ export const FORTUNEO_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
     name: "NORTHWIND WORLD ETF",
     isin: BROKER_ISINS.fund,
     quantity: "10",
-    price: "25,1234",
-    fees: "-1,95",
-    amount: "-253,18",
+    price: "25.1234",
+    fees: "-1.95",
+    amount: "-253.18",
   }),
   fortuneoRow({
     date: "20/10/2026",
@@ -90,8 +96,8 @@ export const FORTUNEO_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
     isin: BROKER_ISINS.fund,
     // A dividend's count of shares is no trade's quantity: read past.
     quantity: "10",
-    fees: "0,63",
-    amount: "3,57",
+    fees: "0.63",
+    amount: "3.57",
   }),
   fortuneoRow({
     date: "03/11/2026",
@@ -99,17 +105,94 @@ export const FORTUNEO_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
     name: "NORTHWIND WORLD ETF",
     isin: BROKER_ISINS.fund,
     quantity: "4",
-    price: "27,50",
-    fees: "1,95",
-    amount: "108,05",
+    price: "27.50",
+    fees: "1.95",
+    amount: "108.05",
   }),
   fortuneoRow({
     date: "30/11/2026",
     kind: "Droits de garde",
     name: "DROITS DE GARDE",
-    amount: "2,00",
+    amount: "2.00",
   }),
 ];
+
+/**
+ * Fortuneo's "Historique des opérations bourse" of a PEA, laid out as a real export of 2026-12 is
+ * (#453): no ISIN, the security named in `libellé` alone, a decimal point, every row ended by a
+ * `;` (an empty last column). ISO-8859-1, which Windows-1252 writes the same for these characters.
+ */
+export const FORTUNEO_PEA_HEADER: ReadonlyArray<string> = [
+  "libellé",
+  "Opération",
+  "Place",
+  "Date",
+  "Qté",
+  "Prix d'éxé",
+  "Montant brut",
+  "Courtage/Prélèvement",
+  "Montant net",
+  "Devise",
+  "",
+];
+
+/** The invented fund the PEA's export names, and the ISIN the user gives for it. */
+export const FORTUNEO_PEA_FUND = {
+  name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC",
+  isin: BROKER_ISINS.fund,
+} as const;
+
+/** A row of the PEA's export: a trade on Euronext Paris, its fees in `Courtage/Prélèvement`. */
+export function fortuneoPeaRow(fields: {
+  readonly name: string;
+  readonly kind: string;
+  readonly date: string;
+  readonly quantity: string;
+  readonly price: string;
+  readonly amount: string;
+  readonly fees?: string;
+}): Array<string> {
+  return [
+    fields.name,
+    fields.kind,
+    "Euronext Paris",
+    fields.date,
+    fields.quantity,
+    fields.price,
+    fields.amount,
+    fields.fees ?? "0.0",
+    fields.amount,
+    "EUR",
+    "",
+  ];
+}
+
+/** The issue's invented export: two purchases of one fund, newest first, no fees. */
+export const FORTUNEO_PEA_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
+  fortuneoPeaRow({
+    name: FORTUNEO_PEA_FUND.name,
+    kind: "Achat Comptant",
+    date: "14/10/2026",
+    quantity: "12.0",
+    price: "6.215",
+    amount: "-74.58",
+  }),
+  fortuneoPeaRow({
+    name: FORTUNEO_PEA_FUND.name,
+    kind: "Achat Comptant",
+    date: "03/09/2026",
+    quantity: "8.0",
+    price: "6.02",
+    amount: "-48.16",
+  }),
+];
+
+/** The PEA's export of these rows, CRLF, in ISO-8859-1. */
+export function fortuneoPeaExport(
+  rows: ReadonlyArray<ReadonlyArray<string>> = FORTUNEO_PEA_ROWS,
+): Uint8Array {
+  return fortuneoExport(rows, FORTUNEO_PEA_HEADER);
+}
 
 /**
  * Degiro's `Transactions.csv` in English, its header as guessed: each amount followed by a column

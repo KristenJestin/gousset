@@ -252,6 +252,12 @@ export const IMPORTS: ExportTable = {
       holds:
         "the account that had the file's IBAN already, the one chosen keeping none (accounts.id)",
     },
+    // Added after iban_held_by_account_id (#453).
+    {
+      name: "security_names_asked",
+      holds:
+        "the securities the file names without an ISIN, which it waits for you to give; empty otherwise",
+    },
   ],
 };
 
@@ -676,6 +682,24 @@ export const SECURITIES: ExportTable = {
   ],
 };
 
+export const SECURITY_NAMES: ExportTable = {
+  table: "security_name",
+  file: "security-names",
+  holds:
+    "the ISIN you gave for each security a broker's file names without one, so that its next file is read alone",
+  columns: [
+    ID,
+    OWNER,
+    {
+      name: "name",
+      holds: "the security's name as compared: trimmed, its inner spaces made one, in upper case",
+    },
+    { name: "isin", holds: "the ISIN you gave for it" },
+    CREATED_AT,
+    UPDATED_AT,
+  ],
+};
+
 export const INVESTMENT_OPERATIONS: ExportTable = {
   table: "investment_operation",
   file: "investment-operations",
@@ -890,6 +914,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   SECURITIES,
   INVESTMENT_OPERATIONS,
   SECURITY_MANUAL_PRICES,
+  SECURITY_NAMES,
   PLANNED_PAYMENTS,
   PLANNED_PAYMENT_SKIPS,
   PLANNED_PAYMENT_MATCHES,
