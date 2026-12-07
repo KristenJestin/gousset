@@ -91,6 +91,7 @@ import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
 import { institutionAvatar } from "@/lib/institution-logo";
+import { tradeReading } from "@/lib/trade-words";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import {
   OperationsSearch,
@@ -735,6 +736,8 @@ function toRow(
     valueChange: line.valueChange,
     refundsWith: line.refundsWith,
     planned: markOfPlanned(line.planned, line.amount, locale, dayOf),
+    // A trade's cash line reads as the trade, at its broker (#455).
+    ...(line.trade ? tradeReading(line.trade, locale) : undefined),
   };
 }
 
@@ -776,6 +779,33 @@ function bankAvatarOf(line: LineRow) {
   const bank = line.bank?.institution;
 
   return bank === null || bank === undefined ? undefined : institutionAvatar(bank);
+}
+
+/**
+ * What a trade's cash line puts in its detail (#455): the trade's words as the title, its security,
+ * its broker, and the way to its position, on the investments page of its account.
+ */
+function tradeDetailOf(line: Line, locale: string) {
+  if (!line.trade) {
+    return;
+  }
+
+  const { label, trade, avatar } = tradeReading(line.trade, locale);
+
+  return {
+    label,
+    trade: {
+      security: trade.security,
+      broker: avatar,
+      position: (
+        <AppLink to="/investments" search={{ account: line.account.id }}>
+          {trade.security === undefined
+            ? m.operationsTradeInvestments()
+            : m.operationsTradePosition()}
+        </AppLink>
+      ),
+    },
+  };
 }
 
 /** Who a line paid, by logo or initials: its merchant's, else its bank's (#418). */
@@ -1861,7 +1891,8 @@ function OpenLine({
           ? undefined
           : { id: line.category.id, name: categoryPath(line.category) }
       }
-      merchant={<LineMerchantOf line={line} onRuleJob={onRuleJob} />}
+      // A trade's cash line paid no one (#455).
+      merchant={line.trade ? undefined : <LineMerchantOf line={line} onRuleJob={onRuleJob} />}
       bank={bankAvatarOf(line)}
       restOf={
         line.restOf === null
@@ -1871,6 +1902,7 @@ function OpenLine({
       subjects={<LineSubjectsOf expenses={expenses} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
+      {...tradeDetailOf(line, locale)}
       amount={line.amount}
       account={nameOf(line.account)}
       accountId={line.account.id}
@@ -1903,7 +1935,8 @@ function OpenLine({
       origin={line.fromBalance ? m.operationsMadeFromBalance() : undefined}
       valueChange={line.valueChange}
       transfer={
-        line.payback === null ? (
+        // A trade's cash moves inside the account: it is never a transfer's side (#455).
+        line.trade ? undefined : line.payback === null ? (
           <TransferOf
             line={line}
             transfer={transfer}

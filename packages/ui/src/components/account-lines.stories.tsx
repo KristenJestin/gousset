@@ -154,6 +154,42 @@ export const WithPlannedMarks: Story = {
   },
 };
 
+/**
+ * A PEA's lines (#455): a trade's cash line reads as the trade, the security's name beneath, the
+ * broker's avatar before it and "Investment" after; the deposit keeps the avatar's room.
+ */
+export const WithTrades: Story = {
+  args: {
+    rows: [
+      {
+        id: "sale",
+        day: "Mar 20",
+        label: "Sale · 5 units",
+        amount: eur(3200),
+        balanceAfter: eur(41_000),
+        avatar: { name: "Northbroker" },
+        trade: { security: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC" },
+      },
+      {
+        id: "purchase",
+        day: "Mar 12",
+        label: "Purchase · 20 units",
+        amount: eur(-12_200),
+        balanceAfter: eur(37_800),
+        avatar: { name: "Northbroker" },
+        trade: { security: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC" },
+      },
+      {
+        id: "deposit",
+        day: "Mar 2",
+        label: "VERSEMENT",
+        amount: eur(50_000),
+        balanceAfter: eur(50_000),
+      },
+    ],
+  },
+};
+
 /** Lines of one year, newest first, seen in March 2026 (#456): a separator at each month. */
 const OVER_SEVERAL_MONTHS: ReadonlyArray<AccountLineRow> = [
   { day: "Mar 2", month: "March", label: "Corner Bakery", minor: -640 },

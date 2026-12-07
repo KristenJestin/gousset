@@ -1746,3 +1746,60 @@ describe("lines search, a line that pays a planned payment (#454)", () => {
     expect(handlesOf(text)).toEqual([groceries.id, phone.id]);
   });
 });
+
+describe("lines search, a trade's cash line (#455)", () => {
+  const FUND = "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC";
+  const pea = account("PEA", { kind: "investment", envelope: "pea", institution: "Northbroker" });
+  const security = { id: memoryId(), name: FUND };
+  const broker = null;
+
+  const purchase = line(pea.id, "2026-03-12", -12_200, FUND, {
+    trade: { kind: "purchase", quantity: "20", security, broker },
+  });
+
+  const sale = line(pea.id, "2026-03-13", 3050, "VTE CPT EXAMPLE", {
+    trade: { kind: "sale", quantity: "5", security, broker },
+  });
+
+  const dividend = line(pea.id, "2026-03-14", 840, "COUPONS EXAMPLE", {
+    trade: { kind: "dividend", quantity: null, security, broker },
+  });
+
+  const fundFee = line(pea.id, "2026-03-15", -100, "FRAIS", {
+    trade: { kind: "fee", quantity: null, security, broker },
+  });
+
+  const custody = line(pea.id, "2026-03-16", -200, "DROITS DE GARDE", {
+    trade: { kind: "fee", quantity: null, security: null, broker },
+  });
+
+  const ROWS_TRADED: MemoryLineRows = {
+    accounts: [pea],
+    lines: [purchase, sale, dividend, fundFee, custody],
+  };
+
+  test("writes the operation in place of the label, and that it counts in no month", async () => {
+    const { text, isError } = await lines({ action: "search" }, ROWS_TRADED);
+
+    expect(isError, text).toBe(false);
+
+    const written = (id: string) => text.split("\n").find((each) => each.endsWith(id)) ?? "";
+    const counted = "(operation, counts in no month)";
+
+    expect(written(purchase.id)).toContain(`purchase of 20 ${FUND} ${counted}; line: `);
+    expect(written(sale.id)).toContain(`sale of 5 ${FUND} ${counted}; line: `);
+    expect(written(dividend.id)).toContain(`dividend of ${FUND} ${counted}; line: `);
+    expect(written(fundFee.id)).toContain(`fee on ${FUND} ${counted}; line: `);
+    expect(written(custody.id)).toContain(`fee ${counted}; line: `);
+    // The broker's own text gives way; `show` still has it.
+    expect(text).not.toContain("VTE CPT EXAMPLE");
+  });
+
+  test("`show` says the same, beside the label", async () => {
+    const { text, isError } = await lines({ action: "show", line: sale.id }, ROWS_TRADED);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(`Label: "VTE CPT EXAMPLE"`);
+    expect(text).toContain(`Investment: sale of 5 ${FUND} (operation, counts in no month).`);
+  });
+});

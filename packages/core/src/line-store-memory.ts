@@ -4,6 +4,7 @@ import type { MemoryImport, MemoryLine, MemoryRows } from "./account-store-memor
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import { byKey, byLineOrder, keyOf } from "./line-order";
+import type { LineTrade } from "./investments/line-trades";
 import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
 import type { LineBank } from "./merchants/bank-lines";
@@ -48,6 +49,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly refundsWith?: ReadonlyArray<string>;
   /** The planned payment's occurrence it paid (#279), as the database reads it. */
   readonly planned?: LinePlanned;
+  /** The trade it is the cash of (#455), as the database reads it. */
+  readonly trade?: LineTrade;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -155,6 +158,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     maybeRefund: line.maybeRefund ?? false,
     refundsWith: line.refundsWith,
     planned: line.planned ?? null,
+    trade: line.trade ?? null,
   };
 }
 

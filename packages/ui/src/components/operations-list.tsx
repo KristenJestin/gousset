@@ -32,6 +32,7 @@ import { Chip } from "./chip";
 import { EmptyState } from "./empty-state";
 import { FilterLink } from "./filter-link";
 import { Icon } from "./icon";
+import { InvestmentMark } from "./investment-mark";
 import type { CategoryIconName } from "./icons";
 import { Loader } from "./loader";
 import { MonthSeparator } from "./month-separator";
@@ -107,6 +108,12 @@ export type OperationRow = {
   refundsWith?: number;
   /** The planned payment's occurrence it paid (#454): a `PlannedMark` among its marks. */
   planned?: PlannedMarkProps;
+  /**
+   * A trade's cash line (#455: a purchase, a sale, a dividend, a fee), which `label` words
+   * ("Purchase · 20 units") and `avatar` shows the broker of: its `security`'s name under it, and
+   * an `InvestmentMark` in place of its category.
+   */
+  trade?: { security?: string };
 };
 
 export type OperationsListProps = {
@@ -332,6 +339,10 @@ const COLUMN = {
  * A line that paid a planned payment's occurrence (#454) carries a `PlannedMark` after its name and
  * chips, which keeps the row's height: focusable, a press on it opens the line as the rest of the
  * row does. No motion: the mark is static and comes and goes with its row.
+ *
+ * A trade's cash line (#455) names its security under its name and says "Investment" in place of a
+ * category (`InvestmentMark`), under the name too while the list is too narrow for that column. No
+ * motion: both are static and come and go with their row.
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
@@ -749,11 +760,21 @@ function RowButton({
 
   // Under the name, in the room of a row's second line, as the group's mention takes it.
   const under =
-    row.bankLabel === undefined && refundsWith === "" ? null : (
+    row.bankLabel === undefined && row.trade === undefined && refundsWith === "" ? null : (
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
         {row.bankLabel === undefined ? null : (
           <span data-slot="operation-bank-label" className="truncate font-mono">
             {row.bankLabel}
+          </span>
+        )}
+        {row.trade?.security === undefined ? null : (
+          <span data-slot="operation-security" className="truncate">
+            {row.trade.security}
+          </span>
+        )}
+        {row.trade === undefined ? null : (
+          <span className={cn("flex shrink-0", withCategory ? "@3xl:hidden" : undefined)}>
+            <InvestmentMark />
           </span>
         )}
         {refundsWith === "" ? null : (
@@ -851,9 +872,12 @@ function RowButton({
           id={cellId("category")}
           className={cn(COLUMN.category, "items-center gap-1.5 text-muted-foreground")}
         >
-          {row.categoryId === undefined ||
-          row.category === undefined ||
-          row.maybeRefund === true ? (
+          {row.trade !== undefined ? (
+            // No category of the user's, and no filter (#455).
+            <InvestmentMark />
+          ) : row.categoryId === undefined ||
+            row.category === undefined ||
+            row.maybeRefund === true ? (
             categoryText
           ) : (
             <FilterLink target={{ kind: "category", id: row.categoryId, name: row.category }}>

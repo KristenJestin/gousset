@@ -41,6 +41,7 @@ import { afterCardsChanged } from "./expenses/cards-changed";
 import { contributionLine } from "./investments/contribution-line";
 import { institutionIdIn, institutionsIn } from "./institutions/institutions";
 import { NEWEST_FIRST, OLDEST_FIRST, keyOf, olderThan, olderThanLine } from "./line-order";
+import { tradesOfLines } from "./investments/line-trades";
 import { subjectsOfLines } from "./line-store-database";
 import { plannedOfLines } from "./planned/paying";
 import { holidaysOfUser } from "./planned/planned";
@@ -500,10 +501,17 @@ export const DatabaseAccountStore = Layer.effect(
                 isHoliday,
               );
 
+              // The lines that are a trade's cash read as the trade (#455).
+              const trades = await tradesOfLines(
+                transaction,
+                shown.map((line) => line.id),
+              );
+
               const lines = shown.map((line) => ({
                 ...line,
                 subjects: subjects.get(line.id) ?? [],
                 planned: planned.get(line.id) ?? null,
+                trade: trades.get(line.id) ?? null,
               }));
 
               const oldest = lines.at(-1);

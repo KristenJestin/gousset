@@ -3,9 +3,12 @@ import { usePageLanguage } from "../hooks/use-page-language";
 import type { Money } from "../lib/money";
 import { cn } from "../lib/utils";
 import { Amount } from "./amount";
+import { Avatar } from "./avatar";
+import type { AvatarFace } from "./avatar";
 import { Button } from "./button";
 import { Chip } from "./chip";
 import { FormMessage } from "./form-message";
+import { InvestmentMark } from "./investment-mark";
 import { MonthSeparator } from "./month-separator";
 import { PlannedMark } from "./planned-mark";
 import type { PlannedMarkProps } from "./planned-mark";
@@ -34,6 +37,13 @@ export type AccountLineRow = {
   subjects?: ReadonlyArray<SubjectChipView>;
   /** The planned payment's occurrence it paid (#454): a `PlannedMark` after its label. */
   planned?: PlannedMarkProps;
+  /**
+   * A trade's cash line (#455), which `label` words ("Purchase · 20 units"): its `security`'s name
+   * under it, and an `InvestmentMark` after it.
+   */
+  trade?: { security?: string };
+  /** The broker of a trade (#455), by logo or initials before the label. */
+  avatar?: AvatarFace;
 };
 
 export type AccountLinesProps = {
@@ -70,7 +80,11 @@ const LINE_SUBJECTS = 2;
  *
  * A line that paid a planned payment's occurrence (#454) carries a `PlannedMark` after its label.
  *
- * Motion: none of its own, the mark is static; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
+ * A trade's cash line (#455) has its security's name under its label, an `InvestmentMark` after it
+ * and the broker's `avatar` before it, the other lines keeping that room so that the labels line up.
+ * A narrow screen (a phone) gives up the avatar and the mark, as the label needs the room.
+ *
+ * Motion: none of its own, the marks are static; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
  * cut under reduced motion. A month's separator has none.
  */
 export function AccountLines({
@@ -85,6 +99,8 @@ export function AccountLines({
   const messages = useUiMessages();
   const pageLocale = usePageLanguage();
   const writtenIn = locale ?? pageLocale;
+  // The room for an avatar, kept on every line once one has it.
+  const withAvatars = rows.some((row) => row.avatar !== undefined);
 
   if (rows.length === 0) {
     return (
@@ -109,10 +125,37 @@ export function AccountLines({
               <span data-slot="account-line-day" className="w-24 shrink-0 text-muted-foreground">
                 {row.day}
               </span>
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="truncate">{row.label}</span>
-                {row.tag === undefined ? null : <Chip>{row.tag}</Chip>}
-                {row.planned === undefined ? null : <PlannedMark {...row.planned} />}
+              {withAvatars ? (
+                <span data-slot="account-line-avatar" className="hidden size-6 shrink-0 sm:flex">
+                  {row.avatar === undefined ? null : (
+                    <Avatar
+                      name={row.avatar.name}
+                      src={row.avatar.src}
+                      color={row.avatar.color}
+                      size="sm"
+                    />
+                  )}
+                </span>
+              ) : null}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{row.label}</span>
+                  {row.tag === undefined ? null : <Chip>{row.tag}</Chip>}
+                  {row.planned === undefined ? null : <PlannedMark {...row.planned} />}
+                  {row.trade === undefined ? null : (
+                    <span className="hidden sm:flex">
+                      <InvestmentMark />
+                    </span>
+                  )}
+                </span>
+                {row.trade?.security === undefined ? null : (
+                  <span
+                    data-slot="account-line-security"
+                    className="truncate text-xs text-muted-foreground"
+                  >
+                    {row.trade.security}
+                  </span>
+                )}
               </span>
               {withSubjects ? (
                 <span className="hidden w-40 shrink-0 @xl:flex">

@@ -56,6 +56,7 @@ import {
   creditExpiryTag,
   creditOrderLabel,
 } from "@/lib/benefit-credits";
+import { tradeReading } from "@/lib/trade-words";
 import { whileBusy } from "@/lib/while-busy";
 import { accountKeys } from "@/queries/account-keys";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
@@ -757,6 +758,8 @@ function toRow(line: AccountLine, today: string, locale: string): AccountLineRow
     planned: markOfPlanned(line.planned, line.amount, locale, (day) =>
       shortDay(day, locale, today),
     ),
+    // A trade's cash line reads as the trade, at its broker (#455).
+    ...(line.trade ? tradeReading(line.trade, locale) : undefined),
   };
 }
 

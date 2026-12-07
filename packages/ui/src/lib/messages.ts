@@ -637,6 +637,11 @@ function uiMessages(locale: Locale) {
       balanceAccount: m.uiOperationsBalanceAccount({}, options),
       /** `LineDetail`'s bank row (#418): who a line that names no one went to. */
       bank: m.uiOperationsBank({}, options),
+      /** A trade's cash line (#455): what stands for its category, and its detail's words. */
+      investment: m.uiOperationsInvestment({}, options),
+      investmentMarkLabel: m.uiOperationsInvestmentLabel({}, options),
+      investmentDescription: m.uiOperationsInvestmentDescription({}, options),
+      broker: m.uiOperationsBroker({}, options),
       /** `LineMerchant`: who was paid, and the payment service it went through. */
       merchant: m.uiOperationsMerchant({}, options),
       merchantThrough: (intermediary: string) =>

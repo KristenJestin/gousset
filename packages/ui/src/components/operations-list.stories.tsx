@@ -581,6 +581,71 @@ export const WithPlannedMarksOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+const FUND = "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC";
+const NORTHBROKER = { name: "Northbroker" };
+
+const TRADE_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-custody",
+    day: "Mar 31",
+    label: "Fee",
+    account: "PEA",
+    amount: { minor: -200, currency: "EUR" },
+    avatar: NORTHBROKER,
+    trade: {},
+  },
+  {
+    id: "line-dividend",
+    day: "Mar 27",
+    label: "Dividend",
+    account: "PEA",
+    amount: { minor: 840, currency: "EUR" },
+    avatar: NORTHBROKER,
+    trade: { security: FUND },
+  },
+  {
+    id: "line-sale",
+    day: "Mar 20",
+    label: "Sale · 5 units",
+    account: "PEA",
+    amount: { minor: 3200, currency: "EUR" },
+    avatar: NORTHBROKER,
+    trade: { security: FUND },
+  },
+  {
+    id: "line-purchase",
+    day: "Mar 12",
+    label: "Purchase · 20 units",
+    account: "PEA",
+    amount: { minor: -12_200, currency: "EUR" },
+    avatar: NORTHBROKER,
+    trade: { security: FUND },
+  },
+  {
+    id: "line-deposit",
+    day: "Mar 2",
+    label: "VERSEMENT",
+    account: "PEA",
+    amount: { minor: 50_000, currency: "EUR" },
+    category: "Other",
+  },
+];
+
+/**
+ * A purchase's, a sale's, a dividend's and a fee's cash lines (#455): each reads as the trade, the
+ * security's name beneath, the broker's avatar before it, and "Investment" in place of a category;
+ * the deposit is an ordinary line.
+ */
+export const WithTrades: Story = {
+  args: { withAvatars: true, withCategory: true, rows: TRADE_ROWS, total: TRADE_ROWS.length },
+};
+
+/** The same on a phone, where "Investment" goes under the name, after the security's. */
+export const WithTradesOnPhone: Story = {
+  ...WithTrades,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** Rows with a noted balance's movement on an investment account, beside an income and a spend. */
 const VALUE_CHANGE_ROWS: ReadonlyArray<OperationRow> = [
   {
