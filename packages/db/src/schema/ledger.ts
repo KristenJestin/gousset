@@ -551,6 +551,8 @@ export const statementLine = pgTable.withRLS(
     // The reader said its label names no one but says what the line is (PayPal's `General Card
     // Deposit`, #290): recognition makes no merchant of it. False for every line read before.
     namesNoOne: boolean("names_no_one").default(false).notNull(),
+    // The user's own words on this bank line (#457), trimmed; null for none.
+    note: text("note"),
   },
   (table) => [
     unique("statement_line_user_id_id_key").on(table.userId, table.id),
@@ -604,6 +606,7 @@ export const statementLine = pgTable.withRLS(
       "statement_line_original_currency_iso_4217",
       sql`${table.originalCurrency} ~ '^[A-Z]{3}$'`,
     ),
+    check("statement_line_note_length", sql`char_length(${table.note}) between 1 and 500`),
     ownRowsOnly("statement_line"),
   ],
 );
@@ -790,6 +793,8 @@ export const entry = pgTable.withRLS(
     // The day it happened: its first payment's booking date, until moved.
     happenedOn: day("happened_on").notNull(),
     categoryId: uuid("category_id").notNull(),
+    // Unused: nothing writes nor reads it, a note is its bank line's (`statement_line.note`, #457).
+    // To be removed by a later release.
     note: text("note"),
     classifiedBy: classifiedBy("classified_by").notNull(),
     createdAt: createdAt(),
