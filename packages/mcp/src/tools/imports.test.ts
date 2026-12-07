@@ -181,6 +181,8 @@ type Fake = {
   named: Array<{ importId: string; answers: ReadonlyArray<SecurityNameAnswer> }>;
   /** The ISINs the user gave, by the security's name as compared (#472). */
   securityNames: Array<SecurityNameAnswer>;
+  /** The operations saved under an ISIN that a change counts, by that ISIN (#472). */
+  repeatable: { [isin: string]: number };
 };
 
 function fake(changes: Partial<Fake> = {}): Fake {
@@ -218,6 +220,7 @@ function fake(changes: Partial<Fake> = {}): Fake {
     resumed: [],
     named: [],
     securityNames: [],
+    repeatable: {},
     ...changes,
   };
 }
@@ -440,11 +443,20 @@ function importsOf(state: Fake) {
         kept.push({ name, isin: isin.success });
       }
 
+      const repeatable = state.securityNames.flatMap((each) => {
+        const operations = state.repeatable[each.isin];
+
+        return operations !== undefined &&
+          kept.some((change) => change.name === each.name && change.isin !== each.isin)
+          ? [{ isin: each.isin, operations }]
+          : [];
+      });
+
       state.securityNames = state.securityNames.map(
         (each) => kept.find((change) => change.name === each.name) ?? each,
       );
 
-      return Effect.succeed(kept);
+      return Effect.succeed({ changed: kept, repeatable });
     },
     forgetSecurityName: (_owner, name) => {
       const found = state.securityNames.find((each) => each.name === securityNameKey(name));
@@ -1207,7 +1219,28 @@ describe("imports ISINs given for security names (#472)", () => {
     expect(state.securityNames).toEqual([{ name: NAME, isin: "XX0000000002" }]);
     expect(text).toContain(`"${NAME}": XX0000000002`);
     expect(text).toContain("Operations already saved are not moved");
-    expect(text).toContain("undo");
+    // None saved under the old one: no warning.
+    expect(text).not.toContain("added again");
+  });
+
+  test("change_isins says how many saved operations a file repeating them would add again", async () => {
+    const { text } = await imports(
+      { ...given(), repeatable: { XX0000000010: 2 } },
+      { action: "change_isins", isins: [{ name: NAME, isin: "XX0000000002" }] },
+    );
+
+    expect(text).toContain(
+      "2 operations saved under XX0000000010 would be added again by a file repeating them; undo their import and import it again to move them.",
+    );
+
+    const one = await imports(
+      { ...given(), repeatable: { XX0000000010: 1 } },
+      { action: "change_isins", isins: [{ name: NAME, isin: "XX0000000002" }] },
+    );
+
+    expect(one.text).toContain(
+      "1 operation saved under XX0000000010 would be added again by a file repeating it; undo its import and import it again to move it.",
+    );
   });
 
   test("forget_isin forgets it: the next file naming it asks again", async () => {

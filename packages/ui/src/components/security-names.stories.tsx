@@ -61,7 +61,8 @@ function Settings(props: ComponentProps<typeof SecurityNames>) {
 /**
  * The ISINs the user gave for the securities a broker's file names without one (#472), in Settings,
  * Investments: one row per name with its ISIN, "Change" (a dialog holding the ISIN,
- * `SecurityNameForm`) and "Forget" (the page asks before). Each button is named with its security
+ * `SecurityNameForm`, which stays with "Done" when the change leaves something to say) and "Forget"
+ * (the page asks before). Each button is named with its security
  * for screen readers. A long name wraps whole; on a phone the buttons go under it.
  *
  * Motion: none of its own: a row changes and leaves at once; the dialog fades and grows in 200 ms,
@@ -92,6 +93,20 @@ export const Refused: Story = {
       description="EXAMPLE WORLD INDEX UCITS ETF - ACC EUR ACC. The next files naming it are filed under the new ISIN."
       isin="XX0000000003"
       error="This is not an ISIN: check its twelve characters."
+      onSubmit={() => {}}
+    />
+  ),
+};
+
+/** After a change that leaves operations a file repeating them would add again. */
+export const Saved: Story = {
+  render: () => (
+    <SecurityNameForm
+      open
+      onOpenChange={() => {}}
+      description="EXAMPLE WORLD INDEX UCITS ETF - ACC EUR ACC. The next files naming it are filed under the new ISIN."
+      isin="XX0000000002"
+      saved="2 operations saved under XX0000000010 would be added again by a file repeating them; undo their import and import it again to move them."
       onSubmit={() => {}}
     />
   ),

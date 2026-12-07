@@ -58,6 +58,7 @@ import { findSummary, isId, selectSummaries, summaryOf } from "./rows";
 import type { ImportJobInput } from "./run";
 import {
   askedAnswers,
+  changeIsins,
   forgetIsin,
   givenIsins,
   isinsGivenDuring,
@@ -66,7 +67,7 @@ import {
   securityNameKey,
   stillAsked,
 } from "./security-names";
-import type { SecurityNameAnswer } from "./security-names";
+import type { SecurityNameAnswer, SecurityNamesChanged } from "./security-names";
 import { MAX_FILE_BYTES, TEST_READ_SHOWN } from "./summary";
 import {
   MAX_PENDING_UPLOADS,
@@ -273,16 +274,14 @@ export class Imports extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<SecurityNameAnswer>, Failure>;
     /**
      * Gives names already answered another ISIN (#472), all or none: the next files naming them are
-     * filed under it, and no operation saved moves. Refused for a name never answered, and an ISIN
-     * whose check digit does not hold.
+     * filed under it, and no operation saved moves; the result counts those a file repeating them
+     * would add again. Refused for a name never answered or forgotten, and an ISIN whose check
+     * digit does not hold.
      */
     readonly changeSecurityNames: (
       owner: string,
       answers: ReadonlyArray<SecurityNameAnswer>,
-    ) => Effect.Effect<
-      ReadonlyArray<SecurityNameAnswer>,
-      SecurityNameNotAnswered | InvalidIsin | Failure
-    >;
+    ) => Effect.Effect<SecurityNamesChanged, SecurityNameNotAnswered | InvalidIsin | Failure>;
     /**
      * Forgets the ISIN given for a name (#472): the next file naming it asks again. The answer as
      * it was.
@@ -1178,31 +1177,36 @@ export const importsLayer = Layer.effect(
 
       changeSecurityNames: (owner, answers) =>
         Effect.gen(function* () {
-          const changed = yield* inTransaction(owner, async (transaction) => {
-            const given = await givenIsins(transaction);
+          // Their ISINs checked as an import's answers are; whether each name is answered is the
+          // update's to find, so that nothing is read before it is written.
+          const checked = askedAnswers(
+            answers.map((each) => each.name),
+            answers,
+          );
 
-            // Checked as an import's answers are: a name already given stands for one asked.
-            const checked = askedAnswers(
-              given.map((each) => each.name),
-              answers,
-            );
+          if ("refused" in checked) {
+            const { refused } = checked;
 
-            if ("kept" in checked) {
-              await rememberIsins(transaction, owner, checked.kept);
-            }
-
-            return checked;
-          });
-
-          if ("kept" in changed) {
-            return changed.kept;
+            return yield* "notAsked" in refused
+              ? Effect.fail(new SecurityNameNotAnswered({ name: refused.notAsked }))
+              : Effect.fail(new InvalidIsin({ isin: refused.invalidIsin }));
           }
 
-          const { refused } = changed;
+          const changed = yield* inTransaction(owner, (transaction) =>
+            changeIsins(transaction, checked.kept),
+          );
 
-          return yield* "notAsked" in refused
-            ? Effect.fail(new SecurityNameNotAnswered({ name: refused.notAsked }))
-            : Effect.fail(new InvalidIsin({ isin: refused.invalidIsin }));
+          if ("notAnswered" in changed) {
+            const written = answers.find(
+              (each) => securityNameKey(each.name) === changed.notAnswered,
+            );
+
+            return yield* new SecurityNameNotAnswered({
+              name: written?.name ?? changed.notAnswered,
+            });
+          }
+
+          return changed;
         }),
 
       forgetSecurityName: (owner, name) =>

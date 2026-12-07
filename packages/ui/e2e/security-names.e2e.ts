@@ -25,6 +25,18 @@ test("each row's buttons are named with their security, and Change opens its ISI
   await expect(page.getByRole("listitem").filter({ hasText: WORLD })).toContainText("XX0000000010");
 });
 
+test("a change that leaves operations behind says so, with Done in place of the field", async ({
+  page,
+}) => {
+  await openStory(page, "settings-securitynames--saved");
+
+  const dialog = page.getByRole("dialog", { name: "ISIN changed" });
+
+  await expect(dialog).toContainText("2 operations saved under XX0000000010 would be added again");
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+});
+
 test("a row leaves at once, with nothing moving", async ({ page }) => {
   await openStory(page, STORY);
 

@@ -18,7 +18,8 @@ import { investmentQueries } from "@/queries/investments";
 /**
  * Settings, Investments (#472): the ISINs the user gave for the securities a broker's file names
  * without one, each changed in a dialog or forgotten after a question, the next file naming it then
- * asking again. Neither moves an operation already saved, which the dialogs say.
+ * asking again. Neither moves an operation already saved, which the dialogs say; after a change, the
+ * dialog stays to say how many a file repeating them would add again, when there are any.
  *
  * Motion: none of its own. The section fades in as any screen does (200 ms); the dialogs fade and
  * grow (200 ms), rising from the bottom on a phone (300 ms) (`Dialog`); a row changes and leaves at
@@ -41,6 +42,7 @@ function InvestmentSettings() {
   const [changeOpen, setChangeOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string>();
+  const [saved, setSaved] = useState<string>();
   const [forgetting, setForgetting] = useState<SecurityNamesItem>();
   const [forgetOpen, setForgetOpen] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -74,7 +76,20 @@ function InvestmentSettings() {
     setRefusal(undefined);
     setStatus(m.securityNamesChanged({ name, isin: isin.replaceAll(/\s/g, "").toUpperCase() }));
     await reread();
-    setChangeOpen(false);
+
+    if (result.repeatable === null) {
+      setChangeOpen(false);
+
+      return;
+    }
+
+    const { operations, isin: replaced } = result.repeatable;
+
+    setSaved(
+      operations === 1
+        ? m.securityNamesRepeatableOne({ isin: replaced })
+        : m.securityNamesRepeatableOther({ count: operations, isin: replaced }),
+    );
   }
 
   async function forget(name: string) {
@@ -113,6 +128,7 @@ function InvestmentSettings() {
             onChange={(item) => {
               setChanging({ item, opened: (changing?.opened ?? 0) + 1 });
               setRefusal(undefined);
+              setSaved(undefined);
               setChangeOpen(true);
             }}
             onForget={(item) => {
@@ -132,6 +148,7 @@ function InvestmentSettings() {
           isin={changing.item.isin}
           error={refusal}
           sending={sending}
+          saved={saved}
           onSubmit={(isin) => void change(changing.item.name, isin)}
           onInput={() => setRefusal(undefined)}
         />

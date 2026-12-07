@@ -1,11 +1,12 @@
-import { securityName } from "@gousset/db/schema/investments";
-import { statementImport } from "@gousset/db/schema/ledger";
+import { investmentOperation, security, securityName } from "@gousset/db/schema/investments";
+import { statementImport, statementLine } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
 import type { OperationKind } from "@gousset/import";
-import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
 import { Result } from "effect";
 
 import { parseIsin } from "../investments/isin";
+import { OPERATION } from "./operation-keys";
 
 // The securities a broker's file names without their ISIN (#453; docs/data-model.md, v0.6): the
 // import asks the user, once per name, which ISIN each is, and keeps the answer in the user's own
@@ -172,6 +173,87 @@ export async function givenIsins(transaction: UserTransaction): Promise<Array<Se
     .select({ name: securityName.name, isin: securityName.isin })
     .from(securityName)
     .orderBy(asc(securityName.name));
+}
+
+/** The operations saved under an ISIN a name had, which a file repeating them would add again. */
+export type RepeatableOperations = { readonly isin: string; readonly operations: number };
+
+/** Names given other ISINs (#472), and what that leaves under the ISINs they had. */
+export type SecurityNamesChanged = {
+  readonly changed: ReadonlyArray<SecurityNameAnswer>;
+  /** One for each ISIN replaced that has such operations. */
+  readonly repeatable: ReadonlyArray<RepeatableOperations>;
+};
+
+/**
+ * The imported operations of these ISINs' securities whose dedup key holds the ISIN: those a broker's
+ * reference does not key (`operationDedupKeys`). An operation entered by hand has no key. No row
+ * keeps the name its file gave, so a security's operations are counted whatever named it.
+ */
+async function repeatableUnder(
+  transaction: UserTransaction,
+  isins: ReadonlyArray<string>,
+): Promise<Array<RepeatableOperations>> {
+  if (isins.length === 0) {
+    return [];
+  }
+
+  const rows = await transaction
+    .select({ isin: security.isin, operations: count() })
+    .from(investmentOperation)
+    .innerJoin(security, eq(security.id, investmentOperation.securityId))
+    .innerJoin(statementLine, eq(statementLine.id, investmentOperation.lineId))
+    .where(and(inArray(security.isin, [...isins]), like(statementLine.dedupKey, `${OPERATION}%`)))
+    .groupBy(security.isin)
+    .orderBy(asc(security.isin));
+
+  return rows.flatMap(({ isin, operations }) => (isin === null ? [] : [{ isin, operations }]));
+}
+
+/** The name a change found no answer for, kept past the savepoint it undoes. */
+type Unanswered = { name: string | null };
+
+/**
+ * Gives names already answered another ISIN, all or none; the first name with no answer otherwise.
+ * `answers` are checked, their names as compared. An update alone, never an insert: a name forgotten
+ * while this runs stays forgotten.
+ */
+export async function changeIsins(
+  transaction: UserTransaction,
+  answers: ReadonlyArray<SecurityNameAnswer>,
+): Promise<SecurityNamesChanged | { readonly notAnswered: string }> {
+  const missing: Unanswered = { name: null };
+  const replaced = new Set<string>();
+
+  try {
+    await transaction.transaction(async (savepoint) => {
+      // In one order, so that two changes of the same names take turns.
+      for (const answer of answers.toSorted((a, b) => a.name.localeCompare(b.name))) {
+        const [row] = await savepoint
+          .update(securityName)
+          .set({ isin: answer.isin })
+          .where(eq(securityName.name, answer.name))
+          // The ISIN it had, as this very update found it (Postgres 18's `old`).
+          .returning({ was: sql<string>`old.isin` });
+
+        if (row === undefined) {
+          missing.name = answer.name;
+          savepoint.rollback();
+        } else if (row.was !== answer.isin) {
+          replaced.add(row.was);
+        }
+      }
+    });
+  } catch (error) {
+    // The savepoint undone for a name with no answer; any other failure goes on.
+    if (missing.name !== null) {
+      return { notAnswered: missing.name };
+    }
+
+    throw error;
+  }
+
+  return { changed: answers, repeatable: await repeatableUnder(transaction, [...replaced]) };
 }
 
 /** Forgets the ISIN given for a name; the answer as it was, undefined when none was given. */

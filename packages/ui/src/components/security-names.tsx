@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { Button } from "./button";
-import { Dialog } from "./dialog";
+import { Dialog, DialogClose } from "./dialog";
 import { TextField } from "./text-field";
 
 /** The ISIN given for one security's name. */
@@ -75,6 +75,8 @@ export type SecurityNameFormProps = {
   /** Why the ISIN was refused, under the field. */
   error?: string;
   sending?: boolean;
+  /** The ISIN is saved, and this is what to know of it: shown in place of the field, until closed. */
+  saved?: string;
   onSubmit: (isin: string) => void;
   /** Something was typed: to take the refusal away. */
   onInput?: () => void;
@@ -82,8 +84,8 @@ export type SecurityNameFormProps = {
 
 /**
  * The dialog that changes the ISIN given for a security's name (#472): its ISIN to replace, a
- * refusal under the field. Give it a new `key` each time it opens, so that it starts from the ISIN
- * held.
+ * refusal under the field. With `saved`, the same dialog says what the change leaves to know, with
+ * "Done". Give it a new `key` each time it opens, so that it starts from the ISIN held.
  *
  * Motion: `Dialog`'s. Cut under reduced motion.
  */
@@ -94,6 +96,7 @@ export function SecurityNameForm({
   isin,
   error,
   sending = false,
+  saved,
   onSubmit,
   onInput,
 }: SecurityNameFormProps) {
@@ -103,6 +106,22 @@ export function SecurityNameForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onSubmit(value.trim());
+  }
+
+  if (saved !== undefined) {
+    return (
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={messages.savedTitle}
+        description={saved}
+        actions={
+          <DialogClose>
+            <Button>{messages.done}</Button>
+          </DialogClose>
+        }
+      />
+    );
   }
 
   return (

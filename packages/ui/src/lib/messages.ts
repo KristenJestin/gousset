@@ -359,6 +359,8 @@ function uiMessages(locale: Locale) {
       changeTitle: m.uiSecurityNamesChangeTitle({}, options),
       field: m.uiSecurityNamesField({}, options),
       save: m.uiSecurityNamesSave({}, options),
+      savedTitle: m.uiSecurityNamesSavedTitle({}, options),
+      done: m.uiSecurityNamesDone({}, options),
     },
     /** `EnvelopeRules` and `EnvelopeFields`: an account's tax envelope, on its page and form. */
     envelopes: {

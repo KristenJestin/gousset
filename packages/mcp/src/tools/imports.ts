@@ -20,6 +20,7 @@ import type {
   LibraryNotices,
   ProfileChoice,
   ProfilesForImport,
+  RepeatableOperations,
   Started,
   SecurityNameAnswer,
   Undone,
@@ -958,6 +959,13 @@ const notAnswered = (name: string) =>
     { action: "security_names" },
   );
 
+/** What the ISINs replaced leave saved (#472): a file repeating those operations adds them again. */
+function repeatableText({ isin, operations }: RepeatableOperations): string {
+  return operations === 1
+    ? `1 operation saved under ${isin} would be added again by a file repeating it; undo its import and import it again to move it.`
+    : `${operations} operations saved under ${isin} would be added again by a file repeating them; undo their import and import it again to move them.`;
+}
+
 function listSecurityNames(owner: string) {
   return Effect.gen(function* () {
     const imports = yield* Imports;
@@ -981,11 +989,11 @@ function changeIsins(input: ImportsInput, owner: string) {
 
   return Effect.gen(function* () {
     const imports = yield* Imports;
-    const changed = yield* imports.changeSecurityNames(owner, isins);
+    const { changed, repeatable } = yield* imports.changeSecurityNames(owner, isins);
 
     return [
-      `Changed: ${changed.map(givenText).join("; ")}. The next files naming these are filed under them.`,
-      "Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN. To move them, undo the import that brought them, then import its file again.",
+      `Changed: ${changed.map(givenText).join("; ")}. The next files naming these are filed under them. Operations already saved are not moved.`,
+      ...repeatable.map(repeatableText),
     ].join("\n");
   }).pipe(
     Effect.catchTags({
@@ -1938,7 +1946,7 @@ export const importsTool = defineTool<
       change_isins: {
         line: "gives names already answered another ISIN, as after a mistake (writes).",
         detail:
-          "isins: each name as security_names lists it (any case or spacing) with its new ISIN, all or none. The next files naming it are filed under it. Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN: to move them, undo the import that brought them, then import its file again (investments edit_operation moves one by hand, but a file repeating it would still add it again). Ask the user for the ISIN; never guess one. Refused: a name no ISIN was given for, an ISIN whose check digit does not hold.",
+          "isins: each name as security_names lists it (any case or spacing) with its new ISIN, all or none. The next files naming it are filed under it. Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN: the result says how many are saved under the one replaced. To move them, undo the import that brought them, then import its file again (investments edit_operation moves one by hand, but a file repeating it would still add it again). Ask the user for the ISIN; never guess one. Refused: a name no ISIN was given for, an ISIN whose check digit does not hold.",
         example: {
           action: "change_isins",
           isins: [{ name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC", isin: "XX0000000002" }],

@@ -9,7 +9,9 @@ import {
   investmentsLayer,
   securityNameKey,
 } from "@gousset/core";
-import { account } from "@gousset/db/schema/ledger";
+import { securityName } from "@gousset/db/schema/investments";
+import { account, statementLine } from "@gousset/db/schema/ledger";
+import type { UserTransaction } from "@gousset/db/user-data";
 import {
   BROKER_ISINS,
   FORTUNEO_PEA_FUND,
@@ -17,6 +19,7 @@ import {
   fortuneoPeaExport,
   fortuneoPeaRow,
 } from "@gousset/fixture";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 
 import { addUser } from "../src/auth";
@@ -460,7 +463,15 @@ test("an answered name is listed; changed to another invented ISIN, the next exp
 
   await field.fill(ISIN);
   await dialog.getByRole("button", { name: "Save the ISIN" }).click();
-  await expect(dialog).toBeHidden();
+
+  // The two purchases saved under the old one would be added again by a file repeating them.
+  const changedDialog = page.getByRole("dialog", { name: "ISIN changed" });
+
+  await expect(changedDialog).toContainText(
+    `2 operations saved under ${WRONG_ISIN} would be added again`,
+  );
+  await changedDialog.getByRole("button", { name: "Done" }).click();
+  await expect(changedDialog).toBeHidden();
   await expect(row).toContainText(ISIN);
 
   // The next export files under the new one; what was saved has not moved.
@@ -556,6 +567,9 @@ test("the same through the tool: listed, changed, forgotten, and an undone impor
   });
 
   expect(changed.isError, changed.text).toBe(false);
+  expect(changed.text).toContain(
+    `2 operations saved under ${WRONG_ISIN} would be added again by a file repeating them`,
+  );
 
   const later = await upload("later.csv", fortuneoPeaExport(LATER_ROWS));
 
@@ -567,6 +581,20 @@ test("the same through the tool: listed, changed, forgotten, and an undone impor
 
   expect(undone.text).toContain(`The ISINs given with it stay: "${FUND_KEPT}": ${ISIN}.`);
   expect(undone.text).toContain("Settings, Investments");
+
+  // With nothing left saved under the ISIN replaced, a change warns of nothing.
+  const back = await callText(session.client, {
+    action: "change_isins",
+    isins: [{ name: FUND, isin: WRONG_ISIN }],
+  });
+
+  const again = await callText(session.client, {
+    action: "change_isins",
+    isins: [{ name: FUND, isin: BONDS_ISIN }],
+  });
+
+  expect(back.isError, back.text).toBe(false);
+  expect(again.text).not.toContain("added again");
 
   const forgotten = await callText(session.client, { action: "forget_isin", name: FUND });
 
@@ -597,4 +625,129 @@ test("an import read alone with an ISIN given before says nothing of it when und
 
   expect((await undo(later.id)).answersKept).toEqual([]);
   expect((await undo(first)).answersKept).toEqual([{ name: FUND_KEPT, isin: WRONG_ISIN }]);
+});
+
+/** The user's answers as they stand. */
+const namesOf = (owner: string) =>
+  importsOn(data).withImports((service) => service.securityNames(owner));
+
+test("change_isins with one ISIN that is none, or one name never answered, changes nothing", async ({
+  app,
+  user,
+  page,
+  baseURL,
+  mcpClientId,
+}) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "all-or-none");
+
+  await answeredByMistake(owner, pea, "first.csv");
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const change = (isins: ReadonlyArray<{ readonly name: string; readonly isin: string }>) =>
+    callText(session.client, { action: "change_isins", isins });
+
+  const invalid = await change([
+    { name: FUND, isin: ISIN },
+    { name: BONDS, isin: "XX0000000003" },
+  ]);
+
+  expect(invalid.isError, invalid.text).toBe(true);
+  expect(invalid.text).toContain("XX0000000003 is no ISIN");
+
+  // The second name was never answered, and comes after the fund: the fund's update is undone.
+  const unknown = await change([
+    { name: FUND, isin: ISIN },
+    { name: "EXAMPLE ZZ FUND NEVER ANSWERED", isin: BONDS_ISIN },
+  ]);
+
+  expect(unknown.isError, unknown.text).toBe(true);
+  expect(unknown.text).toContain('No ISIN was given for "EXAMPLE ZZ FUND NEVER ANSWERED"');
+  expect(await namesOf(owner)).toEqual([{ name: FUND_KEPT, isin: WRONG_ISIN }]);
+});
+
+const Blocked = Schema.Struct({ rows: Schema.Array(Schema.Struct({ blocked: Schema.Boolean })) });
+
+/** Whether another connection waits for a lock this transaction holds. */
+async function blocksAnother(transaction: UserTransaction): Promise<boolean> {
+  const result = await transaction.execute(
+    sql`select exists (
+          select from pg_locks
+          where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
+        ) as blocked`,
+  );
+
+  return Schema.decodeUnknownSync(Blocked)(result).rows[0]?.blocked === true;
+}
+
+test("a name forgotten while its ISIN is being changed stays forgotten", async ({ app, user }) => {
+  const { owner, pea } = await investor(app, user, "forgotten-meanwhile");
+
+  await answeredByMistake(owner, pea, "first.csv");
+
+  // A connection of its own forgets the name, and holds its transaction while the change runs.
+  const forgetting = openUserData(app.database);
+  let changing: Promise<string> = Promise.resolve("not started");
+
+  try {
+    await forgetting.asUser(owner, async (transaction) => {
+      await transaction.delete(securityName).where(eq(securityName.name, FUND_KEPT));
+
+      changing = importsOn(data).withImports((service) =>
+        service.changeSecurityNames(owner, [{ name: FUND, isin: ISIN }]).pipe(
+          Effect.as("changed"),
+          Effect.catchTag("SecurityNameNotAnswered", () => Effect.succeed("not answered")),
+        ),
+      );
+
+      await expect.poll(() => blocksAnother(transaction), { timeout: 10_000 }).toBe(true);
+    });
+
+    expect(await changing).toBe("not answered");
+    expect(await namesOf(owner)).toEqual([]);
+  } finally {
+    await forgetting.close();
+  }
+});
+
+test("a change counts the saved operations whose key holds the ISIN replaced, none otherwise", async ({
+  app,
+  user,
+}) => {
+  const { owner, pea } = await investor(app, user, "counted");
+
+  await answeredByMistake(owner, pea, "first.csv");
+
+  // One of the two purchases keyed by a broker's reference: a file repeating it knows it.
+  await data.asUser(owner, async (transaction) => {
+    const [line] = await transaction
+      .select({ id: statementLine.id })
+      .from(statementLine)
+      .where(eq(statementLine.bookedOn, "2026-09-03"));
+
+    await transaction
+      .update(statementLine)
+      .set({ dedupKey: "reference:EXAMPLE-1" })
+      .where(eq(statementLine.id, line?.id ?? ""));
+  });
+
+  const change = (isin: string) =>
+    importsOn(data).withImports((service) =>
+      service.changeSecurityNames(owner, [{ name: FUND, isin }]),
+    );
+
+  // The same ISIN again replaces nothing.
+  expect((await change(WRONG_ISIN)).repeatable).toEqual([]);
+  expect((await change(ISIN)).repeatable).toEqual([{ isin: WRONG_ISIN, operations: 1 }]);
+  // Nothing is saved under the one replaced now.
+  expect((await change(WRONG_ISIN)).repeatable).toEqual([]);
 });

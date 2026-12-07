@@ -16,14 +16,20 @@ export const getSecurityNames = createServerFn({ method: "GET" })
     runCore(Imports.use((imports) => imports.securityNames(context.owner))),
   );
 
-/** Gives a name another ISIN. Refused: an ISIN that is none, a name forgotten meanwhile. */
+/**
+ * Gives a name another ISIN, answering what is saved under the one it had that a file repeating it
+ * would add again, if anything. Refused: an ISIN that is none, a name forgotten meanwhile.
+ */
 export const changeSecurityName = createServerFn({ method: "POST" })
   .middleware([signedIn])
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ name: Schema.String, isin: Schema.String })))
   .handler(({ data, context }) =>
     runCore(
       Imports.use((imports) => imports.changeSecurityNames(context.owner, [data])).pipe(
-        Effect.as({ ok: true as const }),
+        Effect.map(({ repeatable }) => ({
+          ok: true as const,
+          repeatable: repeatable[0] ?? null,
+        })),
         Effect.catchTags({
           InvalidIsin: () => Effect.succeed({ ok: false as const, code: "INVALID_ISIN" as const }),
           SecurityNameNotAnswered: () =>
