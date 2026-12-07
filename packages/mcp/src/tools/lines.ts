@@ -128,9 +128,8 @@ const LinesInput = Schema.Struct({
   line: Schema.optional(
     Schema.String.annotate({ description: "The line's handle, as search gives it." }),
   ),
-  note: Schema.optional(
-    Schema.String.annotate({ description: 'note: the words; "" removes them.' }),
-  ),
+  // Said by the description's `note` line; its help has the rest (#457).
+  note: Schema.optional(Schema.String),
   receipt: Schema.optional(
     Schema.String.annotate({ description: "The receipt's handle, as show gives it." }),
   ),
@@ -161,8 +160,7 @@ const LinesInput = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["transfer", "expense", "income"])),
   category: Schema.optional(
     Schema.String.annotate({
-      description:
-        'search, classify: as categories list writes it; "Parent > Child" names a child.',
+      description: "search, classify: as categories list writes it.",
     }),
   ),
 });
