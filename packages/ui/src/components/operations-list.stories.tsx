@@ -152,6 +152,9 @@ function NewSearch() {
  * "Maybe a refund") have no motion of their own: they come and go with the row, and an answered
  * line's chip goes at once when the list is read again.
  *
+ * On a phone (#474) a chip is its icon, so that the name is still read, and the amount takes its
+ * own width only.
+ *
  * Don't: give it every line at once from the server (page it with `onEnd`), set its height on the
  * list itself (its parent's), or animate the rows a scroll brings.
  */
@@ -251,7 +254,7 @@ export const WithAvatarsOnPhone: Story = {
 /**
  * A line with a merchant reads by its name, the bank's label under it, smaller and muted (#413); a
  * line with none (a transfer, a fee) reads by its label alone. The label gives way on a narrow
- * row, never the chip nor the amount; the rows keep their 48 px.
+ * row, never the badge nor the amount; the rows keep their 48 px.
  */
 export const WithMerchants: Story = {
   args: {
@@ -303,7 +306,10 @@ export const WithMerchants: Story = {
   },
 };
 
-/** The same on a phone: the bank's label is cut before the name, and the chip stays whole. */
+/**
+ * The same on a phone: a badge is its icon ("To review", "Maybe a refund", #474), so that the name
+ * is still read; its words stay for screen readers.
+ */
 export const WithMerchantsOnPhone: Story = {
   ...WithMerchants,
   globals: { viewport: { value: "mobile1", isRotated: false } },
@@ -575,7 +581,7 @@ export const WithPlannedMarks: Story = {
   args: { withCategory: true, rows: PLANNED_ROWS, total: PLANNED_ROWS.length },
 };
 
-/** The same on a phone: the name gives way, never the mark. */
+/** The same on a phone: the badge is its icon, the name gives way, never the mark (#474). */
 export const WithPlannedMarksOnPhone: Story = {
   ...WithPlannedMarks,
   globals: { viewport: { value: "mobile1", isRotated: false } },
@@ -687,7 +693,7 @@ export const WithTrades: Story = {
   args: { withAvatars: true, withCategory: true, rows: TRADE_ROWS, total: TRADE_ROWS.length },
 };
 
-/** The same on a phone, where "Investment" goes under the name, after the security's. */
+/** The same on a phone, where "Investment" goes under the name, before the security's (#474). */
 export const WithTradesOnPhone: Story = {
   ...WithTrades,
   globals: { viewport: { value: "mobile1", isRotated: false } },

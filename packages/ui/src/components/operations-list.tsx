@@ -33,7 +33,7 @@ import { EmptyState } from "./empty-state";
 import { FilterLink } from "./filter-link";
 import { Icon } from "./icon";
 import { InvestmentMark } from "./investment-mark";
-import type { CategoryIconName } from "./icons";
+import type { CategoryIconName, IconName } from "./icons";
 import { Loader } from "./loader";
 import { MonthSeparator } from "./month-separator";
 import { PlannedMark } from "./planned-mark";
@@ -317,7 +317,8 @@ const COLUMN = {
   account: "hidden w-40 shrink-0 truncate @xl:block",
   category: "hidden w-40 shrink-0 truncate @3xl:flex",
   subjects: "hidden w-40 shrink-0 @4xl:flex",
-  amount: "flex w-28 shrink-0 justify-end",
+  // A narrow list gives the amount its own width only, the rest to the name (#474).
+  amount: "flex shrink-0 justify-end @xl:w-28",
 };
 
 /**
@@ -368,12 +369,18 @@ const COLUMN = {
  * row does. No motion: the mark is static and comes and goes with its row.
  *
  * A trade's cash line (#455) names its security under its name and says "Investment" in place of a
- * category (`InvestmentMark`), under the name too while the list is too narrow for that column. No
+ * category (`InvestmentMark`), under the name too while the list is too narrow for that column,
+ * first on that line so that it starts where the name does. No
  * motion: both are static and come and go with their row.
  *
  * The user's note on a line (#457) is muted under its name, on one line, cut, in their words. A
  * row that already says a second line (the bank's label) grows to 64 px to hold it. No motion of
  * its own: it comes and goes with its row.
+ *
+ * On a narrow row (#474) the badge yields first: while the line's column is under 256 px, "To
+ * review", "Maybe a refund" and "Change in value" are their icon alone, their words kept for screen
+ * readers, and the name keeps 48 px at least before its ellipsis; a list under 576 px gives the
+ * amounts their own width only, and the name the rest. No motion: all of it is static.
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
@@ -505,7 +512,7 @@ export function OperationsList({
 
   return (
     <LazyMotion features={domMax}>
-      <div data-slot="operations-list" className="@container flex h-full min-h-0 flex-col">
+      <div data-slot="operations-list" className="@container/list flex h-full min-h-0 flex-col">
         <ColumnTitles withCategory={withCategory} withSubjects={withSubjects} />
         <m.div
           ref={scroller}
@@ -760,34 +767,32 @@ function RowButton({
 
   const labelled = (
     <>
-      {row.merchantId === undefined ? (
-        merchantName
-      ) : (
-        <FilterLink target={{ kind: "merchant", id: row.merchantId, name: row.label }}>
-          {merchantName}
-        </FilterLink>
-      )}
+      {/* On a narrow line the badge yields before the name, which keeps a few characters (#474). */}
+      <span data-slot="operation-name" className="flex min-w-12 @3xs/line:min-w-0">
+        {row.merchantId === undefined ? (
+          merchantName
+        ) : (
+          <FilterLink target={{ kind: "merchant", id: row.merchantId, name: row.label }}>
+            {merchantName}
+          </FilterLink>
+        )}
+      </span>
       {row.restOf === undefined ? null : (
         // Beside the name, which is the shop's: the purchase it ends. Both give way.
         <span data-slot="operation-rest-of" className="truncate text-muted-foreground">
           {row.restOf}
         </span>
       )}
-      {row.toReview === true ? (
-        // The label gives way, never the chip: a narrow row truncates the label alone.
-        <span className="flex shrink-0">
-          <Chip>{messages.toReview}</Chip>
-        </span>
-      ) : null}
+      {row.toReview === true ? <RowBadge icon="toReview">{messages.toReview}</RowBadge> : null}
       {row.maybeRefund === true ? (
-        <span data-slot="maybe-refund" className="flex shrink-0">
-          <Chip>{messages.maybeRefund}</Chip>
-        </span>
+        <RowBadge slot="maybe-refund" icon="maybeRefund">
+          {messages.maybeRefund}
+        </RowBadge>
       ) : null}
       {row.valueChange === true ? (
-        <span data-slot="value-change" className="flex shrink-0">
-          <Chip>{messages.valueChange}</Chip>
-        </span>
+        <RowBadge slot="value-change" icon="valueChange">
+          {messages.valueChange}
+        </RowBadge>
       ) : null}
       <RowMarks row={row} />
     </>
@@ -797,6 +802,12 @@ function RowButton({
   const under =
     row.bankLabel === undefined && row.trade === undefined && refundsWith === "" ? null : (
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        {/* First, so that it starts where the title does on every trade's row (#474). */}
+        {row.trade === undefined ? null : (
+          <span className={cn("flex shrink-0", withCategory ? "@3xl/list:hidden" : undefined)}>
+            <InvestmentMark />
+          </span>
+        )}
         {row.bankLabel === undefined ? null : (
           <span data-slot="operation-bank-label" className="truncate font-mono">
             {row.bankLabel}
@@ -807,15 +818,10 @@ function RowButton({
             {row.trade.security}
           </span>
         )}
-        {row.trade === undefined ? null : (
-          <span className={cn("flex shrink-0", withCategory ? "@3xl:hidden" : undefined)}>
-            <InvestmentMark />
-          </span>
-        )}
         {refundsWith === "" ? null : (
           <span
             data-slot="refunds-with"
-            className={cn("truncate", withCategory ? "@3xl:hidden" : undefined)}
+            className={cn("truncate", withCategory ? "@3xl/list:hidden" : undefined)}
           >
             {refundsWith}
           </span>
@@ -878,7 +884,7 @@ function RowButton({
           {row.day}
         </span>
       </button>
-      <span id={cellId("line")} className={COLUMN.line}>
+      <span id={cellId("line")} className={cn(COLUMN.line, "@container/line")}>
         {withAvatars ? (
           <span className="flex size-6 shrink-0" data-slot="operation-avatar">
             {row.avatar === undefined ? null : (
@@ -953,6 +959,27 @@ function RowButton({
         />
       </span>
     </div>
+  );
+}
+
+/**
+ * A row's badge after its name: a chip of words, or, on a line narrower than 256 px (a phone's),
+ * its icon alone, so that the name keeps its room (#474). The words stay in the page, once, for
+ * screen readers. No motion: either is static.
+ */
+function RowBadge({ icon, slot, children }: { icon: IconName; slot?: string; children: string }) {
+  return (
+    <span data-slot={slot} className="flex shrink-0">
+      <span
+        data-slot="row-badge-icon"
+        className="flex size-5 items-center justify-center rounded-full bg-muted text-foreground @3xs/line:hidden"
+      >
+        <Icon name={icon} size="sm" />
+      </span>
+      <span className="sr-only @3xs/line:not-sr-only @3xs/line:flex">
+        <Chip>{children}</Chip>
+      </span>
+    </span>
   );
 }
 
