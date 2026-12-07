@@ -56,7 +56,7 @@ import {
   creditExpiryTag,
   creditOrderLabel,
 } from "@/lib/benefit-credits";
-import { tradeReading } from "@/lib/trade-words";
+import { cashMoveReading, tradeReading } from "@/lib/trade-words";
 import { whileBusy } from "@/lib/while-busy";
 import { accountKeys } from "@/queries/account-keys";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
@@ -760,6 +760,8 @@ function toRow(line: AccountLine, today: string, locale: string): AccountLineRow
     ),
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
+    // A deposit's and a withdrawal's read as one, with their transfer (#482).
+    ...(line.cashMove ? cashMoveReading(line.cashMove, (other) => other.name) : undefined),
   };
 }
 

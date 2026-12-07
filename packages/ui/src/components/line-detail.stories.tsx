@@ -441,6 +441,25 @@ export const Trade: Story = {
   },
 };
 
+/**
+ * A deposit's cash line entered by hand (#482): titled by the operation, its transfer's other
+ * account under it, and the broker.
+ */
+export const Deposit: Story = {
+  args: {
+    label: "Deposit",
+    rawLabel: "",
+    account: "PEA",
+    amount: eur(30_000),
+    bookedOn: "2 March 2026",
+    valueOn: undefined,
+    memo: undefined,
+    counterparty: undefined,
+    importedFrom: undefined,
+    cashMove: { transfer: "from Everyday account", broker: { name: "Northbroker" } },
+  },
+};
+
 export const Loading: Story = {
   render: () => <LineDetailSkeleton onClose={() => undefined} />,
 };

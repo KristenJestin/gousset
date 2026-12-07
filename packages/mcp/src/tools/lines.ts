@@ -39,6 +39,7 @@ import type {
   LineInstalment,
   LineMerchant,
   LineNotClassifiable,
+  LineCashMove,
   LinePage,
   LinePlanned,
   LineRow,
@@ -168,7 +169,7 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's). \`text\` finds the user's own note on a line too (#457), and a noted line says it, \`note "two games"\`, cut when long: \`show\` gives it whole.`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. A deposit's or a withdrawal's cash line there is written as one too, with its transfer's other account, "deposit (operation), transfer from Everyday account", or "withdrawal (operation), no transfer paired yet": paired it counts as any transfer, unpaired as an income or an expense in its category. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's). \`text\` finds the user's own note on a line too (#457), and a noted line says it, \`note "two games"\`, cut when long: \`show\` gives it whole.`;
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category. It gives the user's own note on the line, when it has one.`;
 
@@ -298,6 +299,18 @@ function tradeText({ kind, quantity, security }: LineTrade): string {
 }
 
 /**
+ * A deposit's or a withdrawal's cash line (#482), said as the operation it is, with its transfer:
+ * "deposit (operation), transfer from Everyday account", or that it has none.
+ */
+function cashMoveText({ kind, other }: LineCashMove): string {
+  const way = kind === "deposit" ? "from" : "to";
+
+  return other === null
+    ? `${kind} (operation), no transfer paired yet`
+    : `${kind} (operation), transfer ${way} ${named(other)}`;
+}
+
+/**
  * How a listed line reads (#413): by its merchant's name, the bank's label beside it, as the user
  * tidied it up; by its label alone when it paid no one known (a transfer). A line that names no one
  * (a fee, interest, a loan's instalment) reads by its bank, or by "Instalment of <loan>" (#418).
@@ -307,6 +320,12 @@ const readingOf = (line: LineRow) => {
 
   if (trade !== null) {
     return tradeText(trade);
+  }
+
+  const cashMove = line.cashMove ?? null;
+
+  if (cashMove !== null) {
+    return cashMoveText(cashMove);
   }
 
   if (line.fromBalance) {
@@ -817,6 +836,9 @@ function showText(
     ...(detail.trade === null || detail.trade === undefined
       ? []
       : [`Investment: ${tradeText(detail.trade)}.`]),
+    ...(detail.cashMove === null || detail.cashMove === undefined
+      ? []
+      : [`Investment: ${cashMoveText(detail.cashMove)}.`]),
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),
     ...(detail.note ? [`Note: ${detail.note}`] : []),

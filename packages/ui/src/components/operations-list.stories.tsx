@@ -687,7 +687,7 @@ const TRADE_ROWS: ReadonlyArray<OperationRow> = [
 /**
  * A purchase's, a sale's, a dividend's and a fee's cash lines (#455): each reads as the trade, the
  * security's name beneath, the broker's avatar before it, and "Investment" in place of a category;
- * the deposit is an ordinary line.
+ * the last row, no operation's cash, is an ordinary line.
  */
 export const WithTrades: Story = {
   args: { withAvatars: true, withCategory: true, rows: TRADE_ROWS, total: TRADE_ROWS.length },
@@ -696,6 +696,56 @@ export const WithTrades: Story = {
 /** The same on a phone, where "Investment" goes under the name, before the security's (#474). */
 export const WithTradesOnPhone: Story = {
   ...WithTrades,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** A PEA's deposit paired with its transfer, and a withdrawal paired with none. */
+const CASH_MOVE_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-withdrawal",
+    day: "Mar 9",
+    label: "Withdrawal",
+    account: "PEA",
+    amount: { minor: -5000, currency: "EUR" },
+    avatar: NORTHBROKER,
+    category: "Other",
+    cashMove: { transfer: "No transfer paired yet", paired: false },
+  },
+  {
+    id: "line-paired-deposit",
+    day: "Mar 2",
+    label: "Deposit",
+    account: "PEA",
+    amount: { minor: 30_000, currency: "EUR" },
+    avatar: NORTHBROKER,
+    cashMove: { transfer: "from Everyday account", paired: true },
+  },
+  {
+    id: "line-transfer-out",
+    day: "Mar 2",
+    label: "VIR S/ PEA 0000000000",
+    account: "Everyday account",
+    amount: { minor: -30_000, currency: "EUR" },
+  },
+];
+
+/**
+ * A deposit's and a withdrawal's cash lines (#482): each reads as the operation, the broker's
+ * avatar before it, its transfer's other account or that none is paired yet beneath; the paired one
+ * says "Transfer" in place of a category.
+ */
+export const WithCashMoves: Story = {
+  args: {
+    withAvatars: true,
+    withCategory: true,
+    rows: CASH_MOVE_ROWS,
+    total: CASH_MOVE_ROWS.length,
+  },
+};
+
+/** The same on a phone, where the words under the name say the transfer. */
+export const WithCashMovesOnPhone: Story = {
+  ...WithCashMoves,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 

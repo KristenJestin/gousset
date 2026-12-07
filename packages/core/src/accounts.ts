@@ -71,7 +71,7 @@ import { InstitutionNameRefused } from "./institutions/errors";
 import { MAX_INSTITUTION_NAME, bankNamed } from "./institutions/names";
 import type { Look } from "./look";
 import type { Money } from "./month";
-import type { LineTrade } from "./investments/line-trades";
+import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import type { LinePlanned } from "./planned/paying";
 import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
@@ -156,6 +156,8 @@ export type AccountLine = {
   readonly planned?: LinePlanned | null;
   /** The trade it is the cash of (#455): null for most lines. */
   readonly trade?: LineTrade | null;
+  /** The deposit or withdrawal it is the cash of (#482): null for most lines. */
+  readonly cashMove?: LineCashMove | null;
 };
 
 /** A credit of a benefit account with something left on it. */
@@ -556,6 +558,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         subjects: line.subjects,
         planned: line.planned ?? null,
         trade: line.trade ?? null,
+        cashMove: line.cashMove ?? null,
       })),
       olderBefore: page.more && last !== undefined ? last.id : null,
       daily: {

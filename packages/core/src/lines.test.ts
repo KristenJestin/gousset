@@ -666,6 +666,8 @@ describe("showLine", () => {
       planned: null,
       // Nor is it a trade's cash (#455).
       trade: null,
+      // Nor a deposit's nor a withdrawal's (#482).
+      cashMove: null,
       // And the user wrote nothing on it (#457).
       note: null,
     });
