@@ -136,6 +136,8 @@ export type LineRow = {
    * one purchase (#207), listed once with it; left out when the store did not read it.
    */
   readonly refundsWith?: number;
+  /** The planned payment's occurrence it paid (#279, #454): null for most lines. */
+  readonly planned?: LinePlanned | null;
 };
 
 export type LinePage = {
@@ -161,8 +163,6 @@ export type LineDetail = LineRow & {
    * expense, the capital the debt going down; null or left out for most lines.
    */
   readonly instalment?: LineInstalment | null;
-  /** The planned payment's occurrence it paid (#279): null or left out for most lines. */
-  readonly planned?: LinePlanned | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   /** A held line: the line it looks like. */
   readonly duplicateOf: {
@@ -369,6 +369,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     payback: line.payback,
     maybeRefund: line.maybeRefund,
     refundsWith: line.refundsWith?.length,
+    planned: line.planned ?? null,
   };
 }
 
@@ -498,7 +499,6 @@ export const showLine = (owner: string, lineId: string) =>
       expiresOn: line.expiresOn,
       receipts: line.receipts,
       instalment: line.instalment ?? null,
-      planned: line.planned ?? null,
       source: line.source,
       duplicateOf:
         line.duplicateOf === null

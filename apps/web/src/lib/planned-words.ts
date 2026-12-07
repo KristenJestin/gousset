@@ -1,5 +1,13 @@
-import type { OccurrenceState, PlannedPayment, PlannedOccurrence, Schedule } from "@gousset/core";
+import type {
+  LinePlanned,
+  Money,
+  OccurrenceState,
+  PlannedPayment,
+  PlannedOccurrence,
+  Schedule,
+} from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
+import type { PlannedMarkProps } from "@gousset/ui/components/planned-mark";
 import type { PlannedState } from "@gousset/ui/components/planned-list";
 import type { StatusTone } from "@gousset/ui/components/status-chip";
 import { formatMoney } from "@gousset/ui/lib/money";
@@ -135,6 +143,33 @@ export function gapWords(occurrence: PlannedOccurrence, locale: string): string 
   return difference === undefined || difference.minor === 0
     ? undefined
     : formatMoney(difference, { locale, sign: "always" });
+}
+
+/** What a line's row says of the occurrence it paid (#454), for `PlannedMark`. */
+export function markOfPlanned(
+  planned: LinePlanned | null | undefined,
+  amount: Money,
+  locale: string,
+  dayOfDue: (day: string) => string,
+): PlannedMarkProps | undefined {
+  if (planned === null || planned === undefined) {
+    return undefined;
+  }
+
+  const { currency } = amount;
+  const gap = Math.abs(amount.minor) - planned.payment.amountMinor;
+
+  return {
+    payment: planned.payment.name,
+    day: dayOfDue(planned.dueOn),
+    change:
+      gap === 0
+        ? undefined
+        : {
+            gap: formatMoney({ minor: gap, currency }, { locale, sign: "always" }),
+            expected: formatMoney({ minor: planned.payment.amountMinor, currency }, { locale }),
+          },
+  };
 }
 
 /**

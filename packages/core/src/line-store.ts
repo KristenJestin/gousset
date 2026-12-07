@@ -111,14 +111,14 @@ export type FoundLine = {
    * (#207): those lines. Read for the lines to review only (`state: held`), and none otherwise.
    */
   readonly refundsWith?: ReadonlyArray<string>;
+  /** The planned payment's occurrence it paid (#279); none when left out. */
+  readonly planned?: LinePlanned | null;
 };
 
 /** A line with all that its detail shows. */
 export type FoundLineDetail = FoundLine & {
   /** The loan's instalment it pays (#286), which splits it; none when left out. */
   readonly instalment?: LineInstalment | null;
-  /** The planned payment's occurrence it paid (#279); none when left out. */
-  readonly planned?: LinePlanned | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly originalAmountMinor: number | null;
   readonly originalCurrency: string | null;
