@@ -7,9 +7,9 @@ import { importsOn, statementFile } from "../src/imports";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
-// Issue #457's MCP scenarios: `lines` `note`, found by `search`, given by `show`; kept by a split's
-// shares, carried to the expense a noted line joins, refused for a transfer. The issue's invented
-// lines; every name, label and amount is invented.
+// Issue #457's MCP scenarios: `lines` `note`, found by `search`, given by `show`; each bank line's
+// own, through a link, a split and a transfer. The issue's invented lines; every name, label and
+// amount is invented.
 //
 // The MCP door reads today from the server's clock: June 2026 is past by then.
 
@@ -142,37 +142,34 @@ test('e2e (MCP): `note` then `search` with "skyforge" finds the line; `"note":""
   expect(await answered(client, { action: "show", line: games })).not.toContain("Note:");
 });
 
-test("a note stays with its expense: carried when its line is linked, kept by a split's shares, refused for a transfer", async ({
+test("the purchase and its linked refund each keep their own note, as do a split line and a transfer's side", async ({
   page,
   app,
   user,
   mcpClientId,
 }) => {
-  const client = await june(page, app, user, "line-note-mcp-expense", mcpClientId);
+  const client = await june(page, app, user, "line-note-mcp-lines", mcpClientId);
   const games = await handleOf(client, "STEAMSHOP");
   const refund = await handleOf(client, "WORKSCOUNCIL");
 
+  const noteOf = async (line: string) =>
+    /^Note: (.*)$/m.exec(await answered(client, { action: "show", line }))?.[1];
+
   await answered(client, { action: "note", line: games, note: NOTE });
-  await answered(client, { action: "note", line: refund, note: "invoice 2026-118" });
   await answered(client, { action: "link", line: refund, into: games });
+  await answered(client, { action: "note", line: refund, note: INVOICE });
 
-  // One expense, one note: both lines read both texts.
-  const joined = `${NOTE} · invoice 2026-118`;
-
-  for (const line of [games, refund]) {
-    expect(await answered(client, { action: "show", line })).toContain(`\nNote: ${joined}`);
-  }
-
+  expect(await noteOf(games)).toBe(NOTE);
+  expect(await noteOf(refund)).toBe(INVOICE);
   expect(await answered(client, { action: "search", text: "tide" })).toContain("2 line(s) match");
-
-  // Written from the refund's line, it is the expense's.
-  expect(await answered(client, { action: "note", line: refund, note: INVOICE })).toContain(
-    "1 other line",
+  expect(await answered(client, { action: "search", text: "2026-118" })).toContain(
+    "1 line(s) match",
   );
-  expect(await answered(client, { action: "show", line: games })).toContain(`\nNote: ${INVOICE}`);
 
   await answered(client, { action: "unlink", line: refund });
-  expect(await answered(client, { action: "show", line: refund })).not.toContain("Note:");
+
+  expect(await noteOf(games)).toBe(NOTE);
+  expect(await noteOf(refund)).toBe(INVOICE);
 
   await answered(client, {
     action: "split",
@@ -182,17 +179,23 @@ test("a note stays with its expense: carried when its line is linked, kept by a 
       { category: "Other", amount: "19.98" },
     ],
   });
-  expect(await answered(client, { action: "show", line: games })).toContain(`\nNote: ${INVOICE}`);
+
+  expect(await noteOf(games)).toBe(NOTE);
+
+  // The import paired these two: a side of a transfer takes a note, which pairing leaves alone.
+  const out = await handleOf(client, "RAINY DAY");
+  const into = await handleOf(client, "FROM EVERYDAY");
+
+  await answered(client, { action: "note", line: out, note: "for the roof" });
+  await answered(client, { action: "unpair", line: out });
+  expect(await noteOf(out)).toBe("for the roof");
+  await answered(client, { action: "pair", line: out, other: into });
+  expect(await noteOf(out)).toBe("for the roof");
+  expect(await noteOf(into)).toBeUndefined();
 
   const long = await callLines(client, { action: "note", line: games, note: "x".repeat(501) });
 
   expect(long.isError).toBe(true);
   expect(long.text).toContain("500 characters");
-
-  const transfer = await handleOf(client, "RAINY DAY");
-  const refused = await callLines(client, { action: "note", line: transfer, note: "savings" });
-
-  expect(refused.isError).toBe(true);
-  expect(refused.text).toContain("a side of a transfer");
-  expect(refused.text).toContain('"action":"unpair"');
+  expect(await noteOf(games)).toBe(NOTE);
 });

@@ -40,7 +40,6 @@ import {
   FundRefused,
   LineNotFound,
   LinkRefused,
-  NoteRefused,
   NotFunding,
   NotLinked,
   RefundNotProposed,
@@ -49,7 +48,6 @@ import {
 import { isId } from "../imports/rows";
 import { institutionNameOf } from "../institutions/columns";
 import { operationCash } from "../investments/cash";
-import { MAX_NOTE, joinedNotes, noteLength, noteOf } from "../line-note";
 import { OLDEST_FIRST } from "../line-order";
 import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
@@ -210,15 +208,6 @@ export type LineExpenses = {
 /** A line linked to an expense: its part there, and the expense as it is now. */
 export type Linked = { readonly role: PartRole; readonly expense: Expense };
 
-/** A line's note written (#457). */
-export type Noted = {
-  /** What it reads now; null once removed. */
-  readonly note: string | null;
-  readonly before: string | null;
-  /** The other lines of its expense, which read the same note. */
-  readonly otherLines: number;
-};
-
 /**
  * One category's share of a split line, typed in major units of the line's currency ("30.00"),
  * with its subjects (#37): given, exactly those; left out, the subjects the line's expense had.
@@ -306,16 +295,6 @@ export class Expenses extends Context.Service<
       owner: string,
       lineId: string,
     ) => Effect.Effect<LineExpenses, LineNotFound | RefundNotProposed | Failure>;
-    /**
-     * Writes the user's own words on the line's expense or income (#457), trimmed; nothing but
-     * space removes them. An expense of several lines has one note, which they all read; a split
-     * line's shares each hold it.
-     */
-    readonly note: (
-      owner: string,
-      lineId: string,
-      typed: string,
-    ) => Effect.Effect<Noted, LineNotFound | NoteRefused | Failure>;
   }
 >()("@gousset/core/Expenses") {}
 
@@ -453,23 +432,6 @@ async function entryIdsOf(
     .orderBy(asc(entryPart.entryId));
 
   return rows.map((row) => row.entryId);
-}
-
-/** The note of the entries `entryIds`: a split's shares hold the same one (#457). */
-async function noteOfEntries(
-  transaction: UserTransaction,
-  entryIds: ReadonlyArray<string>,
-): Promise<string | null> {
-  if (entryIds.length === 0) {
-    return null;
-  }
-
-  const rows = await transaction
-    .select({ note: entry.note })
-    .from(entry)
-    .where(inArray(entry.id, [...entryIds]));
-
-  return rows.find((row) => row.note !== null)?.note ?? null;
 }
 
 /** The transfers funding each of the entries `entryIds`, oldest first (#29). */
@@ -1397,19 +1359,6 @@ export async function linkIn(
     return linkRefused("exceeds", line.id);
   }
 
-  // The line's own entry goes below; what the user wrote on it goes to the expense (#457).
-  const note = joinedNotes(
-    await noteOfEntries(transaction, [expense.id]),
-    await noteOfEntries(
-      transaction,
-      own.map((each) => each.id),
-    ),
-  );
-
-  if (note !== null && noteLength(note) > MAX_NOTE) {
-    return linkRefused("notes", line.id);
-  }
-
   // A line that pays a loan's instalment (#286) is its expense's whole again, once nothing refuses
   // the link: the user's link wins over the schedule.
   if (by === "user") {
@@ -1429,10 +1378,6 @@ export async function linkIn(
     }
 
     await transaction.delete(entry).where(inArray(entry.id, [...ownIds]));
-  }
-
-  if (note !== null) {
-    await transaction.update(entry).set({ note }).where(eq(entry.id, expense.id));
   }
 
   await transaction.insert(entryPart).values({
@@ -1671,12 +1616,6 @@ async function splitIn(
     line.bookedOn,
   );
 
-  // Each share keeps the line's note (#457).
-  const note = await noteOfEntries(
-    transaction,
-    expenses.map((each) => each.id),
-  );
-
   // A line that pays a loan's instalment (#286) leaves it, once nothing refuses the split: the
   // user's shares are the whole line, the capital included, and none of it is set aside any more.
   await releaseInstalmentLines(transaction, [line.id]);
@@ -1699,7 +1638,6 @@ async function splitIn(
         happenedOn,
         categoryId: ids[index] ?? "",
         classifiedBy: "user",
-        note,
       })
       .returning({ id: entry.id });
 
@@ -1944,61 +1882,6 @@ async function refuseIn(
   return Result.succeed(await lineExpenses(transaction, { ...line, refundRefused: true }));
 }
 
-async function noteIn(
-  transaction: UserTransaction,
-  lineId: string,
-  typed: string,
-  day: string,
-): Promise<Result.Result<Noted, LineNotFound | NoteRefused>> {
-  await lockLines(transaction, [lineId]);
-
-  const line = await readLine(transaction, lineId, day);
-
-  if (line === undefined) {
-    return Result.fail(new LineNotFound({ lineId }));
-  }
-
-  const refuse = (reason: NoteRefused["reason"]) =>
-    Result.fail(new NoteRefused({ reason, lineId }));
-
-  const refused = lineRefusal(line, await isTransferSide(transaction, line.id));
-
-  // A noted balance's movement is an expense or an income like any other here.
-  if (refused !== undefined && refused !== "made_from_balance") {
-    return refuse(refused);
-  }
-
-  if (await isPaybackLine(transaction, line.id)) {
-    return refuse("payback");
-  }
-
-  const note = noteOf(typed);
-
-  if (note !== null && noteLength(note) > MAX_NOTE) {
-    return refuse("too_long");
-  }
-
-  const entryIds = await entryIdsOf(transaction, line.id);
-
-  await lockEntries(transaction, entryIds);
-
-  // A counted line of some amount that is no side of a transfer always has an entry.
-  if (entryIds.length === 0) {
-    throw new Error("A counted line has no entry.");
-  }
-
-  const before = await noteOfEntries(transaction, entryIds);
-
-  await transaction
-    .update(entry)
-    .set({ note })
-    .where(inArray(entry.id, [...entryIds]));
-
-  const lines = await linesOfEntries(transaction, entryIds);
-
-  return Result.succeed({ note, before, otherLines: lines.length - 1 });
-}
-
 /** What a line is to the expenses (`Expenses.ofLine`). */
 export const lineExpensesOf = (owner: string, lineId: string) =>
   Effect.gen(function* () {
@@ -2050,14 +1933,6 @@ export const refuseRefund = (owner: string, lineId: string) =>
     const expenses = yield* Expenses;
 
     return yield* expenses.refuseRefund(owner, lineId);
-  });
-
-/** Writes the user's own words on a line's expense or income (`Expenses.note`). */
-export const noteLine = (owner: string, lineId: string, typed: string) =>
-  Effect.gen(function* () {
-    const expenses = yield* Expenses;
-
-    return yield* expenses.note(owner, lineId, typed);
   });
 
 /** Makes a transfer out of a benefit account fund an expense (`Expenses.fund`). */
@@ -2162,15 +2037,6 @@ export const expensesLayer = Layer.effect(
 
           return yield* userData
             .transaction(owner, (transaction) => refuseIn(transaction, lineId, day))
-            .pipe(Effect.flatMap(Effect.fromResult));
-        }),
-
-      note: (owner, lineId, typed) =>
-        Effect.gen(function* () {
-          const day = yield* today;
-
-          return yield* userData
-            .transaction(owner, (transaction) => noteIn(transaction, lineId, typed, day))
             .pipe(Effect.flatMap(Effect.fromResult));
         }),
     };

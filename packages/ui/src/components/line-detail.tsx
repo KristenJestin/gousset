@@ -109,10 +109,7 @@ export type LineDetailProps = {
    * no expense of its own (an income, a transfer, a held or split line).
    */
   subjects?: ReactNode;
-  /**
-   * The user's own words on the line (`LineNote`, #457), under what it is for; left out for a line
-   * that takes none (held, a transfer, a payback).
-   */
+  /** The user's own words on the line (`LineNote`, #457), under what it is for. */
   note?: ReactNode;
   /**
    * The planned payment's occurrence the line paid (`LinePlanned`, #282), under what it is for;

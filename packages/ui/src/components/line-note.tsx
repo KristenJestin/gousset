@@ -8,8 +8,6 @@ import { TextAreaField } from "./text-area-field";
 export type LineNoteProps = {
   /** The user's own words, as they wrote them; `null` while there are none. */
   note: string | null;
-  /** The line's expense has other lines, which show this note too: the dialog says so. */
-  shared?: boolean;
   /** The most characters a note holds, said in the dialog; the server refuses more. */
   maxLength: number;
   /**
@@ -33,7 +31,7 @@ export type LineNoteProps = {
  * in 200 ms, ease-out (on a phone it slides up from the bottom edge), and leaves the same way. Cut
  * under reduced motion.
  */
-export function LineNote({ note, shared = false, maxLength, onSave, error }: LineNoteProps) {
+export function LineNote({ note, maxLength, onSave, error }: LineNoteProps) {
   const words = useUiMessages().operations;
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
@@ -79,7 +77,7 @@ export function LineNote({ note, shared = false, maxLength, onSave, error }: Lin
       </div>
       <Dialog
         title={words.note}
-        description={shared ? words.noteShared(maxLength) : words.noteDescription(maxLength)}
+        description={words.noteDescription(maxLength)}
         open={open}
         onOpenChange={setOpen}
         onSubmit={(event) => {

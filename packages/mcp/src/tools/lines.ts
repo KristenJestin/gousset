@@ -47,8 +47,6 @@ import type {
   LineTransfer,
   LinkRefused,
   Merchants,
-  NoteRefused,
-  Noted,
   PairingSummary,
   Receipt,
   ReceiptStorage,
@@ -176,7 +174,7 @@ const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or c
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category. It gives the user's own note on the line, when it has one.`;
 
-const NOTE_HELP = `Writes, with the write scope: \`note\` puts the user's own words on \`line\`'s expense or income, ${MAX_NOTE} characters at most, trimmed, in place of the note it had; \`"note":""\` removes it. Write only what the user said, never translated. An expense of several lines (payments and refunds linked) has one note, which they all show; a split line's shares share it; linking a noted line carries its note to the expense. \`search\` finds it with \`text\`, \`show\` gives it. Refused, with what to do: a side of a transfer (it has no entry: unpair it first if it is no transfer), a line that pays back a subject, a line held or of no amount, the cash of an investment operation.`;
+const NOTE_HELP = `Writes, with the write scope: \`note\` puts the user's own words on \`line\`, ${MAX_NOTE} characters at most, trimmed, in place of the note it had; \`"note":""\` removes it. Write only what the user said, never translated. The note is that bank line's alone: lines linked into one expense (a purchase and its refund) each keep their own, and a split line's shares are one line, so one note. Any line takes one, a held line or a side of a transfer included. \`search\` finds it with \`text\`, \`show\` gives it. Refused, with what to do: a note too long, and a handle that names no line (a line thrown away has none).`;
 
 const CLASSIFY_HELP = `Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".`;
 
@@ -1117,7 +1115,6 @@ const LINK_REFUSALS = {
   exceeds:
     "The line {line} would refund more than the expense still costs: an expense never costs less than nothing. Link it to the expense it refunds, or leave it as it is.",
   payback: "The line {line} pays back a subject, which classifies it: it joins no expense.",
-  notes: `The line {line} and the expense each have a note, and an expense keeps one, ${MAX_NOTE} characters at most: shorten or remove one of the two with note, then link again.`,
 } as const satisfies { readonly [Reason in LinkRefused["reason"]]: string };
 
 const FUND_REFUSALS = {
@@ -1325,39 +1322,21 @@ function unlinkRun(input: LinesInput, owner: string) {
   );
 }
 
-const NOTE_REFUSALS = {
-  not_counted:
-    "The line {line} is held for review as a near duplicate: it is no expense nor income yet, so it takes no note until the user decides on it.",
-  zero_amount: "The line {line} moves no money: it is no expense nor income, so it takes no note.",
-  investment_operation:
-    "The line {line} is the cash of a purchase, a sale, a dividend or a fee of an investment account: no expense nor income, so it takes no note.",
-  transfer:
-    "The line {line} is a side of a transfer between two of the user's accounts, which has no expense nor income to hold a note: unpair it first if it is no transfer.",
-  payback:
-    "The line {line} pays back a subject, which classifies it: it has no income to hold a note. Detach it first.",
-  too_long: `A note is ${MAX_NOTE} characters at most: shorten it.`,
-} as const satisfies { readonly [Reason in NoteRefused["reason"]]: string };
-
-/** What `note` did (#457): the words now, those they replace, and who else reads them. */
-function notedText({ note, before, otherLines }: Noted): string {
-  const others =
-    otherLines === 0
-      ? []
-      : [`It is the expense's note: ${otherLines} other line(s) of it show it too.`];
-
+/** What `note` did (#457): the words now, and those they replace. */
+function notedText({ note, before }: { note: string | null; before: string | null }): string {
   if (note === null) {
     return before === null
       ? "The line had no note: nothing to remove."
-      : [`Note removed. It read "${before}".`, ...others].join("\n");
+      : `Note removed. It read "${before}".`;
   }
 
   const replaced = before === null || before === note ? [] : [`It replaces "${before}".`];
 
-  return [`Noted: ${note}`, ...replaced, ...others].join("\n");
+  return [`Noted: ${note}`, ...replaced].join("\n");
 }
 
-/** `note` (#457): the user's own words on a line's expense or income. */
-function noteRun(input: LinesInput, owner: string, currency: string) {
+/** `note` (#457): the user's own words on a line. */
+function noteRun(input: LinesInput, owner: string) {
   const line = input.line?.trim() ?? "";
   const { note } = input;
 
@@ -1378,23 +1357,13 @@ function noteRun(input: LinesInput, owner: string, currency: string) {
     Effect.map(notedText),
     Effect.catchTags({
       LineNotFound: (missing) => lineRefused(missing.lineId, NOT_FOUND),
-      NoteRefused: (refused) => {
-        const message = NOTE_REFUSALS[refused.reason].replace("{line}", refused.lineId);
-
-        if (refused.reason === "payback") {
-          return paybackRefused(owner, currency, refused.lineId, message);
-        }
-
-        return Effect.fail(
+      NoteTooLong: () =>
+        Effect.fail(
           new ToolRefusal({
-            message,
-            example:
-              refused.reason === "too_long"
-                ? call({ action: "note", line, note: "<a shorter note>" })
-                : helpingCall(refused.reason, line, call({ action: "show", line })),
+            message: `A note is ${MAX_NOTE} characters at most: shorten it.`,
+            example: call({ action: "note", line, note: "<a shorter note>" }),
           }),
-        );
-      },
+        ),
       QueryFailed: Effect.die,
     }),
   );
@@ -2132,7 +2101,7 @@ export const linesTool = defineTool<
       }
 
       case "note": {
-        return noteRun(input, caller.userId, benchmarkCurrency(caller));
+        return noteRun(input, caller.userId);
       }
 
       case "refuse_refund": {

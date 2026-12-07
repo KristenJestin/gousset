@@ -1491,10 +1491,6 @@ function expenseRefusal(code: ExpenseRefusalCode | "FAILED"): string {
       return m.operationsLinkRefusedCurrency();
     }
 
-    case "LINK_NOTES": {
-      return m.operationsLinkRefusedNotes({ max: MAX_NOTE });
-    }
-
     case "LINK_OTHER": {
       return m.operationsLinkRefusedOther();
     }
@@ -1868,10 +1864,6 @@ function noteRefusal(code: NoteRefusalCode | "FAILED"): string {
       return m.operationsNoteTooLong({ max: MAX_NOTE });
     }
 
-    case "NOTE_REFUSED": {
-      return m.operationsNoteRefused();
-    }
-
     case "LINE_NOT_FOUND": {
       return m.operationsTransferLineGone();
     }
@@ -1883,23 +1875,16 @@ function noteRefusal(code: NoteRefusalCode | "FAILED"): string {
 }
 
 /**
- * The user's own words on the open line's expense or income (#457), written in a dialog; a line
- * that is neither (held, a transfer, a payback) takes none. An expense of several lines has one
- * note, which the dialog says. Written, the lines are read again.
+ * The user's own words on the open line (#457), written in a dialog. Written, the lines are read
+ * again.
  */
-function LineNoteOf({ line, expenses }: { line: Line; expenses: LineExpenses }) {
+function LineNoteOf({ line }: { line: Line }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
-  const [expense] = expenses.expenses;
-
-  if (expense === undefined) {
-    return null;
-  }
 
   return (
     <LineNote
       note={line.note ?? null}
-      shared={expense.payments.length + expense.refunds.length > 1}
       maxLength={MAX_NOTE}
       error={error}
       onSave={async (note) => {
@@ -1975,7 +1960,7 @@ function OpenLine({
           : restOfText(line.restOf, (day) => shortDay(day, locale, currentMonth))
       }
       subjects={<LineSubjectsOf expenses={expenses} />}
-      note={<LineNoteOf key={line.id} line={line} expenses={expenses} />}
+      note={<LineNoteOf key={line.id} line={line} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}

@@ -8,7 +8,7 @@ import { memoryId } from "./account-store-memory";
 import type { LineStore } from "./line-store";
 import { memoryLineStore } from "./line-store-memory";
 import type { MemoryLineDetail, MemoryLineRows } from "./line-store-memory";
-import { searchLines, showLine } from "./lines";
+import { noteLine, searchLines, showLine } from "./lines";
 import type { LineSearch } from "./lines";
 
 const TODAY = "2026-11-23";
@@ -234,6 +234,90 @@ describe("searchLines: the user's note (#457)", () => {
 
   test("is null on a line with none", async () => {
     expect((await search(rows, { text: "greenmarket" })).lines[0]?.note).toBeNull();
+  });
+});
+
+describe("noteLine (#457)", () => {
+  const euro = accountOf("Current account");
+  const games = line(euro.id, "2026-11-01", -2998, "CARTE 11/06 STEAMSHOP");
+  const refund = line(euro.id, "2026-11-02", 2998, "VIR WORKSCOUNCIL");
+  const held = line(euro.id, "2026-11-03", -100, "CB HELD", { state: "held" });
+  const nothing = line(euro.id, "2026-11-04", 0, "FRAIS OFFERTS");
+  const discarded = line(euro.id, "2026-11-05", -100, "CB THROWN", { state: "discarded" });
+
+  const rows: MemoryLineRows = {
+    accounts: [euro],
+    lines: [games, refund, held, nothing, discarded],
+  };
+
+  /** Writes each text on its line in turn; then what `show` reads on `read`, or why refused. */
+  const writing = (writes: ReadonlyArray<readonly [string, string]>, read: string, owner = ADA) =>
+    inOrder(
+      rows,
+      Effect.gen(function* () {
+        for (const [lineId, typed] of writes) {
+          yield* noteLine(owner, lineId, typed);
+        }
+
+        return (yield* showLine(ADA, read)).note;
+      }).pipe(
+        Effect.catchTags({
+          LineNotFound: () => Effect.succeed("LineNotFound"),
+          NoteTooLong: () => Effect.succeed("NoteTooLong"),
+        }),
+      ),
+    );
+
+  test("is each line's own, trimmed", async () => {
+    const writes = [
+      [games.id, "  two games  "],
+      [refund.id, "invoice 2026-118"],
+    ] as const;
+
+    expect(await writing(writes, games.id)).toBe("two games");
+    expect(await writing(writes, refund.id)).toBe("invoice 2026-118");
+  });
+
+  test("is removed by nothing but space", async () => {
+    expect(
+      await writing(
+        [
+          [games.id, "two games"],
+          [games.id, "   "],
+        ],
+        games.id,
+      ),
+    ).toBeNull();
+  });
+
+  test("answers what it wrote and what it replaced", async () => {
+    const written = await inOrder(
+      rows,
+      Effect.andThen(
+        noteLine(ADA, games.id, "two games"),
+        noteLine(ADA, games.id, "Skyforge + Tide Runner"),
+      ),
+    );
+
+    expect(written).toEqual({ note: "Skyforge + Tide Runner", before: "two games" });
+  });
+
+  test("takes 500 characters and refuses 501, once trimmed", async () => {
+    const longest = "x".repeat(500);
+
+    expect(await writing([[games.id, ` ${longest} `]], games.id)).toBe(longest);
+    expect(await writing([[games.id, `${longest}x`]], games.id)).toBe("NoteTooLong");
+  });
+
+  test("goes on any line: held, or of no amount", async () => {
+    expect(await writing([[held.id, "asked the bank"]], held.id)).toBe("asked the bank");
+    expect(await writing([[nothing.id, "waived"]], nothing.id)).toBe("waived");
+  });
+
+  test("goes on no line thrown away, unknown or another user's", async () => {
+    expect(await writing([[discarded.id, "x"]], games.id)).toBe("LineNotFound");
+    expect(await writing([["no-such-line", "x"]], games.id)).toBe("LineNotFound");
+    expect(await writing([[games.id, "x"]], games.id, BOB)).toBe("LineNotFound");
   });
 });
 
@@ -582,7 +666,7 @@ describe("showLine", () => {
       planned: null,
       // Nor is it a trade's cash (#455).
       trade: null,
-      // Held, no entry holds a note (#457).
+      // And the user wrote nothing on it (#457).
       note: null,
     });
   });

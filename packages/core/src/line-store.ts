@@ -119,7 +119,7 @@ export type FoundLine = {
   readonly planned?: LinePlanned | null;
   /** The trade it is the cash of (#455), which names no merchant nor bank; none when left out. */
   readonly trade?: LineTrade | null;
-  /** The user's own words on its expense or income (#457); none when left out. */
+  /** The user's own words on this line (#457); none when left out. */
   readonly note?: string | null;
 };
 
@@ -154,9 +154,10 @@ export type FoundLineDetail = FoundLine & {
 };
 
 /**
- * Where every line of the user's is searched and read, across accounts. The live layer
- * (`DatabaseLineStore`) goes through `UserData`; tests give an in-memory one (`memoryLineStore`).
- * It reads only; what a search means is decided by the logic (`./lines`).
+ * Where every line of the user's is searched and read, across accounts, and where its note is
+ * written. The live layer (`DatabaseLineStore`) goes through `UserData`; tests give an in-memory
+ * one (`memoryLineStore`). What a search means and what a note may be are decided by the logic
+ * (`./lines`).
  */
 export class LineStore extends Context.Service<
   LineStore,
@@ -181,6 +182,15 @@ export class LineStore extends Context.Service<
       lineId: string,
       day: string,
     ) => Effect.Effect<FoundLineDetail | undefined, QueryFailed>;
+    /**
+     * Writes `note` (null for none) on a counted or held line, and what it replaced; undefined,
+     * writing nothing, for any other (another user's, a discarded one, an id that is no uuid).
+     */
+    readonly writeNote: (
+      owner: string,
+      lineId: string,
+      note: string | null,
+    ) => Effect.Effect<{ readonly before: string | null } | undefined, QueryFailed>;
     /**
      * The counted lines booked on or before `day`, still to review and no side of a transfer, that
      * have several lines that may be their transfer's other side (#26): they wait for the user.

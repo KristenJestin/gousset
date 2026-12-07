@@ -18,7 +18,7 @@ export const SpendingGroup = Schema.Literals(["category", "merchant"]);
 
 export type SpendingGroup = typeof SpendingGroup.Type;
 
-export { MAX_NOTE, noteLength } from "./line-note";
+export { MAX_NOTE } from "./line-note";
 
 /** How many categories one line may be split across (#27). */
 export const MAX_SHARES = 20;

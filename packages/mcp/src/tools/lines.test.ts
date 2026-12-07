@@ -11,7 +11,6 @@ import {
   MerchantNameUnknown,
   Merchants,
   MonthFacts,
-  NoteRefused,
   PlannedFacts,
   NotLinked,
   ReceiptStorage,
@@ -1805,19 +1804,18 @@ describe("lines search, a trade's cash line (#455)", () => {
   });
 });
 
-// The user's own words on a line (#457): the writes themselves are tried end to end
-// (line-note-mcp.spec).
+// The user's own words on a line (#457).
 const games = line(current.id, "2026-11-08", -2998, "CARTE 11/06 STEAMSHOP", {
   note: "Skyforge + Tide Runner",
   category: lineCategory(otherExpense),
 });
 
-const WITH_NOTE: MemoryLineRows = { accounts: [current], lines: [games] };
+const thrown = line(current.id, "2026-11-09", -100, "CB THROWN", { state: "discarded" });
 
-/** A call of `lines` as a writer, `note` answering as the logic would. */
-async function noteCall(args: Arguments) {
-  const written: Array<string> = [];
+const WITH_NOTE: MemoryLineRows = { accounts: [current], lines: [games, thrown] };
 
+/** A client of `lines` as a writer, its calls sharing one store. */
+async function noteClient() {
   const expenses = Layer.mock(Expenses, {
     ofLine: () =>
       Effect.succeed({
@@ -1827,17 +1825,6 @@ async function noteCall(args: Arguments) {
         maybeRefund: false,
         funding: null,
       }),
-    note: (_owner, lineId, typed) => {
-      written.push(typed);
-
-      if (lineId === perksOut.id) {
-        return Effect.fail(new NoteRefused({ reason: "transfer", lineId }));
-      }
-
-      const note = typed.trim() === "" ? null : typed.trim();
-
-      return Effect.succeed({ note, before: games.note ?? null, otherLines: 1 });
-    },
   });
 
   const client = await connectInProcess(
@@ -1847,60 +1834,60 @@ async function noteCall(args: Arguments) {
     "2025-11-25",
   );
 
-  const result = await client.callTool({ name: "lines", arguments: args });
-  const [first] = result.content ?? [];
+  return async (args: Arguments) => {
+    const result = await client.callTool({ name: "lines", arguments: args });
+    const [first] = result.content ?? [];
 
-  return {
-    text: first?.type === "text" ? first.text : "",
-    isError: result.isError === true,
-    written,
+    return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
   };
 }
 
 describe("lines and the user's note", () => {
   test("search finds it and writes it before the handle; show gives it", async () => {
-    const found = await noteCall({ action: "search", text: "skyforge" });
+    const lines = await noteClient();
+    const found = await lines({ action: "search", text: "skyforge" });
 
     expect(found.text).toContain('note "Skyforge + Tide Runner"');
     expect(found.text).toContain(`; line: ${games.id}`);
 
-    const shown = await noteCall({ action: "show", line: games.id });
+    const shown = await lines({ action: "show", line: games.id });
 
     expect(shown.text).toContain("\nNote: Skyforge + Tide Runner");
   });
 
-  test("note writes the words, says what it replaced and who else shows it", async () => {
-    const { text, isError, written } = await noteCall({
-      action: "note",
-      line: games.id,
-      note: "two games",
-    });
+  test("note writes the words on that line and says what it replaced", async () => {
+    const lines = await noteClient();
+    const { text, isError } = await lines({ action: "note", line: games.id, note: "two games" });
 
     expect(isError, text).toBe(false);
-    expect(written).toEqual(["two games"]);
     expect(text).toContain("Noted: two games");
     expect(text).toContain('It replaces "Skyforge + Tide Runner".');
-    expect(text).toContain("1 other line");
   });
 
   test('note with "" removes it', async () => {
-    const { text, isError } = await noteCall({ action: "note", line: games.id, note: "" });
+    const lines = await noteClient();
+    const { text, isError } = await lines({ action: "note", line: games.id, note: "" });
 
     expect(isError, text).toBe(false);
-    expect(text).toContain("Note removed");
+    expect(text).toContain('Note removed. It read "Skyforge + Tide Runner".');
   });
 
-  test("note refuses a call with no note, and a transfer's side with what to do", async () => {
-    const missing = await noteCall({ action: "note", line: games.id });
+  test("note refuses no note, a note too long and a line thrown away, saying what to do", async () => {
+    const lines = await noteClient();
 
-    expect(missing.isError).toBe(true);
-    expect(missing.written).toEqual([]);
+    const refusals = [
+      [{ action: "note", line: games.id }, "needs the line's handle and note"],
+      [{ action: "note", line: games.id, note: "x".repeat(501) }, "500 characters at most"],
+      [{ action: "note", line: thrown.id, note: "x" }, "has the handle"],
+    ] as const;
 
-    const transfer = await noteCall({ action: "note", line: perksOut.id, note: "x" });
+    for (const [args, words] of refusals) {
+      const { text, isError } = await lines(args);
 
-    expect(transfer.isError).toBe(true);
-    expect(transfer.text).toContain("a side of a transfer");
-    expect(transfer.text).toContain('"action":"unpair"');
-    expect(transfer.text.length).toBeLessThan(ERROR_LIMIT);
+      expect(isError, text).toBe(true);
+      expect(text).toContain(words);
+      expect(text).toContain('"action":');
+      expect(text.length).toBeLessThan(ERROR_LIMIT);
+    }
   });
 });

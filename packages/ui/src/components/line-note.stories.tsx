@@ -37,8 +37,7 @@ function Saving(props: SavingProps) {
 /**
  * The user's own note on a line, in its detail (`LineDetail`'s `note`, #457): their words under
  * "Note" and "Edit", or "Add a note" while there are none. Either opens a dialog holding the text;
- * saved empty, the note is removed. When the line's expense has other lines, the dialog says they
- * show it too.
+ * saved empty, the note is removed.
  *
  * Motion: none of its own; the row does not animate. The dialog is `Dialog`'s, 200 ms in and out,
  * ease-out. Cut under reduced motion.
@@ -64,7 +63,6 @@ export const None: Story = { args: { note: null } };
 export const Long: Story = {
   args: {
     note: "refund of Skyforge + Tide Runner, invoice 2026-118, sent to the works council on the 14th with both receipts",
-    shared: true,
   },
 };
 

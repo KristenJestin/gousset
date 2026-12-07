@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
-import { MAX_NOTE, joinedNotes, noteLength, noteOf } from "./line-note";
+import { MAX_NOTE, noteLength, noteOf } from "./line-note";
 
 describe("a line's note (#457)", () => {
   test("is trimmed, and nothing but space is no note", () => {
@@ -14,12 +14,9 @@ describe("a line's note (#457)", () => {
     expect(noteLength("🎮".repeat(MAX_NOTE))).toBe(500);
   });
 
-  test("two notes that meet on one expense are both kept, the expense's first", () => {
-    expect(joinedNotes("two games", "invoice 2026-118")).toBe("two games · invoice 2026-118");
-    expect(joinedNotes(null, "invoice 2026-118")).toBe("invoice 2026-118");
-    expect(joinedNotes("two games", null)).toBe("two games");
-    expect(joinedNotes("two games", "two games")).toBe("two games");
-    expect(joinedNotes(null, null)).toBeNull();
+  test("holds no NUL character, which the database refuses", () => {
+    expect(noteOf("two\u0000 games")).toBe("two games");
+    expect(noteOf(" \u0000 ")).toBeNull();
   });
 
   test("a note read twice is the same note", () => {

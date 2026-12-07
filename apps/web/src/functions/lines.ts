@@ -22,7 +22,6 @@ import type {
   FundRefused,
   LineNotClassifiable,
   LinkRefused,
-  NoteRefused,
   SplitRefused,
   TransferRefused,
 } from "@gousset/core";
@@ -170,18 +169,16 @@ export const classifyLine = createServerFn({ method: "POST" })
 
 /**
  * Why a line's note was not written (#457), as a code for the interface to translate: the line is
- * gone, takes none (no expense nor income), or the note is too long.
+ * gone, or the note is too long.
  */
-export type NoteRefusalCode = "LINE_NOT_FOUND" | "NOTE_REFUSED" | "NOTE_TOO_LONG";
+export type NoteRefusalCode = "LINE_NOT_FOUND" | "NOTE_TOO_LONG";
 
 const noteRefused = (code: NoteRefusalCode) => Effect.succeed({ ok: false as const, code });
 
 /** Room for a note past its limit, so that the core says it is too long, and no more. */
 const TypedNote = Schema.String.check(Schema.isMaxLength(20_000));
 
-/**
- * Writes the user's own words on the line's expense or income (#457); empty, they are removed.
- */
+/** Writes the user's own words on the line (#457); empty, they are removed. */
 export const noteLine = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ lineId: LineId, note: TypedNote })))
@@ -191,8 +188,7 @@ export const noteLine = createServerFn({ method: "POST" })
         Effect.map(() => ({ ok: true as const })),
         Effect.catchTags({
           LineNotFound: () => noteRefused("LINE_NOT_FOUND"),
-          NoteRefused: (refusal: NoteRefused) =>
-            noteRefused(refusal.reason === "too_long" ? "NOTE_TOO_LONG" : "NOTE_REFUSED"),
+          NoteTooLong: () => noteRefused("NOTE_TOO_LONG"),
         }),
       ),
     ),
@@ -323,7 +319,6 @@ export type ExpenseRefusalCode =
   | "LINK_ALREADY_LINKED"
   | "LINK_EXCEEDS"
   | "LINK_CURRENCY"
-  | "LINK_NOTES"
   | "LINK_OTHER"
   | "SPLIT_REFUSED"
   | "SPLIT_SUBJECT_UNKNOWN"
@@ -371,7 +366,6 @@ const LINK_CODES = {
   currency: "LINK_CURRENCY",
   exceeds: "LINK_EXCEEDS",
   payback: "LINE_PAYBACK",
-  notes: "LINK_NOTES",
 } as const satisfies { readonly [Reason in LinkRefused["reason"]]: ExpenseRefusalCode };
 
 /**

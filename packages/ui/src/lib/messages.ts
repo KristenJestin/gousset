@@ -667,8 +667,6 @@ function uiMessages(locale: Locale) {
       /** What "Edit" edits, for screen readers. */
       noteEditLabel: m.uiOperationsNoteEditLabel({}, options),
       noteDescription: (max: number) => m.uiOperationsNoteDescription({ max }, options),
-      /** The dialog's words when the line's expense has other lines, which show the note too. */
-      noteShared: (max: number) => m.uiOperationsNoteShared({ max }, options),
       noteSave: m.uiOperationsNoteSave({}, options),
       /** An expense's subjects (#37): its chips, and the field that adds and removes them. */
       subjects: m.uiOperationsColumnSubjects({}, options),

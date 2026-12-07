@@ -11,19 +11,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  gte,
-  inArray,
-  isNotNull,
-  lte,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lte, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
@@ -73,50 +61,9 @@ const searched = sql`(${statementLine.label} || ' ' || coalesce(${statementLine.
 /** `%`, `_` and `\` are themselves in a search, not `like`'s wildcards. */
 const substring = (text: string) => `%${text.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`;
 
-/**
- * The lines whose expense or income holds a note with `text` (#457): read apart, once, rather than
- * looked up for each line the search reads.
- */
-async function linesNoted(
-  transaction: UserTransaction,
-  text: string,
-): Promise<ReadonlyArray<string>> {
-  const rows = await transaction
-    .selectDistinct({ lineId: entryPart.lineId })
-    .from(entry)
-    .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
-    .where(sql`${entry.note} ilike ${substring(text)}`);
-
-  return rows.map((row) => row.lineId);
-}
-
-/** Each noted line's note (#457): a split line's entries hold the same one. */
-async function notesOfLines(
-  transaction: UserTransaction,
-  lineIds: ReadonlyArray<string>,
-): Promise<ReadonlyMap<string, string>> {
-  if (lineIds.length === 0) {
-    return new Map();
-  }
-
-  const rows = await transaction
-    .selectDistinct({ lineId: entryPart.lineId, note: entry.note })
-    .from(entryPart)
-    .innerJoin(entry, eq(entry.id, entryPart.entryId))
-    .where(and(inArray(entryPart.lineId, [...lineIds]), isNotNull(entry.note)));
-
-  return new Map(rows.flatMap((row) => (row.note === null ? [] : [[row.lineId, row.note]])));
-}
-
-/** The text is in the line's own words, or in the note of one of the lines `noted`. */
-function textCondition(text: string, noted: ReadonlyArray<string>): SQL {
-  const own = sql`${searched} ilike ${substring(text)}`;
-
-  // One array parameter however many lines (uuids hold no comma).
-  return noted.length === 0
-    ? own
-    : sql`(${own} or ${statementLine.id} = any(string_to_array(${noted.join(",")}, ',')::uuid[]))`;
-}
+/** The text is in the bank's words on the line, or in the user's note (#457). */
+const textCondition = (text: string) =>
+  sql`(${searched} ilike ${substring(text)} or ${statementLine.note} ilike ${substring(text)})`;
 
 type AccountColumns = {
   readonly id: string;
@@ -184,7 +131,6 @@ function conditions(
     readonly subtree: ReadonlyArray<string> | null;
     readonly merchantLines: ReadonlyArray<string> | null;
     readonly categories: ReadonlyArray<string> | null;
-    readonly noted: ReadonlyArray<string>;
   },
 ) {
   const ofState = eq(statementLine.state, query.state);
@@ -213,7 +159,7 @@ function conditions(
     scope.categories === null
       ? undefined
       : inCategories(sql`${statementLine.id}`, scope.categories),
-    query.text === null ? undefined : textCondition(query.text, scope.noted),
+    query.text === null ? undefined : textCondition(query.text),
     query.amount === null ? undefined : amountCondition(accounts, query.amount),
     only === undefined
       ? undefined
@@ -238,6 +184,7 @@ const lineColumns = {
   currency: account.currency,
   source: statementLine.source,
   accountKind: account.kind,
+  note: statementLine.note,
 };
 
 type LineColumns = {
@@ -255,6 +202,7 @@ type LineColumns = {
   readonly currency: string;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly accountKind: string;
+  readonly note: string | null;
 };
 
 /** Each line's entries' subjects, each once, by name (#37); an account's lines read them too. */
@@ -298,7 +246,6 @@ function found(
   payback: SubjectName | null,
   planned: LinePlanned | null,
   trade: LineTrade | null,
-  note: string | null,
   refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
@@ -328,7 +275,7 @@ function found(
     refundsWith,
     planned,
     trade,
-    note,
+    note: row.note,
   };
 }
 
@@ -379,15 +326,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
     .from(account);
 
   const accountOf = new Map(accounts.map((each) => [each.id, each]));
-  const noted = query.text === null ? [] : await linesNoted(transaction, query.text);
-
-  const where = conditions(accounts, query, {
-    subtree,
-    merchantLines,
-    categories: categoryTree,
-    noted,
-  });
-
+  const where = conditions(accounts, query, { subtree, merchantLines, categories: categoryTree });
   const { after } = query;
 
   const older = after === null ? undefined : olderThan(after);
@@ -404,6 +343,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
       state: statementLine.state,
       accountId: statementLine.accountId,
       source: statementLine.source,
+      note: statementLine.note,
     })
     .from(statementLine)
     .where(and(where, older))
@@ -437,11 +377,6 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
   );
 
   const trades = await tradesOfLines(
-    transaction,
-    rows.map((row) => row.id),
-  );
-
-  const notes = await notesOfLines(
     transaction,
     rows.map((row) => row.id),
   );
@@ -486,7 +421,6 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
             paybacks.get(row.id) ?? null,
             planned.get(row.id) ?? null,
             trades.get(row.id) ?? null,
-            notes.get(row.id) ?? null,
             refundsWith.get(row.id) ?? [],
           ),
         ];
@@ -555,7 +489,6 @@ async function show(
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
   const instalments = await instalmentsOfLines(transaction, [row.id]);
   const planned = await plannedOfLines(transaction, [row.id], isHoliday);
-  const notes = await notesOfLines(transaction, [row.id]);
 
   return {
     ...found(
@@ -569,7 +502,6 @@ async function show(
       paybacks.get(row.id) ?? null,
       planned.get(row.id) ?? null,
       trades.get(row.id) ?? null,
-      notes.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
     source: row.source,
@@ -609,6 +541,27 @@ async function show(
   };
 }
 
+async function writeNote(transaction: UserTransaction, lineId: string, note: string | null) {
+  if (!isId(lineId)) {
+    return;
+  }
+
+  // Locked, so that what it replaced is what the write took the place of.
+  const [line] = await transaction
+    .select({ before: statementLine.note })
+    .from(statementLine)
+    .where(and(eq(statementLine.id, lineId), ne(statementLine.state, "discarded")))
+    .for("update");
+
+  if (line === undefined) {
+    return;
+  }
+
+  await transaction.update(statementLine).set({ note }).where(eq(statementLine.id, lineId));
+
+  return line;
+}
+
 /** `LineStore` on the user's tables, through `UserData`. */
 export const DatabaseLineStore = Layer.effect(
   LineStore,
@@ -629,6 +582,9 @@ export const DatabaseLineStore = Layer.effect(
         Effect.flatMap(holidays(owner), ({ isHoliday }) =>
           userData.transaction(owner, (transaction) => show(transaction, lineId, day, isHoliday)),
         ),
+
+      writeNote: (owner, lineId, note) =>
+        userData.transaction(owner, (transaction) => writeNote(transaction, lineId, note)),
 
       severalCandidates: (owner, day) =>
         userData.transaction(owner, (transaction) => linesWithSeveralCandidates(transaction, day)),

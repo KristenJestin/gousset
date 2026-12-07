@@ -8,7 +8,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { dropEntriesOfTransferSides } from "../entries";
@@ -226,7 +226,10 @@ async function linesDecided(transaction: UserTransaction): Promise<ReadonlySet<s
   );
 }
 
-/** Moves each transfer from the side the app made to the file's line, then deletes the made one. */
+/**
+ * Moves each transfer from the side the app made to the file's line, then deletes the made one. The
+ * user's note on it (#457) goes to the file's line, unless that one has its own.
+ */
 async function replaceMadeSides(
   transaction: UserTransaction,
   replacements: ReadonlyArray<{ readonly counterpartId: string; readonly lineId: string }>,
@@ -242,7 +245,17 @@ async function replaceMadeSides(
       .set({ outLineId: lineId })
       .where(eq(transfer.outLineId, counterpartId));
 
-    await transaction.delete(statementLine).where(eq(statementLine.id, counterpartId));
+    const [made] = await transaction
+      .delete(statementLine)
+      .where(eq(statementLine.id, counterpartId))
+      .returning({ note: statementLine.note });
+
+    if (made !== undefined && made.note !== null) {
+      await transaction
+        .update(statementLine)
+        .set({ note: made.note })
+        .where(and(eq(statementLine.id, lineId), isNull(statementLine.note)));
+    }
   }
 
   return new Set(replacements.map((replacement) => replacement.lineId));
