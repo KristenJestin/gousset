@@ -198,133 +198,125 @@ function severalCandidatesOf(own: MemoryLineRows, day: string): ReadonlyArray<st
 
 /** A `LineStore` holding each user's rows in memory, `rows` by owner. */
 export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new Map()) {
-  return Layer.sync(LineStore, () => {
-    // The notes written since, by line, over the rows given.
-    const notes = new Map<string, string | null>();
+  // The notes written since, by line, over the rows given.
+  const notes = new Map<string, string | null>();
 
-    const of = (owner: string): MemoryLineRows => {
-      const own = rows.get(owner) ?? {};
-
-      return {
-        ...own,
-        lines: own.lines?.map((line) => {
-          const note = notes.get(line.id);
-
-          return note === undefined ? line : { ...line, note: note ?? undefined };
-        }),
-      };
-    };
+  const of = (owner: string): MemoryLineRows => {
+    const own = rows.get(owner) ?? {};
 
     return {
-      search: (owner, query) =>
-        Effect.sync(() => {
-          const own = of(owner);
+      ...own,
+      lines: own.lines?.map((line) => {
+        const note = notes.get(line.id);
 
-          const subtree =
-            query.subjectId === null ? null : subtreeOf(own.subjects ?? [], query.subjectId);
-
-          // A category and its children, as the database reads the tree: two levels.
-          const categories =
-            query.categoryId === null
-              ? null
-              : new Set(
-                  (own.categories ?? []).flatMap((each) =>
-                    each.id === query.categoryId || each.parentId === query.categoryId
-                      ? [each.id]
-                      : [],
-                  ),
-                );
-
-          const everyMatch = (own.lines ?? [])
-            .flatMap((line) => {
-              const shown = withAccount(own, line);
-
-              return shown !== undefined &&
-                matches(
-                  line,
-                  shown.account.currency,
-                  { ...query, after: null },
-                  subtree,
-                  categories,
-                )
-                ? [{ line, shown }]
-                : [];
-            })
-            .sort((a, b) => newestFirst(a.line, b.line));
-
-          const page = everyMatch
-            .filter(({ line, shown }) =>
-              matches(line, shown.account.currency, query, subtree, categories),
-            )
-            .slice(0, query.limit)
-            .map(({ shown }) => shown);
-
-          return { lines: page, total: everyMatch.length };
-        }),
-
-      show: (owner, lineId, day) =>
-        Effect.sync((): FoundLineDetail | undefined => {
-          const own = of(owner);
-          const line = own.lines?.find((each) => each.id === lineId);
-          const shown = line === undefined ? undefined : withAccount(own, line);
-
-          if (line === undefined || shown === undefined || line.bookedOn > day) {
-            return undefined;
-          }
-
-          const original = own.lines?.find((each) => each.id === line.duplicateOfLineId);
-
-          const originalAccount = own.accounts?.find((each) => each.id === original?.accountId);
-
-          const read = own.imports?.find((each) => each.id === line.importId);
-
-          return {
-            ...shown,
-            source: sourceOf(line),
-            originalAmountMinor: line.originalAmountMinor ?? null,
-            originalCurrency: line.originalCurrency ?? null,
-            counterpartyIban: line.counterpartyIban ?? null,
-            expiresOn: line.expiresOn ?? null,
-            // The memory store keeps no receipt (#217): their files are on disk.
-            receipts: [],
-            duplicateOf:
-              original === undefined
-                ? null
-                : {
-                    id: original.id,
-                    bookedOn: original.bookedOn,
-                    label: original.label,
-                    amountMinor: original.amountMinor,
-                    currency: originalAccount?.currency ?? shown.account.currency,
-                  },
-            import:
-              read === undefined
-                ? null
-                : {
-                    id: read.id,
-                    fileName: read.fileName,
-                    format: read.format,
-                    importedAt: read.importedAt,
-                    periodFrom: read.periodFrom,
-                    periodTo: read.periodTo,
-                  },
-          };
-        }),
-
-      writeNote: (owner, lineId, note) =>
-        Effect.sync(() => {
-          const line = of(owner).lines?.find((each) => each.id === lineId);
-
-          if (line === undefined || line.state === "discarded") {
-            return;
-          }
-
-          notes.set(lineId, note);
-
-          return { before: line.note ?? null };
-        }),
-
-      severalCandidates: (owner, day) => Effect.sync(() => severalCandidatesOf(of(owner), day)),
+        return note === undefined ? line : { ...line, note: note ?? undefined };
+      }),
     };
-  });
+  };
+
+  return Layer.sync(LineStore, () => ({
+    search: (owner, query) =>
+      Effect.sync(() => {
+        const own = of(owner);
+
+        const subtree =
+          query.subjectId === null ? null : subtreeOf(own.subjects ?? [], query.subjectId);
+
+        // A category and its children, as the database reads the tree: two levels.
+        const categories =
+          query.categoryId === null
+            ? null
+            : new Set(
+                (own.categories ?? []).flatMap((each) =>
+                  each.id === query.categoryId || each.parentId === query.categoryId
+                    ? [each.id]
+                    : [],
+                ),
+              );
+
+        const everyMatch = (own.lines ?? [])
+          .flatMap((line) => {
+            const shown = withAccount(own, line);
+
+            return shown !== undefined &&
+              matches(line, shown.account.currency, { ...query, after: null }, subtree, categories)
+              ? [{ line, shown }]
+              : [];
+          })
+          .sort((a, b) => newestFirst(a.line, b.line));
+
+        const page = everyMatch
+          .filter(({ line, shown }) =>
+            matches(line, shown.account.currency, query, subtree, categories),
+          )
+          .slice(0, query.limit)
+          .map(({ shown }) => shown);
+
+        return { lines: page, total: everyMatch.length };
+      }),
+
+    show: (owner, lineId, day) =>
+      Effect.sync((): FoundLineDetail | undefined => {
+        const own = of(owner);
+        const line = own.lines?.find((each) => each.id === lineId);
+        const shown = line === undefined ? undefined : withAccount(own, line);
+
+        if (line === undefined || shown === undefined || line.bookedOn > day) {
+          return undefined;
+        }
+
+        const original = own.lines?.find((each) => each.id === line.duplicateOfLineId);
+
+        const originalAccount = own.accounts?.find((each) => each.id === original?.accountId);
+
+        const read = own.imports?.find((each) => each.id === line.importId);
+
+        return {
+          ...shown,
+          source: sourceOf(line),
+          originalAmountMinor: line.originalAmountMinor ?? null,
+          originalCurrency: line.originalCurrency ?? null,
+          counterpartyIban: line.counterpartyIban ?? null,
+          expiresOn: line.expiresOn ?? null,
+          // The memory store keeps no receipt (#217): their files are on disk.
+          receipts: [],
+          duplicateOf:
+            original === undefined
+              ? null
+              : {
+                  id: original.id,
+                  bookedOn: original.bookedOn,
+                  label: original.label,
+                  amountMinor: original.amountMinor,
+                  currency: originalAccount?.currency ?? shown.account.currency,
+                },
+          import:
+            read === undefined
+              ? null
+              : {
+                  id: read.id,
+                  fileName: read.fileName,
+                  format: read.format,
+                  importedAt: read.importedAt,
+                  periodFrom: read.periodFrom,
+                  periodTo: read.periodTo,
+                },
+        };
+      }),
+
+    writeNote: (owner, lineId, note) =>
+      Effect.sync(() => {
+        const line = of(owner).lines?.find((each) => each.id === lineId);
+
+        if (line === undefined || line.state === "discarded") {
+          return;
+        }
+
+        notes.set(lineId, note);
+
+        return { before: line.note ?? null };
+      }),
+
+    severalCandidates: (owner, day) => Effect.sync(() => severalCandidatesOf(of(owner), day)),
+  }));
 }
