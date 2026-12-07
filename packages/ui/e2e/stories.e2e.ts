@@ -312,6 +312,13 @@ const SHOTS: ReadonlyArray<Shot> = [
   // its next occurrences, and what a line paid; on a desktop and a phone.
   { id: "planned-plannedlist--default" },
   { id: "planned-plannedlist--phone", width: 390 },
+  // An income's chip stays whole beside a long name (#483), at the app's 1240 px and on a phone.
+  { id: "planned-plannedlist--long-names", width: 984 },
+  {
+    id: "planned-plannedlist--long-names",
+    name: "planned-plannedlist--long-names-phone",
+    width: 390,
+  },
   { id: "planned-plannedoccurrences--default" },
   { id: "planned-plannedoccurrences--phone", width: 390 },
   { id: "planned-plannededitor--default" },
