@@ -641,7 +641,9 @@ test("over a line's detail, Escape closes the shortcuts list alone, then the det
 
 /**
  * A point of `target` clear of the open `sheet`, where only the sheet's backdrop covers it: a press
- * there, once the sheet closes, would reach `target`.
+ * there, once the sheet closes, would reach `target`. A phone's sheet rises over most of the list
+ * (#479): its callers press the first row, Greenmarket's, with Streamly's line open, whose detail
+ * (entered by hand, no file) is the shorter of the two.
  */
 async function besideSheet(target: Locator, sheet: Locator) {
   const [box, panel] = await Promise.all([target.boundingBox(), sheet.boundingBox()]);
@@ -678,21 +680,21 @@ test("a row clicked at once after Escape closed a line's detail opens", async ({
   await visit(page, "/operations");
   await hydrated(page);
 
-  await row(page, GREENMARKET).getByRole("button").click();
+  await row(page, STREAMLY).getByRole("button").click();
 
-  const panel = detail(page, GREENMARKET);
+  const panel = detail(page, STREAMLY);
 
   await expect(panel).toBeFocused();
   await animationsDone(page);
 
-  const point = await besideSheet(row(page, STREAMLY).getByRole("button"), panel);
+  const point = await besideSheet(row(page, GREENMARKET).getByRole("button"), panel);
 
   await page.keyboard.press("Escape");
   await sheetLeaving(page);
   // The mouse at once, with none of `click`'s waits for the row to be free.
   await page.mouse.click(point.x, point.y);
 
-  await expect(detail(page, STREAMLY)).toBeVisible();
+  await expect(detail(page, GREENMARKET)).toBeVisible();
   await expect(panel).toHaveCount(0);
 });
 
@@ -706,14 +708,14 @@ test("a double click on a line's detail's backdrop closes it and opens nothing u
   await visit(page, "/operations");
   await hydrated(page);
 
-  await row(page, GREENMARKET).getByRole("button").click();
+  await row(page, STREAMLY).getByRole("button").click();
 
-  const panel = detail(page, GREENMARKET);
+  const panel = detail(page, STREAMLY);
 
   await expect(panel).toBeFocused();
   await animationsDone(page);
 
-  const point = await besideSheet(row(page, STREAMLY).getByRole("button"), panel);
+  const point = await besideSheet(row(page, GREENMARKET).getByRole("button"), panel);
 
   // The second press once the first closed the sheet, as a person's comes; Playwright's own
   // `dblclick` sends it before the close reaches the sheet, still open, where it is eaten anyway.
@@ -741,14 +743,14 @@ for (const reduced of [false, true]) {
     await visit(page, "/operations");
     await hydrated(page);
 
-    await row(page, GREENMARKET).getByRole("button").click();
+    await row(page, STREAMLY).getByRole("button").click();
 
-    const panel = detail(page, GREENMARKET);
+    const panel = detail(page, STREAMLY);
 
     await expect(panel).toBeFocused();
     await animationsDone(page);
 
-    const point = await besideSheet(row(page, STREAMLY).getByRole("button"), panel);
+    const point = await besideSheet(row(page, GREENMARKET).getByRole("button"), panel);
     const first = Date.now();
 
     await page.mouse.click(point.x, point.y);
