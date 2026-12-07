@@ -10,7 +10,16 @@ import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { solidPng } from "../src/pictures";
-import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  expect,
+  expectAccessible,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #282, "How to verify": the planned payments' screens in the browser, against the built app
@@ -527,6 +536,11 @@ test("the list of planned payments puts the name first: whole at 1024 px, the ac
 
   await visit(page, `/planned?account=${accountId}`);
   await expect(facts).toHaveText("monthly, on the 1st");
+
+  // A hovered row keeps its chip readable. Firefox hovers it as the page loads under the pointer
+  // left there; the others only once the pointer moves.
+  await name.hover();
+  await expectAccessible(page);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(name).toBeVisible();

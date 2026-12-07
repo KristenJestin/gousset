@@ -99,8 +99,14 @@ export function PlannedListItem({
   const [telling, setTelling] = useState(false);
   const detail = latest?.detail;
 
+  // The chip's tint is translucent: on the hovered row's muted background, a late one falls under
+  // 4.5:1. The card stays behind it.
   const chip =
-    latest === undefined ? null : <StatusChip tone={latest.tone}>{latest.label}</StatusChip>;
+    latest === undefined ? null : (
+      <span className="flex min-w-0 rounded-full bg-card">
+        <StatusChip tone={latest.tone}>{latest.label}</StatusChip>
+      </span>
+    );
 
   return (
     <li>

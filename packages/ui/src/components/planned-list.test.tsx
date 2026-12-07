@@ -44,4 +44,8 @@ describe("a row of the planned payments", () => {
   it("keeps the latest occurrence's detail for screen readers, its chip alone shown", () => {
     expect(row({})).toMatch(/<span class="sr-only">Mar 1 · €2,148\.60<\/span>/);
   });
+
+  it("keeps the card behind the state's chip, so that a hovered row does not darken it", () => {
+    expect(row({})).toMatch(/<span class="[^"]*\bbg-card\b[^"]*"><span data-slot="status-chip"/);
+  });
 });
