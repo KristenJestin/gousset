@@ -22,12 +22,12 @@ export function PlannedList({ label, children }: { label: string; children: Reac
         aria-hidden
         className="flex gap-3 border-b pb-2 text-xs text-muted-foreground max-md:hidden"
       >
-        <span className="min-w-0 flex-1">{messages.columnName}</span>
-        <span className="w-36 shrink-0">{messages.columnAccount}</span>
-        <span className="w-52 shrink-0">{messages.columnRhythm}</span>
+        <span className="min-w-36 flex-1">{messages.columnName}</span>
+        <span className="w-36 min-w-0">{messages.columnAccount}</span>
+        <span className="w-52 min-w-0">{messages.columnRhythm}</span>
         <span className="w-24 shrink-0">{messages.columnNext}</span>
         <span className="w-36 shrink-0 text-end">{messages.columnAmount}</span>
-        <span className="w-56 shrink-0">{messages.columnLatest}</span>
+        <span className="w-56 min-w-0">{messages.columnLatest}</span>
         <span className="w-4 shrink-0" />
       </div>
       <ul aria-label={label} className="flex flex-col divide-y" data-slot="planned-list">
@@ -77,9 +77,14 @@ export function PlannedListItem({
     latest === undefined ? null : <StatusChip tone={latest.tone}>{latest.label}</StatusChip>;
 
   const title = (
-    <span className="flex min-w-0 items-center gap-2">
+    <span data-slot="planned-title" className="flex min-w-0 items-center gap-2">
       <span className="truncate font-medium text-foreground">{name}</span>
-      {income ? <Chip>{messages.income}</Chip> : null}
+      {income ? (
+        // Never cut: only the name gives way (#483).
+        <span className="flex shrink-0">
+          <Chip>{messages.income}</Chip>
+        </span>
+      ) : null}
     </span>
   );
 
@@ -103,16 +108,16 @@ export function PlannedListItem({
           </span>
           {chip}
         </span>
-        <span className="min-w-0 flex-1 max-md:hidden">{title}</span>
-        <span className="w-36 shrink-0 truncate text-muted-foreground max-md:hidden">
-          {account}
-        </span>
-        <span className="w-52 shrink-0 truncate text-muted-foreground max-md:hidden">{rhythm}</span>
+        {/* The name keeps room for itself and its chip: the account, the rhythm and the latest
+            state give way, here as in the header. */}
+        <span className="min-w-36 flex-1 max-md:hidden">{title}</span>
+        <span className="w-36 min-w-0 truncate text-muted-foreground max-md:hidden">{account}</span>
+        <span className="w-52 min-w-0 truncate text-muted-foreground max-md:hidden">{rhythm}</span>
         <span className="w-24 shrink-0 tabular-nums text-foreground max-md:hidden">{next}</span>
         <span className="w-36 shrink-0 text-end tabular-nums text-foreground max-md:hidden">
           {amount}
         </span>
-        <span className="flex w-56 shrink-0 items-center gap-2 max-md:hidden">
+        <span className="flex w-56 min-w-0 items-center gap-2 max-md:hidden">
           {chip}
           {latest?.detail === undefined ? null : (
             <span className="truncate text-xs text-muted-foreground">{latest.detail}</span>
