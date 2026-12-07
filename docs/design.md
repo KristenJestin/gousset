@@ -60,7 +60,7 @@ Restricted money in benefit accounts, credits that expire and the refunded part 
 
 ### A colour for a name: the palette
 
-One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions), and will beside a category's (#205) and a bank's (#209).
+One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions, the planned payments' list and a planned payment's header, #484), and will beside a category's (#205) and a bank's (#209).
 
 A line reads by its **merchant's name** when it has one (#413): in the operations list, as the title of its detail and in the review's lines, with the bank's label under it, smaller and muted (in the review, in its fixed-width font); a line with no merchant (a transfer, a fee) reads by its label alone. The search still matches the label. No motion is added: the bank's label comes and goes with its row.
 

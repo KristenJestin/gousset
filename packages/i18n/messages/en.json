@@ -2100,6 +2100,7 @@
   "plannedGone": "It may have been deleted with its account.",
   "plannedExpense": "expense",
   "plannedIncome": "income",
+  "plannedLabelHolding": "label holding \"{label}\"",
   "plannedEdit": "Edit",
   "plannedPause": "Pause",
   "plannedResume": "Resume",

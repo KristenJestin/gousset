@@ -34,6 +34,7 @@ import {
 import type { PlannedRefusalCode } from "@/functions/planned";
 import { shortDay } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
+import { merchantAvatar } from "@/lib/merchant-logo";
 import { amountWords, gapWords, rhythmWords, stateWords } from "@/lib/planned-words";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidatePlanned, plannedQueries } from "@/queries/planned";
@@ -79,7 +80,8 @@ function actionRefusal(code: PlannedRefusalCode | "UNKNOWN"): string | undefined
 
 /**
  * A planned payment's page (#282; docs/wireframes, screen 15): its name and what it is (kind,
- * account, category), its own actions alone (Edit opens the sheet of screen 13; Pause or Resume act
+ * account, category, and who pays or is paid, by logo or initials, or the label it matches, #484),
+ * its own actions alone (Edit opens the sheet of screen 13; Pause or Resume act
  * at once; End asks its day in a dialog), four figures (the amount, the rhythm and its span, the next
  * occurrence, what was paid this year), its amounts with the day each took effect when it changed
  * from a day (#449), then its occurrences, the next three to come on top, each
@@ -250,6 +252,10 @@ function Shown({ page }: { page: PlannedPage }) {
     payment.kind === "income" ? m.plannedIncome() : m.plannedExpense(),
     payment.account.name,
     ...(payment.category === null ? [] : [categoryPath(payment.category)]),
+    // What its lines are matched on when no merchant is set (#484).
+    ...(payment.merchant !== null || payment.labelPattern === null
+      ? []
+      : [m.plannedLabelHolding({ label: payment.labelPattern })]),
   ];
 
   const actions = (
@@ -266,7 +272,12 @@ function Shown({ page }: { page: PlannedPage }) {
   const { schedule } = payment;
 
   return (
-    <Page title={payment.name} description={facts.join(" · ")} actions={actions}>
+    <Page
+      title={payment.name}
+      description={facts.join(" · ")}
+      who={payment.merchant === null ? undefined : merchantAvatar(payment.merchant)}
+      actions={actions}
+    >
       {ended ? (
         <StatusMessage message={m.plannedEndedOn({ day: day(payment.endedOn ?? page.today) })} />
       ) : paused ? (

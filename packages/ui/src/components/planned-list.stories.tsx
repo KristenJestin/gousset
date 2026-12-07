@@ -12,6 +12,7 @@ function Four() {
         <PlannedListItem
           href="#salary"
           name="Salary - Example Corp"
+          avatar={{ name: "Example Corp" }}
           income
           account="Current account"
           rhythm="monthly, on the last business day"
@@ -22,6 +23,7 @@ function Four() {
         <PlannedListItem
           href="#phone"
           name="Phone - Mobileco"
+          avatar={{ name: "Mobileco" }}
           account="Current account"
           rhythm="monthly, on the 1st"
           next="Apr 1"
@@ -40,6 +42,7 @@ function Four() {
         <PlannedListItem
           href="#insurance"
           name="Car insurance"
+          avatar={{ name: "Example Mutual" }}
           account="Current account"
           rhythm="yearly, on Mar 15"
           next="Mar 15, 2027"
@@ -82,12 +85,14 @@ function LongNamed({ french = false }: { french?: boolean }) {
         <PlannedListItem
           href="#vouchers"
           name="Meal vouchers - Example Corporation"
+          avatar={{ name: "Example Corporation" }}
           income
           {...facts}
         />
         <PlannedListItem
           href="#salary"
           name="Monthly salary - Example Corporation"
+          avatar={{ name: "Example Corporation" }}
           income
           {...facts}
         />
@@ -98,7 +103,8 @@ function LongNamed({ french = false }: { french?: boolean }) {
 
 /**
  * The planned payments (#282; docs/wireframes, screen 12), one row each, sorted by the next
- * occurrence by the page: its name (and "income" for one), its account, its rhythm in words, its
+ * occurrence by the page: its merchant's logo or initials (none for one matched by a label, its
+ * room kept, #484), its name (and "income" for one), its account, its rhythm in words, its
  * next day, its amount ("about" and its tolerance when approximate, a + for an income) and the
  * state of the latest occurrence due. A table's columns from 768 px on; on a phone each row stacks
  * them. The whole row opens the payment's page.

@@ -236,6 +236,11 @@ export type PageProps = {
   title: string;
   /** A sentence under the title, about the whole screen ("Made-up data…"). */
   description?: string;
+  /**
+   * Someone with a face the screen's subject names (a planned payment's merchant, #484), after the
+   * sentence and on its line when there is room: its logo or initials (24 px), then its name.
+   */
+  who?: AvatarFace;
   /** Beside the title: a screen's main action. */
   actions?: ReactNode;
   /**
@@ -258,7 +263,15 @@ export type PageProps = {
  * blocks one under the other. The page scrolls when they are taller than the window; with `fill`,
  * the screen scrolls in itself, only when its last block, at its least height, does not fit.
  */
-export function Page({ title, description, actions, month, fill = false, children }: PageProps) {
+export function Page({
+  title,
+  description,
+  who,
+  actions,
+  month,
+  fill = false,
+  children,
+}: PageProps) {
   // The frame's column keeps a phone's tab bar clear below the screen (`pb-safe-16`): a screen that
   // fills the window ends above it there. Content past it (a window too short for it) scrolls inside
   // the screen rather than overflow under that bar, out of reach.
@@ -269,8 +282,18 @@ export function Page({ title, description, actions, month, fill = false, childre
       <header className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">{title}</h1>
-          {description === undefined ? null : (
-            <p className="text-sm text-muted-foreground">{description}</p>
+          {who === undefined ? (
+            description === undefined ? null : (
+              <p className="text-sm text-muted-foreground">{description}</p>
+            )
+          ) : (
+            <p className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm text-muted-foreground">
+              {description === undefined ? null : <span>{description} ·</span>}
+              <span data-slot="page-who" className="flex min-w-0 items-center gap-1.5">
+                <Avatar name={who.name} src={who.src} color={who.color} size="sm" />
+                <span className="min-w-0 break-words">{who.name}</span>
+              </span>
+            </p>
           )}
         </div>
         {month === undefined ? null : (

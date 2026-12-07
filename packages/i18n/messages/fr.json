@@ -2100,6 +2100,7 @@
   "plannedGone": "Il a peut-être été supprimé avec son compte.",
   "plannedExpense": "dépense",
   "plannedIncome": "revenu",
+  "plannedLabelHolding": "libellé contenant « {label} »",
   "plannedEdit": "Modifier",
   "plannedPause": "Mettre en pause",
   "plannedResume": "Reprendre",

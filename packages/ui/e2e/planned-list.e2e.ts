@@ -48,7 +48,8 @@ for (const width of WIDTHS) {
 
         // The name: some of it left, cut with an ellipsis.
         await expect(label).toHaveCSS("text-overflow", "ellipsis");
-        expect(await label.evaluate((node) => node.clientWidth)).toBeGreaterThan(40);
+        // On a phone in French, the merchant's logo (#484) leaves the name about 35 px.
+        expect(await label.evaluate((node) => node.clientWidth)).toBeGreaterThan(30);
         expect(await label.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(
           0,
         );
