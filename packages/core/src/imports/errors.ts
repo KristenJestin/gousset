@@ -41,6 +41,12 @@ export class SecurityNameNotAsked extends Schema.TaggedError<SecurityNameNotAske
   { name: Schema.String, asked: Schema.Array(Schema.String) },
 ) {}
 
+/** The user gave no ISIN for this security's name (#472): `name` as given. */
+export class SecurityNameNotAnswered extends Schema.TaggedError<SecurityNameNotAnswered>()(
+  "SecurityNameNotAnswered",
+  { name: Schema.String },
+) {}
+
 /** The job queue did not take the import: the database did not answer. Try again later. */
 export class ImportUnavailable extends Schema.TaggedError<ImportUnavailable>()(
   "ImportUnavailable",

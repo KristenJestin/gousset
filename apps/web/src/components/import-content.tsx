@@ -26,6 +26,7 @@ import { formText } from "@/lib/form";
 import { whileBusy } from "@/lib/while-busy";
 import { importKeys, importQueries } from "@/queries/imports";
 import { invalidateTouched } from "@/queries/invalidate";
+import { investmentKeys } from "@/queries/investment-keys";
 import { useJob } from "@/queries/jobs";
 
 // What shows under an import's row on the import screen (#20): its job's steps while it runs, the
@@ -140,6 +141,7 @@ const isinField = (name: string) => `isin:${name}`;
  * the next files, some now or all, and the import runs again once all are given.
  */
 function GiveIsins({ summary }: { summary: Import }) {
+  const queryClient = useQueryClient();
   const refresh = useRefreshImports();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ message: string; names: ReadonlyArray<string> }>();
@@ -175,6 +177,7 @@ function GiveIsins({ summary }: { summary: Import }) {
         });
       } else {
         setRefused(undefined);
+        await queryClient.invalidateQueries({ queryKey: investmentKeys.securityNames() });
       }
 
       await refresh();
@@ -224,6 +227,7 @@ function useUndo(summary: Import) {
           ? m.importUndoneTransfers({ count: answer.transfersRemoved })
           : undefined,
         answer.laterOverlapping > 0 ? m.importUndoneOverlap() : undefined,
+        answer.isinsKept ? m.importUndoneIsins() : undefined,
       ];
 
       notify.progress(`undo-${summary.id}`).succeed({
