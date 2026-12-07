@@ -5,7 +5,7 @@ import { InFrench } from "../stories/in-french";
 import { LineNote } from "./line-note";
 import type { LineNoteProps } from "./line-note";
 
-type SavingProps = Omit<LineNoteProps, "onSave" | "error">;
+type SavingProps = Omit<LineNoteProps, "onSave" | "error" | "onOpen">;
 
 /** The row as the operations page holds it, 340 px wide (about a phone's detail sheet). */
 function Saving(props: SavingProps) {
@@ -29,7 +29,13 @@ function Saving(props: SavingProps) {
 
   return (
     <div className="flex w-85 max-w-full flex-col gap-3">
-      <LineNote {...props} note={note} error={error} onSave={save} />
+      <LineNote
+        {...props}
+        note={note}
+        error={error}
+        onOpen={() => setError(undefined)}
+        onSave={save}
+      />
     </div>
   );
 }

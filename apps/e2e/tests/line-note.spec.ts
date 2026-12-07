@@ -62,6 +62,7 @@ test('e2e: the note added in the detail shows under the label in the list, is fo
   await form.getByRole("button", { name: "Save" }).click();
 
   await expect(form).toBeHidden();
+  await expect(sheet.locator('[data-slot="line-note"]')).toHaveCount(1);
   await expect(sheet.locator('[data-slot="line-note"]')).toContainText(NOTE);
   await expect(noted).toHaveText(NOTE);
 
@@ -80,9 +81,22 @@ test('e2e: the note added in the detail shows under the label in the list, is fo
   await expect(rows).toHaveCount(2);
   await expect(noted).toHaveText(NOTE);
 
-  // Emptied, it is removed.
+  // A refusal is gone once the dialog is closed and opened again.
   await games.getByRole("button").click();
   await sheet.getByRole("button", { name: "Edit the note" }).click();
+  await form.getByRole("textbox", { name: "Note" }).fill("x".repeat(501));
+  await form.getByRole("button", { name: "Save" }).click();
+
+  const tooLong = form.getByText("A note is 500 characters at most.");
+
+  await expect(tooLong).toBeVisible();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
+  await sheet.getByRole("button", { name: "Edit the note" }).click();
+  await expect(form.getByRole("textbox", { name: "Note" })).toHaveValue(NOTE);
+  await expect(tooLong).toHaveCount(0);
+
+  // Emptied, it is removed.
   await form.getByRole("textbox", { name: "Note" }).fill("");
   await form.getByRole("button", { name: "Save" }).click();
 

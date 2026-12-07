@@ -17,6 +17,8 @@ export type LineNoteProps = {
   onSave: (note: string) => Promise<boolean>;
   /** A refusal of the last save, worded by the page, shown under the field. */
   error?: string;
+  /** The dialog opens: the page forgets the last refusal. */
+  onOpen?: () => void;
 };
 
 /**
@@ -31,7 +33,7 @@ export type LineNoteProps = {
  * in 200 ms, ease-out (on a phone it slides up from the bottom edge), and leaves the same way. Cut
  * under reduced motion.
  */
-export function LineNote({ note, maxLength, onSave, error }: LineNoteProps) {
+export function LineNote({ note, maxLength, onSave, error, onOpen }: LineNoteProps) {
   const words = useUiMessages().operations;
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
@@ -40,6 +42,7 @@ export function LineNote({ note, maxLength, onSave, error }: LineNoteProps) {
   const openDialog = () => {
     // Each opening starts from the note the line has.
     setTyped(note ?? "");
+    onOpen?.();
     setOpen(true);
   };
 

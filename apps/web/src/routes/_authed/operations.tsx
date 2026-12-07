@@ -1887,6 +1887,8 @@ function LineNoteOf({ line }: { line: Line }) {
       note={line.note ?? null}
       maxLength={MAX_NOTE}
       error={error}
+      // A refusal is of the last opening's words: the dialog opens with none.
+      onOpen={() => setError(undefined)}
       onSave={async (note) => {
         const answer = await noteLine({ data: { lineId: line.id, note } }).catch(() => ({
           ok: false as const,
@@ -1960,7 +1962,8 @@ function OpenLine({
           : restOfText(line.restOf, (day) => shortDay(day, locale, currentMonth))
       }
       subjects={<LineSubjectsOf expenses={expenses} />}
-      note={<LineNoteOf key={line.id} line={line} />}
+      // Keyed apart from the receipts, its sibling: one key for both would double the row.
+      note={<LineNoteOf key={`note-${line.id}`} line={line} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}
