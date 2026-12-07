@@ -36,6 +36,7 @@ import { Route as AuthedSettingsAccountRouteImport } from './routes/_authed/sett
 import { Route as AuthedSettingsBanksRouteImport } from './routes/_authed/settings/banks'
 import { Route as AuthedSettingsCategoriesRouteImport } from './routes/_authed/settings/categories'
 import { Route as AuthedSettingsDataRouteImport } from './routes/_authed/settings/data'
+import { Route as AuthedSettingsInvestmentsRouteImport } from './routes/_authed/settings/investments'
 import { Route as AuthedSettingsRulesRouteImport } from './routes/_authed/settings/rules'
 import { Route as AuthedSettingsUsersRouteImport } from './routes/_authed/settings/users'
 import { Route as AuthedSubjectsIndexRouteImport } from './routes/_authed/subjects/index'
@@ -186,6 +187,12 @@ const AuthedSettingsDataRoute = AuthedSettingsDataRouteImport.update({
   path: '/data',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsInvestmentsRoute =
+  AuthedSettingsInvestmentsRouteImport.update({
+    id: '/investments',
+    path: '/investments',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsRulesRoute = AuthedSettingsRulesRouteImport.update({
   id: '/rules',
   path: '/rules',
@@ -286,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/settings/data': typeof AuthedSettingsDataRoute
+  '/settings/investments': typeof AuthedSettingsInvestmentsRoute
   '/settings/rules': typeof AuthedSettingsRulesRoute
   '/settings/users': typeof AuthedSettingsUsersRoute
   '/subjects/$subjectId': typeof AuthedSubjectsSubjectIdRoute
@@ -326,6 +334,7 @@ export interface FileRoutesByTo {
   '/settings/banks': typeof AuthedSettingsBanksRoute
   '/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/settings/data': typeof AuthedSettingsDataRoute
+  '/settings/investments': typeof AuthedSettingsInvestmentsRoute
   '/settings/rules': typeof AuthedSettingsRulesRoute
   '/settings/users': typeof AuthedSettingsUsersRoute
   '/subjects/$subjectId': typeof AuthedSubjectsSubjectIdRoute
@@ -370,6 +379,7 @@ export interface FileRoutesById {
   '/_authed/settings/banks': typeof AuthedSettingsBanksRoute
   '/_authed/settings/categories': typeof AuthedSettingsCategoriesRoute
   '/_authed/settings/data': typeof AuthedSettingsDataRoute
+  '/_authed/settings/investments': typeof AuthedSettingsInvestmentsRoute
   '/_authed/settings/rules': typeof AuthedSettingsRulesRoute
   '/_authed/settings/users': typeof AuthedSettingsUsersRoute
   '/_authed/subjects/$subjectId': typeof AuthedSubjectsSubjectIdRoute
@@ -414,6 +424,7 @@ export interface FileRouteTypes {
     | '/settings/banks'
     | '/settings/categories'
     | '/settings/data'
+    | '/settings/investments'
     | '/settings/rules'
     | '/settings/users'
     | '/subjects/$subjectId'
@@ -454,6 +465,7 @@ export interface FileRouteTypes {
     | '/settings/banks'
     | '/settings/categories'
     | '/settings/data'
+    | '/settings/investments'
     | '/settings/rules'
     | '/settings/users'
     | '/subjects/$subjectId'
@@ -497,6 +509,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/banks'
     | '/_authed/settings/categories'
     | '/_authed/settings/data'
+    | '/_authed/settings/investments'
     | '/_authed/settings/rules'
     | '/_authed/settings/users'
     | '/_authed/subjects/$subjectId'
@@ -727,6 +740,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsDataRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/investments': {
+      id: '/_authed/settings/investments'
+      path: '/investments'
+      fullPath: '/settings/investments'
+      preLoaderRoute: typeof AuthedSettingsInvestmentsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/rules': {
       id: '/_authed/settings/rules'
       path: '/rules'
@@ -833,6 +853,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsBanksRoute: typeof AuthedSettingsBanksRoute
   AuthedSettingsCategoriesRoute: typeof AuthedSettingsCategoriesRoute
   AuthedSettingsDataRoute: typeof AuthedSettingsDataRoute
+  AuthedSettingsInvestmentsRoute: typeof AuthedSettingsInvestmentsRoute
   AuthedSettingsRulesRoute: typeof AuthedSettingsRulesRoute
   AuthedSettingsUsersRoute: typeof AuthedSettingsUsersRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
@@ -845,6 +866,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsBanksRoute: AuthedSettingsBanksRoute,
   AuthedSettingsCategoriesRoute: AuthedSettingsCategoriesRoute,
   AuthedSettingsDataRoute: AuthedSettingsDataRoute,
+  AuthedSettingsInvestmentsRoute: AuthedSettingsInvestmentsRoute,
   AuthedSettingsRulesRoute: AuthedSettingsRulesRoute,
   AuthedSettingsUsersRoute: AuthedSettingsUsersRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,

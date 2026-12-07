@@ -23,7 +23,9 @@ export type KeyedOperation = {
 };
 
 const REFERENCE = "reference:";
-const OPERATION = "operation:";
+
+/** What begins the key made of an operation's content, its ISIN among it. */
+export const OPERATION = "operation:";
 
 function contentOf(operation: KeyedOperation): string {
   return createHash("sha256")

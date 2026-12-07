@@ -161,6 +161,8 @@ export const undoImport = createServerFn({ method: "POST" })
           transfersRemoved: undone.transfersRemoved,
           laterOverlapping: undone.laterOverlapping,
           months: [...undone.months],
+          // Whether ISINs given with it stay (#472): the screen says where to change them.
+          isinsKept: undone.answersKept.length > 0,
         })),
         Effect.catchTags({
           ImportNotFound: () => Effect.succeed({ refused: "IMPORT_NOT_FOUND" }),

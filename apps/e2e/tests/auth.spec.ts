@@ -289,7 +289,16 @@ test("the users page is a section of the settings, reached from the settings", a
   await visit(secondUserPage, "/settings");
   await expect(
     secondUserPage.getByRole("navigation", { name: "Settings" }).getByRole("link"),
-  ).toHaveText(["General", "Account", "Categories", "Merchants", "Banks", "Rules", "Data"]);
+  ).toHaveText([
+    "General",
+    "Account",
+    "Categories",
+    "Merchants",
+    "Banks",
+    "Rules",
+    "Investments",
+    "Data",
+  ]);
 });
 
 test("a new password equal to the current one is refused", async ({ page, app, user }) => {
