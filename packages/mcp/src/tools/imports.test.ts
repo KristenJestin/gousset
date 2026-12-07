@@ -424,7 +424,10 @@ function importsOf(state: Fake) {
           return Effect.succeed(state.settled ?? state.started);
         },
       ),
-    securityNames: () => Effect.succeed([...state.securityNames]),
+    securityNames: (_owner, after) =>
+      Effect.succeed(
+        state.securityNames.filter((each) => after === undefined || each.name > after),
+      ),
     changeSecurityNames: (_owner, answers) => {
       const kept: Array<SecurityNameAnswer> = [];
 
@@ -1188,6 +1191,9 @@ describe("imports waiting for ISINs (#453)", () => {
   });
 });
 
+/** A name as long as a result writes it, in the names' order. */
+const longName = (index: number) => `FUND ${String(index).padStart(3, "0")} ${"X".repeat(190)}`;
+
 describe("imports ISINs given for security names (#472)", () => {
   const NAME = "EXAMPLE WORLD INDEX UCITS ETF - ACC EUR ACC";
   const given = () => fake({ securityNames: [{ name: NAME, isin: "XX0000000010" }] });
@@ -1199,6 +1205,31 @@ describe("imports ISINs given for security names (#472)", () => {
     expect(text).toContain(`- "${NAME}": XX0000000010`);
     expect(text).toContain('"action":"change_isins"');
     expect(text).toContain('"action":"forget_isin"');
+  });
+
+  test("security_names lists 50 names a page, writing the call that reads on", async () => {
+    const state = fake({
+      securityNames: Array.from({ length: 120 }, (_, index) => ({
+        name: longName(index),
+        isin: "XX0000000002",
+      })),
+    });
+
+    const first = await imports(state, { action: "security_names" }, reader);
+
+    expect(first.text.length).toBeLessThan(20_000);
+    expect(first.text).toContain(`"${longName(0).slice(0, 100)}`);
+    expect(first.text).toContain(longName(49).slice(0, 100));
+    expect(first.text).not.toContain(longName(50).slice(0, 100));
+    expect(first.text).toContain(
+      `More names: imports ${JSON.stringify({ action: "security_names", after: longName(49) })}`,
+    );
+
+    const last = await imports(state, { action: "security_names", after: longName(99) }, reader);
+
+    expect(last.text).toContain(longName(100).slice(0, 100));
+    expect(last.text).toContain(longName(119).slice(0, 100));
+    expect(last.text).not.toContain("More names");
   });
 
   test("security_names says when no ISIN was given", async () => {

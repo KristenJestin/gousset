@@ -268,9 +268,13 @@ export class Imports extends Context.Service<
       | ImportUnavailable
       | Failure
     >;
-    /** The ISINs the user gave for securities' names (#472), by name as compared, in order. */
+    /**
+     * The ISINs the user gave for securities' names (#472), by name as compared, in order: all of
+     * them, or those of the names that come after `after`.
+     */
     readonly securityNames: (
       owner: string,
+      after?: string,
     ) => Effect.Effect<ReadonlyArray<SecurityNameAnswer>, Failure>;
     /**
      * Gives names already answered another ISIN (#472), all or none: the next files naming them are
@@ -1173,7 +1177,8 @@ export const importsLayer = Layer.effect(
           return yield* show(owner, importId);
         }),
 
-      securityNames: (owner) => inTransaction(owner, givenIsins),
+      securityNames: (owner, after) =>
+        inTransaction(owner, (transaction) => givenIsins(transaction, after)),
 
       changeSecurityNames: (owner, answers) =>
         Effect.gen(function* () {

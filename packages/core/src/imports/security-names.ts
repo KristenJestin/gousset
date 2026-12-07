@@ -2,7 +2,7 @@ import { investmentOperation, security, securityName } from "@gousset/db/schema/
 import { statementImport, statementLine } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
 import type { OperationKind } from "@gousset/import";
-import { and, asc, count, eq, gte, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
 import { Result } from "effect";
 
 import { parseIsin } from "../investments/isin";
@@ -167,11 +167,18 @@ export async function rememberIsins(
     });
 }
 
-/** Every ISIN the user gave, by the name as compared, in the names' order (#472). */
-export async function givenIsins(transaction: UserTransaction): Promise<Array<SecurityNameAnswer>> {
+/**
+ * The ISINs the user gave, by the name as compared, in the names' order (#472): all of them, or those
+ * of the names that come after `after`.
+ */
+export async function givenIsins(
+  transaction: UserTransaction,
+  after?: string,
+): Promise<Array<SecurityNameAnswer>> {
   return transaction
     .select({ name: securityName.name, isin: securityName.isin })
     .from(securityName)
+    .where(after === undefined ? undefined : gt(securityName.name, after))
     .orderBy(asc(securityName.name));
 }
 

@@ -161,6 +161,11 @@ const ImportsInput = Schema.Struct({
       description: "list: an import's id, to list the older ones, as a list's last line writes it.",
     }),
   ),
+  after: Schema.optional(
+    Schema.String.annotate({
+      description: "security_names: the last name listed, to read on.",
+    }),
+  ),
   isins: Schema.optional(
     Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })).annotate({
       description:
@@ -937,16 +942,31 @@ function keptText(answers: ReadonlyArray<SecurityNameAnswer>): string {
   return `The ISINs given with it stay: ${answers.map(givenText).join("; ")}. To change one: ${changeCall(name)}; to forget one: ${forgetCall(name)}; or in Gousset's Settings, Investments.`;
 }
 
-function securityNamesText(answers: ReadonlyArray<SecurityNameAnswer>): string {
+/** How many names a page of `security_names` lists: under a result's limit at their longest. */
+const NAMES_LISTED = 50;
+
+/** A page of the ISINs given: `answers` are those of the names after `after`, all of them. */
+function securityNamesText(
+  answers: ReadonlyArray<SecurityNameAnswer>,
+  after: string | undefined,
+): string {
   if (answers.length === 0) {
-    return "No ISIN given for a security's name yet: an import asks for one when a broker's file names a security without it.";
+    return after === undefined
+      ? "No ISIN given for a security's name yet: an import asks for one when a broker's file names a security without it."
+      : `No name after "${clip(after, 200)}".`;
   }
 
   const name = "<a name above>";
+  const page = answers.slice(0, NAMES_LISTED);
+  // The name the next page starts after, when one remains.
+  const next = answers.length > page.length ? page.at(-1) : undefined;
 
   return [
     "The ISINs the user gave for securities' names: a file naming one is filed under its ISIN, unasked.",
-    ...answers.map((answer) => `- ${givenText(answer)}`),
+    ...page.map((answer) => `- ${givenText(answer)}`),
+    ...(next === undefined
+      ? []
+      : [`More names: ${call({ action: "security_names", after: next.name })}`]),
     "",
     `To change one: ${changeCall(name)}`,
     `To forget one, so that the next file naming it asks again: ${forgetCall(name)}`,
@@ -966,11 +986,11 @@ function repeatableText({ isin, operations }: RepeatableOperations): string {
     : `${operations} operations saved under ${isin} would be added again by a file repeating them; undo their import and import it again to move them.`;
 }
 
-function listSecurityNames(owner: string) {
+function listSecurityNames(owner: string, after: string | undefined) {
   return Effect.gen(function* () {
     const imports = yield* Imports;
 
-    return securityNamesText(yield* imports.securityNames(owner));
+    return securityNamesText(yield* imports.securityNames(owner, after), after);
   }).pipe(Effect.catchTag("QueryFailed", failure));
 }
 
@@ -1940,7 +1960,7 @@ export const importsTool = defineTool<
       security_names: {
         line: "the ISINs the user gave for securities a broker's file names without one (reads).",
         detail:
-          "Each name as compared (upper case, single spaces) with its ISIN: a file naming it is filed under that ISIN, unasked. Also on Gousset's Settings, Investments.",
+          "Each name as compared (upper case, single spaces) with its ISIN: a file naming it is filed under that ISIN, unasked. 50 a page, in the names' order: after, as a page's call writes it, reads on. Also on Gousset's Settings, Investments.",
         example: { action: "security_names" },
       },
       change_isins: {
@@ -2080,7 +2100,7 @@ export const importsTool = defineTool<
       }
 
       case "security_names": {
-        return listSecurityNames(owner);
+        return listSecurityNames(owner, input.after);
       }
 
       case "change_isins": {
