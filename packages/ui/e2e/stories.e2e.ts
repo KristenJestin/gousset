@@ -332,6 +332,11 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--with-trades-on-phone", width: 390 },
   { id: "accounts-accountlines--with-trades" },
   { id: "operations-linedetail--trade" },
+  // A deposit's and a withdrawal's cash line (#482): their transfer, both lists and the detail.
+  { id: "operations-operationslist--with-cash-moves" },
+  { id: "operations-operationslist--with-cash-moves-on-phone", width: 390 },
+  { id: "accounts-accountlines--with-cash-moves" },
+  { id: "operations-linedetail--deposit" },
   // The user's note on a line (#457): in the list, where a row may take a third line, and its row in
   // the detail.
   { id: "operations-operationslist--with-notes" },

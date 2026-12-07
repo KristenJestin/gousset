@@ -11,7 +11,7 @@ import type { Look } from "./look";
 import type { ScheduleRow } from "./loans/schedule";
 import type { RuleAfterAccount } from "./rules/conditions";
 import type { RuleSummary } from "./rules/rules";
-import type { LineTrade } from "./investments/line-trades";
+import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import type { LinePlanned } from "./planned/paying";
 import type { SubjectName } from "./subjects/counting";
 
@@ -149,6 +149,8 @@ export type StoredLine = {
   readonly planned?: LinePlanned | null;
   /** The trade it is the cash of (#455); none when left out. */
   readonly trade?: LineTrade | null;
+  /** The deposit or withdrawal it is the cash of (#482); none when left out. */
+  readonly cashMove?: LineCashMove | null;
 };
 
 /** A line of the user's, as a change of its expiry is decided from, with its account. */

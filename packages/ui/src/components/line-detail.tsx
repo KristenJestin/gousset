@@ -85,6 +85,12 @@ export type LineDetailProps = {
     readonly broker?: AvatarFace;
     readonly position: ReactNode;
   };
+  /**
+   * A deposit's or a withdrawal's cash line (#482), which `label` words ("Deposit"): `transfer`
+   * under the title says the other account or that none is paired yet, and its `broker` has a row
+   * of its own. It keeps its category and its transfer's block, as any line does.
+   */
+  cashMove?: { readonly transfer: string; readonly broker?: AvatarFace };
   /** Its category, to see and change: a `CategoryPicker`; left out for a line with none. */
   category?: ReactNode;
   /**
@@ -198,6 +204,8 @@ function BankWords({
  * (`note`, a `LineNote`, #457). Every text comes worded from the page. The close
  * button or Escape closes it; the focus goes into it when it opens. A trade's cash line (`trade`,
  * #455) says "Investment" in the place of a category, links to its position and names its broker.
+ * A deposit's or a withdrawal's (`cashMove`, #482) says its transfer under the title and names its
+ * broker.
  * On every screen (#182) it is the shared modal side `Sheet` over the list (from the right edge
  * from Tailwind's `md` on, from the bottom on a phone), its label and amount at its top:
  * `OperationsLayout`'s own, kept open from one line to the next (it draws that sheet's head and
@@ -229,6 +237,7 @@ export function LineDetail({
   review,
   valueChange = false,
   trade,
+  cashMove,
   category,
   categoryFilter,
   merchant,
@@ -312,6 +321,9 @@ export function LineDetail({
             <NamedRow slot="line-broker" label={words.broker} face={trade.broker} />
           )}
         </>
+      )}
+      {cashMove?.broker === undefined ? null : (
+        <NamedRow slot="line-broker" label={words.broker} face={cashMove.broker} />
       )}
       {category === undefined ? null : (
         <div data-slot="line-category" className="flex flex-col gap-1">
@@ -408,9 +420,13 @@ export function LineDetail({
       <span data-slot="line-bank-label" className="font-mono text-xs break-all">
         {bankLabel}
       </span>
-    ) : trade?.security === undefined ? null : (
+    ) : trade?.security !== undefined ? (
       <span data-slot="line-security" className="break-words">
         {trade.security}
+      </span>
+    ) : cashMove === undefined ? null : (
+      <span data-slot="line-cash-transfer" className="break-words">
+        {cashMove.transfer}
       </span>
     );
 
