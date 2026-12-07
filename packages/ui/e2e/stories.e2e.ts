@@ -321,6 +321,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--with-planned-marks" },
   { id: "operations-operationslist--with-planned-marks-on-phone", width: 390 },
   { id: "accounts-accountlines--with-planned-marks" },
+  // A trade's cash line (#455): the word in a category's place, both lists and the detail.
+  { id: "operations-investmentmark--default" },
+  { id: "operations-operationslist--with-trades" },
+  { id: "operations-operationslist--with-trades-on-phone", width: 390 },
+  { id: "accounts-accountlines--with-trades" },
+  { id: "operations-linedetail--trade" },
   // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },

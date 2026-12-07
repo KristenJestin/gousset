@@ -125,6 +125,8 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 
    A line that paid a planned payment's occurrence says it in `lines` `search` (#454): "pays Phone - Mobileco (2026-03-01)", the planned payment's name and the day the occurrence was due, last before the line's handle, which stays at the end. `show` is unchanged ("Pays Phone - Mobileco, planned on 2026-03-01.", the occurrence's own day). No description and no field changed, so the listing stays as it was: the sentence that says it is added to `search`'s help, nothing moved or dropped.
 
+   A trade's cash line (#455) is written in `lines` `search` as the operation, in place of its label: "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)", "sale of 5 …", "dividend of …", "fee on …", or "fee" for one that names no security; `show` adds the same as "Investment: …." beside the label it keeps. No description and no field changed, so the listing stays as it was: a sentence is added to `search`'s help, nothing moved or dropped.
+
 8. **Every tool has a `title`, a description following §3, and annotations**:
    - `readOnlyHint` on reads;
    - `idempotentHint` where a repeat is harmless;

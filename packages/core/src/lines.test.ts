@@ -553,6 +553,8 @@ describe("showLine", () => {
       // It pays no loan's instalment (#286), nor a planned payment's occurrence (#279).
       instalment: null,
       planned: null,
+      // Nor is it a trade's cash (#455).
+      trade: null,
     });
   });
 

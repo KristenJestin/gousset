@@ -74,6 +74,17 @@ export type LineDetailProps = {
    * the muted colour with its sign, as money neither in nor out.
    */
   valueChange?: boolean;
+  /**
+   * A trade's cash line (#455: a purchase, a sale, a dividend, a fee), which `label` words
+   * ("Purchase · 20 units"). Its `security`'s name is under the title; in the place of a category,
+   * "Investment" says it counts in no month's figure, with the page's link to the `position`; its
+   * `broker`, by logo or initials, has a row of its own.
+   */
+  trade?: {
+    readonly security?: string;
+    readonly broker?: AvatarFace;
+    readonly position: ReactNode;
+  };
   /** Its category, to see and change: a `CategoryPicker`; left out for a line with none. */
   category?: ReactNode;
   /**
@@ -130,6 +141,19 @@ function DetailGroup({ children }: { children: ReactNode }) {
   return <dl className="flex flex-col gap-2 border-t pt-4">{children}</dl>;
 }
 
+/** Who a line went through, by logo or initials and name: its bank, a trade's broker. */
+function NamedRow({ slot, label, face }: { slot: string; label: string; face: AvatarFace }) {
+  return (
+    <dl data-slot={slot} className="flex items-center justify-between gap-4 text-sm">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-2">
+        <Avatar name={face.name} src={face.src} color={face.color} size="sm" />
+        <span className="font-medium break-words text-foreground">{face.name}</span>
+      </dd>
+    </dl>
+  );
+}
+
 /** The bank's words: its raw label, memo and counterparty; nothing for a line the app made. */
 function BankWords({
   rawLabel,
@@ -169,7 +193,8 @@ function BankWords({
  * who it paid (`merchant`, a `LineMerchant`), the purchase a meal card's top-up paid the rest of
  * (`restOf`, #417), still with the line, the bank a line that names no one went to (`bank`, #418: its
  * logo or initials and its name, no merchant), and its subjects (`subjects`). Every text comes worded from the page. The close
- * button or Escape closes it; the focus goes into it when it opens.
+ * button or Escape closes it; the focus goes into it when it opens. A trade's cash line (`trade`,
+ * #455) says "Investment" in the place of a category, links to its position and names its broker.
  * On every screen (#182) it is the shared modal side `Sheet` over the list (from the right edge
  * from Tailwind's `md` on, from the bottom on a phone), its label and amount at its top:
  * `OperationsLayout`'s own, kept open from one line to the next (it draws that sheet's head and
@@ -200,6 +225,7 @@ export function LineDetail({
   origin,
   review,
   valueChange = false,
+  trade,
   category,
   categoryFilter,
   merchant,
@@ -268,6 +294,21 @@ export function LineDetail({
           <span className="text-muted-foreground">{words.valueChangeDescription}</span>
         </div>
       ) : null}
+      {trade === undefined ? null : (
+        <>
+          <div
+            data-slot="line-trade"
+            className="flex flex-col items-start gap-1 rounded-md bg-muted px-3 py-2 text-sm"
+          >
+            <span className="font-medium text-foreground">{words.investment}</span>
+            <span className="text-muted-foreground">{words.investmentDescription}</span>
+            {trade.position}
+          </div>
+          {trade.broker === undefined ? null : (
+            <NamedRow slot="line-broker" label={words.broker} face={trade.broker} />
+          )}
+        </>
+      )}
       {category === undefined ? null : (
         <div data-slot="line-category" className="flex flex-col gap-1">
           {category}
@@ -283,15 +324,7 @@ export function LineDetail({
         </div>
       )}
       {merchant}
-      {bank === undefined ? null : (
-        <dl data-slot="line-bank" className="flex items-center justify-between gap-4 text-sm">
-          <dt className="shrink-0 text-muted-foreground">{words.bank}</dt>
-          <dd className="flex min-w-0 items-center gap-2">
-            <Avatar name={bank.name} src={bank.src} color={bank.color} size="sm" />
-            <span className="font-medium break-words text-foreground">{bank.name}</span>
-          </dd>
-        </dl>
-      )}
+      {bank === undefined ? null : <NamedRow slot="line-bank" label={words.bank} face={bank} />}
       {restOf === undefined ? null : (
         <p data-slot="line-rest-of" className="text-sm text-muted-foreground">
           {restOf}
@@ -365,14 +398,23 @@ export function LineDetail({
     />
   );
 
+  const underTitle =
+    bankLabel !== undefined ? (
+      <span data-slot="line-bank-label" className="font-mono text-xs break-all">
+        {bankLabel}
+      </span>
+    ) : trade?.security === undefined ? null : (
+      <span data-slot="line-security" className="break-words">
+        {trade.security}
+      </span>
+    );
+
   const described =
-    bankLabel === undefined ? (
+    underTitle === null ? (
       amountShown
     ) : (
       <span className="flex flex-col gap-1">
-        <span data-slot="line-bank-label" className="font-mono text-xs break-all">
-          {bankLabel}
-        </span>
+        {underTitle}
         {amountShown}
       </span>
     );

@@ -25,6 +25,8 @@ import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { institutionNameOf } from "./institutions/columns";
+import { tradesOfLines } from "./investments/line-trades";
+import type { LineTrade } from "./investments/line-trades";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { isValueMovement } from "./value-entries";
@@ -237,6 +239,7 @@ function found(
   subjects: ReadonlyArray<SubjectName>,
   payback: SubjectName | null,
   planned: LinePlanned | null,
+  trade: LineTrade | null,
   refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
@@ -265,6 +268,7 @@ function found(
     maybeRefund,
     refundsWith,
     planned,
+    trade,
   };
 }
 
@@ -364,8 +368,15 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
     isHoliday,
   );
 
-  const named = await merchantsOfLines(transaction, rows);
-  const banks = await banksOfLines(transaction, rows, new Set(named.merchants.keys()));
+  const trades = await tradesOfLines(
+    transaction,
+    rows.map((row) => row.id),
+  );
+
+  // A trade's cash line names no one: it reads as the trade (#455).
+  const naming = rows.filter((row) => !trades.has(row.id));
+  const named = await merchantsOfLines(transaction, naming);
+  const banks = await banksOfLines(transaction, naming, new Set(named.merchants.keys()));
 
   const maybeRefunds = await maybeRefundsAmong(
     transaction,
@@ -401,6 +412,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
             subjects.get(row.id) ?? [],
             paybacks.get(row.id) ?? null,
             planned.get(row.id) ?? null,
+            trades.get(row.id) ?? null,
             refundsWith.get(row.id) ?? [],
           ),
         ];
@@ -462,8 +474,10 @@ async function show(
   const subjects = await subjectsOfLines(transaction, [row.id]);
   const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
   const receipts = await receiptsOfLineIn(transaction, row.id);
-  const named = await merchantsOfLines(transaction, [row]);
-  const banks = await banksOfLines(transaction, [row], new Set(named.merchants.keys()));
+  const trades = await tradesOfLines(transaction, [row.id]);
+  const naming = trades.has(row.id) ? [] : [row];
+  const named = await merchantsOfLines(transaction, naming);
+  const banks = await banksOfLines(transaction, naming, new Set(named.merchants.keys()));
   const maybeRefunds = await maybeRefundsAmong(transaction, [row.id]);
   const instalments = await instalmentsOfLines(transaction, [row.id]);
   const planned = await plannedOfLines(transaction, [row.id], isHoliday);
@@ -479,6 +493,7 @@ async function show(
       subjects.get(row.id) ?? [],
       paybacks.get(row.id) ?? null,
       planned.get(row.id) ?? null,
+      trades.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
     source: row.source,

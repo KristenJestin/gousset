@@ -6,6 +6,7 @@ import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
+import type { LineTrade } from "./investments/line-trades";
 import type { LineInstalment } from "./loans/loans";
 import type { LineBank } from "./merchants/bank-lines";
 import type { LinePlanned } from "./planned/paying";
@@ -113,6 +114,8 @@ export type FoundLine = {
   readonly refundsWith?: ReadonlyArray<string>;
   /** The planned payment's occurrence it paid (#279); none when left out. */
   readonly planned?: LinePlanned | null;
+  /** The trade it is the cash of (#455), which names no merchant nor bank; none when left out. */
+  readonly trade?: LineTrade | null;
 };
 
 /** A line with all that its detail shows. */

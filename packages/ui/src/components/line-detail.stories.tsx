@@ -10,6 +10,7 @@ import { LineDetail, LineDetailSkeleton } from "./line-detail";
 import { LineMerchant } from "./line-merchant";
 import { LineTransfer } from "./line-transfer";
 import { LineSubjects } from "./subject-chips";
+import { TextLink } from "./text-link";
 
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
@@ -414,6 +415,29 @@ export const ChangeInValue: Story = {
     importedFrom: undefined,
     origin: "Made from a noted balance",
     valueChange: true,
+  },
+};
+
+/**
+ * A purchase's cash line (#455): titled by the trade, the security's name under it, "Investment" in
+ * the place of a category with the way to the position, and the broker.
+ */
+export const Trade: Story = {
+  args: {
+    label: "Purchase · 20 units",
+    rawLabel: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC",
+    account: "PEA",
+    amount: eur(-12_200),
+    bookedOn: "12 March 2026",
+    valueOn: undefined,
+    memo: undefined,
+    counterparty: undefined,
+    importedFrom: undefined,
+    trade: {
+      security: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC",
+      broker: { name: "Northbroker" },
+      position: <TextLink href="#position">See the position</TextLink>,
+    },
   },
 };
 

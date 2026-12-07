@@ -40,6 +40,7 @@ import type {
   LinePage,
   LinePlanned,
   LineRow,
+  LineTrade,
   LineStore,
   LineTransfer,
   LinkRefused,
@@ -161,7 +162,7 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
 
@@ -269,11 +270,35 @@ const labelOf = (line: { readonly label: string; readonly fromBalance: boolean }
   line.fromBalance ? `(${MOVEMENT})` : quoted(line.label);
 
 /**
+ * A trade's cash line (#455), said as the operation it is: "purchase of 20 EXAMPLE WORLD INDEX
+ * (operation, counts in no month)".
+ */
+function tradeText({ kind, quantity, security }: LineTrade): string {
+  // A custody fee names no security; a fee on one is charged on it, not made of it.
+  const link = kind === "fee" ? " on " : " of ";
+
+  const what =
+    quantity === null
+      ? security === null
+        ? kind
+        : `${kind}${link}${security.name}`
+      : `${kind} of ${quantity} ${security?.name ?? ""}`;
+
+  return `${what} (operation, counts in no month)`;
+}
+
+/**
  * How a listed line reads (#413): by its merchant's name, the bank's label beside it, as the user
  * tidied it up; by its label alone when it paid no one known (a transfer). A line that names no one
  * (a fee, interest, a loan's instalment) reads by its bank, or by "Instalment of <loan>" (#418).
  */
 const readingOf = (line: LineRow) => {
+  const trade = line.trade ?? null;
+
+  if (trade !== null) {
+    return tradeText(trade);
+  }
+
   if (line.fromBalance) {
     return labelOf(line);
   }
@@ -763,6 +788,9 @@ function showText(
     ...merchantText(detail.id, paid),
     ...bankText(detail.bank),
     `Label: ${labelOf(detail)}`,
+    ...(detail.trade === null || detail.trade === undefined
+      ? []
+      : [`Investment: ${tradeText(detail.trade)}.`]),
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),
     ...(detail.restOf === null

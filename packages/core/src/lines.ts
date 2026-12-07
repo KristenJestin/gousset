@@ -6,6 +6,7 @@ import type { LineCategory } from "./category-store";
 import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused } from "./errors";
+import type { LineTrade } from "./investments/line-trades";
 import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
@@ -138,6 +139,11 @@ export type LineRow = {
   readonly refundsWith?: number;
   /** The planned payment's occurrence it paid (#279, #454): null for most lines. */
   readonly planned?: LinePlanned | null;
+  /**
+   * The purchase, sale, dividend or fee it is the cash of (#455): none of the month's, it reads as
+   * that operation at its broker, so `merchant` and `bank` are null; null for every other line.
+   */
+  readonly trade?: LineTrade | null;
 };
 
 export type LinePage = {
@@ -370,6 +376,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     maybeRefund: line.maybeRefund,
     refundsWith: line.refundsWith?.length,
     planned: line.planned ?? null,
+    trade: line.trade ?? null,
   };
 }
 
