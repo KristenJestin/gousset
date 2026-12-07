@@ -581,6 +581,53 @@ export const WithPlannedMarksOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+const NOTE_ROWS: ReadonlyArray<OperationRow> = [
+  {
+    id: "line-refund",
+    day: "Jun 20",
+    month: "June",
+    label: "VIR WORKSCOUNCIL",
+    account: "Current account",
+    amount: { minor: 2998, currency: "EUR" },
+    note: "refund of Skyforge + Tide Runner, invoice 2026-118, sent with both receipts",
+  },
+  {
+    id: "line-games",
+    day: "Jun 12",
+    month: "June",
+    label: "Steamshop",
+    bankLabel: "CARTE 11/06 STEAMSHOP",
+    account: "Current account",
+    amount: { minor: -2998, currency: "EUR" },
+    category: "Leisure › Games",
+    note: "Skyforge + Tide Runner",
+  },
+  {
+    id: "line-plain",
+    day: "Jun 10",
+    month: "June",
+    label: "Greenmarket",
+    bankLabel: "CB GREENMARKET 09/06",
+    account: "Current account",
+    amount: { minor: -4210, currency: "EUR" },
+    category: "Groceries",
+  },
+];
+
+/**
+ * Lines with the user's note (#457): under the name when it is the bank's label, under the bank's
+ * label when the name is the merchant's, which makes that row one line taller; a long note is cut.
+ */
+export const WithNotes: Story = {
+  args: { withCategory: true, rows: NOTE_ROWS, total: NOTE_ROWS.length },
+};
+
+/** The same on a phone. */
+export const WithNotesOnPhone: Story = {
+  ...WithNotes,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 const FUND = "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC";
 const NORTHBROKER = { name: "Northbroker" };
 

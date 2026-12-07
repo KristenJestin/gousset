@@ -7,6 +7,7 @@ import {
   lineTransferOf,
   linkLine as linkCoreLine,
   linkLines as linkCoreLines,
+  noteLine as noteCoreLine,
   pairLineWithAccount as pairCoreLineWithAccount,
   pairLines,
   refuseRefund as refuseCoreRefund,
@@ -21,6 +22,7 @@ import type {
   FundRefused,
   LineNotClassifiable,
   LinkRefused,
+  NoteRefused,
   SplitRefused,
   TransferRefused,
 } from "@gousset/core";
@@ -167,6 +169,36 @@ export const classifyLine = createServerFn({ method: "POST" })
   );
 
 /**
+ * Why a line's note was not written (#457), as a code for the interface to translate: the line is
+ * gone, takes none (no expense nor income), or the note is too long.
+ */
+export type NoteRefusalCode = "LINE_NOT_FOUND" | "NOTE_REFUSED" | "NOTE_TOO_LONG";
+
+const noteRefused = (code: NoteRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+/** Room for a note past its limit, so that the core says it is too long, and no more. */
+const TypedNote = Schema.String.check(Schema.isMaxLength(20_000));
+
+/**
+ * Writes the user's own words on the line's expense or income (#457); empty, they are removed.
+ */
+export const noteLine = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ lineId: LineId, note: TypedNote })))
+  .handler(({ data, context }) =>
+    runCore(
+      noteCoreLine(context.owner, data.lineId, data.note).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          LineNotFound: () => noteRefused("LINE_NOT_FOUND"),
+          NoteRefused: (refusal: NoteRefused) =>
+            noteRefused(refusal.reason === "too_long" ? "NOTE_TOO_LONG" : "NOTE_REFUSED"),
+        }),
+      ),
+    ),
+  );
+
+/**
  * Why pairing or unpairing a line was refused, as a code for the interface to translate: the line
  * is gone, one of the two lines is a side of a transfer already or cannot be one, or the line is no
  * transfer to unpair. Paired with an account kept by its balance (#31): the account is gone, is
@@ -291,6 +323,7 @@ export type ExpenseRefusalCode =
   | "LINK_ALREADY_LINKED"
   | "LINK_EXCEEDS"
   | "LINK_CURRENCY"
+  | "LINK_NOTES"
   | "LINK_OTHER"
   | "SPLIT_REFUSED"
   | "SPLIT_SUBJECT_UNKNOWN"
@@ -338,6 +371,7 @@ const LINK_CODES = {
   currency: "LINK_CURRENCY",
   exceeds: "LINK_EXCEEDS",
   payback: "LINE_PAYBACK",
+  notes: "LINK_NOTES",
 } as const satisfies { readonly [Reason in LinkRefused["reason"]]: ExpenseRefusalCode };
 
 /**

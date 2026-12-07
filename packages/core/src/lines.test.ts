@@ -210,6 +210,33 @@ describe("searchLines: text", () => {
   });
 });
 
+describe("searchLines: the user's note (#457)", () => {
+  const euro = accountOf("Current account");
+
+  const rows: MemoryLineRows = {
+    accounts: [euro],
+    lines: [
+      line(euro.id, "2026-11-01", -2998, "CARTE 11/06 STEAMSHOP", {
+        note: "Skyforge + Tide Runner",
+      }),
+      line(euro.id, "2026-11-02", -200, "CB GREENMARKET"),
+    ],
+  };
+
+  test("is found by the search's text, in any case, and given with its line", async () => {
+    const found = await search(rows, { text: "tide" });
+
+    expect(found.lines.map((each) => [each.label, each.note])).toEqual([
+      ["CARTE 11/06 STEAMSHOP", "Skyforge + Tide Runner"],
+    ]);
+    expect(found.total).toBe(1);
+  });
+
+  test("is null on a line with none", async () => {
+    expect((await search(rows, { text: "greenmarket" })).lines[0]?.note).toBeNull();
+  });
+});
+
 describe("searchLines: period and account", () => {
   const euro = accountOf("Current account");
   const savings = accountOf("Livret A");
@@ -555,6 +582,8 @@ describe("showLine", () => {
       planned: null,
       // Nor is it a trade's cash (#455).
       trade: null,
+      // Held, no entry holds a note (#457).
+      note: null,
     });
   });
 

@@ -22,8 +22,8 @@ import { today } from "./today";
 /** What a search of the lines asks for; every field may be left out. */
 export type LineSearch = {
   /**
-   * A piece of the label, memo or counterparty's name, any case; `%`, `_` and `\` are themselves.
-   * Blank for none.
+   * A piece of the label, memo, counterparty's name or the user's note (#457), any case; `%`, `_`
+   * and `\` are themselves. Blank for none.
    */
   readonly text?: string;
   /** One account's lines; an id that names none of the user's accounts gives no line. */
@@ -144,6 +144,11 @@ export type LineRow = {
    * that operation at its broker, so `merchant` and `bank` are null; null for every other line.
    */
   readonly trade?: LineTrade | null;
+  /**
+   * The user's own words on its expense or income (#457), which the other lines of that expense
+   * read too; null for most lines, and for one with none to hold it (held, a transfer).
+   */
+  readonly note?: string | null;
 };
 
 export type LinePage = {
@@ -377,6 +382,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     refundsWith: line.refundsWith?.length,
     planned: line.planned ?? null,
     trade: line.trade ?? null,
+    note: line.note ?? null,
   };
 }
 

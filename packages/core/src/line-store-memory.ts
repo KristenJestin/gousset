@@ -51,6 +51,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly planned?: LinePlanned;
   /** The trade it is the cash of (#455), as the database reads it. */
   readonly trade?: LineTrade;
+  /** The user's note on its entry (#457). */
+  readonly note?: string;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -112,7 +114,9 @@ function matches(
       [line.category?.id, ...(line.splitCategoryIds ?? [])].some(
         (each) => each !== undefined && categories.has(each),
       )) &&
-    (query.text === null || searchedOf(line).includes(query.text.toLowerCase())) &&
+    (query.text === null ||
+      searchedOf(line).includes(query.text.toLowerCase()) ||
+      (line.note ?? "").toLowerCase().includes(query.text.toLowerCase())) &&
     (bounds === undefined ||
       (bounds !== null &&
         (bounds.minMinor === null || absolute >= bounds.minMinor) &&
@@ -159,6 +163,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     refundsWith: line.refundsWith,
     planned: line.planned ?? null,
     trade: line.trade ?? null,
+    note: line.note ?? null,
   };
 }
 

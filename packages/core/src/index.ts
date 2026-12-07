@@ -30,6 +30,7 @@ export {
   LineNotFound,
   LineSearchRefused,
   LinkRefused,
+  NoteRefused,
   NotACredit,
   NotATransfer,
   NotFunding,
@@ -149,6 +150,7 @@ export {
   lineExpensesOf,
   linkLine,
   linkLines,
+  noteLine,
   refuseRefund,
   splitLine,
   unfundExpense,
@@ -162,6 +164,7 @@ export type {
   Funding,
   LineExpenses,
   Linked,
+  Noted,
   RefundProposal,
   Share,
   TransferFunding,
@@ -170,6 +173,8 @@ export type {
 export { FUND_CANDIDATES, FUND_DAYS } from "./expenses/funding";
 
 export { MAX_SHARES, PROPOSALS_SHOWN, REFUND_DAYS } from "./expenses/parts";
+
+export { MAX_NOTE, noteLength } from "./line-note";
 
 export type { PartRole } from "./expenses/parts";
 

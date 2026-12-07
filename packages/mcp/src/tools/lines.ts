@@ -1,4 +1,5 @@
 import {
+  MAX_NOTE,
   MAX_SHARES,
   accountNamed,
   classifyLine,
@@ -9,6 +10,7 @@ import {
   lineTransferOf,
   linkLine,
   linkLines,
+  noteLine,
   pairEveryLine,
   pairLineWithAccount,
   pairLines,
@@ -45,6 +47,8 @@ import type {
   LineTransfer,
   LinkRefused,
   Merchants,
+  NoteRefused,
+  Noted,
   PairingSummary,
   Receipt,
   ReceiptStorage,
@@ -82,11 +86,14 @@ const LinesInput = Schema.Struct({
     "link",
     "unlink",
     "split",
+    "note",
     "refuse_refund",
     "delete_receipt",
   ]).annotate({ description: "See the description." }),
   text: Schema.optional(
-    Schema.String.annotate({ description: "search: a piece of the label, memo or counterparty." }),
+    Schema.String.annotate({
+      description: "search: a piece of the label, memo, counterparty or note.",
+    }),
   ),
   account: Schema.optional(
     Schema.String.annotate({
@@ -122,6 +129,9 @@ const LinesInput = Schema.Struct({
   ),
   line: Schema.optional(
     Schema.String.annotate({ description: "The line's handle, as search gives it." }),
+  ),
+  note: Schema.optional(
+    Schema.String.annotate({ description: 'note: the words; "" removes them.' }),
   ),
   receipt: Schema.optional(
     Schema.String.annotate({ description: "The receipt's handle, as show gives it." }),
@@ -162,9 +172,11 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's). \`text\` finds the user's own note on a line too (#457), and a noted line says it, \`note "two games"\`, cut when long: \`show\` gives it whole.`;
 
-const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
+const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category. It gives the user's own note on the line, when it has one.`;
+
+const NOTE_HELP = `Writes, with the write scope: \`note\` puts the user's own words on \`line\`'s expense or income, ${MAX_NOTE} characters at most, trimmed, in place of the note it had; \`"note":""\` removes it. Write only what the user said, never translated. An expense of several lines (payments and refunds linked) has one note, which they all show; a split line's shares share it; linking a noted line carries its note to the expense. \`search\` finds it with \`text\`, \`show\` gives it. Refused, with what to do: a side of a transfer (it has no entry: unpair it first if it is no transfer), a line that pays back a subject, a line held or of no amount, the cash of an investment operation.`;
 
 const CLASSIFY_HELP = `Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".`;
 
@@ -190,7 +202,7 @@ const DELETE_RECEIPT_HELP =
 
 // What each field's description said before it shrank to what a call needs (#329).
 const FIELD_HELP = {
-  text: "search: a piece of the label, memo or counterparty's name, any case.",
+  text: "search: a piece of the label, memo or counterparty's name, any case. The user's note too.",
   account:
     "search: one account's lines, by its name as accounts lists it (any case). pair, classify: in place of other, an account kept by its balance, whose side Gousset makes.",
   institution:
@@ -209,7 +221,8 @@ const FIELD_HELP = {
   limit: `search: how many lines, 1 to ${MAX_LINES}; ${DEFAULT_LINES} if left out.`,
   after:
     "search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
-  line: "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it.",
+  line: "show, pair, classify, unpair, link, unlink, split, refuse_refund: the line's handle, as search gives it. note takes it too.",
+  note: `note: the user's own words, ${MAX_NOTE} characters at most; "" removes the line's note.`,
   receipt: "delete_receipt: the receipt's handle, as show gives it after each receipt.",
   other:
     "pair, classify: the handle of the transfer's other side; left out, the line's only candidate.",
@@ -236,6 +249,7 @@ search and show only read; the others write, with the write scope:
 - \`pair\`: \`line\` and \`other\` as one transfer, never spending; \`unpair\` undoes it.
 - \`link\`: adds \`line\` to \`into\`'s expense, as a payment, a refund or its funding; \`unlink\` undoes it.
 - \`split\`: spreads a line over categories, in \`shares\`.
+- \`note\`: the user's own words on a line, in \`note\`; "" removes them.
 - \`refuse_refund\`: a line \`show\` proposes as a refund is none: an ordinary income.
 - \`delete_receipt\`: deletes one of a line's receipts and its file, for good, only on the user's word.
 
@@ -389,6 +403,22 @@ function restText(restOf: RestOf): string {
   return `rest of ${shop} of ${restOf.bookedOn}`;
 }
 
+/** How much of a note a listed line says: `show` gives it whole. */
+const LISTED_NOTE = 120;
+
+/** The user's note on a listed line (#457), on the row's one line; nothing for most lines. */
+function listedNote(note: string | null): string {
+  if (note === null) {
+    return "";
+  }
+
+  const [...characters] = note.replaceAll(/\s+/g, " ");
+
+  return characters.length > LISTED_NOTE
+    ? `, note "${characters.slice(0, LISTED_NOTE).join("")}…"`
+    : `, note "${characters.join("")}"`;
+}
+
 function rowText(line: LineRow): string {
   const rest = line.restOf === null ? "" : `, ${restText(line.restOf)}`;
   const held = line.toReview ? ", to review" : "";
@@ -401,7 +431,7 @@ function rowText(line: LineRow): string {
   const planned = line.planned ?? null;
   const pays = planned === null ? "" : `; pays ${planned.payment.name} (${planned.dueOn})`;
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}${pays}; line: ${line.id}`;
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${listedNote(line.note ?? null)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}${pays}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */
@@ -793,6 +823,7 @@ function showText(
       : [`Investment: ${tradeText(detail.trade)}.`]),
     ...(detail.memo === null ? [] : [`Memo: ${detail.memo}`]),
     ...(detail.counterpartyName === null ? [] : [`Counterparty: ${detail.counterpartyName}`]),
+    ...(detail.note ? [`Note: ${detail.note}`] : []),
     ...(detail.restOf === null
       ? []
       : [
@@ -1086,6 +1117,7 @@ const LINK_REFUSALS = {
   exceeds:
     "The line {line} would refund more than the expense still costs: an expense never costs less than nothing. Link it to the expense it refunds, or leave it as it is.",
   payback: "The line {line} pays back a subject, which classifies it: it joins no expense.",
+  notes: `The line {line} and the expense each have a note, and an expense keeps one, ${MAX_NOTE} characters at most: shorten or remove one of the two with note, then link again.`,
 } as const satisfies { readonly [Reason in LinkRefused["reason"]]: string };
 
 const FUND_REFUSALS = {
@@ -1288,6 +1320,81 @@ function unlinkRun(input: LinesInput, owner: string) {
             QueryFailed: Effect.die,
           }),
         ),
+      QueryFailed: Effect.die,
+    }),
+  );
+}
+
+const NOTE_REFUSALS = {
+  not_counted:
+    "The line {line} is held for review as a near duplicate: it is no expense nor income yet, so it takes no note until the user decides on it.",
+  zero_amount: "The line {line} moves no money: it is no expense nor income, so it takes no note.",
+  investment_operation:
+    "The line {line} is the cash of a purchase, a sale, a dividend or a fee of an investment account: no expense nor income, so it takes no note.",
+  transfer:
+    "The line {line} is a side of a transfer between two of the user's accounts, which has no expense nor income to hold a note: unpair it first if it is no transfer.",
+  payback:
+    "The line {line} pays back a subject, which classifies it: it has no income to hold a note. Detach it first.",
+  too_long: `A note is ${MAX_NOTE} characters at most: shorten it.`,
+} as const satisfies { readonly [Reason in NoteRefused["reason"]]: string };
+
+/** What `note` did (#457): the words now, those they replace, and who else reads them. */
+function notedText({ note, before, otherLines }: Noted): string {
+  const others =
+    otherLines === 0
+      ? []
+      : [`It is the expense's note: ${otherLines} other line(s) of it show it too.`];
+
+  if (note === null) {
+    return before === null
+      ? "The line had no note: nothing to remove."
+      : [`Note removed. It read "${before}".`, ...others].join("\n");
+  }
+
+  const replaced = before === null || before === note ? [] : [`It replaces "${before}".`];
+
+  return [`Noted: ${note}`, ...replaced, ...others].join("\n");
+}
+
+/** `note` (#457): the user's own words on a line's expense or income. */
+function noteRun(input: LinesInput, owner: string, currency: string) {
+  const line = input.line?.trim() ?? "";
+  const { note } = input;
+
+  if (line === "" || note === undefined) {
+    return Effect.fail(
+      new ToolRefusal({
+        message: "note needs the line's handle and note, the user's words (\"\" removes them).",
+        example: call({
+          action: "note",
+          line: line || "<a handle search gave>",
+          note: note ?? "two games",
+        }),
+      }),
+    );
+  }
+
+  return noteLine(owner, line, note).pipe(
+    Effect.map(notedText),
+    Effect.catchTags({
+      LineNotFound: (missing) => lineRefused(missing.lineId, NOT_FOUND),
+      NoteRefused: (refused) => {
+        const message = NOTE_REFUSALS[refused.reason].replace("{line}", refused.lineId);
+
+        if (refused.reason === "payback") {
+          return paybackRefused(owner, currency, refused.lineId, message);
+        }
+
+        return Effect.fail(
+          new ToolRefusal({
+            message,
+            example:
+              refused.reason === "too_long"
+                ? call({ action: "note", line, note: "<a shorter note>" })
+                : helpingCall(refused.reason, line, call({ action: "show", line })),
+          }),
+        );
+      },
       QueryFailed: Effect.die,
     }),
   );
@@ -1754,6 +1861,7 @@ export const linesTool = defineTool<
     link: "write",
     unlink: "write",
     split: "write",
+    note: "write",
     refuse_refund: "write",
     delete_receipt: "write",
   },
@@ -1815,6 +1923,11 @@ export const linesTool = defineTool<
             { category: "Home", amount: "45" },
           ],
         },
+      },
+      note: {
+        line: "writes the user's own words on a line, or removes them (writes).",
+        detail: [NOTE_HELP, `note: ${FIELD_HELP.note}`].join("\n\n"),
+        example: { action: "note", line: "<a handle search gave>", note: "Skyforge + Tide Runner" },
       },
       refuse_refund: {
         line: "a line show proposes as a refund is none: an ordinary income, never proposed again (writes).",
@@ -2016,6 +2129,10 @@ export const linesTool = defineTool<
 
       case "split": {
         return splitRun(input, caller.userId, benchmarkCurrency(caller));
+      }
+
+      case "note": {
+        return noteRun(input, caller.userId, benchmarkCurrency(caller));
       }
 
       case "refuse_refund": {

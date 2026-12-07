@@ -110,6 +110,11 @@ export type LineDetailProps = {
    */
   subjects?: ReactNode;
   /**
+   * The user's own words on the line (`LineNote`, #457), under what it is for; left out for a line
+   * that takes none (held, a transfer, a payback).
+   */
+  note?: ReactNode;
+  /**
    * The planned payment's occurrence the line paid (`LinePlanned`, #282), under what it is for;
    * left out for a line that paid none.
    */
@@ -192,7 +197,8 @@ function BankWords({
  * made it from (`origin`); first, its category, through the control the page gives (`category`),
  * who it paid (`merchant`, a `LineMerchant`), the purchase a meal card's top-up paid the rest of
  * (`restOf`, #417), still with the line, the bank a line that names no one went to (`bank`, #418: its
- * logo or initials and its name, no merchant), and its subjects (`subjects`). Every text comes worded from the page. The close
+ * logo or initials and its name, no merchant), its subjects (`subjects`) and the user's note
+ * (`note`, a `LineNote`, #457). Every text comes worded from the page. The close
  * button or Escape closes it; the focus goes into it when it opens. A trade's cash line (`trade`,
  * #455) says "Investment" in the place of a category, links to its position and names its broker.
  * On every screen (#182) it is the shared modal side `Sheet` over the list (from the right edge
@@ -232,6 +238,7 @@ export function LineDetail({
   bank,
   restOf,
   subjects,
+  note,
   planned,
   transfer,
   expense,
@@ -331,6 +338,7 @@ export function LineDetail({
         </p>
       )}
       {subjects}
+      {note}
       {planned}
       {looksLike === undefined ? null : (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">

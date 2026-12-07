@@ -1,4 +1,4 @@
-import { MAX_SHARES } from "@gousset/core/values";
+import { MAX_NOTE, MAX_SHARES } from "@gousset/core/values";
 import type {
   AccountList,
   ExpensePart,
@@ -27,6 +27,7 @@ import type { ExpenseLineView } from "@gousset/ui/components/line-expense";
 import { LineFundedBy, LineFunds } from "@gousset/ui/components/line-funding";
 import type { FundedExpenseView } from "@gousset/ui/components/line-funding";
 import { LineMerchant } from "@gousset/ui/components/line-merchant";
+import { LineNote } from "@gousset/ui/components/line-note";
 import { LinePayback } from "@gousset/ui/components/line-payback";
 import {
   LineTransfer,
@@ -71,12 +72,18 @@ import {
   pairLine,
   pairLineWithAccount,
   refuseRefund,
+  noteLine,
   splitLine,
   unfundLine,
   unlinkLine,
   unpairLine,
 } from "@/functions/lines";
-import type { ExpenseRefusalCode, FundRefusalCode, TransferRefusalCode } from "@/functions/lines";
+import type {
+  ExpenseRefusalCode,
+  FundRefusalCode,
+  NoteRefusalCode,
+  TransferRefusalCode,
+} from "@/functions/lines";
 import { assignLineMerchant } from "@/functions/merchants";
 import { unlinkPlanned } from "@/functions/planned";
 import { setExpenseSubject } from "@/functions/subjects";
@@ -105,6 +112,7 @@ import { subjectChoices } from "@/lib/subjects";
 import { accountQueries } from "@/queries/accounts";
 import { categoryQueries, invalidateCategories } from "@/queries/categories";
 import { invalidateTouched } from "@/queries/invalidate";
+import { lineKeys } from "@/queries/line-keys";
 import { lineQueries } from "@/queries/lines";
 import { merchantQueries } from "@/queries/merchants";
 import { invalidatePlanned } from "@/queries/planned";
@@ -736,6 +744,7 @@ function toRow(
     valueChange: line.valueChange,
     refundsWith: line.refundsWith,
     planned: markOfPlanned(line.planned, line.amount, locale, dayOf),
+    note: line.note ?? undefined,
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
   };
@@ -1482,6 +1491,10 @@ function expenseRefusal(code: ExpenseRefusalCode | "FAILED"): string {
       return m.operationsLinkRefusedCurrency();
     }
 
+    case "LINK_NOTES": {
+      return m.operationsLinkRefusedNotes({ max: MAX_NOTE });
+    }
+
     case "LINK_OTHER": {
       return m.operationsLinkRefusedOther();
     }
@@ -1848,6 +1861,68 @@ function LinePlannedOf({ line, locale }: { line: Line; locale: string }) {
   );
 }
 
+/** Why a note was not saved (#457), worded; `FAILED` when the server failed. */
+function noteRefusal(code: NoteRefusalCode | "FAILED"): string {
+  switch (code) {
+    case "NOTE_TOO_LONG": {
+      return m.operationsNoteTooLong({ max: MAX_NOTE });
+    }
+
+    case "NOTE_REFUSED": {
+      return m.operationsNoteRefused();
+    }
+
+    case "LINE_NOT_FOUND": {
+      return m.operationsTransferLineGone();
+    }
+
+    case "FAILED": {
+      return m.operationsTransferFailed();
+    }
+  }
+}
+
+/**
+ * The user's own words on the open line's expense or income (#457), written in a dialog; a line
+ * that is neither (held, a transfer, a payback) takes none. An expense of several lines has one
+ * note, which the dialog says. Written, the lines are read again.
+ */
+function LineNoteOf({ line, expenses }: { line: Line; expenses: LineExpenses }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string>();
+  const [expense] = expenses.expenses;
+
+  if (expense === undefined) {
+    return null;
+  }
+
+  return (
+    <LineNote
+      note={line.note ?? null}
+      shared={expense.payments.length + expense.refunds.length > 1}
+      maxLength={MAX_NOTE}
+      error={error}
+      onSave={async (note) => {
+        const answer = await noteLine({ data: { lineId: line.id, note } }).catch(() => ({
+          ok: false as const,
+          code: "FAILED" as const,
+        }));
+
+        if (!answer.ok) {
+          setError(noteRefusal(answer.code));
+
+          return false;
+        }
+
+        setError(undefined);
+        await queryClient.invalidateQueries({ queryKey: lineKeys.all });
+
+        return true;
+      }}
+    />
+  );
+}
+
 function OpenLine({
   line,
   review,
@@ -1900,6 +1975,7 @@ function OpenLine({
           : restOfText(line.restOf, (day) => shortDay(day, locale, currentMonth))
       }
       subjects={<LineSubjectsOf expenses={expenses} />}
+      note={<LineNoteOf key={line.id} line={line} expenses={expenses} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}

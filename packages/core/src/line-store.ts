@@ -22,7 +22,10 @@ export type AmountBounds = { readonly minMinor: number | null; readonly maxMinor
 
 /** What a search reads, checked by the logic (`./lines`). */
 export type LineQuery = {
-  /** A substring of the label, memo and counterparty's name, any case; null for none. */
+  /**
+   * A substring of the label, memo and counterparty's name, or of the user's note (#457), any case;
+   * null for none.
+   */
   readonly text: string | null;
   /** Null for every account. */
   readonly accountId: string | null;
@@ -116,6 +119,8 @@ export type FoundLine = {
   readonly planned?: LinePlanned | null;
   /** The trade it is the cash of (#455), which names no merchant nor bank; none when left out. */
   readonly trade?: LineTrade | null;
+  /** The user's own words on its expense or income (#457); none when left out. */
+  readonly note?: string | null;
 };
 
 /** A line with all that its detail shows. */

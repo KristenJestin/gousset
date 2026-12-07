@@ -62,7 +62,8 @@ export class NotATransfer extends Schema.TaggedError<NotATransfer>()("NotATransf
  * part of an expense with other lines already, to unlink first (`linked`), a line already in that
  * expense (`already_linked`), a line of another currency than the expense's (`currency`), a refund
  * bigger than what the expense still costs (`exceeds`), a line that pays back a subject, to detach
- * from it first (`payback`, #217). `lineId` names the line refused.
+ * from it first (`payback`, #217), two notes of the user's that would not fit in one (`notes`, #457:
+ * the expense keeps one, `MAX_NOTE` at most). `lineId` names the line refused.
  */
 export class LinkRefused extends Schema.TaggedError<LinkRefused>()("LinkRefused", {
   reason: Schema.Literals([
@@ -78,6 +79,25 @@ export class LinkRefused extends Schema.TaggedError<LinkRefused>()("LinkRefused"
     "currency",
     "exceeds",
     "payback",
+    "notes",
+  ]),
+  lineId: Schema.String,
+}) {}
+
+/**
+ * A line cannot take that note (#457): it has no expense nor income to hold it (held or thrown away:
+ * `not_counted`; of no amount: `zero_amount`; the cash of an investment operation; a side of a
+ * transfer; a line that pays back a subject), or the note is past `MAX_NOTE` characters
+ * (`too_long`).
+ */
+export class NoteRefused extends Schema.TaggedError<NoteRefused>()("NoteRefused", {
+  reason: Schema.Literals([
+    "not_counted",
+    "zero_amount",
+    "investment_operation",
+    "transfer",
+    "payback",
+    "too_long",
   ]),
   lineId: Schema.String,
 }) {}
