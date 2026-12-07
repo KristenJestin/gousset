@@ -154,8 +154,8 @@ test('e2e: the invented purchase reads "Purchase · 20 units" with the broker\'s
     await expect(row.getByRole("link", { name: "Investment" })).toHaveCount(0);
   }
 
-  // A deposit is an ordinary line.
-  const deposit = rows.filter({ hasText: "VERSEMENT" });
+  // A deposit moves nothing inside the account: it reads as one (#482), never as an investment.
+  const deposit = rows.filter({ hasText: "Deposit" });
 
   await expect(deposit).toBeVisible();
   await expect(deposit.getByRole("img", { name: MARK, exact: true })).toHaveCount(0);
@@ -231,6 +231,6 @@ test("e2e (MCP): `lines search` on the PEA names the operation", async ({
   expect(found).toContain(`purchase of 20 ${FUND} ${counted}`);
   expect(found).toContain(`sale of 5 ${FUND} ${counted}`);
   expect(found).toContain(`dividend of ${FUND} ${counted}`);
-  // The deposit is an ordinary line, read by its label.
-  expect(found).toContain('"VERSEMENT"');
+  // The deposit moves nothing inside the account: it counts as any line does (#482).
+  expect(found).toContain("deposit (operation), no transfer paired yet");
 });

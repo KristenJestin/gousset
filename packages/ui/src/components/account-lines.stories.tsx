@@ -156,7 +156,8 @@ export const WithPlannedMarks: Story = {
 
 /**
  * A PEA's lines (#455): a trade's cash line reads as the trade, the security's name beneath, the
- * broker's avatar before it and "Investment" after; the deposit keeps the avatar's room.
+ * broker's avatar before it and "Investment" after; the last line, no operation's cash, keeps the
+ * avatar's room.
  */
 export const WithTrades: Story = {
   args: {
@@ -185,6 +186,35 @@ export const WithTrades: Story = {
         label: "VERSEMENT",
         amount: eur(50_000),
         balanceAfter: eur(50_000),
+      },
+    ],
+  },
+};
+
+/**
+ * A PEA's deposit and withdrawal (#482): each reads as the operation at the broker, with the other
+ * account of its transfer, "Transfer" after it, or that none is paired yet.
+ */
+export const WithCashMoves: Story = {
+  args: {
+    rows: [
+      {
+        id: "withdrawal",
+        day: "Mar 9",
+        label: "Withdrawal",
+        amount: eur(-5000),
+        balanceAfter: eur(25_000),
+        avatar: { name: "Northbroker" },
+        cashMove: { transfer: "No transfer paired yet", paired: false },
+      },
+      {
+        id: "deposit",
+        day: "Mar 2",
+        label: "Deposit",
+        amount: eur(30_000),
+        balanceAfter: eur(30_000),
+        avatar: { name: "Northbroker" },
+        cashMove: { transfer: "from Everyday account", paired: true },
       },
     ],
   },

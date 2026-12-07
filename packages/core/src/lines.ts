@@ -6,7 +6,7 @@ import type { LineCategory } from "./category-store";
 import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused, NoteTooLong } from "./errors";
-import type { LineTrade } from "./investments/line-trades";
+import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import { MAX_NOTE, noteLength, noteOf } from "./line-note";
 import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
@@ -146,6 +146,12 @@ export type LineRow = {
    * that operation at its broker, so `merchant` and `bank` are null; null for every other line.
    */
   readonly trade?: LineTrade | null;
+  /**
+   * The deposit or withdrawal it is the cash of (#482): it reads as that operation at its broker,
+   * with the other account of its transfer, and stays an ordinary line otherwise; null for every
+   * other line.
+   */
+  readonly cashMove?: LineCashMove | null;
   /** The user's own words on this line (#457); null for most. */
   readonly note?: string | null;
 };
@@ -381,6 +387,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     refundsWith: line.refundsWith?.length,
     planned: line.planned ?? null,
     trade: line.trade ?? null,
+    cashMove: line.cashMove ?? null,
     note: line.note ?? null,
   };
 }

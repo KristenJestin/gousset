@@ -115,6 +115,12 @@ export type OperationRow = {
    */
   trade?: { security?: string };
   /**
+   * A deposit's or a withdrawal's cash line (#482), which `label` words ("Deposit") and `avatar`
+   * shows the broker of: `transfer` under it says the other account ("from Everyday account") or
+   * that none is paired yet. Once `paired`, "Transfer" stands in place of its category.
+   */
+  cashMove?: { transfer: string; paired: boolean };
+  /**
    * The user's own words on the line (#457), muted under its name (and under the bank's label), on
    * one line, cut. A row that already has a second line grows by one.
    */
@@ -166,12 +172,13 @@ const NOTE_HEIGHT = 16;
 
 /**
  * Whether the row's note takes a third line: its name's second one holds the bank's label, a
- * trade's security or a group's mention already.
+ * trade's security, a deposit's transfer or a group's mention already.
  */
 const hasThirdLine = (row: OperationRow | undefined) =>
   row?.note !== undefined &&
   (row.bankLabel !== undefined ||
     row.trade !== undefined ||
+    row.cashMove !== undefined ||
     (row.maybeRefund === true && (row.refundsWith ?? 0) > 0));
 
 /** A row's height as `estimate` counts it: 48 px, 32 more for a month, 16 more for a third line. */
@@ -371,6 +378,10 @@ const COLUMN = {
  * A trade's cash line (#455) names its security under its name and says "Investment" in place of a
  * category (`InvestmentMark`), under the name too while the list is too narrow for that column,
  * first on that line so that it starts where the name does. No
+ * motion: both are static and come and go with their row.
+ *
+ * A deposit's or a withdrawal's cash line (#482) says under its name the other account of its
+ * transfer, or that none is paired yet; paired, "Transfer" stands in the category's column. No
  * motion: both are static and come and go with their row.
  *
  * The user's note on a line (#457) is muted under its name, on one line, cut, in their words. A
@@ -800,7 +811,10 @@ function RowButton({
 
   // Under the name, in the room of a row's second line, as the group's mention takes it.
   const under =
-    row.bankLabel === undefined && row.trade === undefined && refundsWith === "" ? null : (
+    row.bankLabel === undefined &&
+    row.trade === undefined &&
+    row.cashMove === undefined &&
+    refundsWith === "" ? null : (
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
         {/* First, so that it starts where the title does on every trade's row (#474). */}
         {row.trade === undefined ? null : (
@@ -816,6 +830,11 @@ function RowButton({
         {row.trade?.security === undefined ? null : (
           <span data-slot="operation-security" className="truncate">
             {row.trade.security}
+          </span>
+        )}
+        {row.cashMove === undefined ? null : (
+          <span data-slot="operation-transfer" className="truncate">
+            {row.cashMove.transfer}
           </span>
         )}
         {refundsWith === "" ? null : (
@@ -921,6 +940,11 @@ function RowButton({
           {row.trade !== undefined ? (
             // No category of the user's, and no filter (#455).
             <InvestmentMark />
+          ) : row.cashMove?.paired === true ? (
+            // A transfer's side has no category of the user's (#482).
+            <span data-slot="operation-transfer-mark" className="truncate">
+              {messages.transfer}
+            </span>
           ) : row.categoryId === undefined ||
             row.category === undefined ||
             row.maybeRefund === true ? (

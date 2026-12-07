@@ -42,7 +42,12 @@ export type AccountLineRow = {
    * under it, and an `InvestmentMark` after it.
    */
   trade?: { security?: string };
-  /** The broker of a trade (#455), by logo or initials before the label. */
+  /**
+   * A deposit's or a withdrawal's cash line (#482), which `label` words ("Deposit"): `transfer`
+   * under it says the other account or that none is paired yet; once `paired`, "Transfer" after it.
+   */
+  cashMove?: { transfer: string; paired: boolean };
+  /** The broker of a trade, a deposit or a withdrawal, by logo or initials before the label. */
   avatar?: AvatarFace;
 };
 
@@ -83,6 +88,10 @@ const LINE_SUBJECTS = 2;
  * A trade's cash line (#455) has its security's name under its label, an `InvestmentMark` after it
  * and the broker's `avatar` before it, the other lines keeping that room so that the labels line up.
  * A narrow screen (a phone) gives up the avatar and the mark, as the label needs the room.
+ *
+ * A deposit's or a withdrawal's cash line (#482) reads the same way: the other account of its
+ * transfer, or that none is paired yet, under its label, and "Transfer", muted, after it once
+ * paired, given up on a narrow screen too.
  *
  * Motion: none of its own, the marks are static; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
  * cut under reduced motion. A month's separator has none.
@@ -147,6 +156,14 @@ export function AccountLines({
                       <InvestmentMark />
                     </span>
                   )}
+                  {row.cashMove?.paired === true ? (
+                    <span
+                      data-slot="account-line-transfer-mark"
+                      className="hidden shrink-0 text-muted-foreground sm:block"
+                    >
+                      {messages.operations.transfer}
+                    </span>
+                  ) : null}
                 </span>
                 {row.trade?.security === undefined ? null : (
                   <span
@@ -154,6 +171,14 @@ export function AccountLines({
                     className="truncate text-xs text-muted-foreground"
                   >
                     {row.trade.security}
+                  </span>
+                )}
+                {row.cashMove === undefined ? null : (
+                  <span
+                    data-slot="account-line-transfer"
+                    className="truncate text-xs text-muted-foreground"
+                  >
+                    {row.cashMove.transfer}
                   </span>
                 )}
               </span>

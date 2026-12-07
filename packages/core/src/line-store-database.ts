@@ -25,8 +25,8 @@ import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { institutionNameOf } from "./institutions/columns";
-import { tradesOfLines } from "./investments/line-trades";
-import type { LineTrade } from "./investments/line-trades";
+import { operationsOfLines } from "./investments/line-trades";
+import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { isValueMovement } from "./value-entries";
@@ -246,6 +246,7 @@ function found(
   payback: SubjectName | null,
   planned: LinePlanned | null,
   trade: LineTrade | null,
+  cashMove: LineCashMove | null,
   refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
@@ -275,6 +276,7 @@ function found(
     refundsWith,
     planned,
     trade,
+    cashMove,
     note: row.note,
   };
 }
@@ -376,7 +378,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
     isHoliday,
   );
 
-  const trades = await tradesOfLines(
+  const { trades, cashMoves } = await operationsOfLines(
     transaction,
     rows.map((row) => row.id),
   );
@@ -421,6 +423,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
             paybacks.get(row.id) ?? null,
             planned.get(row.id) ?? null,
             trades.get(row.id) ?? null,
+            cashMoves.get(row.id) ?? null,
             refundsWith.get(row.id) ?? [],
           ),
         ];
@@ -482,7 +485,7 @@ async function show(
   const subjects = await subjectsOfLines(transaction, [row.id]);
   const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
   const receipts = await receiptsOfLineIn(transaction, row.id);
-  const trades = await tradesOfLines(transaction, [row.id]);
+  const { trades, cashMoves } = await operationsOfLines(transaction, [row.id]);
   const naming = trades.has(row.id) ? [] : [row];
   const named = await merchantsOfLines(transaction, naming);
   const banks = await banksOfLines(transaction, naming, new Set(named.merchants.keys()));
@@ -502,6 +505,7 @@ async function show(
       paybacks.get(row.id) ?? null,
       planned.get(row.id) ?? null,
       trades.get(row.id) ?? null,
+      cashMoves.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
     source: row.source,

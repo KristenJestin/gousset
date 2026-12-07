@@ -1891,3 +1891,38 @@ describe("lines and the user's note", () => {
     }
   });
 });
+
+describe("lines search, a deposit's or a withdrawal's cash line (#482)", () => {
+  const pea = account("PEA", { kind: "investment", envelope: "pea", institution: "Northbroker" });
+  const other = { id: memoryId(), name: "Everyday account", institution: null };
+
+  const deposit = line(pea.id, "2026-03-02", 30_000, "", {
+    cashMove: { kind: "deposit", broker: null, other },
+  });
+
+  const withdrawal = line(pea.id, "2026-03-09", -5000, "", {
+    cashMove: { kind: "withdrawal", broker: null, other: null },
+  });
+
+  const ROWS_MOVED: MemoryLineRows = { accounts: [pea], lines: [deposit, withdrawal] };
+
+  test("writes the operation in place of the label, with its transfer or that it has none", async () => {
+    const { text, isError } = await lines({ action: "search" }, ROWS_MOVED);
+
+    expect(isError, text).toBe(false);
+
+    const written = (id: string) => text.split("\n").find((each) => each.endsWith(id)) ?? "";
+
+    expect(written(deposit.id)).toContain("deposit (operation), transfer from Everyday account");
+    expect(written(withdrawal.id)).toContain("withdrawal (operation), no transfer paired yet");
+    expect(text).not.toContain("(no label)");
+  });
+
+  test("`show` says the same, beside the label", async () => {
+    const { text, isError } = await lines({ action: "show", line: withdrawal.id }, ROWS_MOVED);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Label: (no label)");
+    expect(text).toContain("Investment: withdrawal (operation), no transfer paired yet.");
+  });
+});
