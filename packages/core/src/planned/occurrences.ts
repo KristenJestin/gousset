@@ -125,7 +125,7 @@ function ownDayOf(schedule: Schedule, index: number): string {
 }
 
 /** The day an occurrence is due, its own day moved as the schedule says. */
-function dueDayOf(schedule: Schedule, ownDay: string, isHoliday: IsHoliday): string {
+export function dueDayOf(schedule: Schedule, ownDay: string, isHoliday: IsHoliday): string {
   if (schedule.dayRule === "last_business_day") {
     return businessDayFrom(ownDay, -1, isHoliday);
   }

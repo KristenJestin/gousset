@@ -27,7 +27,7 @@ import type { AmountHistory, EarlierAmount } from "./amounts";
 import type { Tolerance } from "./declaration";
 import { categoryOfMatch, matchOccurrences, mayBeLinked, mayPay } from "./matching";
 import type { ExpectedOccurrence, MatchingLine } from "./matching";
-import { WINDOW_DAYS, occurrencesBetween } from "./occurrences";
+import { WINDOW_DAYS, dueDayOf, occurrencesBetween } from "./occurrences";
 import type { IsHoliday, Schedule } from "./occurrences";
 
 // The lines that pay planned payments' occurrences (#279; docs/data-model.md, "v0.7: Planned
@@ -730,14 +730,18 @@ export type LinePlanned = {
     readonly amountMinor: number;
     readonly tolerance: Tolerance;
   };
+  /** The occurrence's own day. */
   readonly occursOn: string;
+  /** The day it was due: its own day moved off a weekend or a holiday, as the schedule says. */
+  readonly dueOn: string;
   readonly byUser: boolean;
 };
 
-/** What each line among `lineIds` that paid an occurrence paid, by line. */
+/** What each line among `lineIds` that paid an occurrence paid, by line: one read for them all. */
 export async function plannedOfLines(
   transaction: UserTransaction,
   lineIds: ReadonlyArray<string>,
+  isHoliday: IsHoliday,
 ): Promise<ReadonlyMap<string, LinePlanned>> {
   const ids = lineIds.filter(isId);
 
@@ -757,6 +761,14 @@ export async function plannedOfLines(
       tolerancePercent: plannedPayment.tolerancePercent,
       toleranceMinor: plannedPayment.toleranceMinor,
       earlier: earlierAmountsOf(plannedPayment.id),
+      rhythm: plannedPayment.rhythm,
+      every: plannedPayment.every,
+      dayRule: plannedPayment.dayRule,
+      shift: plannedPayment.businessDayShift,
+      startsOn: plannedPayment.startsOn,
+      endsOn: plannedPayment.endsOn,
+      count: plannedPayment.occurrenceCount,
+      endedOn: plannedPayment.endedOn,
     })
     .from(plannedPaymentMatch)
     .innerJoin(plannedPayment, eq(plannedPayment.id, plannedPaymentMatch.plannedPaymentId))
@@ -783,6 +795,7 @@ export async function plannedOfLines(
             tolerance: terms.tolerance,
           },
           occursOn: row.occursOn,
+          dueOn: dueDayOf(row, row.occursOn, isHoliday),
           byUser: row.byUser,
         },
       ] as const;

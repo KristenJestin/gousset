@@ -7,6 +7,8 @@ import { Button } from "./button";
 import { Chip } from "./chip";
 import { FormMessage } from "./form-message";
 import { MonthSeparator } from "./month-separator";
+import { PlannedMark } from "./planned-mark";
+import type { PlannedMarkProps } from "./planned-mark";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 import { SubjectChips } from "./subject-chips";
 import type { SubjectChipView } from "./subject-chips";
@@ -30,6 +32,8 @@ export type AccountLineRow = {
   balanceAfter?: Money;
   /** What its expense is for (#37), by name; shown with `withSubjects`. */
   subjects?: ReadonlyArray<SubjectChipView>;
+  /** The planned payment's occurrence it paid (#454): a `PlannedMark` after its label. */
+  planned?: PlannedMarkProps;
 };
 
 export type AccountLinesProps = {
@@ -64,7 +68,9 @@ const LINE_SUBJECTS = 2;
  * never focused, read by no screen reader (each day says its month). A line of another year than
  * the current one says its year in its day too, the day column 96 px wide to hold it.
  *
- * Motion: none of its own; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
+ * A line that paid a planned payment's occurrence (#454) carries a `PlannedMark` after its label.
+ *
+ * Motion: none of its own, the mark is static; a subject's chip fades in and out in 150 ms, as `SubjectChips` does,
  * cut under reduced motion. A month's separator has none.
  */
 export function AccountLines({
@@ -106,6 +112,7 @@ export function AccountLines({
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="truncate">{row.label}</span>
                 {row.tag === undefined ? null : <Chip>{row.tag}</Chip>}
+                {row.planned === undefined ? null : <PlannedMark {...row.planned} />}
               </span>
               {withSubjects ? (
                 <span className="hidden w-40 shrink-0 @xl:flex">

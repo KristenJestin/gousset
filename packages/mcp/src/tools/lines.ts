@@ -161,7 +161,7 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's).`;
 
 const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A noted balance's movement on an investment account or a loan is a change in value, with no category.`;
 
@@ -372,7 +372,11 @@ function rowText(line: LineRow): string {
   const payback = line.payback === null ? "" : `, pays back ${line.payback.name}`;
   const maybe = line.maybeRefund ? `, ${MAYBE_REFUND}` : "";
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}; line: ${line.id}`;
+  // The occurrence it paid (#454), last before the handle, which stays at the end of the line.
+  const planned = line.planned ?? null;
+  const pays = planned === null ? "" : `; pays ${planned.payment.name} (${planned.dueOn})`;
+
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}${pays}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */

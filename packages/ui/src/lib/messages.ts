@@ -1062,6 +1062,10 @@ function uiMessages(locale: Locale) {
       columnState: m.uiPlannedColumnState({}, options),
       columnLine: m.uiPlannedColumnLine({}, options),
       plannedOn: (day: string) => m.uiPlannedPlannedOn({ day }, options),
+      /** The mark of a row that paid an occurrence (#454), and what it adds on another amount. */
+      mark: (name: string, day: string) => m.uiPlannedMark({ name, day }, options),
+      markChanged: (mark: string, gap: string, expected: string) =>
+        m.uiPlannedMarkChanged({ mark, gap, expected }, options),
       showEarlier: (count: number) =>
         pluralRules[locale].select(count) === "one"
           ? m.uiPlannedShowEarlierOne({ count: String(count) }, options)

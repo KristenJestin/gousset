@@ -321,6 +321,11 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "planned-plannedamounts--default" },
   { id: "planned-plannededitor--amount-from" },
   { id: "operations-lineplanned--default" },
+  // The mark of a line that paid a planned payment's occurrence (#454), alone and in both lists.
+  { id: "operations-plannedmark--default" },
+  { id: "operations-operationslist--with-planned-marks" },
+  { id: "operations-operationslist--with-planned-marks-on-phone", width: 390 },
+  { id: "accounts-accountlines--with-planned-marks" },
   // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },

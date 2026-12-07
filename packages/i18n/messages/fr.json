@@ -2000,6 +2000,8 @@
   "uiPlannedColumnState": "État",
   "uiPlannedColumnLine": "Ligne",
   "uiPlannedPlannedOn": ", prévu le {day}.",
+  "uiPlannedMark": "Prévu : {name}, {day}",
+  "uiPlannedMarkChanged": "{mark} · {gap} sur {expected}",
   "uiPlannedShowEarlierOne": "Afficher {count} plus ancienne",
   "uiPlannedShowEarlierOther": "Afficher les {count} plus anciennes",
   "navPlanned": "Prévus",

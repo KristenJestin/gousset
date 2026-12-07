@@ -8,6 +8,7 @@ import { LineStore } from "./line-store";
 import type { FoundLine, FoundLineDetail, LineQuery } from "./line-store";
 import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant } from "./merchants/line-merchant";
+import type { LinePlanned } from "./planned/paying";
 import { isValueMovement } from "./value-entries";
 import { subtreeOf } from "./subjects/counting";
 import type { SubjectName, SubjectNode } from "./subjects/counting";
@@ -45,6 +46,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly paysInstalment?: boolean;
   /** The lines proposed with it as refunds of one expense (#207), as the database reads them. */
   readonly refundsWith?: ReadonlyArray<string>;
+  /** The planned payment's occurrence it paid (#279), as the database reads it. */
+  readonly planned?: LinePlanned;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -151,6 +154,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     payback: null,
     maybeRefund: line.maybeRefund ?? false,
     refundsWith: line.refundsWith,
+    planned: line.planned ?? null,
   };
 }
 
