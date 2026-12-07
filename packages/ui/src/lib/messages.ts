@@ -1064,8 +1064,6 @@ function uiMessages(locale: Locale) {
       nextDescription: m.uiPlannedNextDescription({}, options),
       previewNone: m.uiPlannedPreviewNone({}, options),
       columnName: m.uiPlannedColumnName({}, options),
-      columnAccount: m.uiPlannedColumnAccount({}, options),
-      columnRhythm: m.uiPlannedColumnRhythm({}, options),
       columnNext: m.uiPlannedColumnNext({}, options),
       columnAmount: m.uiPlannedColumnAmount({}, options),
       columnLatest: m.uiPlannedColumnLatest({}, options),

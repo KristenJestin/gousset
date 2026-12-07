@@ -10,7 +10,16 @@ import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { solidPng } from "../src/pictures";
-import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  expect,
+  expectAccessible,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #282, "How to verify": the planned payments' screens in the browser, against the built app
@@ -470,6 +479,75 @@ test("the list of planned payments shows each one's merchant logo or initials, a
     (await row(name).getByText(name, { exact: true }).filter({ visible: true }).boundingBox())?.x;
 
   expect(await startOf(RENT)).toBe(await startOf(SALARY));
+});
+
+// Issue #485: the list puts the name first.
+
+test("the list of planned payments puts the name first: whole at 1024 px, the account under it only under All accounts, ≈ on one line, the latest detail in a tooltip; at 390 px the name, the next date and the amount", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "radegonde");
+  const savings = await imports.createAccount(owner, "Savings account");
+  const insurance = "Car insurance - Example Mutual Company";
+
+  await data.asUser(owner, async (transaction) => {
+    const monthly = { userId: owner, rhythm: "monthly" as const, startsOn: "2026-03-01" };
+
+    await transaction.insert(plannedPayment).values([
+      {
+        ...monthly,
+        accountId,
+        name: insurance,
+        kind: "expense",
+        amountMinor: 64_000,
+        tolerancePercent: 5,
+      },
+      {
+        ...monthly,
+        accountId: savings,
+        name: "Fibre internet - Example Networks",
+        kind: "expense",
+        amountMinor: 2999,
+      },
+    ]);
+  });
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await visit(page, "/planned");
+
+  const list = page.getByRole("list", { name: "Your planned payments" });
+  const row = list.getByRole("link", { name: new RegExp(insurance) });
+  const name = row.getByText(insurance, { exact: true });
+  const facts = row.locator('[data-slot="planned-facts"]');
+  const amount = row.locator('[data-slot="planned-amount"]');
+
+  expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  await expect(facts).toHaveText(`${CURRENT} · monthly, on the 1st`);
+  await expect(amount.locator('[aria-hidden="true"]')).toHaveText("≈ €640.00 ±5%");
+  // Screen readers are given the words.
+  await expect(row).toHaveAccessibleName(/about €640\.00 ±5%/);
+  await expect(row).toHaveAccessibleName(/late.*expected Mar 1/);
+
+  // The latest occurrence is its state's chip; its detail comes with the pointer.
+  await row.locator('[data-slot="status-chip"]').hover();
+  await expect(page.getByRole("tooltip").filter({ visible: true })).toHaveText("expected Mar 1");
+
+  await visit(page, `/planned?account=${accountId}`);
+  await expect(facts).toHaveText("monthly, on the 1st");
+
+  // A hovered row keeps its chip readable. Firefox hovers it as the page loads under the pointer
+  // left there; the others only once the pointer moves.
+  await name.hover();
+  await expectAccessible(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(name).toBeVisible();
+  await expect(row.locator('[data-slot="planned-next"]')).toHaveText("next Apr 1");
+  await expect(amount).toBeVisible();
+  await expect(facts).toBeHidden();
+  await expect(row.locator('[data-slot="status-chip"]')).toBeHidden();
 });
 
 test("motion: the create sheet slides in from its edge in 300 ms; under reduced motion it is there at once", async ({

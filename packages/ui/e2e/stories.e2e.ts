@@ -322,6 +322,15 @@ const SHOTS: ReadonlyArray<Shot> = [
     name: "planned-plannedlist--long-names-phone",
     width: 390,
   },
+  // Ten planned payments on their screen, the name first (#485), in the app's frame: its widths.
+  ...[1024, 1440, 1920, 390].flatMap((width) =>
+    ["on-the-screen", "on-the-screen-french"].map((story) => ({
+      id: `planned-plannedlist--${story}`,
+      name: `planned-plannedlist--${story}-${width}`,
+      width,
+      fullPage: true,
+    })),
+  ),
   { id: "planned-plannedoccurrences--default" },
   { id: "planned-plannedoccurrences--phone", width: 390 },
   { id: "planned-plannededitor--default" },
