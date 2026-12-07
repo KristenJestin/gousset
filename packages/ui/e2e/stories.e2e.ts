@@ -141,6 +141,10 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },
   { id: "settings-pricesettings--phone", width: 390 },
+  // The ISINs given for securities' names (#472): the list, its dialog refusing one, on a phone.
+  { id: "settings-securitynames--default" },
+  { id: "settings-securitynames--refused" },
+  { id: "settings-securitynames--phone", width: 390 },
   { id: "states-emptystate--in-a-block" },
   { id: "states-errorstate--beside-a-working-block" },
   // The review of a user with no line yet (#32): links to the first import and the accounts.

@@ -34,6 +34,7 @@ function Settings() {
             <AppSectionLink to="/settings/merchants" label={m.settingsNavMerchants()} />
             <AppSectionLink to="/settings/banks" label={m.settingsNavBanks()} />
             <AppSectionLink to="/settings/rules" label={m.settingsNavRules()} />
+            <AppSectionLink to="/settings/investments" label={m.settingsNavInvestments()} />
             <AppSectionLink to="/settings/data" label={m.settingsNavData()} />
           </>
         }

@@ -1,10 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { getInvestmentOperations, getInvestments } from "@/functions/investments";
+import { getSecurityNames } from "@/functions/security-names";
 
 import { investmentKeys } from "./investment-keys";
 
-/** The investments page's queries, for its loader and its blocks alike. */
+/** The queries of the investments page and settings, for their loaders and blocks alike. */
 export const investmentQueries = {
   /**
    * The investment accounts, each with its cash, its open positions at cost and at their latest
@@ -23,5 +24,11 @@ export const investmentQueries = {
     queryOptions({
       queryKey: investmentKeys.operations(accountId, after),
       queryFn: () => getInvestmentOperations({ data: { accountId, after } }),
+    }),
+  /** The ISINs the user gave for securities' names, by name (#472). */
+  securityNames: () =>
+    queryOptions({
+      queryKey: investmentKeys.securityNames(),
+      queryFn: () => getSecurityNames(),
     }),
 };

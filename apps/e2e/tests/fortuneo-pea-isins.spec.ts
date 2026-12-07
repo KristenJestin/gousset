@@ -2,7 +2,13 @@ import { writeFile } from "node:fs/promises";
 
 import type { Client } from "@modelcontextprotocol/client";
 import type { Page, TestInfo } from "@playwright/test";
-import { DatabaseAccountStore, Today, investmentOperations, investmentsLayer } from "@gousset/core";
+import {
+  DatabaseAccountStore,
+  Today,
+  investmentOperations,
+  investmentsLayer,
+  securityNameKey,
+} from "@gousset/core";
 import { account } from "@gousset/db/schema/ledger";
 import {
   BROKER_ISINS,
@@ -24,9 +30,19 @@ import { openUserData } from "../src/user-data";
 // next file naming it is read with no question. The export is the issue's, invented
 // (`@gousset/fixture`, `fortuneoPeaExport`): ISO-8859-1, CRLF, a decimal point, every row ended by a
 // `;`. The ISIN is in the country code XX, which no country has. Each test has a user of its own.
+//
+// Issue #472: the ISINs given are listed in Settings, Investments and through `imports`, changed
+// there (from XX0000000010, given by mistake, to XX0000000002) or forgotten, the next export then
+// asking again; and an import undone says they stay.
 
 const PEA = "Harbour PEA";
 const { name: FUND, isin: ISIN } = FORTUNEO_PEA_FUND;
+
+/** The fund's name as Gousset compares and lists it (#472). */
+const FUND_KEPT = securityNameKey(FUND);
+
+/** The ISIN given by mistake: another invented one, its check digit holding. */
+const WRONG_ISIN = BROKER_ISINS.share;
 
 let data: ReturnType<typeof openUserData>;
 
@@ -142,6 +158,8 @@ async function dropIntoPea(page: Page, path: string, file: string) {
   await page.getByRole("button", { name: "Import into this account" }).click();
 }
 
+const notifications = (page: Page) => page.getByRole("region", { name: "Notifications" });
+
 const summaryOf = (page: Page, file: string) =>
   page.getByRole("region", { name: `What ${file} brought` });
 
@@ -245,6 +263,21 @@ const allowReadAndWrite = (page: Page) =>
 type Arguments = {
   readonly [key: string]: string | ReadonlyArray<{ readonly name: string; readonly isin: string }>;
 };
+
+/** A third export of the same PEA, after the later one. */
+const LAST_ROWS = [
+  fortuneoPeaRow({
+    name: FUND,
+    kind: "Achat Comptant",
+    date: "19/11/2026",
+    quantity: "2.0",
+    price: "6.4",
+    amount: "-12.80",
+  }),
+];
+
+/** The two purchases of the issue's file, filed under the ISIN given by mistake. */
+const TWO_WRONG = TWO_PURCHASES.map((each) => [...each.slice(0, -1), WRONG_ISIN]);
 
 /** The text of a tool's answer, and whether it is an error. */
 async function callText(client: Client, args: Arguments) {
@@ -382,4 +415,186 @@ test("an ISIN given in one import reads the others waiting on its name, and narr
   await imports.run(owner, first.id);
   await imports.run(owner, same.id);
   expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
+});
+
+/** The investor's first export, read with the ISIN given by mistake (#472), without a browser. */
+async function answeredByMistake(owner: string, pea: string, fileName: string) {
+  const imports = importsOn(data);
+
+  const waiting = await imports.importFile(owner, pea, { fileName, bytes: fortuneoPeaExport() });
+
+  await imports.withImports((service) =>
+    service.nameSecurities(owner, waiting.id, [{ name: FUND, isin: WRONG_ISIN }]),
+  );
+  await imports.run(owner, waiting.id);
+
+  return waiting.id;
+}
+
+test("an answered name is listed; changed to another invented ISIN, the next export files under it; forgotten, the next export asks again", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "settings");
+
+  await answeredByMistake(owner, pea, "first.csv");
+  await page.context().addCookies([...person.cookies]);
+  await visit(page, "/settings/investments");
+
+  const row = page.getByRole("listitem").filter({ hasText: FUND_KEPT });
+
+  await expect(row).toContainText(WRONG_ISIN);
+
+  // An ISIN whose check digit does not hold is refused under the field, and nothing changes.
+  await page.getByRole("button", { name: `Change the ISIN of ${FUND_KEPT}` }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Change the ISIN" });
+  const field = dialog.getByRole("textbox", { name: "ISIN" });
+
+  await field.fill("XX0000000003");
+  await dialog.getByRole("button", { name: "Save the ISIN" }).click();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+
+  await field.fill(ISIN);
+  await dialog.getByRole("button", { name: "Save the ISIN" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText(ISIN);
+
+  // The next export files under the new one; what was saved has not moved.
+  const later = "later.csv";
+
+  await visit(page, "/import");
+  await dropIntoPea(page, await exportFile(testInfo, later, LATER_ROWS), later);
+  await expect(figure(page, later, "added")).toHaveText("1", { timeout: 30_000 });
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_WRONG, LATER_PURCHASE]);
+
+  await visit(page, "/settings/investments");
+  await page.getByRole("button", { name: `Forget the ISIN of ${FUND_KEPT}` }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Forget the ISIN" }).click();
+  await expect(page.getByText("No ISIN given yet")).toBeVisible();
+
+  const last = "last.csv";
+
+  await visit(page, "/import");
+  await dropIntoPea(page, await exportFile(testInfo, last, LAST_ROWS), last);
+  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_WRONG, LATER_PURCHASE]);
+
+  await animationsDone(page);
+});
+
+test("undoing an import says the ISINs given with it stay, and where to change them", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+
+  const { person } = await investor(app, user, "undo");
+
+  await page.context().addCookies([...person.cookies]);
+  await visit(page, "/import");
+
+  const file = "first.csv";
+
+  await dropIntoPea(page, await exportFile(testInfo, file), file);
+  await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill(ISIN);
+  await page.getByRole("button", { name: "Import with these ISINs" }).click();
+  await expect(figure(page, file, "added")).toHaveText("2", { timeout: 30_000 });
+
+  await summaryOf(page, file).getByRole("button", { name: "Undo this import" }).click();
+  await expect(
+    notifications(page).getByText("change or forget them in Settings, Investments", {
+      exact: false,
+    }),
+  ).toBeVisible();
+
+  await visit(page, "/settings/investments");
+  await expect(page.getByRole("listitem").filter({ hasText: FUND_KEPT })).toContainText(ISIN);
+});
+
+test("the same through the tool: listed, changed, forgotten, and an undone import says they stay", async ({
+  app,
+  user,
+  page,
+  baseURL,
+  mcpClientId,
+}) => {
+  test.setTimeout(120_000);
+
+  const { person, owner, pea } = await investor(app, user, "mcp-names");
+  const first = await answeredByMistake(owner, pea, "first.csv");
+
+  await page.context().addCookies([...person.cookies]);
+
+  const session = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const upload = (fileName: string, bytes: Uint8Array) =>
+    callText(session.client, {
+      action: "upload",
+      file_name: fileName,
+      content_base64: Buffer.from(bytes).toString("base64"),
+      account: PEA,
+    });
+
+  const listed = await callText(session.client, { action: "security_names" });
+
+  expect(listed.text).toContain(`"${FUND_KEPT}": ${WRONG_ISIN}`);
+
+  const changed = await callText(session.client, {
+    action: "change_isins",
+    isins: [{ name: FUND, isin: ISIN }],
+  });
+
+  expect(changed.isError, changed.text).toBe(false);
+
+  const later = await upload("later.csv", fortuneoPeaExport(LATER_ROWS));
+
+  expect(later.text).toContain("1 operations read: 1 added");
+  expect(await operationsOf(owner, pea)).toEqual([...TWO_WRONG, LATER_PURCHASE]);
+
+  // The first import was answered with the name: undone, it says the answer stays.
+  const undone = await callText(session.client, { action: "undo", import: first });
+
+  expect(undone.text).toContain(`The ISINs given with it stay: "${FUND_KEPT}": ${ISIN}.`);
+  expect(undone.text).toContain("Settings, Investments");
+
+  const forgotten = await callText(session.client, { action: "forget_isin", name: FUND });
+
+  expect(forgotten.isError, forgotten.text).toBe(false);
+
+  const last = await upload("last.csv", fortuneoPeaExport(LAST_ROWS));
+
+  expect(last.text).toContain('"action":"give_isins"');
+  expect(await operationsOf(owner, pea)).toEqual([LATER_PURCHASE]);
+});
+
+test("an import read alone with an ISIN given before says nothing of it when undone", async ({
+  app,
+  user,
+}) => {
+  const { owner, pea } = await investor(app, user, "alone");
+  const imports = importsOn(data);
+
+  const first = await answeredByMistake(owner, pea, "first.csv");
+
+  const later = await imports.importFile(owner, pea, {
+    fileName: "later.csv",
+    bytes: fortuneoPeaExport(LATER_ROWS),
+  });
+
+  const undo = (importId: string) =>
+    imports.withImports((service) => service.undo(owner, importId));
+
+  expect((await undo(later.id)).answersKept).toEqual([]);
+  expect((await undo(first)).answersKept).toEqual([{ name: FUND_KEPT, isin: WRONG_ISIN }]);
 });

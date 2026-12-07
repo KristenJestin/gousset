@@ -349,6 +349,17 @@ function uiMessages(locale: Locale) {
       save: m.uiBanksSave({}, options),
       add: m.uiBanksAdd({}, options),
     },
+    /** `SecurityNames` and `SecurityNameForm`: the ISINs given for securities' names (#472). */
+    securityNames: {
+      list: m.uiSecurityNamesList({}, options),
+      change: m.uiSecurityNamesChange({}, options),
+      changeLabel: (name: string) => m.uiSecurityNamesChangeLabel({ name }, options),
+      forget: m.uiSecurityNamesForget({}, options),
+      forgetLabel: (name: string) => m.uiSecurityNamesForgetLabel({ name }, options),
+      changeTitle: m.uiSecurityNamesChangeTitle({}, options),
+      field: m.uiSecurityNamesField({}, options),
+      save: m.uiSecurityNamesSave({}, options),
+    },
     /** `EnvelopeRules` and `EnvelopeFields`: an account's tax envelope, on its page and form. */
     envelopes: {
       /** What counts against the cap: the money paid in, or the balance. */

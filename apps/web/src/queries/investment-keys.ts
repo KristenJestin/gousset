@@ -7,6 +7,8 @@
 export const investmentKeys = {
   all: ["investments"] as const,
   list: () => [...investmentKeys.all, "list"] as const,
+  /** The ISINs given for securities' names (#472), which an import's answer adds to. */
+  securityNames: () => [...investmentKeys.all, "security-names"] as const,
   operations: (accountId: string, after: string | null) =>
     [...investmentKeys.all, accountId, "operations", after] as const,
 };
