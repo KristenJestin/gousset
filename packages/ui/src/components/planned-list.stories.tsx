@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { InFrench } from "../stories/in-french";
+import { Block } from "./app-shell";
 import { PlannedList, PlannedListItem } from "./planned-list";
 
 /** #277's invented four, on 20 March 2026. */
@@ -51,6 +52,51 @@ function Four() {
 }
 
 /**
+ * Two incomes whose names are too long for their column, in a block as on the page, so that the
+ * list is as wide as there: 984 px of window here is the app's 1240, its sidebar taken off.
+ */
+function LongNamed({ french = false }: { french?: boolean }) {
+  const words = french
+    ? {
+        title: "Vos paiements prévus",
+        account: "Compte courant",
+        rhythm: "chaque mois, le dernier jour ouvré",
+        next: "31 mars",
+        amount: "environ +2 150,00 € ±5 %",
+        latest: { label: "payé", tone: "done", detail: "27 févr. · 2 148,60 €" } as const,
+      }
+    : {
+        title: "Your planned payments",
+        account: "Current account",
+        rhythm: "monthly, on the last business day",
+        next: "Mar 31",
+        amount: "about +€2,150.00 ±5%",
+        latest: { label: "paid", tone: "done", detail: "Feb 27 · €2,148.60" } as const,
+      };
+
+  const { title, ...facts } = words;
+
+  return (
+    <Block title={title}>
+      <PlannedList label={title}>
+        <PlannedListItem
+          href="#vouchers"
+          name="Meal vouchers - Example Corporation"
+          income
+          {...facts}
+        />
+        <PlannedListItem
+          href="#salary"
+          name="Monthly salary - Example Corporation"
+          income
+          {...facts}
+        />
+      </PlannedList>
+    </Block>
+  );
+}
+
+/**
  * The planned payments (#282; docs/wireframes, screen 12), one row each, sorted by the next
  * occurrence by the page: its name (and "income" for one), its account, its rhythm in words, its
  * next day, its amount ("about" and its tolerance when approximate, a + for an income) and the
@@ -81,4 +127,17 @@ export const French: Story = {
 /** A phone: each row its name and amount, its account and rhythm, its next day and state. */
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/** A long name gives way, with its ellipsis; the income's chip beside it stays whole (#483). */
+export const LongNames: Story = {
+  render: () => <LongNamed />,
+};
+
+export const LongNamesFrench: Story = {
+  render: () => (
+    <InFrench>
+      <LongNamed french />
+    </InFrench>
+  ),
 };
