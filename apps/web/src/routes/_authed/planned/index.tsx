@@ -16,6 +16,7 @@ import { useState } from "react";
 import { PlannedRowLink } from "@/components/app-link";
 import { PlannedSheet } from "@/components/planned-sheet";
 import { shortDay } from "@/lib/account-day";
+import { merchantAvatar } from "@/lib/merchant-logo";
 import { amountWords, latestDetail, rhythmWords, stateWords } from "@/lib/planned-words";
 import { plannedQueries } from "@/queries/planned";
 
@@ -165,6 +166,7 @@ function PlannedPage() {
                 to="/planned/$plannedId"
                 params={{ plannedId: payment.id }}
                 name={payment.name}
+                avatar={payment.merchant === null ? undefined : merchantAvatar(payment.merchant)}
                 income={payment.kind === "income"}
                 account={payment.account.name}
                 rhythm={rhythmWords(payment.schedule, locale)}

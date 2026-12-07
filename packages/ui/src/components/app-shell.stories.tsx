@@ -202,6 +202,21 @@ export const WithDescription: Story = {
   ),
 };
 
+/** A planned payment's header (#484): after what it is, who pays it, by logo or initials. */
+export const WithWho: Story = {
+  render: () => (
+    <Page
+      title="Salary - Example Corp"
+      description="income · Everyday account · Salary › Pay"
+      who={{ name: "Example Corp" }}
+    >
+      <ScreenBlock>
+        <EmptyState title="Nothing to show yet" description="Its occurrences would be here." />
+      </ScreenBlock>
+    </Page>
+  ),
+};
+
 /** A screen in sections, like the settings, with its blocks under their headings. */
 export const Sections: Story = {
   render: () => (

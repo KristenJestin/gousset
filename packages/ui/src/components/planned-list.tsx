@@ -1,6 +1,8 @@
 import type { AnchorHTMLAttributes, ReactNode, Ref } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
+import { Avatar } from "./avatar";
+import type { AvatarFace } from "./avatar";
 import { Chip } from "./chip";
 import { Icon } from "./icon";
 import { StatusChip } from "./status-chip";
@@ -43,6 +45,11 @@ export type PlannedListItemProps = Omit<
 > & {
   ref?: Ref<HTMLAnchorElement>;
   name: string;
+  /**
+   * Who pays or is paid (#484), by logo or initials (24 px) before the name; with none (matched by
+   * a label), the room stays empty, so that every name starts at the same place.
+   */
+  avatar?: AvatarFace;
   /** An income says so beside its name; an expense says nothing. */
   income?: boolean;
   account: string;
@@ -63,6 +70,7 @@ export type PlannedListItemProps = Omit<
  */
 export function PlannedListItem({
   name,
+  avatar,
   income = false,
   account,
   rhythm,
@@ -78,6 +86,11 @@ export function PlannedListItem({
 
   const title = (
     <span data-slot="planned-title" className="flex min-w-0 items-center gap-2">
+      <span data-slot="planned-avatar" className="flex size-6 shrink-0">
+        {avatar === undefined ? null : (
+          <Avatar name={avatar.name} src={avatar.src} color={avatar.color} size="sm" />
+        )}
+      </span>
       <span className="truncate font-medium text-foreground">{name}</span>
       {income ? (
         // Never cut: only the name gives way (#483).
