@@ -332,6 +332,13 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--with-trades-on-phone", width: 390 },
   { id: "accounts-accountlines--with-trades" },
   { id: "operations-linedetail--trade" },
+  // The user's note on a line (#457): in the list, where a row may take a third line, and its row in
+  // the detail.
+  { id: "operations-operationslist--with-notes" },
+  { id: "operations-operationslist--with-notes-on-phone", width: 390 },
+  { id: "operations-linenote--written" },
+  { id: "operations-linenote--none" },
+  { id: "operations-linenote--long" },
   // The subjects (#37): their tree, a subject's figures, its proposals, what attaches it, and its
   // sheet, on a desktop and a phone.
   { id: "subjects-subjecttree--default" },

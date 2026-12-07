@@ -30,6 +30,7 @@ export {
   LineNotFound,
   LineSearchRefused,
   LinkRefused,
+  NoteTooLong,
   NotACredit,
   NotATransfer,
   NotFunding,
@@ -170,6 +171,8 @@ export type {
 export { FUND_CANDIDATES, FUND_DAYS } from "./expenses/funding";
 
 export { MAX_SHARES, PROPOSALS_SHOWN, REFUND_DAYS } from "./expenses/parts";
+
+export { MAX_NOTE } from "./line-note";
 
 export type { PartRole } from "./expenses/parts";
 
@@ -503,7 +506,7 @@ export type {
   SetLanguage,
 } from "./default-categories";
 
-export { DEFAULT_SEARCH_LINES, MAX_SEARCH_LINES, searchLines, showLine } from "./lines";
+export { DEFAULT_SEARCH_LINES, MAX_SEARCH_LINES, noteLine, searchLines, showLine } from "./lines";
 
 export type { LineAccount, LineDetail, LinePage, LineRow, LineSearch } from "./lines";
 

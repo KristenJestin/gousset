@@ -1803,3 +1803,91 @@ describe("lines search, a trade's cash line (#455)", () => {
     expect(text).toContain(`Investment: sale of 5 ${FUND} (operation, counts in no month).`);
   });
 });
+
+// The user's own words on a line (#457).
+const games = line(current.id, "2026-11-08", -2998, "CARTE 11/06 STEAMSHOP", {
+  note: "Skyforge + Tide Runner",
+  category: lineCategory(otherExpense),
+});
+
+const thrown = line(current.id, "2026-11-09", -100, "CB THROWN", { state: "discarded" });
+
+const WITH_NOTE: MemoryLineRows = { accounts: [current], lines: [games, thrown] };
+
+/** A client of `lines` as a writer, its calls sharing one store. */
+async function noteClient() {
+  const expenses = Layer.mock(Expenses, {
+    ofLine: () =>
+      Effect.succeed({
+        expenses: [],
+        role: null,
+        proposals: [],
+        maybeRefund: false,
+        funding: null,
+      }),
+  });
+
+  const client = await connectInProcess(
+    goussetServer,
+    { run: onToday(WITH_NOTE, new Map(), NO_TRANSFER, expenses) },
+    writer,
+    "2025-11-25",
+  );
+
+  return async (args: Arguments) => {
+    const result = await client.callTool({ name: "lines", arguments: args });
+    const [first] = result.content ?? [];
+
+    return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
+  };
+}
+
+describe("lines and the user's note", () => {
+  test("search finds it and writes it before the handle; show gives it", async () => {
+    const lines = await noteClient();
+    const found = await lines({ action: "search", text: "skyforge" });
+
+    expect(found.text).toContain('note "Skyforge + Tide Runner"');
+    expect(found.text).toContain(`; line: ${games.id}`);
+
+    const shown = await lines({ action: "show", line: games.id });
+
+    expect(shown.text).toContain("\nNote: Skyforge + Tide Runner");
+  });
+
+  test("note writes the words on that line and says what it replaced", async () => {
+    const lines = await noteClient();
+    const { text, isError } = await lines({ action: "note", line: games.id, note: "two games" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Noted: two games");
+    expect(text).toContain('It replaces "Skyforge + Tide Runner".');
+  });
+
+  test('note with "" removes it', async () => {
+    const lines = await noteClient();
+    const { text, isError } = await lines({ action: "note", line: games.id, note: "" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain('Note removed. It read "Skyforge + Tide Runner".');
+  });
+
+  test("note refuses no note, a note too long and a line thrown away, saying what to do", async () => {
+    const lines = await noteClient();
+
+    const refusals = [
+      [{ action: "note", line: games.id }, "needs the line's handle and note"],
+      [{ action: "note", line: games.id, note: "x".repeat(501) }, "500 characters at most"],
+      [{ action: "note", line: thrown.id, note: "x" }, "has the handle"],
+    ] as const;
+
+    for (const [args, words] of refusals) {
+      const { text, isError } = await lines(args);
+
+      expect(isError, text).toBe(true);
+      expect(text).toContain(words);
+      expect(text).toContain('"action":');
+      expect(text.length).toBeLessThan(ERROR_LIMIT);
+    }
+  });
+});

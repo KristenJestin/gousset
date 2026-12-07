@@ -660,6 +660,14 @@ function uiMessages(locale: Locale) {
       merchantPlaceholder: m.uiOperationsMerchantPlaceholder({}, options),
       merchantNew: m.uiOperationsMerchantNew({}, options),
       merchantAssign: m.uiOperationsMerchantAssign({}, options),
+      /** The user's own words on a line (#457): its row, its button and its dialog. */
+      note: m.uiOperationsNote({}, options),
+      noteAdd: m.uiOperationsNoteAdd({}, options),
+      noteEdit: m.uiOperationsNoteEdit({}, options),
+      /** What "Edit" edits, for screen readers. */
+      noteEditLabel: m.uiOperationsNoteEditLabel({}, options),
+      noteDescription: (max: number) => m.uiOperationsNoteDescription({ max }, options),
+      noteSave: m.uiOperationsNoteSave({}, options),
       /** An expense's subjects (#37): its chips, and the field that adds and removes them. */
       subjects: m.uiOperationsColumnSubjects({}, options),
       /** The chips a row has no room for: "+2". */

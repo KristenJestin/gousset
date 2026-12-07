@@ -1,4 +1,4 @@
-import { MAX_SHARES } from "@gousset/core/values";
+import { MAX_NOTE, MAX_SHARES } from "@gousset/core/values";
 import type {
   AccountList,
   ExpensePart,
@@ -27,6 +27,7 @@ import type { ExpenseLineView } from "@gousset/ui/components/line-expense";
 import { LineFundedBy, LineFunds } from "@gousset/ui/components/line-funding";
 import type { FundedExpenseView } from "@gousset/ui/components/line-funding";
 import { LineMerchant } from "@gousset/ui/components/line-merchant";
+import { LineNote } from "@gousset/ui/components/line-note";
 import { LinePayback } from "@gousset/ui/components/line-payback";
 import {
   LineTransfer,
@@ -71,12 +72,18 @@ import {
   pairLine,
   pairLineWithAccount,
   refuseRefund,
+  noteLine,
   splitLine,
   unfundLine,
   unlinkLine,
   unpairLine,
 } from "@/functions/lines";
-import type { ExpenseRefusalCode, FundRefusalCode, TransferRefusalCode } from "@/functions/lines";
+import type {
+  ExpenseRefusalCode,
+  FundRefusalCode,
+  NoteRefusalCode,
+  TransferRefusalCode,
+} from "@/functions/lines";
 import { assignLineMerchant } from "@/functions/merchants";
 import { unlinkPlanned } from "@/functions/planned";
 import { setExpenseSubject } from "@/functions/subjects";
@@ -105,6 +112,7 @@ import { subjectChoices } from "@/lib/subjects";
 import { accountQueries } from "@/queries/accounts";
 import { categoryQueries, invalidateCategories } from "@/queries/categories";
 import { invalidateTouched } from "@/queries/invalidate";
+import { lineKeys } from "@/queries/line-keys";
 import { lineQueries } from "@/queries/lines";
 import { merchantQueries } from "@/queries/merchants";
 import { invalidatePlanned } from "@/queries/planned";
@@ -736,6 +744,7 @@ function toRow(
     valueChange: line.valueChange,
     refundsWith: line.refundsWith,
     planned: markOfPlanned(line.planned, line.amount, locale, dayOf),
+    note: line.note ?? undefined,
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
   };
@@ -1848,6 +1857,59 @@ function LinePlannedOf({ line, locale }: { line: Line; locale: string }) {
   );
 }
 
+/** Why a note was not saved (#457), worded; `FAILED` when the server failed. */
+function noteRefusal(code: NoteRefusalCode | "FAILED"): string {
+  switch (code) {
+    case "NOTE_TOO_LONG": {
+      return m.operationsNoteTooLong({ max: MAX_NOTE });
+    }
+
+    case "LINE_NOT_FOUND": {
+      return m.operationsTransferLineGone();
+    }
+
+    case "FAILED": {
+      return m.operationsTransferFailed();
+    }
+  }
+}
+
+/**
+ * The user's own words on the open line (#457), written in a dialog. Written, the lines are read
+ * again.
+ */
+function LineNoteOf({ line }: { line: Line }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string>();
+
+  return (
+    <LineNote
+      note={line.note ?? null}
+      maxLength={MAX_NOTE}
+      error={error}
+      // A refusal is of the last opening's words: the dialog opens with none.
+      onOpen={() => setError(undefined)}
+      onSave={async (note) => {
+        const answer = await noteLine({ data: { lineId: line.id, note } }).catch(() => ({
+          ok: false as const,
+          code: "FAILED" as const,
+        }));
+
+        if (!answer.ok) {
+          setError(noteRefusal(answer.code));
+
+          return false;
+        }
+
+        setError(undefined);
+        await queryClient.invalidateQueries({ queryKey: lineKeys.all });
+
+        return true;
+      }}
+    />
+  );
+}
+
 function OpenLine({
   line,
   review,
@@ -1900,6 +1962,8 @@ function OpenLine({
           : restOfText(line.restOf, (day) => shortDay(day, locale, currentMonth))
       }
       subjects={<LineSubjectsOf expenses={expenses} />}
+      // Keyed apart from the receipts, its sibling: one key for both would double the row.
+      note={<LineNoteOf key={`note-${line.id}`} line={line} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}

@@ -114,6 +114,11 @@ export type OperationRow = {
    * an `InvestmentMark` in place of its category.
    */
   trade?: { security?: string };
+  /**
+   * The user's own words on the line (#457), muted under its name (and under the bank's label), on
+   * one line, cut. A row that already has a second line grows by one.
+   */
+  note?: string;
 };
 
 export type OperationsListProps = {
@@ -155,6 +160,23 @@ const ROW_HEIGHT = 48;
 
 /** The height a `MonthSeparator` adds over the first row of a month, in pixels: `h-8`. */
 const MONTH_HEIGHT = 32;
+
+/** The height a note adds to a row whose second line is taken already, in pixels. */
+const NOTE_HEIGHT = 16;
+
+/**
+ * Whether the row's note takes a third line: its name's second one holds the bank's label, a
+ * trade's security or a group's mention already.
+ */
+const hasThirdLine = (row: OperationRow | undefined) =>
+  row?.note !== undefined &&
+  (row.bankLabel !== undefined ||
+    row.trade !== undefined ||
+    (row.maybeRefund === true && (row.refundsWith ?? 0) > 0));
+
+/** A row's height as `estimate` counts it: 48 px, 32 more for a month, 16 more for a third line. */
+const heightOf = (month: boolean, tall: boolean) =>
+  month ? (tall ? "h-24" : "h-20") : tall ? "h-16" : "h-12";
 
 /** How many subject chips a row draws before "+N": its column is 160 px wide. */
 const ROW_SUBJECTS = 2;
@@ -229,16 +251,21 @@ function rowWindow(first: Followed) {
   // Not the virtualiser's `onEnd`, which asks once per row count for good: the list's rows are
   // replaced, not only lengthened, and a new search with as many rows must ask again
   // (`asksNextPage`). The list stays mounted across searches so that its rows slide.
-  // A row that starts a month is taller by its separator; its key says so, so that a row that gains
-  // or loses one (another page, another search) is sized again.
+  // A row that starts a month is taller by its separator, one with a third line by its note; its
+  // key says so, so that a row that gains or loses either (another page, another search, a note
+  // written) is sized again.
   const virtual = createVirtualizer({
     count: () => props.rows.length,
     estimate: (index) =>
-      monthStartedBy(props.rows, index) === undefined ? ROW_HEIGHT : ROW_HEIGHT + MONTH_HEIGHT,
+      ROW_HEIGHT +
+      (monthStartedBy(props.rows, index) === undefined ? 0 : MONTH_HEIGHT) +
+      (hasThirdLine(props.rows[index]) ? NOTE_HEIGHT : 0),
     key: (index) => {
-      const id = props.rows[index]?.id ?? String(index);
+      const row = props.rows[index];
+      const id = row?.id ?? String(index);
+      const month = monthStartedBy(props.rows, index) === undefined ? "" : ":month";
 
-      return monthStartedBy(props.rows, index) === undefined ? id : `${id}:month`;
+      return `${id}${month}${hasThirdLine(row) ? ":note" : ""}`;
     },
     keep: kept,
   });
@@ -302,7 +329,7 @@ const COLUMN = {
  * (`withCategory`), its account and its amount, coloured by its direction: money in in `--amount-in` with a plus, money out in the text's
  * colour with a minus. A row opens the line (`onOpen`), by press or keyboard. Virtualised with ui-sdk's
  * `createVirtualizer`: only the rows in view (and a few around) are in the page, each 48 px (80 px
- * for one that starts a month), in a
+ * for one that starts a month; 16 px more for one with a third line, its note's), in a
  * scroller of its own that fills its parent's height; `onEnd` asks for the next page.
  *
  * Server rendering: the first paint carries its data, and the Content Security Policy forbids
@@ -343,6 +370,10 @@ const COLUMN = {
  * A trade's cash line (#455) names its security under its name and says "Investment" in place of a
  * category (`InvestmentMark`), under the name too while the list is too narrow for that column. No
  * motion: both are static and come and go with their row.
+ *
+ * The user's note on a line (#457) is muted under its name, on one line, cut, in their words. A
+ * row that already says a second line (the bank's label) grows to 64 px to hold it. No motion of
+ * its own: it comes and goes with its row.
  *
  * A change in value (#411) has no motion of its own: its chip comes and goes with its row, and its
  * amount, in the muted colour, is no income's green nor an expense's text.
@@ -513,6 +544,7 @@ export function OperationsList({
                           key={row.id}
                           id={row.id}
                           month={monthStartedBy(rows, item.index)}
+                          tall={hasThirdLine(row)}
                           takes={handover?.to === row.id ? handover : undefined}
                           start={item.start}
                           leaving={leaving}
@@ -533,7 +565,7 @@ export function OperationsList({
                         data-slot="operation-row"
                         className={cn(
                           "flex flex-col border-b bg-card",
-                          monthStartedBy(rows, index) === undefined ? "h-12" : "h-20",
+                          heightOf(monthStartedBy(rows, index) !== undefined, hasThirdLine(row)),
                         )}
                       >
                         <RowMonth month={monthStartedBy(rows, index)} />
@@ -573,6 +605,7 @@ export function OperationsList({
 function PlacedRow({
   id,
   month,
+  tall,
   takes,
   start,
   leaving,
@@ -584,6 +617,8 @@ function PlacedRow({
   id: string;
   /** The month the row starts, drawn over it: the row is taller by its separator. */
   month: string | undefined;
+  /** It has a third line, its note's: taller by it. */
+  tall: boolean;
   /** The handover this row takes its month's separator from, if any. */
   takes: MonthHandover | undefined;
   start: number;
@@ -636,7 +671,7 @@ function PlacedRow({
       // Hidden overflow: a row folding away takes its content with it.
       className={cn(
         "absolute inset-x-0 flex flex-col overflow-hidden border-b bg-card",
-        month === undefined || waits ? "h-12" : "h-20",
+        heightOf(month !== undefined && !waits, tall),
       )}
     >
       {/* Leaving, its separator keeps its room but is no longer drawn: the next row, of the same
@@ -856,14 +891,19 @@ function RowButton({
             )}
           </span>
         ) : null}
-        {under === null ? (
+        {under === null && row.note === undefined ? (
           labelled
         ) : (
-          // The bank's label and the group's mention take a line of their own under the name and
-          // its chips, the column's whole width: the chips never give way.
+          // The bank's label, the group's mention and the user's note take lines of their own under
+          // the name and its chips, the column's whole width: the chips never give way.
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-2">{labelled}</span>
             {under}
+            {row.note === undefined ? null : (
+              <span data-slot="operation-note" className="truncate text-xs text-muted-foreground">
+                {row.note}
+              </span>
+            )}
           </span>
         )}
       </span>

@@ -11,7 +11,7 @@ import {
 } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, exists, gte, inArray, lte, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lte, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
@@ -60,6 +60,10 @@ const searched = sql`(${statementLine.label} || ' ' || coalesce(${statementLine.
 
 /** `%`, `_` and `\` are themselves in a search, not `like`'s wildcards. */
 const substring = (text: string) => `%${text.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`;
+
+/** The text is in the bank's words on the line, or in the user's note (#457). */
+const textCondition = (text: string) =>
+  sql`(${searched} ilike ${substring(text)} or ${statementLine.note} ilike ${substring(text)})`;
 
 type AccountColumns = {
   readonly id: string;
@@ -155,7 +159,7 @@ function conditions(
     scope.categories === null
       ? undefined
       : inCategories(sql`${statementLine.id}`, scope.categories),
-    query.text === null ? undefined : sql`${searched} ilike ${substring(query.text)}`,
+    query.text === null ? undefined : textCondition(query.text),
     query.amount === null ? undefined : amountCondition(accounts, query.amount),
     only === undefined
       ? undefined
@@ -180,6 +184,7 @@ const lineColumns = {
   currency: account.currency,
   source: statementLine.source,
   accountKind: account.kind,
+  note: statementLine.note,
 };
 
 type LineColumns = {
@@ -197,6 +202,7 @@ type LineColumns = {
   readonly currency: string;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly accountKind: string;
+  readonly note: string | null;
 };
 
 /** Each line's entries' subjects, each once, by name (#37); an account's lines read them too. */
@@ -269,6 +275,7 @@ function found(
     refundsWith,
     planned,
     trade,
+    note: row.note,
   };
 }
 
@@ -336,6 +343,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
       state: statementLine.state,
       accountId: statementLine.accountId,
       source: statementLine.source,
+      note: statementLine.note,
     })
     .from(statementLine)
     .where(and(where, older))
@@ -533,6 +541,27 @@ async function show(
   };
 }
 
+async function writeNote(transaction: UserTransaction, lineId: string, note: string | null) {
+  if (!isId(lineId)) {
+    return;
+  }
+
+  // Locked, so that what it replaced is what the write took the place of.
+  const [line] = await transaction
+    .select({ before: statementLine.note })
+    .from(statementLine)
+    .where(and(eq(statementLine.id, lineId), ne(statementLine.state, "discarded")))
+    .for("update");
+
+  if (line === undefined) {
+    return;
+  }
+
+  await transaction.update(statementLine).set({ note }).where(eq(statementLine.id, lineId));
+
+  return line;
+}
+
 /** `LineStore` on the user's tables, through `UserData`. */
 export const DatabaseLineStore = Layer.effect(
   LineStore,
@@ -553,6 +582,9 @@ export const DatabaseLineStore = Layer.effect(
         Effect.flatMap(holidays(owner), ({ isHoliday }) =>
           userData.transaction(owner, (transaction) => show(transaction, lineId, day, isHoliday)),
         ),
+
+      writeNote: (owner, lineId, note) =>
+        userData.transaction(owner, (transaction) => writeNote(transaction, lineId, note)),
 
       severalCandidates: (owner, day) =>
         userData.transaction(owner, (transaction) => linesWithSeveralCandidates(transaction, day)),

@@ -4,9 +4,11 @@ import {
   DatabaseLineStore,
   Today,
   lineTransferOf,
+  noteLine,
   pairEveryLine,
   pairLines,
   searchLines,
+  showLine,
   transfersLayer,
   unpairLine,
 } from "@gousset/core";
@@ -307,6 +309,9 @@ test("a deferred card's monthly debit pairs with the card account", async () => 
 
   expect(made.map((line) => line.amountMinor)).toEqual([41_230, 7500]);
 
+  // The user's note on a made side (#457) is not lost with it: the file's line takes it.
+  await run(noteLine(owner, await lineOf(card, 41_230), "September's card bill"));
+
   // A later card file brings the first debit's real line: the transfer moves to it, the made one
   // goes.
   await importInto(card, "card-payment", [
@@ -314,6 +319,8 @@ test("a deferred card's monthly debit pairs with the card account", async () => 
   ]);
 
   const real = await lineOf(card, 41_230);
+
+  expect((await run(showLine(owner, real))).note).toBe("September's card bill");
 
   expect(
     (await linesOf(card))

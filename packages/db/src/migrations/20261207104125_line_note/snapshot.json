@@ -1,0 +1,58 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "71e05ab4-6482-4cc9-bcd1-78ad21eeb491",
+  "prevIds": ["f897a0bd-08e7-4166-a36f-e371e2cacb77"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "statement_line", "note"],
+      "writes": [
+        "s|col|public.statement_line.note",
+        "n|col|public.statement_line.note",
+        "e|col|public.statement_line.note"
+      ],
+      "reads": ["n|tbl|public.statement_line", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "statement_line"],
+      "writes": [
+        "s|ck|public.statement_line.statement_line_note_length",
+        "n|ck|public.statement_line.statement_line_note_length",
+        "e|ck|public.statement_line.statement_line_note_length",
+        "n|con|public.statement_line.statement_line_note_length"
+      ],
+      "reads": ["n|tbl|public.statement_line", "n|sch|public", "n|col|public.statement_line.note"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "statement_line",
+        "name": "note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "statement_line",
+        "name": "statement_line_note_length",
+        "value": "char_length(\"note\") between 1 and 500",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

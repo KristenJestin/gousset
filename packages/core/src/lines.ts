@@ -5,8 +5,9 @@ import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
-import { LineNotFound, LineSearchRefused } from "./errors";
+import { LineNotFound, LineSearchRefused, NoteTooLong } from "./errors";
 import type { LineTrade } from "./investments/line-trades";
+import { MAX_NOTE, noteLength, noteOf } from "./line-note";
 import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
 import type { AmountBounds, FoundLine, LineQuery } from "./line-store";
@@ -17,13 +18,14 @@ import type { SubjectName } from "./subjects/counting";
 import { today } from "./today";
 
 // Every line of every account, searched and read for the operations page and the MCP door alike
-// (#21). What a search means is decided here; the store only reads.
+// (#21). What a search means, and what a note may be (#457), is decided here; the store only reads
+// and writes.
 
 /** What a search of the lines asks for; every field may be left out. */
 export type LineSearch = {
   /**
-   * A piece of the label, memo or counterparty's name, any case; `%`, `_` and `\` are themselves.
-   * Blank for none.
+   * A piece of the label, memo, counterparty's name or the user's note (#457), any case; `%`, `_`
+   * and `\` are themselves. Blank for none.
    */
   readonly text?: string;
   /** One account's lines; an id that names none of the user's accounts gives no line. */
@@ -144,6 +146,8 @@ export type LineRow = {
    * that operation at its broker, so `merchant` and `bank` are null; null for every other line.
    */
   readonly trade?: LineTrade | null;
+  /** The user's own words on this line (#457); null for most. */
+  readonly note?: string | null;
 };
 
 export type LinePage = {
@@ -377,6 +381,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     refundsWith: line.refundsWith?.length,
     planned: line.planned ?? null,
     trade: line.trade ?? null,
+    note: line.note ?? null,
   };
 }
 
@@ -520,4 +525,27 @@ export const showLine = (owner: string, lineId: string) =>
     };
 
     return detail;
+  });
+
+/**
+ * Writes the user's own words on a line (#457), trimmed, in place of those it had; nothing but space
+ * removes them. Any line takes one but a line thrown away, which no list shows: `LineNotFound`, as
+ * for another user's. What it wrote, and what it replaced.
+ */
+export const noteLine = (owner: string, lineId: string, typed: string) =>
+  Effect.gen(function* () {
+    const store = yield* LineStore;
+    const note = noteOf(typed);
+
+    if (note !== null && noteLength(note) > MAX_NOTE) {
+      return yield* new NoteTooLong({ lineId });
+    }
+
+    const written = yield* store.writeNote(owner, lineId, note);
+
+    if (written === undefined) {
+      return yield* new LineNotFound({ lineId });
+    }
+
+    return { note, before: written.before };
   });

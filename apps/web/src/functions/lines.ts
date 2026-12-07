@@ -7,6 +7,7 @@ import {
   lineTransferOf,
   linkLine as linkCoreLine,
   linkLines as linkCoreLines,
+  noteLine as noteCoreLine,
   pairLineWithAccount as pairCoreLineWithAccount,
   pairLines,
   refuseRefund as refuseCoreRefund,
@@ -161,6 +162,33 @@ export const classifyLine = createServerFn({ method: "POST" })
           CategoryKindMismatch: () => refused("CATEGORY_KIND_MISMATCH"),
           // The only refusal classifying meets: the category is archived.
           CategoryRefused: () => refused("CATEGORY_ARCHIVED"),
+        }),
+      ),
+    ),
+  );
+
+/**
+ * Why a line's note was not written (#457), as a code for the interface to translate: the line is
+ * gone, or the note is too long.
+ */
+export type NoteRefusalCode = "LINE_NOT_FOUND" | "NOTE_TOO_LONG";
+
+const noteRefused = (code: NoteRefusalCode) => Effect.succeed({ ok: false as const, code });
+
+/** Room for a note past its limit, so that the core says it is too long, and no more. */
+const TypedNote = Schema.String.check(Schema.isMaxLength(20_000));
+
+/** Writes the user's own words on the line (#457); empty, they are removed. */
+export const noteLine = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ lineId: LineId, note: TypedNote })))
+  .handler(({ data, context }) =>
+    runCore(
+      noteCoreLine(context.owner, data.lineId, data.note).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catchTags({
+          LineNotFound: () => noteRefused("LINE_NOT_FOUND"),
+          NoteTooLong: () => noteRefused("NOTE_TOO_LONG"),
         }),
       ),
     ),

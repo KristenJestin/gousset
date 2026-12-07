@@ -209,6 +209,7 @@ export const STATEMENT_LINES: ExportTable = {
       name: "names_no_one",
       holds: "true when its label names no one (a PayPal deposit): it makes no merchant",
     },
+    { name: "note", holds: "your note on the line; empty for none" },
   ],
 };
 
@@ -356,7 +357,7 @@ export const ENTRIES: ExportTable = {
     { name: "kind", holds: "expense or income" },
     { name: "happened_on", holds: "the day it happened" },
     { name: "category_id", holds: "its category (categories.id)" },
-    { name: "note", holds: "your note" },
+    { name: "note", holds: "unused: your note is on the line (statement-lines.note)" },
     {
       name: "classified_by",
       holds:

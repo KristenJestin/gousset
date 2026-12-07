@@ -51,6 +51,8 @@ export type MemoryLineDetail = MemoryLine & {
   readonly planned?: LinePlanned;
   /** The trade it is the cash of (#455), as the database reads it. */
   readonly trade?: LineTrade;
+  /** The user's note on it (#457). */
+  readonly note?: string;
 };
 
 /** An import of the memory store, as a line's detail names it. */
@@ -112,7 +114,9 @@ function matches(
       [line.category?.id, ...(line.splitCategoryIds ?? [])].some(
         (each) => each !== undefined && categories.has(each),
       )) &&
-    (query.text === null || searchedOf(line).includes(query.text.toLowerCase())) &&
+    (query.text === null ||
+      searchedOf(line).includes(query.text.toLowerCase()) ||
+      (line.note ?? "").toLowerCase().includes(query.text.toLowerCase())) &&
     (bounds === undefined ||
       (bounds !== null &&
         (bounds.minMinor === null || absolute >= bounds.minMinor) &&
@@ -159,6 +163,7 @@ function withAccount(own: MemoryLineRows, line: MemoryLineDetail): FoundLine | u
     refundsWith: line.refundsWith,
     planned: line.planned ?? null,
     trade: line.trade ?? null,
+    note: line.note ?? null,
   };
 }
 
@@ -193,7 +198,21 @@ function severalCandidatesOf(own: MemoryLineRows, day: string): ReadonlyArray<st
 
 /** A `LineStore` holding each user's rows in memory, `rows` by owner. */
 export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new Map()) {
-  const of = (owner: string): MemoryLineRows => rows.get(owner) ?? {};
+  // The notes written since, by line, over the rows given.
+  const notes = new Map<string, string | null>();
+
+  const of = (owner: string): MemoryLineRows => {
+    const own = rows.get(owner) ?? {};
+
+    return {
+      ...own,
+      lines: own.lines?.map((line) => {
+        const note = notes.get(line.id);
+
+        return note === undefined ? line : { ...line, note: note ?? undefined };
+      }),
+    };
+  };
 
   return Layer.sync(LineStore, () => ({
     search: (owner, query) =>
@@ -283,6 +302,19 @@ export function memoryLineStore(rows: ReadonlyMap<string, MemoryLineRows> = new 
                   periodTo: read.periodTo,
                 },
         };
+      }),
+
+    writeNote: (owner, lineId, note) =>
+      Effect.sync(() => {
+        const line = of(owner).lines?.find((each) => each.id === lineId);
+
+        if (line === undefined || line.state === "discarded") {
+          return;
+        }
+
+        notes.set(lineId, note);
+
+        return { before: line.note ?? null };
       }),
 
     severalCandidates: (owner, day) => Effect.sync(() => severalCandidatesOf(of(owner), day)),

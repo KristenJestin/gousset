@@ -82,6 +82,11 @@ export class LinkRefused extends Schema.TaggedError<LinkRefused>()("LinkRefused"
   lineId: Schema.String,
 }) {}
 
+/** A note past `MAX_NOTE` characters once trimmed (#457). */
+export class NoteTooLong extends Schema.TaggedError<NoteTooLong>()("NoteTooLong", {
+  lineId: Schema.String,
+}) {}
+
 /**
  * A transfer cannot fund that expense (#29): its line is no side of a transfer (`not_a_transfer`), or
  * of a transfer that does not go from a benefit account to an account of another kind
