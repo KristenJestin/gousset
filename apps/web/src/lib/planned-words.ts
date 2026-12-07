@@ -94,14 +94,30 @@ export function rhythmWords(schedule: Schedule, locale: string): string {
   return schedule.count === null ? said : m.plannedTimes({ rhythm: said, count: schedule.count });
 }
 
+/** The amount of a planned payment, with a + for an income, and its tolerance's spread. */
+function amountParts(
+  payment: Pick<PlannedPayment, "amount" | "tolerance" | "kind">,
+  locale: string,
+) {
+  const sign = payment.kind === "income" ? "always" : "auto";
+  const { tolerance, amount } = payment;
+
+  return {
+    amount: formatMoney(amount, { locale, sign }),
+    tolerance,
+    spread:
+      tolerance.kind === "amount"
+        ? formatMoney({ minor: tolerance.minor, currency: amount.currency }, { locale })
+        : "",
+  };
+}
+
 /** "€612.40", "about +€2,150 ±5%": the amount, about and its tolerance, a + for an income. */
 export function amountWords(
   payment: Pick<PlannedPayment, "amount" | "tolerance" | "kind">,
   locale: string,
 ): string {
-  const sign = payment.kind === "income" ? "always" : "auto";
-  const amount = formatMoney(payment.amount, { locale, sign });
-  const { tolerance } = payment;
+  const { amount, tolerance, spread } = amountParts(payment, locale);
 
   switch (tolerance.kind) {
     case "exact":
@@ -109,13 +125,27 @@ export function amountWords(
     case "percent":
       return m.plannedAboutPercent({ amount, percent: tolerance.percent });
     case "amount":
-      return m.plannedAboutAmount({
-        amount,
-        spread: formatMoney(
-          { minor: tolerance.minor, currency: payment.amount.currency },
-          { locale },
-        ),
-      });
+      return m.plannedAboutAmount({ amount, spread });
+  }
+}
+
+/**
+ * "≈ +€2,150 ±5%": an approximate amount as the list shows it on one line (#485), "about" still
+ * said to screen readers; none for an exact amount, which `amountWords` writes as it is.
+ */
+export function shortAmountWords(
+  payment: Pick<PlannedPayment, "amount" | "tolerance" | "kind">,
+  locale: string,
+): string | undefined {
+  const { amount, tolerance, spread } = amountParts(payment, locale);
+
+  switch (tolerance.kind) {
+    case "exact":
+      return undefined;
+    case "percent":
+      return m.plannedApproxPercent({ amount, percent: tolerance.percent });
+    case "amount":
+      return m.plannedApproxAmount({ amount, spread });
   }
 }
 
