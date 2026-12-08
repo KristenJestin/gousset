@@ -335,6 +335,26 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
             })),
         ),
 
+      months: (owner, accountId, day) =>
+        Effect.sync(() => {
+          const byMonth = new Map<string, { lines: number; minor: number }>();
+
+          for (const line of counted(owner, accountId)) {
+            if (line.bookedOn <= day) {
+              const month = line.bookedOn.slice(0, 7);
+              const sums = byMonth.get(month) ?? { lines: 0, minor: 0 };
+
+              sums.lines += 1;
+              sums.minor += line.amountMinor;
+              byMonth.set(month, sums);
+            }
+          }
+
+          return [...byMonth]
+            .toSorted(([a], [b]) => b.localeCompare(a))
+            .map(([month, sums]) => ({ month, ...sums }));
+        }),
+
       sidedLines: (owner, accountId, day) =>
         Effect.sync(() =>
           counted(owner, accountId)

@@ -606,6 +606,25 @@ describe("showAccount: a first block per kind (#509)", () => {
     });
   });
 
+  test("reads no line with a limit of 0, its months still counted (the page reads its folds)", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [current],
+        lines: [line(current.id, "2026-11-02", 291_100, "SALARY")],
+      },
+      showAccount(ADA, current.id, { limit: 0 }),
+    );
+
+    expect(detail.lines).toEqual([]);
+    expect(detail.olderBefore).toBeNull();
+    expect(detail.balance.minor).toBe(291_100);
+    expect(detail.months).toEqual([
+      { month: "2026-11", lines: 1, net: { minor: 291_100, currency: "EUR" } },
+    ]);
+  });
+
   test("only a card has debits", async () => {
     const current = accountOf("Current account", "current");
 

@@ -15,6 +15,9 @@ import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import type { LinePlanned } from "./planned/paying";
 import type { SubjectName } from "./subjects/counting";
 
+/** The counted lines of one month of an account: how many, and their sum. */
+export type MonthCount = { readonly month: string; readonly lines: number; readonly minor: number };
+
 /** A counted line with the account of its transfer's other side, null for no transfer's side. */
 export type SidedLine = {
   readonly id: string;
@@ -302,6 +305,15 @@ export class AccountStore extends Context.Service<
       accountId: string,
       day: string,
     ) => Effect.Effect<ReadonlyArray<CountedLine>, QueryFailed>;
+    /**
+     * The counted lines of an account booked on or before `day`, by month (`YYYY-MM`), newest
+     * first: how many and their sum (#509), in one grouped read.
+     */
+    readonly months: (
+      owner: string,
+      accountId: string,
+      day: string,
+    ) => Effect.Effect<ReadonlyArray<MonthCount>, QueryFailed>;
     /**
      * Every counted line of an account booked on or before `day`, oldest first, each with the
      * account of its transfer's other side, if it is one (#509): what a card's debits and a closed

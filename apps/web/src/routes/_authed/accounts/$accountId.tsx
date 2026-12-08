@@ -110,7 +110,7 @@ import { invalidateRules } from "@/queries/rules";
 export const Route = createFileRoute("/_authed/accounts/$accountId")({
   loader: async ({ context: { queryClient }, params }) => {
     const [detail] = await Promise.all([
-      queryClient.ensureQueryData(accountQueries.detail(params.accountId)),
+      queryClient.ensureQueryData(accountQueries.page(params.accountId)),
       queryClient.ensureQueryData(accountQueries.list()),
       queryClient.ensureQueryData(plannedQueries.list()),
     ]);
@@ -140,7 +140,7 @@ function AccountNotFound() {
 
 /** The detail, unwrapped: the loader already turned a refusal into "not found" before this runs. */
 function useAccountDetail(accountId: string) {
-  const { data } = useSuspenseQuery(accountQueries.detail(accountId));
+  const { data } = useSuspenseQuery(accountQueries.page(accountId));
 
   if (!data.ok) {
     // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router's not-found signal is a plain object it catches by design.

@@ -599,6 +599,22 @@ export const DatabaseAccountStore = Layer.effect(
             .orderBy(...OLDEST_FIRST);
         }),
 
+      months: (owner, accountId, day) =>
+        userData.transaction(owner, async (transaction) => {
+          if (!isId(accountId)) {
+            return [];
+          }
+
+          const month = sql<string>`to_char(${statementLine.bookedOn}, 'YYYY-MM')`;
+
+          return transaction
+            .select({ month, lines: count(), minor: summed() })
+            .from(statementLine)
+            .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
+            .groupBy(month)
+            .orderBy(sql`1 desc`);
+        }),
+
       sidedLines: (owner, accountId, day) =>
         userData.transaction(owner, async (transaction) => {
           if (!isId(accountId)) {

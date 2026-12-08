@@ -272,7 +272,7 @@ export type AccountDetail = {
 export type AccountView = {
   /** Read lines older than this line (the id a page gave in `olderBefore`). */
   readonly before?: string;
-  /** How many lines, newest first: 50 by default, 200 at most. */
+  /** How many lines, newest first: 50 by default, 200 at most; 0 reads none. */
   readonly limit?: number;
   /** The chart's days, both included: the last 90 days to today by default, 366 at most. */
   readonly from?: string;
@@ -506,8 +506,14 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
     }
 
     const range = yield* Effect.fromResult(chartRange(day, view));
-    const limit = Math.min(Math.max(Math.trunc(view.limit ?? DEFAULT_LINES), 1), MAX_LINES);
-    const page = yield* store.lines(owner, accountId, { before: view.before, limit, day });
+    const limit = Math.min(Math.max(Math.trunc(view.limit ?? DEFAULT_LINES), 0), MAX_LINES);
+
+    // No line asked (the web page reads its lines by month): none read.
+    const page =
+      limit === 0
+        ? { lines: [], olderMinor: 0, more: false }
+        : yield* store.lines(owner, accountId, { before: view.before, limit, day });
+
     const moves = yield* store.moves(owner, accountId, range);
     const monthFrom = `${day.slice(0, 7)}-01`;
     const monthInOut = yield* store.inOut(owner, accountId, { from: monthFrom, to: day });
@@ -522,8 +528,8 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
 
     // A day after today too: a balance noted ahead must still be corrected or removed (#274).
     const noted = byLines ? [] : yield* store.notedBalances(owner, accountId);
-    // Every counted line, oldest first: what the months, a card's debits and a closing count.
-    const counted = yield* store.countedLines(owner, accountId, day);
+    // Its months' counts and sums, in one grouped read: what the page's folds head with.
+    const months = yield* store.months(owner, accountId, day);
 
     const balanceMinor = balanceAt(account, found.countedMinor, found.noted, day, found.schedule);
 
@@ -586,7 +592,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       check: checkOf(found),
       credits,
       noted,
-      months: monthsOf(counted, account.currency),
+      months: monthsOf(months, account.currency),
       card:
         account.kind === "card"
           ? cardDebitsOf(

@@ -3,7 +3,7 @@ import type { Money } from "./month";
 
 // What an account's page heads with, by kind (#509; docs/prototypes/1.0/02-account.html): its
 // lines counted by month for the folds, a card's debits, what a closed account held when it
-// closed. Pure: `showAccount` reads the lines, these count them.
+// closed. Pure: `showAccount` reads the lines and the months' counts, these read them.
 
 /** A counted line, as these read it: its day and amount. */
 type Counted = { readonly bookedOn: string; readonly amountMinor: number };
@@ -64,29 +64,16 @@ export type AccountClosing = {
 /** How many debits a card's block gives: the last one, and the two before. */
 const DEBITS = 3;
 
-/** The months of `lines` (any order), newest first, each with its count and its sum. */
+/** An account's months as its store counts them (newest first), in its currency. */
 export function monthsOf(
-  lines: ReadonlyArray<Counted>,
+  counts: ReadonlyArray<{ readonly month: string; readonly lines: number; readonly minor: number }>,
   currency: string,
 ): ReadonlyArray<AccountMonth> {
-  const months = new Map<string, { lines: number; minor: number }>();
-
-  for (const line of lines) {
-    const month = line.bookedOn.slice(0, 7);
-    const counted = months.get(month) ?? { lines: 0, minor: 0 };
-
-    counted.lines += 1;
-    counted.minor += line.amountMinor;
-    months.set(month, counted);
-  }
-
-  return [...months]
-    .toSorted(([a], [b]) => b.localeCompare(a))
-    .map(([month, counted]) => ({
-      month,
-      lines: counted.lines,
-      net: { minor: counted.minor, currency },
-    }));
+  return counts.map((each) => ({
+    month: each.month,
+    lines: each.lines,
+    net: { minor: each.minor, currency },
+  }));
 }
 
 /** A card's line, as its debits read it: the account of its transfer's other side, if it is one. */
