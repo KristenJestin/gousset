@@ -6,8 +6,8 @@ import type { ColorScheme } from "./contrast";
  * `#rrggbb`, which every browser reads there. `contrast.test.ts` keeps them on the token.
  */
 export const THEME_COLORS = {
-  light: "#f8f7f4",
-  dark: "#110f0d",
+  light: "#f6f6f9",
+  dark: "#0f0f12",
 } as const satisfies { [Scheme in ColorScheme]: string };
 
 const SCHEMES = ["light", "dark"] as const satisfies ReadonlyArray<ColorScheme>;

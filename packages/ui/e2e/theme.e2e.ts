@@ -97,9 +97,10 @@ test("the token page shows every token in both schemes", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(TOKENS);
-    // The text pairs, the floating surfaces' edges and the palette (12 colours, each on 4 surfaces
-    // and 3 tiles, #205), each table with its header.
-    await expect(page.getByRole("row")).toHaveCount(42 + 1 + 12 * 7);
+    // The text pairs (35), the marks (10), the distances (8, #507), the floating surfaces' edges
+    // (4) and the palette (12 colours, each on 4 surfaces and 3 tiles, #205), each table with its
+    // header.
+    await expect(page.getByRole("row")).toHaveCount(36 + 11 + 9 + 5 + 1 + 12 * 7);
 
     const shown = await page.locator("li code").allTextContents();
 
