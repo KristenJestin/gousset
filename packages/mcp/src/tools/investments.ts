@@ -15,12 +15,14 @@ import {
   investmentPositionByIsin,
   investmentsOverview,
   parseIsin,
+  periodBetween,
   today,
 } from "@gousset/core";
 import type {
   AccountRecord,
   AccountStore,
   Annualised,
+  Flow,
   Gain,
   HandPriceRefused,
   HistoryPoint,
@@ -30,16 +32,19 @@ import type {
   InvestmentAccount,
   Investments,
   InvestmentsOverview,
+  Money,
   NoAccountGain,
   NoPositionGain,
   NoRate,
   NoValue,
   NotAnInvestmentAccount,
   OperationInput,
+  OperationMonth,
   OperationPage,
   OperationRead,
   OperationRefused,
   OverallReturns,
+  Period,
   PositionDetail,
   PositionRead,
   SecurityRead,
@@ -312,9 +317,20 @@ function positionReturnsText(position: PositionRead): string {
   return `Net invested ${amount(invested)}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}`;
 }
 
-/** A position's row: its security, at cost, at value, and its returns. */
-const positionLine = (position: PositionRead) =>
-  `- ${securityText(position.security)}: ${costText(position)}. ${valueText(position)}. ${positionReturnsText(position)}.`;
+/**
+ * A position's row: its security, at cost, at value with its share of the account's value once
+ * that is known (#511, as the page's bar says it), and its returns.
+ */
+function positionLine(position: PositionRead, worth?: Money): string {
+  const { value } = position;
+
+  const share =
+    worth === undefined || worth.minor <= 0 || "none" in value
+      ? ""
+      : `, ${percentText(value.value.minor / worth.minor)} of the account's value`;
+
+  return `- ${securityText(position.security)}: ${costText(position)}. ${valueText(position)}${share}. ${positionReturnsText(position)}.`;
+}
 
 /** What keeps one position out of the account's total value. */
 function missingText(missing: TotalMissing<PositionRead>): string {
@@ -358,6 +374,25 @@ function noAccountGainText(why: NoAccountGain<PositionRead>): string {
   }
 }
 
+/** The first day money moved, which an annualised return is measured from. */
+const firstFlowDay = (flows: ReadonlyArray<Flow>): string | undefined =>
+  flows
+    .flatMap((each) => (each.minor === 0 ? [] : [each.day]))
+    .toSorted()
+    .at(0);
+
+/** `1 year and 11 months`, `2 years`, `8 months`. */
+function periodWords(period: Period): string {
+  const years = `${period.years} ${period.years === 1 ? "year" : "years"}`;
+  const months = `${period.months} ${period.months === 1 ? "month" : "months"}`;
+
+  if (period.years === 0) {
+    return months;
+  }
+
+  return period.months === 0 ? years : `${years} and ${months}`;
+}
+
 /** `Net contributions 1,000.00 EUR (2026: 1,000.00 EUR); gain …; annualised …`, or why not. */
 function accountReturnsText(account: InvestmentAccount): string {
   const { contributed, byYear, figures } = account.returns;
@@ -372,7 +407,15 @@ function accountReturnsText(account: InvestmentAccount): string {
   const asOf =
     account.mode === "balance" ? `; all as of the balance noted on ${figures.valuedOn}` : "";
 
-  return `${contributions}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}${asOf}.`;
+  // The period the return is measured over, as the page says it (#511).
+  const first = firstFlowDay(figures.flows);
+
+  const over =
+    "rate" in figures.annualised && first !== undefined
+      ? `, over ${periodWords(periodBetween(first, figures.valuedOn))} since ${first}`
+      : "";
+
+  return `${contributions}; ${gainText(figures.gain)}; ${annualisedText(figures.annualised)}${over}${asOf}.`;
 }
 
 /** The returns over every investment account of one currency, and the accounts left out. */
@@ -447,10 +490,13 @@ function accountText(account: InvestmentAccount): string {
   const kept = account.mode === "balance" ? ", kept by a noted balance" : "";
   const closed = account.closedOn === null ? "" : `, closed on ${account.closedOn}`;
 
+  const total = accountTotal(account);
+  const worth = "missing" in total ? undefined : total.withCash;
+
   const positions =
     account.positions.length === 0
       ? ["No open position."]
-      : [...account.positions.map(positionLine), totalText(account)];
+      : [...account.positions.map((each) => positionLine(each, worth)), totalText(account)];
 
   const envelope =
     account.envelopeFigures === null
@@ -485,6 +531,22 @@ function listText(overview: InvestmentsOverview): string {
   ].join("\n\n");
 }
 
+/** `By month, newest first: 2026-11: 4 operations; 2026-09: 5 operations, 1 dividend.` (#511) */
+function monthsText(months: ReadonlyArray<OperationMonth>): string {
+  const counted = months.map((each) => {
+    const operations = `${each.operations} ${each.operations === 1 ? "operation" : "operations"}`;
+
+    const dividends =
+      each.dividends === 0
+        ? ""
+        : `, ${each.dividends} ${each.dividends === 1 ? "dividend" : "dividends"}`;
+
+    return `${each.month}: ${operations}${dividends}`;
+  });
+
+  return `By month, newest first: ${counted.join("; ")}.`;
+}
+
 function pageText(
   account: AccountRecord,
   page: OperationPage,
@@ -505,6 +567,7 @@ function pageText(
         ];
 
   return [
+    monthsText(page.months),
     `Operations of ${named(account)}, newest first${after}: ${page.operations.length} of ${page.total}.`,
     ...page.operations.map(operationLine),
     ...more,
@@ -1311,10 +1374,14 @@ export const investmentsTool = defineTool<
     actions: {
       list: {
         line: "the investment accounts, each with its envelope, cash, open positions at cost and at value, net contributions, gain and return (reads).",
+        detail:
+          'An account\'s annualised return says the period it is measured over, from the first day money moved to the day its value is read, in years and months to the nearest month ("over 1 year and 11 months since 2025-01-12"), as the investments page says it. Once the account\'s value is known, each position says its share of it ("96.10% of the account\'s value"), the bar the page draws in its row.',
         example: LIST,
       },
       show: {
         line: "an account's operations, newest first, with its envelope and returns; or, with isin, one position, its returns and its operations (reads).",
+        detail:
+          'Before its operations, a line counts them by month, newest first, every month that has one, dividends apart ("By month, newest first: 2026-11: 4 operations; 2026-09: 5 operations, 1 dividend."): the months the investments page folds them by. The operations then page as before, newest first.',
         example: { action: "show", account: "Northbank PEA" },
       },
       history: {

@@ -902,7 +902,7 @@ describe("investments returns (#252)", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      "Net contributions 500.00 EUR (2025: 500.00 EUR); gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year.",
+      "Net contributions 500.00 EUR (2025: 500.00 EUR); gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year, over 1 year and 3 months since 2025-09-01.",
     );
     expect(text).toContain(
       "Net invested 445.99 EUR; gain 17.18 EUR (3.85%): realised 0.00 EUR, latent 17.18 EUR; no annualised return: under a year, from 2026-09-14 to 2026-11-23.",
@@ -920,7 +920,7 @@ describe("investments returns (#252)", () => {
 
     expect(account.isError, account.text).toBe(false);
     expect(account.text).toMatch(
-      /(^|\n)Net contributions 500\.00 EUR \(2025: 500\.00 EUR\); gain 17\.18 EUR .*\nOperations of /,
+      /(^|\n)Net contributions 500\.00 EUR \(2025: 500\.00 EUR\); gain 17\.18 EUR .*\nBy month, newest first: .*\nOperations of /,
     );
     expect(position.isError, position.text).toBe(false);
     expect(position.text).toContain(
@@ -972,7 +972,7 @@ describe("investments returns (#252)", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      "Net contributions 5,000.00 EUR (2025: 5,000.00 EUR); gain 500.00 EUR (10.00%), not split into realised and latent; annualised return 10.00% a year; all as of the balance noted on 2026-01-01.",
+      "Net contributions 5,000.00 EUR (2025: 5,000.00 EUR); gain 500.00 EUR (10.00%), not split into realised and latent; annualised return 10.00% a year, over 1 year since 2025-01-01; all as of the balance noted on 2026-01-01.",
     );
     expect(text).toContain(
       "Over all investment accounts in EUR: net contributions 5,500.00 EUR; gain 517.18 EUR (9.40%), not split into realised and latent;",
@@ -1015,6 +1015,38 @@ const withHistories = () =>
     ...ROWS,
     accounts: [{ ...kept, openingBalanceMinor: 0 }, pea, life, current],
   });
+
+describe("investments as the screen says them (#511)", () => {
+  test("an account's return says the period it is measured over, as the page does", async () => {
+    const { text, isError } = await (await heldPea())({ action: "list" });
+
+    expect(isError, text).toBe(false);
+    // 448 days from 2025-09-01: 15 months to the nearest, 1 year and 3 months.
+    expect(text).toContain(
+      "annualised return 2.79% a year, over 1 year and 3 months since 2025-09-01.",
+    );
+  });
+
+  test("each position says its share of the account's value once the value is known", async () => {
+    const { text } = await (await heldPea())({ action: "list" });
+
+    // 463.17 EUR of the 517.18 EUR the PEA is worth with its cash.
+    expect(text).toContain("fetched, 89.56% of the account's value.");
+
+    const unpriced = await connect(fake({ positions: worldAt({ none: "noSymbol" }) }));
+
+    expect((await unpriced({ action: "list" })).text).not.toContain("of the account's value");
+  });
+
+  test("show counts an account's operations by month, newest first, as the page folds them", async () => {
+    const { text, isError } = await (await heldPea())({ action: "show", account: "Northbank PEA" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "By month, newest first: 2026-10: 3 operations, 1 dividend; 2026-09: 1 operation.",
+    );
+  });
+});
 
 describe("investments history (#399)", () => {
   test("gives an account's value over time and its net contributions, newest first", async () => {
@@ -1220,7 +1252,7 @@ describe("investments values (#251)", () => {
     const entered = await (await connect(fake({ positions: byHand })))({ action: "list" });
 
     expect(entered.text).toContain(
-      "Value 463.17 EUR at 116.4 EUR on 2026-11-02, entered by hand, stale: over 5 days old.",
+      "Value 463.17 EUR at 116.4 EUR on 2026-11-02, entered by hand, stale: over 5 days old, 31.66% of the account's value.",
     );
     // Every position valued in the account's currency: the positions' value, then with the cash.
     expect(entered.text).toContain("Positions' value 463.17 EUR; with cash, 1,463.17 EUR.");
