@@ -406,6 +406,16 @@ describe("what was put in over time, with or without a value (#511)", () => {
     ]);
   });
 
+  test("an opening dated after today counts today, as what was put in does", () => {
+    const opened = { ...BALANCE, opening: { day: "2026-12-15", minor: 10_000 } };
+
+    expect(contributionSteps(opened)).toEqual([
+      { day: "2026-09-01", contributedMinor: 50_000 },
+      { day: "2026-10-15", contributedMinor: 75_000 },
+      { day: "2026-11-30", contributedMinor: 85_000 },
+    ]);
+  });
+
   test("an account nothing was put in has no step", () => {
     expect(contributionSteps({ ...BALANCE, contributions: [] })).toEqual([]);
   });

@@ -181,8 +181,12 @@ export type ContributionStep = { readonly day: string; readonly contributedMinor
 export function contributionSteps(
   facts: Pick<HistoryFacts, "day" | "opening" | "contributions">,
 ): ReadonlyArray<ContributionStep> {
+  // An opening dated after today counts today, as in `accountReturns`: the two agree.
+  const opening =
+    facts.opening.day <= facts.day ? facts.opening : { ...facts.opening, day: facts.day };
+
   const moves = [
-    ...(facts.opening.minor === 0 ? [] : [facts.opening]),
+    ...(opening.minor === 0 ? [] : [opening]),
     ...facts.contributions.filter((each) => each.minor !== 0 && each.day <= facts.day),
   ].toSorted((a, b) => a.day.localeCompare(b.day));
 
