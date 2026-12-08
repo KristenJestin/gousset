@@ -364,11 +364,13 @@ test.describe("the value chart (#399)", () => {
     await expect(legend.getByText("put in, net, €750.00")).toBeVisible();
     // Two lines: the value's in the ink, and what was put in, dashed, in set aside's colour.
     await expect(figure.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
-    await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toBeVisible();
-    await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toHaveAttribute(
-      "stroke-dasharray",
-      "4 3",
-    );
+    await expect(
+      figure.locator('path[stroke="var(--chart-4)"][stroke-dasharray="4 3"]'),
+    ).toBeVisible();
+    // No solid line of that colour beside the dashed one.
+    await expect(
+      figure.locator('path[stroke="var(--chart-4)"]:not([stroke-dasharray])'),
+    ).toHaveCount(0);
   });
 
   test("its axis says its euros, its months and the year where it turns", async ({ page }) => {

@@ -236,6 +236,8 @@ export function ValueChart({
             curve={curveStepAfter}
             stroke="var(--chart-4)"
             strokeWidth={valueKnown ? 1.75 : 2}
+            // Bklit dashes a line from an index on: from its first day, the whole of it.
+            dashFromIndex={0}
             dashArray={DASHES}
             fadeEdges={false}
             showHighlight={false}

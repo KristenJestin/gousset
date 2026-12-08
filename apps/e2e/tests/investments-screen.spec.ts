@@ -198,9 +198,11 @@ test("3. The chart has figures and years", async ({ page, app, user }) => {
   await expect(chart.getByRole("list")).toContainText("value, €1,210.00");
   await expect(chart.getByRole("list")).toContainText("put in, net, €1,000.00");
   await expect(chart.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
-  await expect(chart.locator('path[stroke="var(--chart-4)"]').first()).toHaveAttribute(
-    "stroke-dasharray",
-    "4 3",
+  await expect(
+    chart.locator('path[stroke="var(--chart-4)"][stroke-dasharray="4 3"]'),
+  ).toBeVisible();
+  await expect(chart.locator('path[stroke="var(--chart-4)"]:not([stroke-dasharray])')).toHaveCount(
+    0,
   );
   // Euros on its axis, from €0; the year written where each begins.
   await expect(chart.locator('[data-slot="money-axis"] text').first()).toHaveText("€0");
