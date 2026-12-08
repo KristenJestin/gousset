@@ -1,5 +1,7 @@
 import type { CsvDefinition, OperationKind } from "@gousset/import";
 
+import type { AccountKind } from "../account-values";
+
 // An import as the screen and the MCP door read it. Types and constants only, with no server
 // code: the browser imports this module (`@gousset/core/imports`).
 
@@ -280,4 +282,45 @@ export type CsvPreview = {
   readonly read:
     | { readonly lines: ReadonlyArray<CsvTestLine> }
     | { readonly refused: CsvReadRefusal };
+};
+
+/** A month of finished imports (#510), by the day they were imported: the import screen folds it. */
+export type ImportMonth = {
+  /** `YYYY-MM`. */
+  readonly month: string;
+  /** The files imported in it, undone ones included. */
+  readonly files: number;
+  /** The new lines (or operations) they added; an undone file's are gone. */
+  readonly linesAdded: number;
+};
+
+/**
+ * How far an account's statements are imported (#510), as the Overview's status line counts it: an
+ * account kept by its lines asks for its statements up to today (its closing day, closed since),
+ * and is behind before that; a loan kept by its schedule and an account kept by hand ask for none.
+ */
+export type AccountImportedTo = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: AccountKind;
+  /** What it asks for: statements, or nothing, being kept by its schedule or by hand. */
+  readonly asks: "statements" | "schedule" | "hand";
+  /** The last day its statements reach, `null` for none yet. */
+  readonly importedTo: string | null;
+  /** It asks for statements and they stop before today (or its closing day). */
+  readonly behind: boolean;
+};
+
+/**
+ * What the import screen shows first (#510): today, the files waiting for the user (an answer, a
+ * read under way, a failure), the months of the files imported, newest first, and how far each
+ * account is imported, those behind first; the accounts closed this month, which ask for nothing
+ * more, apart.
+ */
+export type ImportHistory = {
+  readonly today: string;
+  readonly waiting: ReadonlyArray<ImportSummary>;
+  readonly months: ReadonlyArray<ImportMonth>;
+  readonly accounts: ReadonlyArray<AccountImportedTo>;
+  readonly closed: ReadonlyArray<{ readonly name: string; readonly closedOn: string }>;
 };

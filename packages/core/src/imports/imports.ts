@@ -51,9 +51,11 @@ import {
   UnknownFormat,
 } from "./errors";
 import { InvalidIsin } from "../investments/errors";
+import { today } from "../today";
 import { unpairForUndo } from "../transfers/pair-lines";
 import { ProfileLibrary } from "./library";
 import { resolveProfile } from "./profiles";
+import { readHistory, selectMonth } from "./history";
 import { findSummary, isId, selectSummaries, summaryOf } from "./rows";
 import type { ImportJobInput } from "./run";
 import {
@@ -86,6 +88,7 @@ import type {
   CsvPreview,
   CsvReadRefusal,
   ImportFormat,
+  ImportHistory,
   ImportStatus,
   ImportSummary,
   ProfileChoice,
@@ -218,6 +221,20 @@ export class Imports extends Context.Service<
     ) => Effect.Effect<ImportSummary, ImportNotFound | Failure>;
     /** The imports, newest first, `IMPORTS_LISTED` a page, from before the import `before`. */
     readonly list: (owner: string, before: string | null) => Effect.Effect<ImportPage, Failure>;
+    /**
+     * What the import screen shows first (#510): the files waiting, the months of those imported,
+     * how far each account is imported today.
+     */
+    readonly history: (owner: string) => Effect.Effect<ImportHistory, Failure>;
+    /**
+     * The finished imports of `month` (`YYYY-MM`, by the day imported), newest first,
+     * `IMPORTS_LISTED` a page, from before the import `before`.
+     */
+    readonly month: (
+      owner: string,
+      month: string,
+      before: string | null,
+    ) => Effect.Effect<ImportPage, Failure>;
     /**
      * Removes exactly what the import added: its lines and balances, and its file; the lines of
      * other imports held as near duplicates of its lines count again. Refused while it runs.
@@ -848,6 +865,28 @@ export const importsLayer = Layer.effect(
             .where(before === null || !isId(before) ? undefined : lt(statementImport.id, before))
             .orderBy(desc(statementImport.id))
             .limit(IMPORTS_LISTED + 1);
+
+          const page = rows.slice(0, IMPORTS_LISTED).map(summaryOf);
+          const last = page.at(-1);
+
+          return {
+            imports: page,
+            next: rows.length > IMPORTS_LISTED && last !== undefined ? last.id : null,
+          };
+        }),
+
+      history: (owner) =>
+        Effect.flatMap(today, (day) =>
+          inTransaction(owner, (transaction) => readHistory(transaction, day)),
+        ),
+
+      month: (owner, month, before) =>
+        inTransaction(owner, async (transaction) => {
+          const rows = await selectMonth(
+            transaction,
+            month,
+            before === null || !isId(before) ? null : before,
+          ).limit(IMPORTS_LISTED + 1);
 
           const page = rows.slice(0, IMPORTS_LISTED).map(summaryOf);
           const last = page.at(-1);
