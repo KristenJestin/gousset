@@ -79,7 +79,9 @@ test("an MCP client lists the accounts by group with their totals, and shows one
 
   const meal = at(text, String.raw`- MealCard \(MealCard\), benefit account: ${AMOUNT}`);
   const livret = at(text, String.raw`- Livret A \(Riverside Bank\), Livret A: ${AMOUNT}`);
-  const pea = at(text, String.raw`- Northbank PEA \(Northbank\), PEA: ${AMOUNT}`);
+  // The PEA at its value (#491), or "value unknown" while a fund has no price: the worker's other
+  // specs may fetch one for the seed's ISINs, which this user then sees too.
+  const pea = at(text, String.raw`- Northbank PEA \(Northbank\), PEA: (${AMOUNT}|value unknown)`);
 
   expect(current).toBeGreaterThan(groups[0] ?? 0);
   expect(meal).toBeGreaterThan(groups[1] ?? 0);

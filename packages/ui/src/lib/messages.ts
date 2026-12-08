@@ -268,6 +268,9 @@ function uiMessages(locale: Locale) {
       /** Before the earlier statement balances that disagree, once the latest check is shown. */
       balanceAlsoDiffers: m.uiAccountsBalanceAlsoDiffers({}, options),
       balanceOnDay: (day: string) => m.uiAccountsBalanceOnDay({ day }, options),
+      /** An investment account's headline (#491): its positions' value with its cash, or unknown. */
+      valueOnDay: (day: string) => m.uiAccountsValueOnDay({ day }, options),
+      valueUnknown: m.uiAccountsValueUnknown({}, options),
       inPeriod: (period: string) => m.uiAccountsInPeriod({ period }, options),
       outPeriod: (period: string) => m.uiAccountsOutPeriod({ period }, options),
       settingsKind: m.uiAccountsSettingsKind({}, options),

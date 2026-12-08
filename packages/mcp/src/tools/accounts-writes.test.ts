@@ -133,7 +133,8 @@ async function connect(
       Layer.mock(Subscriptions, {}),
       Layer.mock(MonthFacts, {}),
       Layer.mock(PlannedFacts, {}),
-      Layer.mock(Investments, {}),
+      // No investment account here holds a position (#491: list reads them).
+      Layer.mock(Investments, { positions: () => Effect.succeed([]) }),
       Layer.mock(HandPrices, {}),
       TestClock.layer(),
     ),

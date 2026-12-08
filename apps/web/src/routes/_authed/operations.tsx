@@ -93,6 +93,7 @@ import {
   subjectRefusalMessage,
 } from "@/i18n/messages";
 import { dayRange, longDay, separatorMonth, shortDay, shortDays } from "@/lib/account-day";
+import { accountNames } from "@/lib/account-labels";
 import { amountWords, markOfPlanned } from "@/lib/planned-words";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
@@ -169,23 +170,6 @@ export const Route = createFileRoute("/_authed/operations")({
   },
   component: Operations,
 });
-
-/** How an account is named on the page: with its institution when another account has its name. */
-function accountNames(list: AccountList | undefined) {
-  const counts = new Map<string, number>();
-
-  for (const account of [
-    ...(list?.groups.flatMap((group) => group.accounts) ?? []),
-    ...(list?.closed ?? []),
-  ]) {
-    counts.set(account.name, (counts.get(account.name) ?? 0) + 1);
-  }
-
-  return (account: LineAccount) =>
-    (counts.get(account.name) ?? 0) > 1 && account.institution !== null
-      ? m.operationsAccountWithInstitution({ name: account.name, institution: account.institution })
-      : account.name;
-}
 
 /**
  * The filter bar's values and what a change does: the address takes the filters, the words and

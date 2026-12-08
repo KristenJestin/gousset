@@ -1,4 +1,4 @@
-import type { AccountSummary } from "@gousset/core";
+import type { AccountSummary, ValuedAccount } from "@gousset/core";
 import { DEFAULT_TOP_UP_DAYS } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
 import {
@@ -29,9 +29,10 @@ import { AccountForm, accountFormInput } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
 import { createAccount } from "@/functions/accounts";
 import { shortDay } from "@/lib/account-day";
-import { accountEnvelopeLabel, accountGroupLabel } from "@/lib/account-labels";
+import { accountEnvelopeLabel, accountGroupLabel, accountNames } from "@/lib/account-labels";
 import { allRestricted, bankSides } from "@/lib/bank-groups";
 import { institutionAvatar } from "@/lib/institution-logo";
+import { missingPricesText } from "@/lib/position-prices";
 import { accountQueries, invalidateAccounts } from "@/queries/accounts";
 import { institutionQueries } from "@/queries/institutions";
 
@@ -79,6 +80,9 @@ const NEW_ACCOUNT: Omit<AccountFormValues, "currency"> = {
   envelopeKeyDate: null,
   borrowedMinor: null,
 };
+
+/** What a row shows of an account (#491): its worth, null while an investment's value is unknown. */
+const shownOf = (account: ValuedAccount) => ("value" in account.worth ? account.worth.value : null);
 
 /** An account's bank as its row draws it; undefined for none. */
 function bankOf(account: AccountSummary) {
@@ -175,6 +179,25 @@ function Overview() {
       amounts: group.totals,
     }));
 
+  const nameOf = accountNames(data);
+
+  // An open investment account whose value is unknown counts at its cash alone: said once (#491).
+  const notes = data.groups.flatMap((group) =>
+    group.accounts.flatMap((account) =>
+      "unvalued" in account.worth
+        ? [
+            {
+              id: account.id,
+              text: m.accountsCashAlone({
+                account: nameOf(account),
+                why: missingPricesText(account.worth.unvalued.length, account.currency, locale),
+              }),
+            },
+          ]
+        : [],
+    ),
+  );
+
   const hasAnyAccount =
     data.groups.some((group) => group.accounts.length > 0) || data.closed.length > 0;
 
@@ -193,7 +216,7 @@ function Overview() {
   }
 
   // One row as every grouping draws it: each group shows what it needs of it.
-  const row = (account: AccountSummary, rowIndex: number) => (
+  const row = (account: ValuedAccount, rowIndex: number) => (
     <AccountRowLink
       key={account.id}
       to="/accounts/$accountId"
@@ -208,7 +231,7 @@ function Overview() {
           ? null
           : shortDay(account.statementsUntil.day, locale, currentMonth)
       }
-      balance={account.balance}
+      balance={shownOf(account)}
       restricted={account.group === "restricted"}
       justCreated={account.id === justCreatedId}
       index={rowIndex}
@@ -236,7 +259,9 @@ function Overview() {
       bank={group.institution === null ? null : institutionAvatar(group.institution)}
       count={group.accounts.length}
       totals={group.totals}
-      split={bankSides(group.accounts)}
+      split={bankSides(
+        group.accounts.map((account) => ({ group: account.group, balance: account.counted })),
+      )}
       restricted={allRestricted(group.accounts)}
       index={index}
     >
@@ -252,7 +277,7 @@ function Overview() {
           {m.accountsAddAccount()}
         </Button>
       </div>
-      <AccountsTotals totals={totals} />
+      <AccountsTotals totals={totals} notes={notes} />
       <GroupedAccounts grouping={grouping} byUse={byUse} byBank={byBank} />
       {data.closed.length === 0 ? null : (
         <ClosedAccounts count={data.closed.length}>
@@ -270,7 +295,7 @@ function Overview() {
                   ? null
                   : shortDay(account.statementsUntil.day, locale, currentMonth)
               }
-              balance={account.balance}
+              balance={shownOf(account)}
               closed
             />
           ))}
