@@ -358,6 +358,11 @@ function Summary({ month }: { month: string }) {
   const locale = getLocale();
   const { summary } = useMonthReview(month);
   const comparisons: Array<DeltaListItem> = [];
+  const previous = monthName(summary.previousMonth, locale);
+  // A month under way is held against as many days of the others (#492), and says so.
+  const { partial } = summary;
+  const oneDay = partial !== null && isOne(partial.day, locale);
+  const days = { days: partial?.day ?? 0 };
 
   if (summary.averageSpent !== null) {
     comparisons.push({
@@ -365,21 +370,36 @@ function Summary({ month }: { month: string }) {
       label: m.reviewAverageShort(),
       value: summary.spent,
       reference: summary.averageSpent,
-      referenceLabel: m.reviewAverageReference(),
+      referenceLabel:
+        partial === null
+          ? m.reviewAverageReference()
+          : oneDay
+            ? m.reviewAverageReferenceSoFarOne()
+            : m.reviewAverageReferenceSoFarOther(days),
     });
   }
 
   if (summary.previousSpent !== null) {
-    const previous = monthName(summary.previousMonth, locale);
-
     comparisons.push({
       id: "previous",
       label: m.reviewMonthShort({ month: previous }),
       value: summary.spent,
       reference: summary.previousSpent,
-      referenceLabel: previous,
+      referenceLabel:
+        partial === null
+          ? previous
+          : oneDay
+            ? m.reviewMonthReferenceSoFarOne({ month: previous })
+            : m.reviewMonthReferenceSoFarOther({ month: previous, ...days }),
     });
   }
+
+  const lead =
+    partial === null
+      ? m.reviewSpendingWord()
+      : oneDay
+        ? m.reviewSpendingSoFarOne()
+        : m.reviewSpendingSoFarOther(days);
 
   return (
     <MonthBar
@@ -395,9 +415,7 @@ function Summary({ month }: { month: string }) {
       }
       maybeRefunds={summary.maybeRefunds}
       comparison={
-        comparisons.length === 0 ? undefined : (
-          <DeltaList lead={m.reviewSpendingWord()} items={comparisons} />
-        )
+        comparisons.length === 0 ? undefined : <DeltaList lead={lead} items={comparisons} />
       }
       notes={[
         ...summary.valueChanges.map((change) => valueChangeNote(change, locale)),
