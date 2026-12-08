@@ -3,6 +3,7 @@ import {
   entry,
   entryPart,
   instalmentPlan,
+  loanInstalment,
   merchant,
   merchantAlias,
   statementLine,
@@ -41,6 +42,8 @@ export type ChargePart = {
   readonly refused: boolean;
   /** Its line pays a planned payment's occurrence (#279): the expense shows as planned (#280). */
   readonly planned: boolean;
+  /** Its line pays a loan's schedule instalment (#286): it shows as the loan's (#508). */
+  readonly paysInstalment: boolean;
 };
 
 /** A merchant as the charges name it. */
@@ -143,6 +146,8 @@ function joinedInstalment(
  * - so is one paid in several currencies;
  * - so is one whose line pays a planned payment's occurrence (#280): a series made planned, or
  *   declared, shows once, as planned, and no longer as a subscription;
+ * - so is one whose line pays a loan's schedule instalment (#286): it is still to come as the
+ *   loan's (#508), never twice;
  * - the charges of one merchant and currency that share a payment line are one (`joinedByLine`): a
  *   split line is one bill, not one per share;
  * - each says what its labels and the user say of instalments (#269, `instalmentOf`).
@@ -184,7 +189,10 @@ export function chargesOf(
   const made = [...byEntry].flatMap(([entryId, payments]): ReadonlyArray<EntryCharge> => {
     const [first] = payments;
 
-    if (first === undefined || payments.some((part) => part.source === "balance" || part.planned)) {
+    if (
+      first === undefined ||
+      payments.some((part) => part.source === "balance" || part.planned || part.paysInstalment)
+    ) {
       return [];
     }
 
@@ -285,6 +293,7 @@ export async function chargesIn(
       marked: instalmentPlan.count,
       answered: instalmentPlan.firstEntryId,
       planned: sql<boolean>`exists (select 1 from ${plannedPaymentMatch} paid where paid.line_id = ${statementLine.id})`,
+      paysInstalment: sql<boolean>`exists (select 1 from ${loanInstalment} due where due.line_id = ${statementLine.id})`,
     })
     .from(entry)
     .innerJoin(entryPart, and(eq(entryPart.entryId, entry.id), eq(entryPart.role, "payment")))

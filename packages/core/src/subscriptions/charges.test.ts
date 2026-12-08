@@ -20,6 +20,7 @@ const MERCHANTS = new Map<string, ChargeMerchant>([
   ["paypal", { name: "PayPal", intermediary: true, dismissed: false, look: AUTOMATIC }],
   ["pixelplay", { name: "Pixelplay", intermediary: false, dismissed: false, look: AUTOMATIC }],
   ["bigshop", { name: "Bigshop", intermediary: false, dismissed: false, look: AUTOMATIC }],
+  ["homebank", { name: "Homebank", intermediary: false, dismissed: false, look: AUTOMATIC }],
 ]);
 
 const ALIASES = new Map([
@@ -42,6 +43,7 @@ function part(entryId: string, label: string, change: Partial<ChargePart> = {}):
     marked: null,
     refused: false,
     planned: false,
+    paysInstalment: false,
     ...change,
   };
 }
@@ -125,6 +127,36 @@ describe("chargesOf", () => {
     );
 
     expect(charges.map((each) => each.id)).toEqual(["kept"]);
+  });
+
+  // Issue #508, review: an instalment is still to come as the loan's; its line is no subscription.
+  test("leaves out an expense whose line pays a loan's instalment: it shows as the loan's", () => {
+    const months = ["2026-09-05", "2026-10-05", "2026-11-05"];
+
+    const charges = chargesOf(
+      months.map((happenedOn, index) =>
+        part(`instalment-${index}`, "ECH PRET 0042", {
+          happenedOn,
+          entryMerchantId: "homebank",
+          paysInstalment: true,
+        }),
+      ),
+      ALIASES,
+      MERCHANTS,
+    );
+
+    expect(charges).toEqual([]);
+
+    // The same lines paying no instalment are a monthly subscription.
+    const unpaid = chargesOf(
+      months.map((happenedOn, index) =>
+        part(`instalment-${index}`, "ECH PRET 0042", { happenedOn, entryMerchantId: "homebank" }),
+      ),
+      ALIASES,
+      MERCHANTS,
+    );
+
+    expect(detectSubscriptions(unpaid, "2026-11-30")).toHaveLength(1);
   });
 
   test("a line split into shares of one merchant is one charge, a monthly subscription at its total", () => {
