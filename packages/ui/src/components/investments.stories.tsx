@@ -613,6 +613,18 @@ export const PositionsPricesPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/** Cash below zero: a position is more than the value, which its bar and its figure stop at. */
+export const PositionsNegativeCash: Story = {
+  render: () => (
+    <PositionsTable
+      positions={GAINS.slice(0, 1).map((each) => ({ ...each, share: 1.08 }))}
+      cash={eur(-8000)}
+      cashShare={-0.08}
+      label={caption}
+    />
+  ),
+};
+
 /** Each position's gain and its share of what was put in, with its share of the value. */
 export const PositionsGains: Story = {
   ...Positions,

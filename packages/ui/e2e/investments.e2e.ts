@@ -195,6 +195,16 @@ test.describe("InvestmentOperations, folded by month", () => {
   });
 });
 
+test.describe("A position's share of the value", () => {
+  test("stops at all of it and at none, in its figure as in its bar", async ({ page }) => {
+    await page.goto(story("positions-negative-cash"));
+
+    const shares = positionsOf(page).table.locator('[data-slot="position-share"]');
+
+    await expect(shares).toHaveText(["100.0% of the value", "0.0% of the value"]);
+  });
+});
+
 test.describe("HandPriceForm", () => {
   test("its day and its price, and Cancel closes it", async ({ page }) => {
     await page.goto(story("hand-price"));

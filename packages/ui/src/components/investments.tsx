@@ -382,12 +382,14 @@ const SHARE_WIDTH = 64;
 
 /**
  * A position's share of the account's value, as a small bar in the ink before its value (#511,
- * decision 4), its figure for screen readers; from a large screen up.
+ * decision 4), its figure for screen readers; from a large screen up. Both stop at all of the value
+ * and at none: with cash below zero, the positions are worth more than the account.
  */
 function ShareBar({ share }: { share: number }) {
   const locale = usePageLanguage();
   const messages = useUiMessages().investments;
-  const filled = Math.max(Math.min(share, 1), 0) * SHARE_WIDTH;
+  const part = Math.max(Math.min(share, 1), 0);
+  const filled = part * SHARE_WIDTH;
 
   return (
     <span data-slot="position-share" className="hidden items-center lg:inline-flex">
@@ -397,7 +399,7 @@ function ShareBar({ share }: { share: number }) {
           <rect width={Math.max(filled, 2)} height="6" rx="3" className="fill-chart-1" />
         )}
       </svg>
-      <span className="sr-only">{messages.share(formatRate(share, { locale }))}</span>
+      <span className="sr-only">{messages.share(formatRate(part, { locale }))}</span>
     </span>
   );
 }
