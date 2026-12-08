@@ -9,11 +9,13 @@ import type {
   PositionReturns,
 } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
+import { periodBetween } from "@gousset/core";
 import type {
-  InvestmentFiguresProps,
+  InvestmentHeadlineProps,
   OverallFigures,
   PositionGain,
 } from "@gousset/ui/components/investments";
+import { formatCount } from "@gousset/ui/lib/count";
 import type { ValueDay } from "@gousset/ui/components/value-chart";
 
 import type { ShownOverall } from "@/functions/investments";
@@ -81,40 +83,64 @@ const firstDay = (flows: ReadonlyArray<Flow>): string =>
     "",
   );
 
-/** The figures an account's returns add to its row. */
-type ReturnsFigures = Pick<InvestmentFiguresProps, "contributed" | "gain" | "annualised">;
+/** A period as the page says it: "1 year and 11 months", "2 years", "8 months". */
+export function periodText(from: string, to: string, locale: string): string {
+  const { years, months } = periodBetween(from, to);
+  const count = (value: number) => formatCount(value, locale);
+
+  const yearsText =
+    years === 1
+      ? m.investmentsPeriodYearsOne({ count: count(years) })
+      : m.investmentsPeriodYearsOther({ count: count(years) });
+
+  const monthsText =
+    months === 1
+      ? m.investmentsPeriodMonthsOne({ count: count(months) })
+      : m.investmentsPeriodMonthsOther({ count: count(months) });
+
+  if (years === 0) {
+    return monthsText;
+  }
+
+  return months === 0
+    ? yearsText
+    : m.investmentsPeriodBoth({ years: yearsText, months: monthsText });
+}
+
+/** The figures an account's returns give its headline (#511): its return over its period, its parts. */
+type ReturnsFigures = Pick<InvestmentHeadlineProps, "annualised" | "parts">;
 
 /**
- * An account's net contributions, each year's, its gain and its annualised return since its first
- * flow; a gain not told takes its return with it, for the same reason.
+ * An account's annualised return over the period from its first flow to the day its value is read
+ * ("+13.6% a year, over 1 year and 11 months", #511, decision 2), and its gain on what it holds
+ * and what it realised; a gain not told takes its return with it, for the same reason.
  */
 export function accountReturnsOf(
   returns: AccountReturns<PositionRead>,
   locale: string,
 ): ReturnsFigures {
-  const contributed = { total: returns.contributed, byYear: returns.byYear };
   const { figures } = returns;
 
   if ("none" in figures) {
-    const missing = noAccountGainReason(figures);
-
-    return { contributed, gain: { missing }, annualised: { missing } };
+    return { annualised: { missing: noAccountGainReason(figures) } };
   }
 
   const { annualised, gain } = figures;
 
-  // Kept by its balance, an account's gain has no parts (#370): the page gives no line for them.
+  // Kept by its balance, an account's gain has no parts (#370): the headline gives no line for them.
   const parts =
     gain.realised === null || gain.latent === null
-      ? null
+      ? undefined
       : { realised: gain.realised, latent: gain.latent };
 
   return {
-    contributed,
-    gain: { total: gain.total, percent: gain.percent, parts },
+    parts,
     annualised:
       "rate" in annualised
-        ? { rate: annualised.rate, since: longDay(firstDay(figures.flows), locale) }
+        ? {
+            rate: annualised.rate,
+            period: periodText(firstDay(figures.flows), figures.valuedOn, locale),
+          }
         : { missing: noRateReason(annualised, locale) },
   };
 }

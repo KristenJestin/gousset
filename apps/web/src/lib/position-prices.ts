@@ -1,6 +1,6 @@
-import type { AccountTotal, NoValue, PositionRead } from "@gousset/core";
+import type { Money, NoValue, PositionRead } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
-import type { InvestmentFiguresProps, PositionRow } from "@gousset/ui/components/investments";
+import type { PositionRow } from "@gousset/ui/components/investments";
 import { formatCount } from "@gousset/ui/lib/count";
 
 import { shortDay } from "@/lib/account-day";
@@ -52,10 +52,15 @@ function daysFrom(from: string, to: string): number {
 }
 
 /**
- * A position as the positions' table shows it, on `today`: at cost, at its latest price, and its
- * gain (#252).
+ * A position as the positions' table shows it, on `today`: at its latest price, its share of the
+ * account's value `worth` when that is known (#511), and its gain (#252).
  */
-export function positionRowOf(position: PositionRead, today: string, locale: string): PositionRow {
+export function positionRowOf(
+  position: PositionRead,
+  today: string,
+  locale: string,
+  worth: Money | undefined,
+): PositionRow {
   const { value } = position;
 
   return {
@@ -64,7 +69,6 @@ export function positionRowOf(position: PositionRead, today: string, locale: str
     isin: position.security.isin,
     quantity: position.quantity,
     averageCost: position.averageCost,
-    cost: position.cost,
     incomplete: position.incomplete,
     value:
       "none" in value
@@ -78,24 +82,16 @@ export function positionRowOf(position: PositionRead, today: string, locale: str
               staleDays: value.stale ? daysFrom(value.day, today) : undefined,
             },
           },
+    share: "none" in value || worth === undefined ? undefined : shareOf(value.value, worth),
     gain: positionGainOf(position.returns),
   };
 }
 
-/**
- * The account's value as its figures show it: its positions at their value with its cash, or how
- * many positions have no price in its currency (none at all, or one in another currency).
- */
-export function accountValueOf(
-  total: AccountTotal<PositionRead>,
-  currency: string,
-  locale: string,
-): NonNullable<InvestmentFiguresProps["value"]> {
-  if (!("missing" in total)) {
-    return { withCash: total.withCash };
-  }
-
-  return { missing: missingPricesText(total.missing.length, currency, locale) };
+/** A part of the account's value as a fraction of it; none of a value of nothing. */
+export function shareOf(part: Money, worth: Money): number | undefined {
+  return worth.minor <= 0 || part.currency !== worth.currency
+    ? undefined
+    : part.minor / worth.minor;
 }
 
 /**

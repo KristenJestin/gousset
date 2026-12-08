@@ -135,6 +135,25 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--account-kept-by-lines-phone", width: 390, fullPage: true },
   { id: "investments-investmentfigures--overall-with-chart" },
   { id: "charts-value-chart--default" },
+  // The 1.0 screen (#511): the headline worth less than what was put in, an account without a
+  // price (what was put in alone, "Enter prices"), the operations folded by month (the month under
+  // way with none yet, a fold opened), the value chart over two years with its euros and years,
+  // and without a value; the screen whole, full and empty.
+  { id: "investments-investmentfigures--figures-loss" },
+  { id: "investments-investmentfigures--account-without-price" },
+  { id: "investments-investmentfigures--account-without-price-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--operations-none-yet" },
+  { id: "investments-investmentfigures--operations-phone", width: 390, fullPage: true },
+  { id: "charts-value-chart--two-years" },
+  { id: "charts-value-chart--two-years-phone", width: 390 },
+  { id: "charts-value-chart--without-value" },
+  {
+    id: "investments-investmentfigures--split-on-the-screen",
+    width: 1440,
+    fullPage: true,
+    name: "investments-investmentfigures--split-on-the-screen-desktop",
+  },
+  { id: "investments-investmentfigures--screen-empty", width: 1440 },
   { id: "settings-pricesettings--failed" },
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },

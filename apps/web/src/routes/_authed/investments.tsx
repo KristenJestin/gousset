@@ -5,38 +5,41 @@ import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
 import { AlertDialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
-import { EnvelopeRules, EnvelopeRulesSkeleton } from "@gousset/ui/components/envelope-rules";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import {
   HandPriceForm,
-  InvestmentFigures,
-  InvestmentFiguresSkeleton,
+  InvestmentHeadline,
+  InvestmentHeadlineSkeleton,
   InvestmentOperations,
   InvestmentOperationsSkeleton,
   InvestmentsOverall,
   OperationForm,
-  PositionSplit,
   PositionsTable,
   PositionsTableSkeleton,
 } from "@gousset/ui/components/investments";
 import type {
   HandPriceErrors,
   HandPriceValues,
+  InvestmentHeadlineProps,
   InvestmentOperationRow,
+  OperationFoldRows,
   OperationFormErrors,
   OperationFormValues,
 } from "@gousset/ui/components/investments";
 import { Select } from "@gousset/ui/components/select";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { ValueChart, ValueChartSkeleton } from "@gousset/ui/components/value-chart";
+import type { ValueDay } from "@gousset/ui/components/value-chart";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { useUiMessages } from "@gousset/ui/hooks/use-ui-messages";
 import { formatMoney, formatUnitAmount } from "@gousset/ui/lib/money";
 import type { UnitAmount } from "@gousset/ui/lib/money";
+import { operationFolds } from "@gousset/ui/lib/operation-folds";
+import type { OperationFold } from "@gousset/ui/lib/operation-folds";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { AppButtonLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
@@ -54,11 +57,12 @@ import type {
   ShownOverall,
 } from "@/functions/investments";
 import { operationRefusalMessage, priceRefusalMessage } from "@/i18n/messages";
-import { longDay, shortDay } from "@/lib/account-day";
-import { accountChoiceLabel, accountEnvelopeLabel } from "@/lib/account-labels";
+import { shortDay } from "@/lib/account-day";
+import { foldReads } from "@/lib/fold-reads";
+import type { FoldRead } from "@/lib/fold-reads";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
-import { accountValueOf, positionRowOf } from "@/lib/position-prices";
+import { missingPricesText, positionRowOf, shareOf } from "@/lib/position-prices";
 import { accountReturnsOf, overallOf, valueDaysOf } from "@/lib/returns";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
@@ -66,27 +70,26 @@ import { invalidateCategories } from "@/queries/categories";
 import { invalidatePositionValues } from "@/queries/invalidate";
 import { investmentQueries } from "@/queries/investments";
 
-// The investments page (#250; docs/wireframes, screen 4): one investment account at a time, its
-// head (#399: its value, then its gain, net contributions and annualised return, #252), the chart
-// of its value over time with its net contributions beneath it, and, when it holds positions, its
-// figures at cost and its split by security; its positions by ISIN at cost, at their latest price
-// and with their gain (#251, #252), and its operations, entered, corrected and deleted by hand.
-// With several accounts, a strip above the blocks gives the returns over all of them, per currency
-// (mockup A), with their chart. Any position's price can be entered by hand, and one entered by
-// hand deleted; the account's value is told when every position is valued in its currency. With
-// several accounts, a select above the blocks chooses which, kept in the address (`?account=`) so
-// that a link and the back button reach the same one: a select holds any number of accounts and any
-// name on a phone, where tabs would overflow, and the wireframe draws the page for one account.
+// The investments page (#250; docs/prototypes/1.0/04-investments.html, #511): one investment
+// account at a time. Its first block answers "how much is it worth, and what did it earn me": the
+// value as its one headline, the same as on Accounts (#491), one sentence against what was put in,
+// one line with the return over its period, the gain's parts and the prices' day; then the chart of
+// its value over time over what was put in, with euros and years on its axes. Without a price, the
+// headline is what was put in, with "Enter prices", and the chart draws what was put in alone.
+// Then its positions, each with its share of the value as a bar in its row ("By security" joined
+// them), and its operations folded by month, the latest open, each fold read when it opens. Any
+// position's price can be entered by hand, and one entered by hand deleted. With several accounts,
+// a strip above the blocks gives the returns over all of them, per currency, and a select chooses
+// which account, kept in the address (`?account=`) so that a link and the back button reach the
+// same one. The account's tax envelope is on its own page (docs/prototypes/1.0/02-account.html).
 //
-// Motion: the figures' amounts roll to their new value once an operation or a price is entered,
-// corrected or deleted (200 ms, ease-out; `Amount`); the charts' lines are uncovered from the left
-// in 300 ms (`ValueChart`); the split's bars move to a new length in 200 ms (`Breakdown`); the
-// operation just entered or corrected slides in from the side and fades in (200 ms, ease-out); the
-// positions' rows, a card each on a phone, fade and slide up on first paint (200 ms, staggered);
-// the form's dialog fades and grows in 200 ms, rising from the bottom on a phone (300 ms); the
-// price's sheet slides in from the right, from the bottom on a phone, in 300 ms and out in 200 ms
-// (`Sheet`); a deleted operation leaves at once, as a trade's amount prefilled and the difference
-// said under one typed otherwise appear. Everything is cut under reduced motion.
+// Motion: the headline's amounts roll to their new value once an operation or a price is entered,
+// corrected or deleted (200 ms, ease-out; `Amount`); the chart's lines are uncovered from the left
+// in 300 ms and a crosshair follows the pointer over it (`ValueChart`); the operation just entered
+// or corrected slides in from the side and fades in (200 ms, ease-out); the form's dialog fades and
+// grows in 200 ms, rising from the bottom on a phone (300 ms); the price's sheet slides in from the
+// right, from the bottom on a phone, in 300 ms and out in 200 ms (`Sheet`). Nothing else moves: a
+// fold opens at once, a deleted operation leaves at once. Everything is cut under reduced motion.
 
 /** The account asked for in the address; anything else is dropped, as a typed address may be. */
 const investmentsSearch = Schema.toStandardSchemaV1(
@@ -174,7 +177,14 @@ function InvestmentsPage() {
             icon="investments"
             title={m.investmentsEmptyTitle()}
             description={m.investmentsEmptyDescription()}
-            links={<AppButtonLink to="/accounts">{m.investmentsEmptyAction()}</AppButtonLink>}
+            links={
+              <>
+                <AppButtonLink to="/accounts" variant="primary">
+                  {m.investmentsEmptyAction()}
+                </AppButtonLink>
+                <AppButtonLink to="/import">{m.investmentsEmptyImport()}</AppButtonLink>
+              </>
+            }
           />
         </ScreenBlock>
       </Page>
@@ -226,6 +236,7 @@ function AccountInvestments({
   const [unpricing, setUnpricing] = useState<PositionRead>();
   const [unpriceOpen, setUnpriceOpen] = useState(false);
   const byHand = account.mode === "lines";
+  const worth = "missing" in account.total ? undefined : account.total.withCash;
 
   const positionOf = (securityId: string) =>
     account.positions.find((each) => each.security.id === securityId);
@@ -427,6 +438,7 @@ function AccountInvestments({
           {byHand ? (
             <Button
               icon="add"
+              variant="secondary"
               onClick={() =>
                 openForm(null, {
                   kind: "purchase",
@@ -451,27 +463,9 @@ function AccountInvestments({
       {accounts.length > 1 && overall.length > 0 ? (
         <InvestmentsOverall overall={overall.map((each) => overallOf(each, locale))} />
       ) : null}
-      <DataBlock
-        title={account.name}
-        skeleton={
-          <div className="flex flex-col gap-6">
-            <InvestmentFiguresSkeleton />
-            <ValueChartSkeleton />
-          </div>
-        }
-        resetKey={account.id}
-      >
-        <Glance account={account} locale={locale} day={day} />
+      <DataBlock title={account.name} skeleton={<GlanceSkeleton />} resetKey={account.id}>
+        <Glance account={account} locale={locale} day={day} onEnterPrice={openPrice} />
       </DataBlock>
-      {account.envelopeFigures === null ? null : (
-        <DataBlock
-          title={m.accountBlockEnvelope()}
-          skeleton={<EnvelopeRulesSkeleton />}
-          resetKey={account.id}
-        >
-          <Envelope account={account} locale={locale} />
-        </DataBlock>
-      )}
       <DataBlock
         title={m.investmentsBlockPositions()}
         skeleton={<PositionsTableSkeleton rows={account.positions.length} />}
@@ -480,7 +474,8 @@ function AccountInvestments({
         <PositionsTable
           label={m.investmentsPositionsCaption({ name: account.name })}
           cash={account.cash}
-          positions={account.positions.map((each) => positionRowOf(each, day, locale))}
+          cashShare={worth === undefined ? undefined : shareOf(account.cash, worth)}
+          positions={account.positions.map((each) => positionRowOf(each, day, locale, worth))}
           onEnterPrice={openPrice}
           onDeletePrice={(securityId) => {
             const position = positionOf(securityId);
@@ -586,118 +581,144 @@ function AccountInvestments({
   );
 }
 
-/** What one held position is worth in the account's currency; undefined without a value in it. */
-function splitRowOf(position: PositionRead, currency: string) {
-  const { value } = position;
+/** A day with its year, as the chart's title says where it starts: "Jan 12, 2025". */
+const dayWithYear = (day: string, locale: string) => shortDay(day, locale, "");
 
-  return "none" in value || value.value.currency !== currency
-    ? undefined
-    : { id: position.security.id, name: position.security.name, value: value.value };
+/** The day of the account's prices, the oldest of its positions', and how they came. */
+function pricesOf(
+  positions: ReadonlyArray<PositionRead>,
+  locale: string,
+  day: string,
+): InvestmentHeadlineProps["prices"] {
+  const priced = positions.flatMap((each) => ("none" in each.value ? [] : [each.value]));
+  const oldest = priced.map((each) => each.day).toSorted()[0];
+
+  if (oldest === undefined) {
+    return undefined;
+  }
+
+  const entered = priced.filter((each) => each.origin === "entered").length;
+
+  return {
+    day: shortDay(oldest, locale, day),
+    origin: entered === priced.length ? "entered" : entered === 0 ? "fetched" : "both",
+  };
+}
+
+/** What the headline says of the value: known, or why not and what to do about it. */
+function valueOf(
+  account: ShownInvestmentAccount,
+  locale: string,
+  day: string,
+  onEnterPrice: (securityId: string) => void,
+): InvestmentHeadlineProps["value"] {
+  const { total } = account;
+  const { figures } = account.returns;
+
+  if (!("missing" in total)) {
+    return {
+      worth: total.withCash,
+      notedOn:
+        account.mode === "balance" && !("none" in figures)
+          ? shortDay(figures.valuedOn, locale, day)
+          : undefined,
+    };
+  }
+
+  const unpriced = account.positions.find((each) => "none" in each.value);
+
+  const fetchingOff = account.positions.some(
+    (each) => "none" in each.value && each.value.none === "fetchingOff",
+  );
+
+  return {
+    missing: missingPricesText(total.missing.length, account.currency, locale),
+    onEnterPrices: unpriced === undefined ? undefined : () => onEnterPrice(unpriced.security.id),
+    fetchHint: fetchingOff ? m.investmentsFetchHint() : undefined,
+  };
+}
+
+/** `Glance` on its way: the headline's place, the chart's. */
+function GlanceSkeleton() {
+  return (
+    <div className="flex flex-col gap-6">
+      <InvestmentHeadlineSkeleton />
+      <ValueChartSkeleton />
+    </div>
+  );
 }
 
 /**
- * An investment account at a glance (#399): its head, the chart of its value over time; and, kept
- * by its lines with positions, its figures at cost and, once every position is valued in its
- * currency, its split by security. Kept by its balance, all cash, it shows neither: they would
- * only repeat its value.
+ * An investment account at a glance (#511, decisions 1, 2, 3 and 6): its headline, then the chart
+ * of its value over time over what was put in; without a value, what was put in alone.
  */
 function Glance({
   account,
   locale,
   day,
+  onEnterPrice,
 }: {
   account: ShownInvestmentAccount;
   locale: string;
   day: string;
+  onEnterPrice: (securityId: string) => void;
 }) {
-  const holds = account.mode === "lines" && account.positions.length > 0;
-  const { figures } = account.returns;
+  const value = valueOf(account, locale, day, onEnterPrice);
+  const known = "worth" in value;
 
-  const split = account.positions.flatMap((each) => {
-    const row = splitRowOf(each, account.currency);
+  // Without a value, what was put in alone: the chart draws its steps and no value line.
+  const days: Array<ValueDay> = known
+    ? valueDaysOf(account.history)
+    : account.contributions.map((each) => ({
+        date: new Date(`${each.day}T00:00:00Z`),
+        valueMinor: each.contributedMinor,
+        contributedMinor: each.contributedMinor,
+      }));
 
-    return row === undefined ? [] : [row];
-  });
+  const first = known ? account.history[0]?.day : account.contributions[0]?.day;
+  const returns = known ? accountReturnsOf(account.returns, locale) : undefined;
 
   return (
     <div className="flex flex-col gap-6">
-      <InvestmentFigures
-        envelope={accountEnvelopeLabel(account.choice)}
-        institution={account.institution ?? undefined}
+      <InvestmentHeadline
+        name={account.name}
         closed={
           account.closedOn === null
             ? undefined
             : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale, day) })
         }
-        holdings={
-          holds
-            ? {
-                cash: account.cash,
-                positionsCost: {
-                  minor: account.positions.reduce((sum, each) => sum + each.cost.minor, 0),
-                  currency: account.currency,
-                },
-              }
-            : undefined
+        putIn={account.returns.contributed}
+        value={value}
+        prices={
+          known && account.mode === "lines" ? pricesOf(account.positions, locale, day) : undefined
         }
-        notedOn={
-          account.mode === "balance" && !("none" in figures)
-            ? shortDay(figures.valuedOn, locale, day)
-            : undefined
-        }
-        value={accountValueOf(account.total, account.currency, locale)}
-        {...accountReturnsOf(account.returns, locale)}
+        annualised={returns?.annualised}
+        parts={returns?.parts}
       />
-      <ValueChart
-        days={valueDaysOf(account.history)}
-        currency={account.currency}
-        label={m.investmentsChartLabel({ name: account.name })}
-        emptyText={
-          account.mode === "balance"
-            ? m.investmentsChartEmptyBalance()
-            : m.investmentsChartEmptyLines()
-        }
-      />
-      {holds && !("missing" in account.total) && split.length === account.positions.length ? (
-        <PositionSplit
-          label={m.investmentsSplitLabel({ name: account.name })}
-          cash={account.cash}
-          positions={split}
+      <div className="flex flex-col gap-2 border-t pt-4">
+        <ValueChart
+          days={days}
+          currency={account.currency}
+          label={m.investmentsChartLabel({ name: account.name })}
+          title={
+            first === undefined
+              ? undefined
+              : m.investmentsChartSince({ day: dayWithYear(first, locale) })
+          }
+          valueMissing={known ? undefined : m.investmentsValueStarts()}
+          emptyText={
+            account.mode === "balance"
+              ? m.investmentsChartEmptyBalance()
+              : m.investmentsChartEmptyLines()
+          }
         />
-      ) : null}
+      </div>
     </div>
   );
 }
 
 /** An account gone meanwhile: no operation, one value for every render. */
-const NO_PAGE = { operations: [], next: null, total: 0 } as const;
-
-/** An investment account's tax envelope (#253), as the account's page draws it. */
-function Envelope({ account, locale }: { account: ShownInvestmentAccount; locale: string }) {
-  const figures = account.envelopeFigures;
-
-  if (figures === null) {
-    return null;
-  }
-
-  const inCurrency = (minor: number | null) =>
-    minor === null ? null : { minor, currency: account.currency };
-
-  return (
-    <EnvelopeRules
-      name={figures.name ?? accountChoiceLabel(account.choice)}
-      envelope={figures.envelope}
-      measure={figures.measure}
-      counted={inCurrency(figures.countedMinor)}
-      knownSince={figures.knownSince === null ? null : longDay(figures.knownSince, locale)}
-      cap={inCurrency(figures.capMinor)}
-      keyDate={figures.keyDate === null ? null : longDay(figures.keyDate, locale)}
-      openedOn={figures.openedOn === null ? null : longDay(figures.openedOn, locale)}
-      untilKey={figures.untilKey}
-      ageShare={figures.ageShare}
-    />
-  );
-}
+const NO_PAGE = { operations: [], next: null, total: 0, months: [] } as const;
 
 function rowOf(operation: OperationRead, locale: string, today: string): InvestmentOperationRow {
   return {
@@ -712,7 +733,14 @@ function rowOf(operation: OperationRead, locale: string, today: string): Investm
   };
 }
 
-/** The account's operations, newest first, a page at a time. */
+/** Whether an operation falls in a fold's period. */
+const inFold = (operation: OperationRead, fold: OperationFold) =>
+  operation.bookedOn >= fold.from && operation.bookedOn <= fold.to;
+
+/**
+ * The account's operations folded by month (#511, decision 5): the latest month open, from the
+ * first page the loader read; each other fold read when it first opens, a page at a time.
+ */
 function Operations({
   account,
   day,
@@ -727,60 +755,87 @@ function Operations({
   onCorrect: (operation: OperationRead) => void;
   onDelete: (operation: OperationRead) => void;
 }) {
-  const { data } = useSuspenseQuery(investmentQueries.operations(account.id));
+  const { data, dataUpdatedAt } = useSuspenseQuery(investmentQueries.operations(account.id));
   const locale = usePageLanguage();
   const first = data.ok ? data.page : NO_PAGE;
-  const [firstPage, setFirstPage] = useState(first.operations);
-  const [older, setOlder] = useState<ReadonlyArray<OperationRead>>([]);
-  const [next, setNext] = useState(first.next);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderError, setOlderError] = useState<string>();
+  const { current, folds } = operationFolds(first.months, day);
 
-  // The first page changed (an operation entered, corrected, deleted): drop the older ones loaded.
-  if (firstPage !== first.operations) {
-    setFirstPage(first.operations);
-    setOlder([]);
-    setNext(first.next);
-    setOlderError(undefined);
-  }
+  const [store] = useState(() =>
+    foldReads((period, after) =>
+      getInvestmentOperations({
+        data: { accountId: account.id, after, from: period.from, to: period.to },
+      }).then((answer) => (answer.ok ? answer.page : NO_PAGE)),
+    ),
+  );
 
-  async function showOlder() {
-    if (next === null || loadingOlder) {
-      return;
+  const read = useSyncExternalStore(store.subscribe, store.get, store.get);
+
+  // A new reading of the first page (an operation entered, corrected, deleted): the folds read are
+  // read again, for the list keeps them open. The store reads nothing for a reading it knows.
+  useEffect(() => {
+    store.refresh(dataUpdatedAt, folds);
+  }, [store, dataUpdatedAt, folds]);
+
+  /** What a fold holds so far: what was read of it, else what the first page has of it. */
+  const readOf = (fold: OperationFold, index: number): FoldRead | undefined => {
+    const own = read.get(fold.id);
+
+    if (own !== undefined || index > 0) {
+      return own;
     }
 
-    const result = await whileBusy(setLoadingOlder, () =>
-      getInvestmentOperations({ data: { accountId: account.id, after: next } }).then(
-        (answer) => answer,
-        () => undefined,
-      ),
+    const operations = first.operations.filter((each) => inFold(each, fold));
+
+    return {
+      operations,
+      next: operations.length < fold.operations ? (operations.at(-1)?.id ?? null) : null,
+      loading: false,
+      failed: false,
+    };
+  };
+
+  const find = (id: string) =>
+    [...first.operations, ...[...read.values()].flatMap((each) => each.operations)].find(
+      (each) => each.id === id,
     );
 
-    if (result === undefined) {
-      setOlderError(m.investmentsOlderFailed());
-
-      return;
-    }
-
-    if (result.ok) {
-      setOlder((current) => [...current, ...result.page.operations]);
-      setNext(result.page.next);
-      setOlderError(undefined);
-    } else {
-      setNext(null);
-    }
-  }
-
-  const operations = [...first.operations, ...older];
-  const find = (id: string) => operations.find((each) => each.id === id);
   const byHand = account.mode === "lines";
+
+  const shown = folds.map((fold, index): OperationFoldRows => {
+    const own = readOf(fold, index);
+
+    // A first read under way has no row yet: the fold draws its skeleton.
+    const rows =
+      own === undefined || (own.loading && own.operations.length === 0)
+        ? undefined
+        : own.operations.map((operation) => rowOf(operation, locale, day));
+
+    return {
+      ...fold,
+      rows,
+      loading: own?.loading,
+      error: own?.failed === true ? m.investmentsOlderFailed() : undefined,
+      onShowMore:
+        own === undefined || (own.next === null && !own.failed)
+          ? undefined
+          : () => store.more(fold, own),
+    };
+  });
 
   return (
     <InvestmentOperations
       label={m.investmentsOperationsLabel({ name: account.name })}
-      rows={operations.map((operation) => rowOf(operation, locale, day))}
+      folds={shown}
+      current={current}
       justChanged={justChanged}
       emptyText={byHand ? undefined : m.investmentsKeptByBalance()}
+      onOpen={(id) => {
+        const fold = folds.find((each) => each.id === id);
+
+        if (fold !== undefined) {
+          store.open(fold);
+        }
+      }}
       onCorrect={
         byHand
           ? (id) => {
@@ -803,9 +858,6 @@ function Operations({
             }
           : undefined
       }
-      onShowOlder={next === null ? undefined : () => void showOlder()}
-      loadingOlder={loadingOlder}
-      olderError={olderError}
     />
   );
 }
