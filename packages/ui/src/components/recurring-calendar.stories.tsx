@@ -73,8 +73,8 @@ function Browsing({
 
 /**
  * The recurring payments of a month, read only: each payment on its day with its amount, a check
- * once paid, a loop while due; an expected payment that did not come (a red mark, its amount
- * struck through) and a price rise (an arrow up, with the old price) marked on it; a benefit
+ * once paid, a loop while due; an expected payment that did not come (its mark on the warning's
+ * fill, never red, its amount struck through) and a price rise (an arrow up, with the old price) marked on it; a benefit
  * credit's last day with what is left on it (hatched) and its account. Two views, Month and Agenda,
  * switched by tabs; with `onMonthChange`, today's month and the next a press away.
  *

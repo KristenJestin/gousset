@@ -79,15 +79,21 @@ export type RecurringCalendarProps = {
 const MARKS = {
   paid: { icon: "check", tone: "text-muted-foreground" },
   due: { icon: "recurring", tone: "text-foreground" },
-  stopped: { icon: "error", tone: "text-destructive" },
+  stopped: { icon: "error", tone: "text-foreground" },
   expiring: { icon: "expiring", tone: "text-soft-foreground" },
   planned: { icon: "planned", tone: "text-foreground" },
-  late: { icon: "late", tone: "text-destructive" },
+  late: { icon: "late", tone: "text-foreground" },
   changed: { icon: "warning", tone: "text-foreground" },
 } satisfies { [Kind in RecurringKind]: { icon: IconName; tone: string } };
 
-/** Something to look at (a changed amount, a rise): an amber fill under the ink, never amber text. */
+/**
+ * Something to look at (a payment that did not come, a changed amount, a rise): an amber fill under
+ * the ink, never amber text nor red (#515).
+ */
 const WARNING_FILL = "rounded-sm bg-warning text-warning-foreground";
+
+/** The kinds whose mark is on the warning's fill. */
+const WARNED: ReadonlySet<RecurringKind> = new Set(["stopped", "late", "changed"]);
 
 /** The kinds the legend always names. */
 const KINDS = [
@@ -211,7 +217,7 @@ function GridItem({ item, locale }: { item: RecurringItem; locale: string }) {
       data-kind={item.kind}
       className={cn("flex min-w-0 items-start gap-1", mark.tone)}
     >
-      <span className={cn("flex h-4 items-center", item.kind === "changed" && WARNING_FILL)}>
+      <span className={cn("flex h-4 items-center", WARNED.has(item.kind) && WARNING_FILL)}>
         <Icon name={mark.icon} size="sm" />
       </span>
       {rise === null ? null : (
@@ -340,7 +346,7 @@ function Legend({ planned }: { planned: ReadonlySet<RecurringKind> }) {
     >
       {[...KINDS, ...PLANNED_KINDS.filter((kind) => planned.has(kind))].map((kind) => (
         <li key={kind} className="flex h-5 items-center gap-1.5">
-          <span className={cn("flex", MARKS[kind].tone, kind === "changed" && WARNING_FILL)}>
+          <span className={cn("flex", MARKS[kind].tone, WARNED.has(kind) && WARNING_FILL)}>
             <Icon name={MARKS[kind].icon} size="sm" />
           </span>
           {kindWord(messages, kind)}
@@ -447,7 +453,7 @@ function Agenda({
                     <span
                       className={cn(
                         "grid size-8 shrink-0 place-items-center rounded-md",
-                        item.kind === "changed"
+                        WARNED.has(item.kind)
                           ? "bg-warning text-warning-foreground"
                           : cn("bg-muted", mark.tone),
                       )}
@@ -468,7 +474,7 @@ function Agenda({
                         "text-xs",
                         item.avatar !== undefined && "flex items-center gap-1",
                         item.kind === "stopped" || item.kind === "late"
-                          ? "text-destructive"
+                          ? cn("self-start px-1", WARNING_FILL)
                           : "text-muted-foreground",
                       )}
                     >

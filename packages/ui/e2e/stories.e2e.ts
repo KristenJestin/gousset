@@ -220,6 +220,10 @@ const SHOTS: ReadonlyArray<Shot> = [
   // An income to come, its plus and a third sum (#508).
   { id: "money-tocome--with-income" },
   { id: "money-tocome--phone", width: 390 },
+  // The review's warnings beside the payments they are about (#515): today's month and one over.
+  { id: "money-tocome--warnings" },
+  { id: "money-tocome--phone-warnings", width: 390 },
+  { id: "money-tocome--month-over" },
   { id: "data-flag-list--default" },
   { id: "data-flag-list--with-avatars" },
   { id: "layout-folded--default" },
@@ -228,6 +232,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   // with every statement imported, no fill.
   { id: "layout-review-layout--phone", width: 390, fullPage: true },
   { id: "layout-review-layout--all-imported" },
+  // Benefit credits that expire, in the status line (#515).
+  { id: "layout-review-layout--expiring-credits" },
   { id: "charts-spending-chart--default" },
   { id: "charts-bar-chart--default" },
   { id: "brand-brand--with-wordmark" },
@@ -505,6 +511,8 @@ const SHOTS: ReadonlyArray<Shot> = [
     name: "money-recurring-list--menu",
   },
   { id: "money-recurring-list--phone", width: 390, fullPage: true },
+  // A price that rose and a subscription that stopped (#515).
+  { id: "money-recurring-list--warnings" },
 ];
 
 async function openPopup(page: Page, open: Shot["open"], name: Shot["trigger"]) {

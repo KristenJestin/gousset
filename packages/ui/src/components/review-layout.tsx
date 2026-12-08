@@ -17,6 +17,8 @@ export type ReviewStatusProps = {
    * accounts imported to Dec 7"), the rest of the sentence after it plain.
    */
   imports?: { text: string; behind: boolean; rest?: string };
+  /** What else waits for a look, each on the warning's fill: a benefit credit expiring (#515). */
+  warnings?: ReadonlyArray<string>;
   /** At the end of the line: the link to import. */
   action?: ReactNode;
   /** Under it, what the screen shows when it is not the user's own data: "Made-up data…". */
@@ -25,12 +27,13 @@ export type ReviewStatusProps = {
 
 /**
  * The review's status line (#508, decision 1): how complete the month is, said once, under the
- * title: the day, then which statements are behind, the one fact to heed on the warning's fill
- * (docs/design.md, "States": a fill, never amber text), and the link to import. It holds the
- * height of one line on a wide screen and of two on a phone, where its pieces wrap, so that the
- * blocks under it stay where they are while its data loads. No motion.
+ * title: the day, then which statements are behind, the fact to heed on the warning's fill
+ * (docs/design.md, "States": a fill, never amber text), what benefit credits expire (#515), and
+ * the link to import. It holds the height of one line on a wide screen and of two on a phone,
+ * where its pieces wrap, so that the blocks under it stay where they are while its data loads; a
+ * credit that expires may add a line. No motion.
  */
-export function ReviewStatus({ day, imports, action, notice }: ReviewStatusProps) {
+export function ReviewStatus({ day, imports, warnings = [], action, notice }: ReviewStatusProps) {
   return (
     <div className="-mt-3 flex flex-col gap-1.5">
       <p
@@ -61,6 +64,18 @@ export function ReviewStatus({ day, imports, action, notice }: ReviewStatusProps
             </span>
           </span>
         )}
+        {warnings.map((warning) => (
+          <span
+            key={warning}
+            data-slot="review-warning"
+            className="inline-flex min-w-0 items-center gap-1.5"
+          >
+            <Icon name="expiring" size="sm" />
+            <span className="rounded-sm bg-warning px-1.5 py-px font-medium text-warning-foreground">
+              {warning}
+            </span>
+          </span>
+        ))}
         {action}
       </p>
       {notice === undefined ? null : (
