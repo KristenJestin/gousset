@@ -13,7 +13,7 @@ import {
 } from "@gousset/db/schema/planned";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result } from "effect";
@@ -35,7 +35,7 @@ import type { AmountPeriod, AmountTerms } from "./amounts";
 import { checkAccountChange, checkDeclaration, checkStart } from "./declaration";
 import type { PlannedDeclaration, Tolerance } from "./declaration";
 import { DEFAULT_HOLIDAY_COUNTRY, holidaysOf, isHolidayCountry } from "./holidays";
-import { monthFigures, pageFigures, statusOf } from "./figures";
+import { endedBefore, monthFigures, pageFigures, pausedIn, statusOf } from "./figures";
 import {
   WINDOW_DAYS,
   coveredByPause,
@@ -1085,11 +1085,13 @@ export type MonthPlanned = {
   readonly paid: number;
   /** The due day of the next occurrence to come from the day read, if any. */
   readonly nextOn: string | null;
+  /** Paused, as the Planned page says it (#493). */
+  readonly paused: boolean;
 };
 
 /**
  * The user's planned expenses that run in `month` (started by its last day, not ended before its
- * first), read as of the month's last day, or today in the current month, by name: each with its
+ * first, `endedBefore`), read as of the month's last day, or today in the current month, by name: each with its
  * occurrences paid up to then and the next to come. For the review's subscriptions (#280).
  */
 export const monthPlanned = (owner: string, month: string) =>
@@ -1103,13 +1105,7 @@ export const monthPlanned = (owner: string, month: string) =>
 
     const read = yield* userData.transaction(owner, async (transaction) => {
       const rows = await rowsOf(transaction)
-        .where(
-          and(
-            eq(plannedPayment.kind, "expense"),
-            lte(plannedPayment.startsOn, last),
-            or(isNull(plannedPayment.endedOn), gte(plannedPayment.endedOn, first)),
-          ),
-        )
+        .where(and(eq(plannedPayment.kind, "expense"), lte(plannedPayment.startsOn, last)))
         .orderBy(asc(plannedPayment.name), asc(plannedPayment.id));
 
       const ids = rows.map((row) => row.id);
@@ -1131,11 +1127,15 @@ export const monthPlanned = (owner: string, month: string) =>
       };
     });
 
-    return read.rows.map((row): MonthPlanned => {
+    const running = read.rows.flatMap((row) => {
       const payment = paymentOf(row);
 
+      return endedBefore(payment.schedule, first, isHoliday) ? [] : [payment];
+    });
+
+    return running.map((payment): MonthPlanned => {
       const skipped = new Set(
-        read.skips.flatMap((skip) => (skip.id === row.id ? [skip.occursOn] : [])),
+        read.skips.flatMap((skip) => (skip.id === payment.id ? [skip.occursOn] : [])),
       );
 
       const span = { from: readableFrom(payment.schedule), to: addDays(asOf, NEXT_WITHIN_DAYS) };
@@ -1150,6 +1150,7 @@ export const monthPlanned = (owner: string, month: string) =>
         tolerance: amountOn(payment, asOf).tolerance,
         schedule: payment.schedule,
         ...monthFigures(occurrences, asOf),
+        paused: pausedIn(payment.schedule, payment.pausedSince, last, day, isHoliday),
       };
     });
   });
