@@ -195,9 +195,17 @@ test("E2E: on 2026-03-20 the review of March says the salary is still to come an
   // What was paid folds under it: the insurance.
   await expect(toCome.getByRole("button", { name: /^Paid this month/ })).toContainText(INSURANCE);
 
-  // The phone late and the insurance changed are no block of the Overview any more (#508): the
-  // MCP summary says them (the next test). The calendar places them beside the subscriptions, on
-  // the planned payments' page, each with its state.
+  // The phone late is a row of its own, in no sum; the insurance, paid, says its other amount
+  // (#515).
+  await expect(
+    toCome.locator('[data-slot="to-come-row"]').filter({ hasText: PHONE }),
+  ).toContainText("Late, not counted");
+  await expect(toCome.getByRole("listitem").filter({ hasText: INSURANCE })).toContainText(
+    "+€12.10 on €640.00 planned",
+  );
+
+  // The calendar places them beside the subscriptions, on the planned payments' page, each with
+  // its state.
   await page.goto("/planned");
 
   const calendar = await openBlock(page, "Recurring payments");
