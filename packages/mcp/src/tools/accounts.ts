@@ -512,8 +512,8 @@ function cashAloneText(accounts: ReadonlyArray<ValuedAccount>): string {
   }
 
   return names.length === 1
-    ? `, counting ${names.join("")} at its cash alone: its value is unknown.`
-    : `, counting ${names.join(", ")} at their cash alone: their values are unknown.`;
+    ? `, counting ${names.join("")} at its cash alone: its value is unknown`
+    : `, counting ${names.join(", ")} at their cash alone: their values are unknown`;
 }
 
 function groupText(group: ValuedAccountList["groups"][number]): string {
@@ -526,7 +526,7 @@ function groupText(group: ValuedAccountList["groups"][number]): string {
   return [
     `${title}:`,
     ...group.accounts.map(summaryLine),
-    `${totalsText(group.totals)}${cashAloneText(group.accounts)}`,
+    `${totalsText(group.totals)}${cashAloneText(group.accounts)}.`,
   ].join("\n");
 }
 

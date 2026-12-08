@@ -329,7 +329,7 @@ describe("accounts list, an investment account's value", () => {
     expect(text).toContain(
       "- Northbank PEA (Northbank), PEA: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR; no statement yet.",
     );
-    expect(text).toContain("Total: 27,398.81 EUR");
+    expect(text).toContain("Total: 27,398.81 EUR.");
   });
 
   test("says the value is unknown when a position has no price, not its cash as the whole", async () => {
