@@ -8,22 +8,26 @@ const eur = (minor: number) => ({ minor, currency: "EUR" });
 // Made-up movements, as packages/fixture's October 2026 has them.
 const OCTOBER = [
   {
+    id: "vouchers",
+    day: "Oct 1",
+    from: "Acme Consulting",
+    to: "MealCard",
+    amount: eur(17_900),
+    restricted: true,
+  },
+  {
     id: "salary",
+    day: "Oct 2",
     from: "Acme Consulting",
     to: "Current account",
     note: "Salary",
     amount: eur(280_000),
+    income: true,
   },
-  {
-    id: "vouchers",
-    from: "Acme Consulting",
-    to: "MealCard",
-    note: "Meal vouchers",
-    amount: eur(17_900),
-  },
-  { id: "livret", from: "Current account", to: "Livret A", amount: eur(25_000) },
+  { id: "livret", day: "Oct 5", from: "Current account", to: "Livret A", amount: eur(25_000) },
   {
     id: "pea",
+    day: "Oct 12",
     from: "Current account",
     to: "Northbank PEA",
     amount: eur(35_000),
@@ -32,10 +36,11 @@ const OCTOBER = [
 ];
 
 /**
- * The month's movements between the user's own accounts, and what came in (screen 1, block 3):
- * "from → to", the account reached in bold, its amount at the end, what came in with its kind in
- * grey. A transfer to an investment account and the purchase it paid for share one row. No colour:
- * a movement is neither spending nor income.
+ * Money in, and between the user's own accounts (#508, the Overview's decision 8): each row its
+ * day, "from → to", the account reached in bold, its amount at the end. Money in from outside has
+ * its plus in money in's green; a credit on a benefit account is restricted money, muted, a lock
+ * after its account (not in received). A transfer to an investment account and the purchase it
+ * paid for share one row; a transfer has no colour.
  *
  * Loading: `MovementListSkeleton`, as many rows as the block shows, same heights.
  *
@@ -44,7 +49,7 @@ const OCTOBER = [
  * Motion: when the month changes, the amounts roll (200 ms, ease-out); cut under reduced motion.
  * The "Maybe a refund" chip has none of its own: it comes and goes with its row, at once.
  *
- * Don't: list expenses here, or colour a movement as money in or out.
+ * Don't: list expenses here, or colour a transfer or restricted money as money in.
  */
 const meta = {
   title: "Money/Movement list",

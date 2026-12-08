@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import type { TestUser } from "../src/auth";
 import { colorSchemeOf } from "../src/database";
 import { onPhone, openAccountMenu } from "../src/frame";
-import { block, monthBarKey, monthSwitcher, openBlock, seedReviewMonths } from "../src/review";
+import { monthBlock, monthFigure, monthSwitcher, openBlock, seedReviewMonths } from "../src/review";
 import { addUser, animationsDone, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -230,7 +230,7 @@ test("on a phone, the tab bar and the sheets keep clear of the home indicator", 
   );
 
   // A sheet along the bottom edge keeps its content above the indicator, its surface under it.
-  const movements = await openBlock(page, "Movements");
+  const movements = await openBlock(page, "Money in");
 
   await expect(movements).toHaveCSS("padding-bottom", `${String(HOME_INDICATOR)}px`);
   await page.keyboard.press("Escape");
@@ -267,45 +267,51 @@ test("a phone held sideways keeps the side sheet's content clear of its notch", 
   await animationsDone(page);
 });
 
-test("on a phone, the month bar lists spent, set aside and left under it, one row each", async ({
+// Before #508 the bar's legend listed the parts, one row each; the 1.0 Overview gives the month
+// its figures, two a row on a phone, above the bar.
+test("on a phone, the month's figures sit two a row above the bar, the pace in words under it", async ({
   page,
   app,
   user,
 }) => {
-  test.skip(!onPhone(page), "On a wide screen the keys sit side by side");
+  test.skip(!onPhone(page), "On a wide screen the figures sit side by side");
 
   await signedInWithMonths(page, app.baseURL, user, "oriane");
   await visit(page, OCTOBER);
-  await expect(monthBarKey(page, "left")).toContainText("€1,345");
+  await expect(monthFigure(page, "left")).toContainText("€1,345.00");
 
-  const bar = await block(page, "The month")
-    .locator('[data-slot="month-bar-drawing"]')
-    .boundingBox();
+  const box = async (role: "received" | "spent" | "saved" | "left") => {
+    const found = await monthFigure(page, role).boundingBox();
 
-  const rows = await Promise.all(
-    (["spent", "saved", "left"] as const).map(async (role) =>
-      monthBarKey(page, role).boundingBox(),
-    ),
-  );
+    if (found === null) {
+      throw new Error(`The figure ${role} is not drawn.`);
+    }
 
-  let above = (bar?.y ?? 0) + (bar?.height ?? 0);
+    return found;
+  };
 
-  for (const row of rows) {
-    // Under the bar and under the row before, as wide as the bar, give or take its hover band.
-    expect(row?.y ?? 0).toBeGreaterThanOrEqual(above);
-    expect(Math.abs((row?.width ?? 0) - (bar?.width ?? 0))).toBeLessThanOrEqual(8);
-    above = (row?.y ?? 0) + (row?.height ?? 0);
-  }
+  const [received, spent, saved, left] = await Promise.all([
+    box("received"),
+    box("spent"),
+    box("saved"),
+    box("left"),
+  ]);
 
-  await expect(monthBarKey(page, "saved")).toContainText("set aside");
+  const bar = await monthBlock(page).locator('[data-slot="month-bar-drawing"]').boundingBox();
 
-  // The comparison, on its own line, says what it compares, as on a wide screen.
-  const comparison = block(page, "The month").locator('[data-slot="month-bar-comparison"]');
+  // Received and spent side by side, set aside and left under them, the bar under all four.
+  expect(Math.abs(received.y - spent.y)).toBeLessThan(2);
+  expect(spent.x).toBeGreaterThan(received.x);
+  expect(Math.abs(saved.y - left.y)).toBeLessThan(2);
+  expect(saved.y).toBeGreaterThanOrEqual(received.y + received.height);
+  expect(bar?.y ?? 0).toBeGreaterThanOrEqual(left.y + left.height);
+  await expect(monthFigure(page, "saved")).toContainText("Set aside");
 
-  for (const words of ["spending", "vs. average", "vs. September"]) {
-    await expect(comparison.getByText(words, { exact: true })).toBeVisible();
-  }
+  // The pace, in words, as on a wide screen.
+  const pace = monthBlock(page).locator('[data-slot="month-pace"]');
 
+  await expect(pace).toContainText("Spent: €155.00");
+  await expect(pace).toContainText("On average: €120.00");
   await animationsDone(page);
 });
 

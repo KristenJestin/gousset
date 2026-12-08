@@ -75,6 +75,45 @@ export const WithLinks: Story = {
   ),
 };
 
+/**
+ * The review of a user with nothing imported (#508): what the review does, its three first steps
+ * numbered, then the import and the accounts.
+ */
+export const WithSteps: Story = {
+  args: {
+    icon: "review",
+    title: "Your review starts with your first statement",
+    description:
+      "Each month, Gousset reads your banks' statements and says where the money went: what came in, what was spent, what was set aside, what is left.",
+    steps: [
+      { title: "Add your accounts", description: "Current, card, savings, a loan, meal vouchers." },
+      { title: "Import a statement", description: "OFX, QIF, CAMT.053, MT940 or CSV." },
+      { title: "Review the month", description: "Check what the rules could not place." },
+    ],
+  },
+  render: (args) => (
+    <Card title="Monthly review">
+      <EmptyState
+        {...args}
+        links={
+          <>
+            <ButtonLink href="#import">Import a statement</ButtonLink>
+            <ButtonLink href="#accounts" variant="secondary">
+              Add an account
+            </ButtonLink>
+          </>
+        }
+      />
+    </Card>
+  ),
+};
+
+/** The same on a phone: the steps stacked. */
+export const WithStepsPhone: Story = {
+  ...WithSteps,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 /** A telling icon instead of the inbox. */
 export const OtherIcon: Story = {
   args: {

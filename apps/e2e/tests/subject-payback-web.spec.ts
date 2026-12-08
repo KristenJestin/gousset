@@ -16,7 +16,7 @@ import { Effect, Schema } from "effect";
 import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail, onPhone, sheetAtRest } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { openBlock } from "../src/review";
+import { monthBlock, openBlock } from "../src/review";
 import {
   addUser,
   animationsDone,
@@ -252,9 +252,9 @@ test("a paid-back subject with three expenses and one larger transfer back shows
 
   // In the month the transfer is no income: a movement that pays the trip back.
   await visit(page, "/?month=2026-10");
-  await expect(block(page, "The month")).not.toContainText("€914");
+  await expect(monthBlock(page)).not.toContainText("€914");
 
-  const movements = await openBlock(page, "Movements");
+  const movements = await openBlock(page, "Money in");
 
   await expect(movements).toContainText("Northwind Consulting");
   await expect(movements).toContainText("pays back Lyon trip");

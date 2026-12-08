@@ -73,7 +73,8 @@ describe("a call to the MCP door", () => {
                   Layer.mock(UserData, {}),
                   Layer.mock(RuleJobs, {}),
                   Layer.mock(ReceiptStorage, {}),
-                  Layer.mock(Subscriptions, {}),
+                  // The summary reads the detected subscriptions still to come (#508): none.
+                  Layer.mock(Subscriptions, { charges: () => Effect.succeed([]) }),
                   Layer.mock(Investments, {}),
                   Layer.mock(HandPrices, {}),
                   Layer.mock(Institutions, {}),

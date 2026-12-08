@@ -6,7 +6,7 @@ import type { Statement, StatementLine } from "@gousset/fixture";
 import type { TestUser } from "../src/auth";
 import { fixDay } from "../src/clock";
 import { importsOn, statementFile } from "../src/imports";
-import { closeBlock, openBlock } from "../src/review";
+import { block, closeBlock, openBlock } from "../src/review";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -161,7 +161,7 @@ async function declareMarch(client: Client) {
   });
 }
 
-test("E2E: on 2026-03-20 the review of March says the salary is still to come, the phone late, the insurance changed, and the current account's end of month adds the salary", async ({
+test("E2E: on 2026-03-20 the review of March says the salary is still to come and the current account's end of month adds it; the calendar on Planned says the phone late and the insurance changed", async ({
   page,
   app,
   user,
@@ -180,31 +180,26 @@ test("E2E: on 2026-03-20 the review of March says the salary is still to come, t
   await importMarch(owner, currentId, [INSURANCE_LINE, BAKERY_LINE]);
   await page.goto("/?month=2026-03");
 
-  // Still to come: the salary, about 2,150.00; the current account, at -656.30 today (the
-  // insurance and the bakery), expects 1,493.70 at the month's end.
-  const toCome = await openBlock(page, "Still to come");
+  // Still to come (#508): the salary, about 2,150.00, received; the current account, at -656.30
+  // today (the insurance and the bakery), expects 1,493.70 at the month's end.
+  const toCome = block(page, "Still to come");
 
-  await expect(toCome).toContainText("Incomes to come");
-  await expect(toCome).toContainText("+€2,150.00");
-
-  const current = toCome
-    .getByRole("table", { name: "Each account's expected end of month" })
-    .getByRole("row", { name: new RegExp(CURRENT) });
-
-  await expect(current).toContainText("−€656.30");
-  await expect(current).toContainText("€1,493.70");
-  await closeBlock(page);
-
-  // The flags: the phone late, the insurance changed by +12.10.
-  const flags = (await openBlock(page, "Flagged")).getByRole("list", { name: "Flagged" });
-
-  await expect(flags).toContainText(`${PHONE}: €9.99 expected on`);
-  await expect(flags).toContainText(
-    new RegExp(`${INSURANCE} was paid €652\\.10 on .+, €640\\.00 planned \\(\\+€12\\.10\\)`),
+  await expect(
+    toCome.locator('[data-slot="to-come-row"]').filter({ hasText: SALARY }),
+  ).toContainText("+€2,150.00");
+  await expect(toCome).toContainText("received · planned");
+  await expect(toCome.locator('[data-slot="to-come-sum"][data-role="income"]')).toContainText(
+    "€2,150.00",
   );
-  await closeBlock(page);
+  await expect(toCome).toContainText(`${CURRENT} on Mar 31: ≈ €1,493.70`);
+  // What was paid folds under it: the insurance.
+  await expect(toCome.getByRole("button", { name: /^Paid this month/ })).toContainText(INSURANCE);
 
-  // The calendar places them beside the subscriptions, each with its state.
+  // The phone late and the insurance changed are no block of the Overview any more (#508): the
+  // MCP summary says them (the next test). The calendar places them beside the subscriptions, on
+  // the planned payments' page, each with its state.
+  await page.goto("/planned");
+
   const calendar = await openBlock(page, "Recurring payments");
 
   await expect(
@@ -222,6 +217,7 @@ test("E2E: on 2026-03-20 the review of March says the salary is still to come, t
       .locator('[data-slot="recurring-item"][data-kind="changed"]')
       .filter({ hasText: INSURANCE }),
   ).toContainText("Planned €640.00");
+  await closeBlock(page);
 });
 
 test("E2E: through MCP, the four payments of #277 created, March's occurrences read with their states", async ({
@@ -308,9 +304,18 @@ test("E2E: through MCP, the summary of the current month says the salary is stil
 
   const summary = await callTool(client, "month", { action: "summary" });
 
+  // The month's last day, as the summary names it (#508).
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
   expect(summary.isError, summary.text).toBe(false);
-  expect(summary.text).toContain(`Still to come in ${month}`);
-  expect(summary.text).toContain("incomes 2,150.00 EUR, expenses 0.00 EUR");
+  expect(summary.text).toContain(`Still to come until ${month}-${String(last)}`);
+  expect(summary.text).toContain(
+    "to spend 0.00 EUR, to set aside 0.00 EUR, to receive 2,150.00 EUR.",
+  );
+  // The Overview's fifth figure, in its words (#508): nothing left yet, the salary to come.
+  expect(summary.text).toContain(
+    "After what is planned: about 2,150.00 EUR left, once 2,150.00 EUR received.",
+  );
   expect(summary.text).toContain(
     `- ${CURRENT}: 0.00 EUR today, 2,150.00 EUR expected at the month's end`,
   );

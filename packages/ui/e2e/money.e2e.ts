@@ -229,63 +229,57 @@ test.describe("Delta", () => {
   });
 });
 
+/** One of the month's figures: received, spent, saved, left. */
+const figure = (page: Page, role: string) =>
+  page.locator(`[data-slot="month-figure"][data-role="${role}"]`);
+
 test.describe("MonthBar", () => {
   test("cuts the money received into its parts, each with its amount", async ({ page }) => {
-    await page.goto(story("month-bar", "default"));
-    await expect(spokenAmount(page, "€3,120")).toBeAttached();
+    await page.goto(story("month-bar", "month-over"));
+
+    for (const [role, amount] of [
+      ["received", "€3,120.00"],
+      ["spent", "€2,030.00"],
+      ["saved", "€600.00"],
+      ["left", "€490.00"],
+    ] as const) {
+      await expect(figure(page, role).locator('[data-slot="amount"] > .sr-only')).toHaveText(
+        amount,
+      );
+    }
 
     const parts = page.getByRole("group", { name: "What came in, by part" });
 
-    await expect(parts.getByRole("button")).toHaveCount(3);
-    await expect(parts.getByRole("button", { name: "€2,030 spent" })).toBeVisible();
-    await expect(parts.getByRole("button", { name: "€600 set aside" })).toBeVisible();
-    await expect(parts.getByRole("button", { name: "€490 left" })).toBeVisible();
+    await expect(parts.locator(":scope > span")).toHaveText(["spent", "set aside", "left"]);
+    await expect(page.getByText("of €3,120.00 received")).toBeVisible();
     await expect(page.locator('rect[data-role="spent"]')).toHaveAttribute("width", /^65\.0/);
     await expect(page.locator('[data-slot="month-bar-received-mark"]')).toHaveCount(0);
   });
 
-  test("each part is reached and chosen with the keyboard", async ({ page }) => {
-    await page.goto(story("month-bar", "default"));
-    await expect(page.getByRole("button", { name: "€2,030 spent" })).toBeVisible();
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "€2,030 spent" })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "€600 set aside" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.getByTestId("chosen")).toHaveText("Chosen: saved");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Space");
-    await expect(page.getByTestId("chosen")).toHaveText("Chosen: left");
-  });
-
-  // Under its parts, the legend sat at fixed thirds that matched none of them (#83): on a wide
-  // screen it is a compact one, its keys side by side from the bar's start, whatever the parts'
-  // widths. On every project, the phone's too, at a desktop's width.
-  for (const name of ["default", "narrow-part"]) {
+  // The key's words sit side by side from the bar's start, whatever the parts' widths (#83). On
+  // every project, the phone's too, at a desktop's width.
+  for (const [name, count] of [
+    ["default", 3],
+    ["narrow-part", 4],
+  ] as const) {
     test(`its legend sits side by side from the bar's start (${name})`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto(story("month-bar", name));
 
       const bar = await page.locator('[data-slot="month-bar-drawing"]').boundingBox();
 
-      // Where each key's text is drawn (its two lines), not its box: a box can stretch to a column
-      // wider than what it holds.
       const keys = await page
         .getByRole("group", { name: "What came in, by part" })
         .evaluate((group) =>
           [...group.children].map((key) => {
-            const lines = [...key.children].map((line) => line.getBoundingClientRect());
+            const { top, left, right } = key.getBoundingClientRect();
 
-            return {
-              top: key.getBoundingClientRect().top,
-              left: Math.min(...lines.map((line) => line.left)),
-              right: Math.max(...lines.map((line) => line.right)),
-            };
+            return { top, left, right };
           }),
         );
 
       expect(bar).not.toBeNull();
-      expect(keys).toHaveLength(3);
+      expect(keys).toHaveLength(count);
 
       const [first, ...others] = keys;
       const barLeft = bar?.x ?? 0;
@@ -304,94 +298,67 @@ test.describe("MonthBar", () => {
     });
   }
 
-  // On a phone the width does not allow them side by side (the wireframe `mobile`, #36): a list,
-  // one row a key, at the narrowest phone it is drawn for (Storybook's `mobile1`), in its block.
-  test("on a phone its legend is a list under the bar, every name whole", async ({ page }) => {
+  // At the narrowest phone it is drawn for (Storybook's `mobile1`), in its block.
+  test("on a phone its figures are two a row, the fifth on its own, every word whole", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto(story("month-bar", "phone"));
 
     const bar = await page.locator('[data-slot="month-bar-drawing"]').boundingBox();
-    const group = page.getByRole("group", { name: "What came in, by part" });
+    const figures = page.locator('[data-slot="month-figure"]');
 
-    // Each row: its box, where its name and its amount are drawn, and whether its name is cut.
-    const rows = await group.evaluate((legend) =>
-      [...legend.children].map((row) => {
-        const name = row.querySelector('[data-slot="month-bar-key-name"]');
-        const amount = row.querySelector('[data-slot="amount"]');
+    await expect(figures).toHaveCount(5);
 
-        const box = row.getBoundingClientRect();
+    const boxes = await figures.evaluateAll((all) =>
+      all.map((each) => {
+        const { top, bottom, left, width } = each.getBoundingClientRect();
+        const style = getComputedStyle(each);
 
         return {
-          box: { top: box.top, bottom: box.bottom, width: box.width },
-          nameRight: name?.getBoundingClientRect().right ?? 0,
-          amountLeft: amount?.getBoundingClientRect().left ?? 0,
-          nameCut: name === null || name.scrollWidth > name.clientWidth,
+          top,
+          bottom,
+          left,
+          width,
+          rule: `${style.borderTopWidth} ${style.borderTopStyle}`,
         };
       }),
     );
 
-    expect(bar).not.toBeNull();
-    expect(rows).toHaveLength(3);
-    await expect(group.getByRole("button", { name: /restricted$/ })).toBeVisible();
+    const [received, spent, saved, left, after] = boxes;
 
-    for (const [index, row] of rows.entries()) {
-      // One under the other, each as wide as the bar, give or take its 4 px of hover band.
-      expect(row.box.top).toBeGreaterThanOrEqual(rows[index - 1]?.box.bottom ?? 0);
-      expect(Math.abs(row.box.width - (bar?.width ?? 0))).toBeLessThanOrEqual(8);
-      // The name first and whole, the amount after it.
-      expect(row.nameCut).toBe(false);
-      expect(row.amountLeft).toBeGreaterThan(row.nameRight);
-    }
+    expect(spent?.top).toBe(received?.top);
+    expect(spent?.left ?? 0).toBeGreaterThan(received?.left ?? 0);
+    expect(left?.top).toBe(saved?.top);
+    expect(saved?.top ?? 0).toBeGreaterThanOrEqual(received?.bottom ?? Number.POSITIVE_INFINITY);
+    expect(after?.top ?? 0).toBeGreaterThanOrEqual(saved?.bottom ?? Number.POSITIVE_INFINITY);
+    expect(Math.abs((after?.width ?? 0) - (bar?.width ?? 0))).toBeLessThanOrEqual(1);
+    expect(after?.rule).toBe("1px solid");
 
-    // The comparison on a line of its own, between the total (the bar's first amount) and the bar.
-    const [comparison, total] = await Promise.all([
-      page.locator('[data-slot="month-bar-comparison"]').boundingBox(),
-      page.locator('[data-slot="month-bar"] [data-slot="amount"]').first().boundingBox(),
-    ]);
-
-    expect(comparison?.y ?? 0).toBeGreaterThanOrEqual(
-      (total?.y ?? Number.POSITIVE_INFINITY) + (total?.height ?? 0),
+    // The key and the pace say it all in words, none cut nor past the bar's end.
+    const words = page.locator(
+      '[data-slot="month-figure"] :is(dt, dd), [aria-label="What came in, by part"] > span, [data-slot="month-pace"] > span',
     );
-    expect((comparison?.y ?? 0) + (comparison?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
 
-    // It says what it compares, in words as on a wide screen, and stays within the bar's width:
-    // a bare "+5%" under the money received would read as more income.
-    const said = page.locator('[data-slot="month-bar-comparison"]');
-
-    for (const words of ["spending", "vs. average", "vs. September"]) {
-      await expect(said.getByText(words, { exact: true })).toBeVisible();
-    }
-
-    expect((comparison?.x ?? 0) + (comparison?.width ?? 0)).toBeLessThanOrEqual(
+    const overflowing = await words.evaluateAll(
+      (all, end) =>
+        all.filter(
+          (each) =>
+            each.getBoundingClientRect().right > end ||
+            (each.clientWidth > 0 && each.scrollWidth > each.clientWidth + 1),
+        ).length,
       (bar?.x ?? 0) + (bar?.width ?? 0) + 1,
     );
 
-    // The rules between the rows (each row's bottom border but the last's): plain and identical,
-    // square at their ends, no shadow.
-    const rules = await group.evaluate((legend) =>
-      [...legend.children].slice(0, -1).map((row) => {
-        const style = getComputedStyle(row);
-
-        return [
-          style.borderBottomWidth,
-          style.borderBottomStyle,
-          style.borderBottomColor,
-          style.borderBottomLeftRadius,
-          style.borderBottomRightRadius,
-          style.boxShadow,
-        ].join(" ");
-      }),
-    );
-
-    expect(rules).toHaveLength(2);
-    expect(rules[0]).toMatch(/^1px solid \S+.* 0px 0px none$/);
-    expect(rules[1]).toBe(rules[0]);
+    expect(overflowing).toBe(0);
+    await expect(page.getByText("Usually by the 7th:")).toBeVisible();
+    await expect(page.locator('[data-slot="month-restricted"]')).toBeVisible();
   });
 
   test("its skeleton has the loaded bar's height on a phone too", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
 
-    const loaded = await heightOf(page, story("month-bar", "default"), '[data-slot="month-bar"]');
+    const loaded = await heightOf(page, story("month-bar", "under-way"), '[data-slot="month-bar"]');
 
     const loading = await heightOf(
       page,
@@ -406,16 +373,24 @@ test.describe("MonthBar", () => {
     page,
   }) => {
     await page.goto(story("month-bar", "overspent"));
-    await expect(page.getByRole("button", { name: "€375 overspent" })).toBeVisible();
+    // A figure with its minus, never "overspent" in red: a salary may still come (#508).
+    await expect(figure(page, "left").locator('[data-slot="amount"] > .sr-only')).toHaveText(
+      "−€375.00",
+    );
+    await expect(page.getByText("overspent")).toHaveCount(0);
     await expect(page.locator('[data-slot="month-bar-received-mark"]')).toHaveCount(1);
     await expect(page.locator('rect[data-role="left"]')).toHaveAttribute("width", "0%");
   });
 
   test("money taken back from savings leaves money, not an overspent month", async ({ page }) => {
     await page.goto(story("month-bar", "taken-from-savings"));
-    await expect(page.getByText("taken from savings")).toBeVisible();
-    await expect(spokenAmount(page, "€500")).toBeAttached();
-    await expect(spokenAmount(page, "€200")).toBeAttached();
+    await expect(figure(page, "saved")).toContainText("taken from savings");
+    await expect(figure(page, "saved").locator('[data-slot="amount"] > .sr-only')).toHaveText(
+      "€500.00",
+    );
+    await expect(figure(page, "left").locator('[data-slot="amount"] > .sr-only')).toHaveText(
+      "€200.00",
+    );
     await expect(page.getByText("overspent")).toHaveCount(0);
     await expect(page.locator('[data-slot="month-bar-received-mark"]')).toHaveCount(0);
     await expect(page.locator('rect[data-role="saved"]')).toHaveAttribute("width", "0%");
@@ -423,22 +398,22 @@ test.describe("MonthBar", () => {
 
   test("an empty month has an empty bar and nothing to click", async ({ page }) => {
     await page.goto(story("month-bar", "empty"));
-    await expect(spokenAmount(page, "€0").first()).toBeAttached();
+    await expect(spokenAmount(page, "€0.00")).toHaveCount(4);
     await expect(page.getByRole("button")).toHaveCount(0);
     await expect(page.locator('rect[data-role="spent"]')).toHaveAttribute("width", "0%");
   });
 
   test("writes French", async ({ page }) => {
     await page.goto(story("month-bar", "french"));
-    await expect(page.getByText("reçus")).toBeVisible();
-    await expect(
-      spokenAmount(page, `2${NARROW_NO_BREAK_SPACE}030${NO_BREAK_SPACE}€`),
-    ).toBeAttached();
-    await expect(page.getByText("mis de côté")).toBeVisible();
+    await expect(figure(page, "received")).toContainText("Reçu");
+    await expect(figure(page, "spent").locator('[data-slot="amount"] > .sr-only')).toHaveText(
+      `1${NARROW_NO_BREAK_SPACE}012,34${NO_BREAK_SPACE}€`,
+    );
+    await expect(figure(page, "saved")).toContainText("Mis de côté");
   });
 
   test("its skeleton has the loaded bar's height", async ({ page }) => {
-    const loaded = await heightOf(page, story("month-bar", "default"), '[data-slot="month-bar"]');
+    const loaded = await heightOf(page, story("month-bar", "under-way"), '[data-slot="month-bar"]');
 
     const loading = await heightOf(
       page,
@@ -495,7 +470,7 @@ test.describe("Breakdown", () => {
       "x",
       /^23\.18/,
     );
-    await expect(leisure).toContainText("benchmark €160");
+    await expect(leisure).toContainText("about €160 a month");
   });
 
   test("a benchmark the user set is marked and read as set, passed by any amount, none without a mark", async ({
@@ -509,9 +484,9 @@ test.describe("Breakdown", () => {
     const over = (name: string) => row(name).getByRole("img", { name: "Above the benchmark" });
 
     await expect(over("Groceries")).toBeVisible();
-    await expect(row("Groceries")).toContainText("benchmark €395");
+    await expect(row("Groceries")).toContainText("about €395 a month");
     await expect(over("Leisure")).toBeVisible();
-    await expect(row("Leisure")).toContainText("benchmark €100, set");
+    await expect(row("Leisure")).toContainText("€100 a month, set");
     // Reached, not passed.
     await expect(over("Transport")).toHaveCount(0);
     await expect(row("Transport").locator('[data-slot="breakdown-benchmark"]')).toHaveCount(1);

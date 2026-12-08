@@ -350,6 +350,16 @@
   );
 }
 
+/* What is left but already planned before the month's end (#508): left's grey, hatched on the
+   surface, as the month bar's planned part draws it. */
+@utility bg-hatched-planned {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-money-left) 0 1.5px,
+    transparent 1.5px 5px
+  );
+}
+
 /* `ImportFiles`' columns on a wide screen: the file (its name over its facts), new, already
    known, state. The file takes what is left; the counts and the state take fixed widths, so that
    they line up from file to file and no label wraps. */

@@ -8,7 +8,7 @@ import { Effect } from "effect";
 
 import type { TestUser } from "../src/auth";
 import { importsOn, statementFile } from "../src/imports";
-import { monthBarKey } from "../src/review";
+import { monthFigure } from "../src/review";
 import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -165,9 +165,9 @@ test("a rule on the invented label; the next import's line is a transfer to the 
 
   // The month: €100 set aside, nothing spent.
   await visit(page, "/?month=2026-11");
-  await expect(monthBarKey(page, "saved")).toContainText("€100");
-  await expect(monthBarKey(page, "saved")).toContainText("set aside");
-  await expect(monthBarKey(page, "spent")).toContainText("€0");
+  await expect(monthFigure(page, "saved")).toContainText("€100");
+  await expect(monthFigure(page, "saved")).toContainText("Set aside");
+  await expect(monthFigure(page, "spent")).toContainText("€0");
 });
 
 test("a rule whose account was deleted stays a transfer's, and asks for another before it is saved", async ({

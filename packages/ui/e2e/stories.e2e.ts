@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 /**
  * One representative story per component, in light and in dark, screenshotted headless on the
  * desktop Chromium (the issue's "How to verify"), and the month bar's `Phone` story at a phone's
- * width, whose legend is a list there (#36). Each component's other stories, its phone
+ * width, whose figures are two a row there (#36, #508). Each component's other stories, its phone
  * layout included (its `Phone` story), are covered by its behaviour tests; screenshotting every
  * story in every browser would put over a thousand images in Git. Reduced motion: each story is
  * caught in its final state, never on its way.
@@ -167,6 +167,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "states-errorstate--beside-a-working-block" },
   // The review of a user with no line yet (#32): links to the first import and the accounts.
   { id: "states-emptystate--with-links" },
+  // The review of a user with nothing imported, its three first steps (#508).
+  { id: "states-emptystate--with-steps" },
+  { id: "states-emptystate--with-steps-phone", width: 390 },
   { id: "layout-card--with-description" },
   { id: "layout-screen--sign-in" },
   { id: "data-list--loading-beside-loaded" },
@@ -187,10 +190,12 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "money-month-bar--default" },
   { id: "money-month-bar--overspent" },
   { id: "money-month-bar--narrow-part" },
-  // The legend as a list at the narrowest phone (#36), Storybook's `mobile1`.
+  // The figures two a row at the narrowest phone (#36, #508), Storybook's `mobile1`.
   { id: "money-month-bar--phone", width: 320 },
   // The month in another currency, apart (#32).
   { id: "money-month-bar--other-currencies" },
+  // A month over (#508): no figure after what is planned, the whole month against the average.
+  { id: "money-month-bar--month-over" },
   { id: "money-delta--several" },
   { id: "money-breakdown--default" },
   { id: "money-breakdown--loading" },
@@ -212,10 +217,17 @@ const SHOTS: ReadonlyArray<Shot> = [
   // The planned payments beside the subscriptions, and what they still bring or take (#281).
   { id: "money-recurringcalendar--planned-agenda" },
   { id: "money-tocome--default" },
+  // An income to come, its plus and a third sum (#508).
+  { id: "money-tocome--with-income" },
+  { id: "money-tocome--phone", width: 390 },
   { id: "data-flag-list--default" },
   { id: "data-flag-list--with-avatars" },
   { id: "layout-folded--default" },
   { id: "layout-review-layout--desktop" },
+  // The Overview's 1.0 layout (#508): one column on a phone in its own order, and the status line
+  // with every statement imported, no fill.
+  { id: "layout-review-layout--phone", width: 390, fullPage: true },
+  { id: "layout-review-layout--all-imported" },
   { id: "charts-spending-chart--default" },
   { id: "charts-bar-chart--default" },
   { id: "brand-brand--with-wordmark" },

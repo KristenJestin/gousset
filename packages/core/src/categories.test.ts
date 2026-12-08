@@ -523,6 +523,31 @@ describe("listing", () => {
       },
     });
   });
+
+  // Issue #508: a credit on a benefit account is restricted money, never received, as the month
+  // reads it; what the card pays still counts in its expense category, as the month's rows show it.
+  test("a credit on a benefit account counts in no income average; what the card pays still does", async () => {
+    const { rows, other, salary } = startingRows();
+
+    entryIn(rows, salary, "2026-10-05", 250_000);
+
+    const credit = entryIn(rows, salary, "2026-10-02", 22_000);
+    const meal = entryIn(rows, other, "2026-10-06", 6000);
+    const onCard = new Set([...credit.parts, ...meal.parts].map((each) => each.lineId));
+
+    const lines = rows.lines.map((each) =>
+      onCard.has(each.id) ? { ...each, onBenefit: true } : each,
+    );
+
+    const { result } = await run({ ...rows, lines }, listCategories(ADA));
+
+    expect(result).toMatchObject({
+      success: {
+        expense: [{}, {}, { name: "Other", average: [{ currency: "EUR", minor: 6000 }] }],
+        income: [{ name: "Salary", average: [{ currency: "EUR", minor: 250_000 }] }, {}],
+      },
+    });
+  });
 });
 
 describe("naming", () => {

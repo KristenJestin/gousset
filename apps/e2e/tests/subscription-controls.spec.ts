@@ -11,7 +11,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Schema } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { block, openBlock } from "../src/review";
+import { openBlock } from "../src/review";
 import {
   addUser,
   animationsDone,
@@ -34,7 +34,9 @@ import { openUserData } from "../src/user-data";
 // here is October 2026's subscriptions, read as of that month's last day whatever today is.
 
 const TODAY = "2026-11-15";
-const OCTOBER = "/?month=2026-10";
+
+// The subscriptions to answer on are the planned payments' page's since #508, for its `month`.
+const OCTOBER = "/planned?month=2026-10";
 const BLOCK = "Subscriptions and instalments";
 const GONE = "Example Gym's payments are no subscription.";
 
@@ -316,14 +318,13 @@ test("a series labelled 1/4 to 3/4 is proposed as a plan; confirmed with 4, it i
   await expect(plan).not.toContainText("Proposed");
 
   // November, the fourth missing: still a plan, and nowhere stopped.
-  await visit(page, "/?month=2026-11");
+  await visit(page, "/planned?month=2026-11");
 
   const november = await openBlock(page, BLOCK);
 
   await expect(rowIn(november, "Paid in instalments", SHOP.merchant)).toBeVisible();
   await expect(rowIn(november, "Subscriptions", SHOP.merchant)).toHaveCount(0);
   await expect(november).not.toContainText("Stopped");
-  await expect(block(page, "Flagged")).not.toContainText(SHOP.merchant);
 });
 
 test("a plan refused is a subscription again; taking the answer back proposes it again", async ({

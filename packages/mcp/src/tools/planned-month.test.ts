@@ -19,7 +19,7 @@ import {
   memoryLineStore,
 } from "@gousset/core";
 import { storedAs } from "@gousset/core/account-values";
-import type { AccountRecord, PlannedPayment, PlannedRows } from "@gousset/core";
+import type { AccountRecord, PlannedAccount, PlannedPayment, PlannedRows } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 import { describe, expect, test } from "vite-plus/test";
@@ -38,7 +38,13 @@ const reader: Caller = { userId: "ada", canWrite: false, currency: "EUR" };
 const TODAY = "2026-03-20";
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
-const CURRENT = { id: "current", name: "Everyday account", institution: null, currency: "EUR" };
+const CURRENT: PlannedAccount = {
+  id: "current",
+  name: "Everyday account",
+  institution: null,
+  currency: "EUR",
+  kind: "current",
+};
 
 function payment(
   id: string,
@@ -270,8 +276,13 @@ describe("month summary with planned payments", () => {
     });
 
     expect(isError, text).toBe(false);
-    expect(text).toContain("Still to come in 2026-03");
-    expect(text).toContain("- 2026-03-31: Salary - Example Corp, +2,150.00 EUR (Everyday account)");
+    expect(text).toContain("Still to come until 2026-03-31");
+    expect(text).toContain(
+      "- 2026-03-31: Salary - Example Corp, +2,150.00 EUR: received (planned, Everyday account)",
+    );
+    expect(text).toContain(
+      "After what is planned: about 2,150.00 EUR left, once 2,150.00 EUR received.",
+    );
 
     expect(text).toContain(
       "Everyday account: -656.30 EUR today, 1,493.70 EUR expected at the month's end",

@@ -56,6 +56,8 @@ const MONTHS = [
   touched("2026-09"),
   monthKeys.review("2026-10"),
   monthKeys.review("2026-11"),
+  // The planned payments' page reads a month's recurring payments alone (#508).
+  monthKeys.recurring("2026-11"),
   monthKeys.spendingDays("2027-04", "category", null),
   monthKeys.review("2027-05"),
 ];

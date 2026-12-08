@@ -189,12 +189,14 @@ test("import the two invented lines above; they stay an expense and an income, n
     expect(text).toContain("Maybe a transfer");
   }
 
-  // The purchase is the month's spending, the money from Jane Doe its income.
+  // The purchase is an expense, the card's: said apart from spent (the maintainer's decision on
+  // #508, 2026-12-08). The money from Jane Doe is the month's income.
   const summary = await callTool(client, "month", { action: "summary", month: "2026-03" });
 
   expect(summary.isError, summary.text).toBe(false);
   expect(summary.text).toContain("Received 30.00 EUR");
-  expect(summary.text).toContain("Spent 30.00 EUR;");
+  expect(summary.text).toContain("Spent 0.00 EUR;");
+  expect(summary.text).toContain("Also 30.00 EUR paid with MealCard: not in spent nor left");
 });
 
 test("a card payment and a third person's transfer of the same amount stay an expense and an income", async ({

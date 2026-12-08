@@ -194,12 +194,12 @@ test.describe("MonthBar, maybe a refund", () => {
   }) => {
     await page.goto(story("money-month-bar--maybe-refunds"));
     await expect(page.locator('[data-slot="month-bar-maybe-refunds"]')).toHaveText(
-      "Not in received: €30 that may be a refund (1 line)",
+      "Not in received: €30.00 that may be a refund (1 line)",
     );
   });
 
   test("says nothing with none", async ({ page }) => {
-    await page.goto(story("money-month-bar--read-only"));
+    await page.goto(story("money-month-bar--default"));
     await expect(page.locator('[data-slot="month-bar"]')).toBeVisible();
     await expect(page.locator('[data-slot="month-bar-maybe-refunds"]')).toHaveCount(0);
   });

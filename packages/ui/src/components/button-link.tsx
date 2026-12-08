@@ -11,6 +11,8 @@ export type ButtonLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "cla
   /** `primary` for the next step of a task ("Continue to the review"). */
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** An icon before the label: what the step does ("import"), as `Button`'s. */
+  icon?: IconName;
   /** An icon after the label: where the link leads ("next"). */
   trailingIcon?: IconName;
 };
@@ -28,11 +30,13 @@ export function ButtonLink({
   children,
   variant = "primary",
   size = "md",
+  icon,
   trailingIcon,
   ...props
 }: ButtonLinkProps) {
   return (
     <a ref={ref} {...props} className={buttonClasses(variant, size)}>
+      {icon === undefined ? null : <Icon name={icon} size={size === "sm" ? "sm" : "md"} />}
       {children}
       {trailingIcon === undefined ? null : (
         <Icon name={trailingIcon} size={size === "sm" ? "sm" : "md"} />

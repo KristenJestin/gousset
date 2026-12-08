@@ -6,7 +6,7 @@ import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail, sheetGone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
 import { transformsMoving } from "../src/moving";
-import { closeBlock, openBlock } from "../src/review";
+import { block } from "../src/review";
 import {
   addUser,
   animationsDone,
@@ -269,13 +269,13 @@ const REFUNDS_WITH = "with 1 other refund of this purchase";
 async function expectGroupToReview(page: Page) {
   await visit(page, OCTOBER);
 
-  const toReview = await openBlock(page, "To review");
+  // Open on a phone too since #508.
+  const toReview = block(page, "To review");
   const group = toReview.locator('[data-slot="review-line"]').filter({ has: page.locator(FLAG) });
 
   await expect(group).toHaveCount(1);
   await expect(group.locator('[data-slot="refunds-with"]')).toBeVisible();
   await expect(group.locator('[data-slot="refunds-with"]')).toContainText(REFUNDS_WITH);
-  await closeBlock(page);
 }
 
 /**

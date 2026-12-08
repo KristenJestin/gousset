@@ -8,12 +8,16 @@ import { SegmentedChoice } from "@gousset/ui/components/segmented-choice";
 import { Select } from "@gousset/ui/components/select";
 import { StatusMessage } from "@gousset/ui/components/status-message";
 import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { FlagListSkeleton } from "@gousset/ui/components/flag-list";
+import { RecurringListSkeleton } from "@gousset/ui/components/recurring-list";
+import { noop, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useState } from "react";
 
 import { PlannedRowLink } from "@/components/app-link";
+import { DataBlock } from "@/components/data-block";
+import { MonthCalendar, MonthSubscriptions } from "@/components/month-recurring";
 import { PlannedSheet } from "@/components/planned-sheet";
 import { shortDay } from "@/lib/account-day";
 import { merchantAvatar } from "@/lib/merchant-logo";
@@ -24,6 +28,9 @@ import {
   shortAmountWords,
   stateWords,
 } from "@/lib/planned-words";
+import { loadBlocks } from "@/lib/load-blocks";
+import { Month } from "@/lib/month";
+import { monthQueries } from "@/queries/month";
 import { plannedQueries } from "@/queries/planned";
 
 /** A search value that cannot be read is left out, rather than refusing the page. */
@@ -35,20 +42,28 @@ const lenient = <S extends Schema.Top>(schema: S) =>
   );
 
 /**
- * The page's address: the state shown (`?shown=paused`, active when it names none) and an account
- * (`?account=<id>`, every account when none), as an account's "See all" opens it.
+ * The page's address: the state shown (`?shown=paused`, active when it names none), an account
+ * (`?account=<id>`, every account when none), as an account's "See all" opens it, and the month
+ * whose recurring payments and subscriptions it shows (`?month=2026-10`, today's when none, #508).
  */
 const PlannedSearch = Schema.Struct({
   shown: lenient(Schema.Literals(["active", "paused", "ended"])),
   account: lenient(Schema.String),
+  month: lenient(Month),
 });
+
+/** The month the recurring blocks show: the address's, never one to come; today's when none. */
+const recurringMonth = (asked: string | undefined, currentMonth: string) =>
+  asked === undefined || asked > currentMonth ? currentMonth : asked;
 
 /**
  * The planned payments (#282; docs/wireframes, screen 12): what the user knows in advance, by the
  * next occurrence, with filters on their state (active, paused, ended, each with its count) and on
  * the account; ended ones keep their past and stay findable here. A row puts the name first (#485),
  * says its account only while every account is shown, and opens the payment's page.
- * "New planned payment", beside the title, opens the side sheet (screen 13).
+ * "New planned payment", beside the title, opens the side sheet (screen 13). Under the list, the
+ * month's recurring payments' calendar and its subscriptions to answer on (today's month, or the
+ * address's `month`), which the Overview held until #508.
  *
  * Motion: none of its own. The screen fades in as any screen does (200 ms); the filter's colours
  * change in 200 ms (`SegmentedChoice`); a row's background shows on hover in 150 ms; the sheet slides
@@ -56,14 +71,49 @@ const PlannedSearch = Schema.Struct({
  */
 export const Route = createFileRoute("/_authed/planned/")({
   validateSearch: Schema.toStandardSchemaV1(PlannedSearch),
-  loader: async ({ context: { queryClient } }) => {
+  loaderDeps: ({ search }) => ({ month: search.month }),
+  loader: async ({ context: { queryClient, currentMonth }, deps }) => {
+    // The month's calendar and subscriptions wait in their own blocks (#508).
+    void loadBlocks([
+      queryClient
+        .ensureQueryData(monthQueries.recurring(recurringMonth(deps.month, currentMonth)))
+        .then(noop),
+    ]);
     await queryClient.ensureQueryData(plannedQueries.list());
   },
   component: PlannedPage,
 });
 
+/**
+ * Today's month's recurring payments, beside the list (#508): their calendar, and the subscriptions
+ * and instalment plans to answer on, as the Overview showed them before 1.0.
+ */
+function MonthRecurring({ month }: { month: string }) {
+  return (
+    <>
+      <DataBlock
+        title={m.reviewCalendarTitle()}
+        foldOnPhone
+        skeleton={<FlagListSkeleton rows={3} />}
+        resetKey={month}
+      >
+        <MonthCalendar month={month} />
+      </DataBlock>
+      <DataBlock
+        title={m.reviewRecurringTitle()}
+        foldOnPhone
+        skeleton={<RecurringListSkeleton />}
+        resetKey={month}
+      >
+        <MonthSubscriptions month={month} />
+      </DataBlock>
+    </>
+  );
+}
+
 function PlannedPage() {
   const { data: list } = useSuspenseQuery(plannedQueries.list());
+  const { currentMonth } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const locale = usePageLanguage();
@@ -118,6 +168,7 @@ function PlannedPage() {
             links={newButton}
           />
         </ScreenBlock>
+        <MonthRecurring month={recurringMonth(search.month, currentMonth)} />
         {newSheet}
       </Page>
     );
@@ -198,6 +249,7 @@ function PlannedPage() {
           </PlannedList>
         )}
       </Block>
+      <MonthRecurring month={recurringMonth(search.month, currentMonth)} />
       {newSheet}
     </Page>
   );

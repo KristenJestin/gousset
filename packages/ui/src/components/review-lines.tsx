@@ -53,6 +53,8 @@ export type ReviewLinesProps = {
    * reviewed (the app's router link).
    */
   footer?: ReactNode;
+  /** Quiet words beside `footer`: "Each correction can become a rule." */
+  footerNote?: string;
   /** What the list is, for screen readers. */
   label: string;
   /** The page's language (`<html lang>`) unless given. */
@@ -131,7 +133,7 @@ function LineWords({ line }: { line: ReviewLine }) {
  * label, what the rules made of it (category, account), its amount and the action that approves
  * it; without the action, read only. A line with a merchant (#413) reads by its name, the label
  * under it, smaller, and its category among the tags. Cut after `limit` lines with "+ N more"; `footer`
- * ends the list (a link to where the lines are reviewed). A line that may be a refund (#208) says
+ * ends the list (a link to where the lines are reviewed), `footerNote` beside it. A line that may be a refund (#208) says
  * so with a "Maybe a refund" chip.
  *
  * Motion: an approved line fades out (200 ms, ease-out) and the lines under it slide up into its
@@ -147,6 +149,7 @@ export function ReviewLines({
   limit,
   onMore,
   footer,
+  footerNote,
   label,
   locale,
 }: ReviewLinesProps) {
@@ -201,8 +204,14 @@ export function ReviewLines({
         </AnimatePresence>
         {hidden > 0 ? <More count={hidden} onMore={onMore} /> : null}
         {footer === undefined ? null : (
-          <li data-slot="review-lines-footer" className="flex h-10 items-center text-sm">
+          <li
+            data-slot="review-lines-footer"
+            className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+          >
             {footer}
+            {footerNote === undefined ? null : (
+              <span className="text-xs text-muted-foreground">{footerNote}</span>
+            )}
           </li>
         )}
       </ul>
