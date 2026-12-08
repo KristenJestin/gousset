@@ -7,16 +7,22 @@ import type { Page } from "@playwright/test";
 export const waitingFile = (page: Page, file: string) =>
   page.locator('[data-slot="import-waiting-file"]').filter({ hasText: file });
 
-/** The questions a waiting file asks, in the screen's words. */
+/**
+ * The questions a waiting file asks, in the screen's words, and the component that asks each: one
+ * question on one line (`ImportPrompt`), or one field per security (`ImportIsins`).
+ */
 const QUESTIONS = {
-  account: "This file does not say which account it belongs to.",
-  columns: "Gousset could not tell on its own how to read this file's columns.",
-  isins: "This file names its securities without their ISIN.",
+  account: { slot: "import-prompt", text: "This file does not say which account it belongs to." },
+  columns: {
+    slot: "import-prompt",
+    text: "Gousset could not tell on its own how to read this file's columns.",
+  },
+  isins: { slot: "import-isins", text: "This file names its securities without their ISIN." },
 } as const;
 
 /** A waiting file's question: its account to choose, its CSV's columns, its securities' ISINs. */
 export const question = (page: Page, which: keyof typeof QUESTIONS) =>
-  page.locator('[data-slot="import-prompt"]').filter({ hasText: QUESTIONS[which] });
+  page.locator(`[data-slot="${QUESTIONS[which].slot}"]`).filter({ hasText: QUESTIONS[which].text });
 
 /** A file imported, by its name: one line, newest first. */
 export const importedFile = (page: Page, file: string) =>
