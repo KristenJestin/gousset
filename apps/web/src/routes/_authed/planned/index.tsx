@@ -76,7 +76,7 @@ export const Route = createFileRoute("/_authed/planned/")({
     // The month's calendar and subscriptions wait in their own blocks (#508).
     void loadBlocks([
       queryClient
-        .ensureQueryData(monthQueries.review(recurringMonth(deps.month, currentMonth)))
+        .ensureQueryData(monthQueries.recurring(recurringMonth(deps.month, currentMonth)))
         .then(noop),
     ]);
     await queryClient.ensureQueryData(plannedQueries.list());

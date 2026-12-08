@@ -83,7 +83,7 @@ function plannedItem(occurrence: MonthOccurrence): ReadonlyArray<RecurringItem> 
  */
 export function MonthCalendar({ month }: { month: string }) {
   const locale = getLocale();
-  const { calendar, plannedMonth, review } = useSuspenseQuery(monthQueries.review(month)).data;
+  const { calendar, plannedMonth } = useSuspenseQuery(monthQueries.recurring(month)).data;
   // The month may move on to the next one, which the calendar holds too.
   const [next, setNext] = useState(false);
   const shownMonth = next ? addMonths(month, 1) : month;
@@ -102,7 +102,7 @@ export function MonthCalendar({ month }: { month: string }) {
     >
       <RecurringCalendar
         month={shownMonth}
-        today={review.today}
+        today={plannedMonth.today}
         items={items}
         defaultView="agenda"
         onMonthChange={(chosen) => setNext(chosen !== month)}
@@ -118,8 +118,8 @@ export function MonthCalendar({ month }: { month: string }) {
  */
 export function MonthSubscriptions({ month }: { month: string }) {
   const locale = getLocale();
-  const read = useSuspenseQuery(monthQueries.review(month)).data;
-  const { subscriptions, planned, mostInstalments: most, review } = read;
+  const read = useSuspenseQuery(monthQueries.recurring(month)).data;
+  const { subscriptions, planned, mostInstalments: most, plannedMonth } = read;
   const { recurring, stopped, instalments } = subscriptions;
   const count = recurring.length + stopped.length + planned.length + instalments.length;
 
@@ -128,7 +128,7 @@ export function MonthSubscriptions({ month }: { month: string }) {
       <RecurringAnswers
         read={subscriptions}
         planned={planned}
-        today={review.today}
+        today={plannedMonth.today}
         locale={locale}
         most={most}
       />

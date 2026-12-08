@@ -30,13 +30,10 @@ export const getStartingPoints = createServerFn({ method: "GET" })
   .handler(({ context }) => runCore(startingPoints(context.owner)));
 
 /**
- * The month's review, every block at once (#32), in the user's currency, its recurring payments'
- * calendar (#34), its subscriptions and instalment plans to answer on (#324), the planned expenses
- * beside them (#280), and the planned payments' occurrences, what is still to come and their flags
- * (#281), and what is still to come as the Overview lists it (#508): what the review's page draws on
- * its first paint; the planned payments' page reads today's month's calendar and subscriptions from
- * it too. A month to come is refused; the page
- * never asks for one.
+ * The month's review, every block at once (#32), in the user's currency, and what is still to come
+ * as the Overview lists it (#508), from the planned payments' occurrences (#281) and the recurring
+ * payments' calendar (#34): what the review's page draws on its first paint. A month to come is
+ * refused; the page never asks for one.
  */
 export const getMonthReview = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -48,10 +45,6 @@ export const getMonthReview = createServerFn({ method: "GET" })
           review: monthReview(context.owner, data.month, context.currency),
           calendar: subscriptionCalendar(context.owner, data.month),
           plannedMonth: plannedInMonth(context.owner, data.month, context.currency),
-          subscriptions: monthSubscriptions(context.owner, data.month),
-          planned: monthPlanned(context.owner, data.month),
-          // The most instalments a plan may have, which the count's field takes.
-          mostInstalments: Effect.succeed(MAX_INSTALMENTS),
         },
         { concurrency: "unbounded" },
       ).pipe(
@@ -66,6 +59,30 @@ export const getMonthReview = createServerFn({ method: "GET" })
             context.currency,
           ),
         })),
+      ),
+    ),
+  );
+
+/**
+ * The month's recurring payments, as the planned payments' page draws them (#508): their calendar
+ * (#34) with the planned payments' occurrences (#281), the subscriptions and instalment plans to
+ * answer on (#324) and the planned expenses beside them (#280). A month to come is refused.
+ */
+export const getMonthRecurring = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ month: Month })))
+  .handler(({ data, context }) =>
+    runCore(
+      Effect.all(
+        {
+          calendar: subscriptionCalendar(context.owner, data.month),
+          plannedMonth: plannedInMonth(context.owner, data.month, context.currency),
+          subscriptions: monthSubscriptions(context.owner, data.month),
+          planned: monthPlanned(context.owner, data.month),
+          // The most instalments a plan may have, which the count's field takes.
+          mostInstalments: Effect.succeed(MAX_INSTALMENTS),
+        },
+        { concurrency: "unbounded" },
       ),
     ),
   );
