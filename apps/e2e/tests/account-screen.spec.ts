@@ -8,7 +8,7 @@ import {
   setLoanSchedule,
 } from "@gousset/core";
 import type { AccountStore, CategoryStore, LineStore, Merchants } from "@gousset/core";
-import { account, statementLine } from "@gousset/db/schema/ledger";
+import { account, accountBalance, statementImport, statementLine } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -395,6 +395,65 @@ test("4 · a loan whose table starts mid-loan repays what was borrowed less what
   await expect(headline(page)).toContainText("€132,418.70");
   await expect(headline(page)).toContainText("of €150,000.00 borrowed · €17,581.30 repaid");
   await expect(headline(page).getByRole("img", { name: "11.7% repaid" })).toBeVisible();
+});
+
+test("an earlier statement that disagrees is said, though the latest agrees", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await signedIn(page, app, user, "account-509-earlier");
+  const current = await currentOf(owner);
+
+  // November's statement said 500.00 where the lines make 60.00; December's agrees with them.
+  await data.asUser(owner, async (each) => {
+    const [done] = await each
+      .insert(statementImport)
+      .values({
+        userId: owner,
+        accountId: current,
+        fileName: "e2e-account-509-earlier.csv",
+        fileSha256: "e2e-account-509-earlier-sha256",
+        format: "csv",
+        status: "done",
+        periodFrom: "2026-11-01",
+        periodTo: "2026-12-06",
+      })
+      .returning({ id: statementImport.id });
+
+    if (done === undefined) {
+      throw new Error("The import was not written.");
+    }
+
+    await each.insert(accountBalance).values([
+      {
+        userId: owner,
+        accountId: current,
+        day: "2026-11-30",
+        balanceMinor: 50_000,
+        source: "statement" as const,
+        importId: done.id,
+      },
+      {
+        userId: owner,
+        accountId: current,
+        day: "2026-12-06",
+        balanceMinor: 223_591,
+        source: "statement" as const,
+        importId: done.id,
+      },
+    ]);
+  });
+
+  await visit(page, `/accounts/${current}`);
+
+  const check = page.locator('[data-slot="balance-check"]');
+
+  await expect(check).toHaveAttribute("data-state", "agrees");
+  await expect(check.locator('[data-slot="balance-check-earlier"]')).toContainText(
+    "Also differs on these earlier statements:",
+  );
+  await expect(check.locator('[data-slot="balance-check-earlier"]')).toContainText("Nov 30");
 });
 
 test("5 · lines read as the Operations list reads them", async ({ page, app, user }) => {

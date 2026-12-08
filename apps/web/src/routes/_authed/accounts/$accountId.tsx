@@ -662,25 +662,46 @@ function Chart({ detail, cap }: { detail: Detail; cap?: { minor: number; label: 
   );
 }
 
-/** The latest statement disagrees with Gousset: said in the first block, where "is it right?" is. */
+/**
+ * The latest statement disagrees with Gousset, or an earlier one did: said in the first block, where
+ * "is it right?" is. An agreeing check alone stays off the page (MCP `show` gives it); an earlier
+ * mismatch is never hidden, even once the latest statement agrees.
+ */
 function Mismatch({ detail }: { detail: Detail }) {
   const locale = usePageLanguage();
   const { check } = detail;
 
-  if (check === null || check.agrees) {
+  if (check === null || (check.agrees && check.earlierMismatches.length === 0)) {
     return null;
   }
 
+  const earlierMismatches = check.earlierMismatches.map((mismatch) => ({
+    day: shortDay(mismatch.day, locale, detail.day),
+    app: mismatch.app,
+    statement: mismatch.statement,
+    difference: mismatch.difference,
+  }));
+
   return (
     <AccountPart>
-      <BalanceCheck
-        state="disagrees"
-        app={check.app}
-        statement={check.statement}
-        day={shortDay(check.day, locale, detail.day)}
-        difference={check.difference}
-        earlierMismatches={[]}
-      />
+      {check.agrees ? (
+        <BalanceCheck
+          state="agrees"
+          app={check.app}
+          statement={check.statement}
+          day={shortDay(check.day, locale, detail.day)}
+          earlierMismatches={earlierMismatches}
+        />
+      ) : (
+        <BalanceCheck
+          state="disagrees"
+          app={check.app}
+          statement={check.statement}
+          day={shortDay(check.day, locale, detail.day)}
+          difference={check.difference}
+          earlierMismatches={earlierMismatches}
+        />
+      )}
     </AccountPart>
   );
 }
