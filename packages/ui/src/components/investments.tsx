@@ -728,7 +728,7 @@ export type OperationFoldRows = OperationFold & {
   loading?: boolean;
   /** Why its rows could not be read, already worded. */
   error?: string;
-  /** More of its rows remain to be read: "Show more of this month". */
+  /** Reads more of its rows ("Show more of this month"), or again what failed ("Try again"). */
   onShowMore?: () => void;
 };
 
@@ -885,7 +885,7 @@ export function InvestmentOperations({
   onDelete,
   emptyText,
 }: InvestmentOperationsProps) {
-  const messages = useUiMessages().investments;
+  const { investments: messages, states } = useUiMessages();
   const locale = usePageLanguage();
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -982,7 +982,7 @@ export function InvestmentOperations({
                       onClick={fold.onShowMore}
                       loading={fold.loading}
                     >
-                      {messages.showMore}
+                      {fold.error === undefined ? messages.showMore : states.retry}
                     </Button>
                   </div>
                 )}

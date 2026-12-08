@@ -285,6 +285,39 @@ test("5. Operations paged by month", async ({ page, app, user }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test("5. A month opened is read again after a write", async ({ page, app, user }) => {
+  await personOn(page, app, user, "screen-reread", { seeded: true, day: TODAY });
+  await visit(page, "/investments");
+
+  const operations = page.getByRole("region", { name: "Operations of Northbank PEA" });
+  const september = operations.getByRole("region", { name: "September 2026" });
+
+  await operations.getByRole("button", { name: /September 2026/ }).click();
+  await expect(september.getByRole("listitem").first()).toBeVisible();
+
+  const before = await september.getByRole("listitem").count();
+
+  // A purchase dated in the month already open.
+  await page.getByRole("button", { name: "Add an operation" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Add an operation" });
+
+  const booked = dialog.getByRole("textbox", { name: "Day", exact: true });
+
+  await booked.fill("09/29/2026");
+  await booked.press("Tab");
+  await dialog.getByRole("textbox", { name: "ISIN" }).fill(FUND);
+  await dialog.getByRole("textbox", { name: "Security's name" }).fill("Invented Fund");
+  await dialog.getByRole("textbox", { name: "Quantity" }).fill("1");
+  await dialog.getByRole("textbox", { name: "Unit price" }).fill("10");
+  await dialog.getByRole("textbox", { name: "Amount" }).fill("10");
+  await dialog.getByRole("button", { name: "Add the operation" }).click();
+
+  // The month stays open, with its rows and the new one.
+  await expect(september.getByRole("listitem")).toHaveCount(before + 1);
+  await expect(september.getByRole("listitem").filter({ hasText: "Invented Fund" })).toBeVisible();
+});
+
 test("6. Without a price, no value is drawn", async ({ page, app, user }) => {
   // The made-up PEA: its two ETFs have no price here.
   await personOn(page, app, user, "screen-no-price", { seeded: true, day: TODAY });

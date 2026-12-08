@@ -39,7 +39,7 @@ import type { OperationFold } from "@gousset/ui/lib/operation-folds";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { AppButtonLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
@@ -58,6 +58,8 @@ import type {
 } from "@/functions/investments";
 import { operationRefusalMessage, priceRefusalMessage } from "@/i18n/messages";
 import { shortDay } from "@/lib/account-day";
+import { foldReads } from "@/lib/fold-reads";
+import type { FoldRead } from "@/lib/fold-reads";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
 import { missingPricesText, positionRowOf, shareOf } from "@/lib/position-prices";
@@ -718,14 +720,6 @@ function Glance({
 /** An account gone meanwhile: no operation, one value for every render. */
 const NO_PAGE = { operations: [], next: null, total: 0, months: [] } as const;
 
-/** A fold's rows as read so far, and whether more remain. */
-type FoldRead = {
-  readonly operations: ReadonlyArray<OperationRead>;
-  readonly next: string | null;
-  readonly loading: boolean;
-  readonly error?: string;
-};
-
 function rowOf(operation: OperationRead, locale: string, today: string): InvestmentOperationRow {
   return {
     id: operation.id,
@@ -761,18 +755,26 @@ function Operations({
   onCorrect: (operation: OperationRead) => void;
   onDelete: (operation: OperationRead) => void;
 }) {
-  const { data } = useSuspenseQuery(investmentQueries.operations(account.id));
+  const { data, dataUpdatedAt } = useSuspenseQuery(investmentQueries.operations(account.id));
   const locale = usePageLanguage();
   const first = data.ok ? data.page : NO_PAGE;
-  const [firstPage, setFirstPage] = useState(first.operations);
-  const [read, setRead] = useState<ReadonlyMap<string, FoldRead>>(() => new Map());
   const { current, folds } = operationFolds(first.months, day);
 
-  // The first page changed (an operation entered, corrected, deleted): drop the folds read.
-  if (firstPage !== first.operations) {
-    setFirstPage(first.operations);
-    setRead(new Map());
-  }
+  const [store] = useState(() =>
+    foldReads((period, after) =>
+      getInvestmentOperations({
+        data: { accountId: account.id, after, from: period.from, to: period.to },
+      }).then((answer) => (answer.ok ? answer.page : NO_PAGE)),
+    ),
+  );
+
+  const read = useSyncExternalStore(store.subscribe, store.get, store.get);
+
+  // A new reading of the first page (an operation entered, corrected, deleted): the folds read are
+  // read again, for the list keeps them open. The store reads nothing for a reading it knows.
+  useEffect(() => {
+    store.refresh(dataUpdatedAt, folds);
+  }, [store, dataUpdatedAt, folds]);
 
   /** What a fold holds so far: what was read of it, else what the first page has of it. */
   const readOf = (fold: OperationFold, index: number): FoldRead | undefined => {
@@ -788,45 +790,9 @@ function Operations({
       operations,
       next: operations.length < fold.operations ? (operations.at(-1)?.id ?? null) : null,
       loading: false,
+      failed: false,
     };
   };
-
-  async function readFold(fold: OperationFold, index: number) {
-    const before = readOf(fold, index);
-
-    if (before?.loading === true) {
-      return;
-    }
-
-    const after = before?.next ?? null;
-    const kept = before?.operations ?? [];
-
-    setRead((known) =>
-      new Map(known).set(fold.id, { operations: kept, next: after, loading: true }),
-    );
-
-    const result = await getInvestmentOperations({
-      data: { accountId: account.id, after, from: fold.from, to: fold.to },
-    }).then(
-      (answer) => answer,
-      () => undefined,
-    );
-
-    setRead((known) =>
-      new Map(known).set(
-        fold.id,
-        result === undefined
-          ? { operations: kept, next: after, loading: false, error: m.investmentsOlderFailed() }
-          : result.ok
-            ? {
-                operations: [...kept, ...result.page.operations],
-                next: result.page.next,
-                loading: false,
-              }
-            : { operations: kept, next: null, loading: false },
-      ),
-    );
-  }
 
   const find = (id: string) =>
     [...first.operations, ...[...read.values()].flatMap((each) => each.operations)].find(
@@ -838,13 +804,21 @@ function Operations({
   const shown = folds.map((fold, index): OperationFoldRows => {
     const own = readOf(fold, index);
 
+    // A first read under way has no row yet: the fold draws its skeleton.
+    const rows =
+      own === undefined || (own.loading && own.operations.length === 0)
+        ? undefined
+        : own.operations.map((operation) => rowOf(operation, locale, day));
+
     return {
       ...fold,
-      rows: own?.operations.map((operation) => rowOf(operation, locale, day)),
+      rows,
       loading: own?.loading,
-      error: own?.error,
+      error: own?.failed === true ? m.investmentsOlderFailed() : undefined,
       onShowMore:
-        own === undefined || own.next === null ? undefined : () => void readFold(fold, index),
+        own === undefined || (own.next === null && !own.failed)
+          ? undefined
+          : () => store.more(fold, own),
     };
   });
 
@@ -856,11 +830,10 @@ function Operations({
       justChanged={justChanged}
       emptyText={byHand ? undefined : m.investmentsKeptByBalance()}
       onOpen={(id) => {
-        const index = folds.findIndex((each) => each.id === id);
-        const fold = folds[index];
+        const fold = folds.find((each) => each.id === id);
 
-        if (fold !== undefined && !read.has(id)) {
-          void readFold(fold, index);
+        if (fold !== undefined) {
+          store.open(fold);
         }
       }}
       onCorrect={

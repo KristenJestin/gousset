@@ -178,6 +178,15 @@ test.describe("InvestmentOperations, folded by month", () => {
     await expect(region.getByRole("listitem")).toHaveCount(0);
   });
 
+  test("a fold that could not be read offers to try again", async ({ page }) => {
+    await page.goto(story("operations-older-failed"));
+
+    const list = page.locator('[data-slot="investment-operations"]');
+
+    await expect(list).toContainText("Older operations could not be loaded.");
+    await expect(list.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   test("the month under way says it has no operation yet", async ({ page }) => {
     await page.goto(story("operations-none-yet"));
     await expect(page.locator('[data-slot="investment-operations"]')).toContainText(
