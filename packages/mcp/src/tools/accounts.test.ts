@@ -42,7 +42,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
-import { aroundText, instalmentsText, scheduleText } from "./accounts";
+import { aroundText, capitalOwedText, instalmentsText, scheduleText } from "./accounts";
 
 // The accounts tool through the official client, on an in-memory store of made-up accounts.
 
@@ -1091,6 +1091,20 @@ describe("a loan's schedule, in words", () => {
     expect(entered).not.toContain("not known yet");
   });
 
+  test("heads with the capital owed, what was borrowed and what was repaid, as the page (#509)", () => {
+    expect(capitalOwedText(SCHEDULE)).toBe(
+      "Capital owed: 117,960.00 EUR, of 120,000.00 EUR borrowed; 2,040.00 EUR repaid.",
+    );
+
+    expect(
+      capitalOwedText({
+        ...SCHEDULE,
+        borrowed: null,
+        repaid: { amount: EUR(204_000), sinceTableStart: true },
+      }),
+    ).toBe("Capital owed: 117,960.00 EUR; 2,040.00 EUR repaid since the table's start.");
+  });
+
   test("says a repaid loan has no next instalment, and every line found says nothing missing", () => {
     const ended = {
       ...SCHEDULE,
@@ -1376,8 +1390,13 @@ describe("accounts show, the kind's own first block (#509)", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      "To be debited: 67.71 EUR from Current account, for 2 purchases since 2026-11-01. Its last debits: 2026-10-31, 440.35 EUR; 2026-09-30, 498.73 EUR.",
+      "To be debited: 67.71 EUR from Current account, for 2 purchases since 2026-11-01.",
     );
+    expect(text).toContain(
+      "Its purchases this month so far, net of its refunds: -67.71 EUR. Its last debits: 2026-10-31, 440.35 EUR; 2026-09-30, 498.73 EUR.",
+    );
+    // Headed as the page heads it: what will be debited before its balance.
+    expect(text.indexOf("To be debited")).toBeLessThan(text.indexOf("Balance at the end of"));
   });
 
   test("a closed account: what is left on it, and that no transfer took it out", async () => {

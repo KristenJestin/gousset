@@ -851,12 +851,13 @@ function firstBlockText(detail: AccountDetail): ReadonlyArray<string> {
     ? [`Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`]
     : [];
 
+  // What will be debited heads the page (`headText`); the month's purchases and the debits follow.
   const debits =
     card === null
       ? []
       : [
           [
-            `To be debited: ${amount(card.toBeDebited)}${account.settlesInto === null ? "" : ` from ${account.settlesInto.name}`}, for ${counted(card.purchases, "purchase")}${card.since === null ? "" : ` since ${card.since}`}.`,
+            `Its purchases this month so far, net of its refunds: ${signed(card.month)}.`,
             card.debits.length === 0
               ? "No debit yet."
               : `Its last debits: ${card.debits.map((each) => `${each.day}, ${amount(each.amount)}`).join("; ")}.`,
@@ -876,6 +877,43 @@ function firstBlockText(detail: AccountDetail): ReadonlyArray<string> {
         ];
 
   return [...month, ...debits, ...closed, ...byMonth];
+}
+
+/** A loan's head (#509), as its page heads it: the capital owed, of what was borrowed, repaid. */
+export function capitalOwedText(schedule: LoanSchedule): string {
+  const { borrowed, capitalLeft, repaid } = schedule;
+  const of = borrowed === null ? "" : `, of ${amount(borrowed)} borrowed`;
+  const since = repaid.sinceTableStart ? " since the table's start" : "";
+
+  return `Capital owed: ${amount(capitalLeft)}${of}; ${amount(repaid.amount)} repaid${since}.`;
+}
+
+/**
+ * What the account's page heads with before its balance, for a kind whose headline is no balance
+ * (#509): a card's "To be debited", a loan's "Capital owed". None for another kind, whose balance
+ * or value heads it.
+ */
+function headText(detail: AccountDetail, schedule: LoanSchedule | null): ReadonlyArray<string> {
+  const { account, card } = detail;
+
+  if (card !== null) {
+    const from = account.settlesInto === null ? "" : ` from ${account.settlesInto.name}`;
+    const since = card.since === null ? "" : ` since ${card.since}`;
+
+    return [
+      `To be debited: ${amount(card.toBeDebited)}${from}, for ${counted(card.purchases, "purchase")}${since}.`,
+    ];
+  }
+
+  if (account.kind !== "loan" || account.closedOn !== null) {
+    return [];
+  }
+
+  return [
+    schedule === null
+      ? `Capital owed: ${amount({ ...detail.balance, minor: 0 - detail.balance.minor })}.`
+      : capitalOwedText(schedule),
+  ];
 }
 
 /**
@@ -947,6 +985,7 @@ function showText(
   return [
     [
       `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}, ${kept}.${closed}`,
+      ...headText(detail, schedule),
       figureText(detail),
       ...firstBlockText(detail),
       ...settles,
