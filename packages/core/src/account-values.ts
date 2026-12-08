@@ -384,8 +384,8 @@ export type NotedBalanceInput = typeof NotedBalanceInput.Type;
 /** The most days a chart of an account's balance covers at once. */
 export const MAX_CHART_DAYS = 366;
 
-/** The days a chart covers when none are asked for: the last 90, today included. */
-export const DEFAULT_CHART_DAYS = 90;
+/** The days a chart covers when none are asked for: the last 12 months, today included (#509). */
+export const DEFAULT_CHART_DAYS = 365;
 
 const counted = <const Kind extends string>(kind: Kind) =>
   Schema.Struct({ kind: Schema.Literal(kind), count: Schema.Int });

@@ -493,13 +493,14 @@ describe("showAccount", () => {
     expect(detail.monthOut).toEqual({ minor: 1000, currency: "EUR" });
   });
 
-  test("gives the balance at the end of every day of the last 90 by default", async () => {
+  // #509, decision 3: the account's chart is its last 12 months.
+  test("gives the balance at the end of every day of the last 365 by default", async () => {
     const { daily } = await show(14_000);
 
-    expect(daily.from).toBe("2026-08-26");
+    expect(daily.from).toBe("2025-11-24");
     expect(daily.to).toBe(TODAY);
-    expect(daily.balances).toHaveLength(90);
-    expect(daily.balances[0]).toEqual({ day: "2026-08-26", minor: 10_000 });
+    expect(daily.balances).toHaveLength(365);
+    expect(daily.balances[0]).toEqual({ day: "2025-11-24", minor: 10_000 });
     expect(daily.balances.find((each) => each.day === "2026-10-05")?.minor).toBe(9000);
     expect(daily.balances.find((each) => each.day === "2026-10-31")?.minor).toBe(14_000);
     expect(daily.balances.at(-1)).toEqual({ day: TODAY, minor: 13_500 });
