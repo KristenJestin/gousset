@@ -46,13 +46,40 @@ export const lineQueries = {
     }),
   /**
    * One account's lines from `from` to `to`, both included, newest first, as its page folds them
-   * by month (#509): a month's lines, a page the most the core gives. A refusal comes back as
+   * by month (#509): its first `pages` pages, each the most the core gives, read one after the
+   * other into one, whose `next` says whether more remain ("Show older lines" asks for one page
+   * more). While more pages load, the rows read stay. A refusal comes back as
    * `{ ok: false, code }`.
    */
-  ofAccount: (accountId: string, from: string, to: string) =>
+  ofAccount: (accountId: string, from: string, to: string, pages: number) =>
     queryOptions({
-      queryKey: lineKeys.ofAccount(accountId, from, to),
-      queryFn: () => getLines({ data: { accountId, from, to, limit: FOLD_LINES } }),
+      queryKey: lineKeys.ofAccount(accountId, from, to, pages),
+      queryFn: async () => {
+        const first = await getLines({ data: { accountId, from, to, limit: FOLD_LINES } });
+
+        if (!first.ok) {
+          return first;
+        }
+
+        let page = first.page;
+
+        for (let read = 1; read < pages && page.next !== null; read += 1) {
+          const after = await getLines({
+            data: { accountId, from, to, after: page.next, limit: FOLD_LINES },
+          });
+
+          if (!after.ok) {
+            return after;
+          }
+
+          page = { ...after.page, lines: [...page.lines, ...after.page.lines] };
+        }
+
+        return { ok: true as const, page };
+      },
+      // Only the same fold's rows: an observer of `useQueries` may have read another fold before.
+      placeholderData: (previous, query) =>
+        query?.queryKey[3] === from && query.queryKey[2] === accountId ? previous : undefined,
     }),
   /**
    * The lines a line may be linked to (#27): those whose text holds `text`, booked within

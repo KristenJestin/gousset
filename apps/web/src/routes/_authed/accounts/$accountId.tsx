@@ -1520,10 +1520,16 @@ function lineOf(line: LineRow, today: string, locale: string): AccountMonthLine 
   };
 }
 
-/** The lines of a fold, as the page reads them: every line of its days, at most a page. */
-function useFoldLines(accountId: string, periods: ReadonlyArray<AccountFoldPeriod>) {
+/** The lines of each fold, as the page reads them: its days' lines, as many pages as it asked. */
+function useFoldLines(
+  accountId: string,
+  periods: ReadonlyArray<AccountFoldPeriod>,
+  pages: ReadonlyMap<string, number>,
+) {
   return useQueries({
-    queries: periods.map((period) => lineQueries.ofAccount(accountId, period.from, period.to)),
+    queries: periods.map((period) =>
+      lineQueries.ofAccount(accountId, period.from, period.to, pages.get(period.id) ?? 1),
+    ),
   });
 }
 
@@ -1533,6 +1539,8 @@ function Lines({ accountId }: { accountId: string }) {
   const { account } = detail;
   const locale = usePageLanguage();
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  // How many pages each fold shows past its first: a month of more lines than a page (#509).
+  const [pages, setPages] = useState<ReadonlyMap<string, number>>(() => new Map());
 
   const folds = accountFolds(
     detail.months,
@@ -1545,7 +1553,7 @@ function Lines({ accountId }: { accountId: string }) {
   );
 
   const read = folds.filter((fold, index) => index === 0 || opened.has(fold.id));
-  const answers = useFoldLines(accountId, read);
+  const answers = useFoldLines(accountId, read, pages);
 
   const shown: ReadonlyArray<AccountLineFold> = folds.map((fold) => {
     const at = read.findIndex((each) => each.id === fold.id);
@@ -1565,9 +1573,15 @@ function Lines({ accountId }: { accountId: string }) {
         page?.ok === true
           ? page.page.lines.map((line) => lineOf(line, detail.day, locale))
           : undefined,
-      loading: answer.isPending,
+      loading: answer.isPending || answer.isPlaceholderData,
       error: answer.isError || page?.ok === false ? m.accountLinesFailed() : undefined,
-      onShowMore: answer.isError ? () => void answer.refetch() : undefined,
+      // A failure is read again; a fold whose page says more remain reads one page more, so that
+      // its rows reach what its heading counts.
+      onShowMore: answer.isError
+        ? () => void answer.refetch()
+        : page?.ok === true && page.page.next !== null
+          ? () => setPages(new Map(pages).set(fold.id, (pages.get(fold.id) ?? 1) + 1))
+          : undefined,
     };
   });
 

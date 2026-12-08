@@ -593,6 +593,41 @@ test("10 · short pages: older months folded, an investment's operations on Inve
   );
 });
 
+test("10 · a month of more lines than a page shows them all, a page at a time", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await signedIn(page, app, user, "account-509-busy");
+  const busy = await made(owner, { name: "Busy account", kind: "current" });
+
+  // 501 lines of December, past the 500 a fold reads at once.
+  await data.asUser(owner, (each) =>
+    each.insert(statementLine).values(
+      Array.from({ length: 501 }, (_, index) => ({
+        userId: owner,
+        accountId: busy,
+        source: "manual" as const,
+        bookedOn: `2026-12-0${(index % 7) + 1}`,
+        amountMinor: -100,
+        label: `CB CORNER CAFE ${index + 1}`,
+      })),
+    ),
+  );
+
+  await visit(page, `/accounts/${busy}`);
+
+  const lines = page.getByRole("region", { name: "Lines", exact: true });
+  const rows = lines.locator('[data-slot="account-month-line"]');
+
+  // Its heading counts all of them; the rows follow it once the next page is read.
+  await expect(lines.getByText("501 lines · −€501.00")).toBeVisible();
+  await expect(rows).toHaveCount(500);
+  await lines.getByRole("button", { name: "Show older lines" }).click();
+  await expect(rows).toHaveCount(501);
+  await expect(lines.getByRole("button", { name: "Show older lines" })).toHaveCount(0);
+});
+
 test("an account just added says what will fill it", async ({ page, app, user }) => {
   const owner = await signedIn(page, app, user, "account-509-empty");
   const added = await made(owner, { name: "Everyday account", kind: "current" });
