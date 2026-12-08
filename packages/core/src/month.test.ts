@@ -551,6 +551,36 @@ describe("monthSummary", () => {
     ]);
   });
 
+  // Issue #508, review: a credit on a benefit account in another currency is not lost.
+  test("a restricted credit in another currency is said apart in its own currency", async () => {
+    const { rows, salary } = household();
+    const meals = account(rows, "Meal card", "benefit");
+    const abroad = account(rows, "Lunch pass", "benefit", { currency: "CHF" });
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: meals,
+      day: "2026-10-02",
+      minor: 22_000,
+    });
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: abroad,
+      day: "2026-10-03",
+      minor: 9000,
+    });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.restrictedIn).toEqual([
+      { accountId: meals.id, account: "Meal card", amount: { minor: 22_000, currency: "EUR" } },
+      { accountId: abroad.id, account: "Lunch pass", amount: { minor: 9000, currency: "CHF" } },
+    ]);
+    expect(summary.elsewhere).toEqual([]);
+  });
+
   test("a maybe refund on a benefit card is neither received nor restricted", async () => {
     const { rows, current, salary, groceries } = household();
     const meals = account(rows, "Meal card", "benefit");

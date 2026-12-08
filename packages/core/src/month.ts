@@ -312,7 +312,8 @@ export type MonthSummary = Against & {
   readonly left: Money;
   /**
    * The month's credits on benefit accounts (an employer's to a meal card), by account (#508):
-   * restricted money, in neither received nor left. The accounts' balances say what is restricted.
+   * restricted money, in neither received nor left, each in its account's currency, never summed.
+   * The accounts' balances say what is restricted.
    */
   readonly restrictedIn: ReadonlyArray<{
     readonly accountId: string;
@@ -1014,27 +1015,36 @@ function summaryOf(reading: Reading): MonthSummary {
   const onBenefit = new Map<string, number>();
 
   for (const entry of reading.entries) {
-    if (
-      entry.kind === "income" &&
-      !entry.maybeRefund &&
-      entry.month === month &&
-      entry.currency === currency
-    ) {
+    if (entry.kind === "income" && !entry.maybeRefund && entry.month === month) {
+      // A restricted credit is said in its account's currency, whichever it is: never summed.
       if (restricted(reading, entry)) {
         add(onBenefit, entry.accountId, entry.minor);
-      } else {
+      } else if (entry.currency === currency) {
         add(sources, entry.categoryId, entry.minor);
       }
     }
   }
 
+  // The user's currency first, then the others, each the largest first.
   const restrictedIn = [...onBenefit]
     .flatMap(([accountId, minor]) =>
       minor === 0
         ? []
-        : [{ accountId, account: accountName(reading, accountId), amount: money(minor, currency) }],
+        : [
+            {
+              accountId,
+              account: accountName(reading, accountId),
+              amount: money(minor, reading.accounts.get(accountId)?.currency ?? currency),
+            },
+          ],
     )
-    .toSorted((a, b) => b.amount.minor - a.amount.minor || a.account.localeCompare(b.account));
+    .toSorted(
+      (a, b) =>
+        Number(b.amount.currency === currency) - Number(a.amount.currency === currency) ||
+        a.amount.currency.localeCompare(b.amount.currency) ||
+        b.amount.minor - a.amount.minor ||
+        a.account.localeCompare(b.account),
+    );
 
   const receivedFrom = [...sources]
     .flatMap(([categoryId, minor]) => {
