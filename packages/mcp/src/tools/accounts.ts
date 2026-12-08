@@ -796,6 +796,62 @@ function deletionText(deletion: AccountDeletion): string {
   ].join("\n");
 }
 
+/** `+2,458.54 EUR`, `-23.80 EUR`: a sum of lines, its sign written. */
+const signed = (money: Money) => `${money.minor > 0 ? "+" : ""}${amount(money)}`;
+
+/** The months a page's lines give at most, newest first. */
+const MONTHS_SHOWN = 12;
+
+/**
+ * What the account's page heads with, by kind (#509; docs/prototypes/1.0/02-account.html): money
+ * in and out of the month only where money moves through the account (a current account, a card,
+ * a benefit account); a card's next debit and its last debits; what a closed account held when it
+ * closed; then the lines by month, as the page folds them.
+ */
+function firstBlockText(detail: AccountDetail): ReadonlyArray<string> {
+  const { account, card, closing, months } = detail;
+
+  const moving =
+    account.kind === "current" || account.kind === "card" || account.kind === "benefit";
+
+  const month = moving
+    ? [`Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`]
+    : [];
+
+  const debits =
+    card === null
+      ? []
+      : [
+          [
+            `To be debited: ${amount(card.toBeDebited)}${account.settlesInto === null ? "" : ` from ${account.settlesInto.name}`}, for ${counted(card.purchases, "purchase")}${card.since === null ? "" : ` since ${card.since}`}.`,
+            card.debits.length === 0
+              ? "No debit yet."
+              : `Its last debits: ${card.debits.map((each) => `${each.day}, ${amount(each.amount)}`).join("; ")}.`,
+          ].join(" "),
+        ];
+
+  const closed =
+    closing === null
+      ? []
+      : [
+          closing.balance.minor === 0
+            ? "On it when it closed: nothing."
+            : `On it when it closed: ${amount(closing.balance)}, and no line took it out: if it went to another of the user's accounts, its transfer is missing.`,
+        ];
+
+  const shown = months.slice(0, MONTHS_SHOWN);
+  const more = months.length - shown.length;
+
+  const byMonth =
+    shown.length === 0
+      ? []
+      : [
+          `Lines by month, newest first (how many, their sum): ${shown.map((each) => `${each.month}: ${counted(each.lines, "line")}, ${signed(each.net)}`).join("; ")}${more > 0 ? `; and ${counted(more, "earlier month")}` : ""}.`,
+        ];
+
+  return [...month, ...debits, ...closed, ...byMonth];
+}
+
 /**
  * One account's page, in Gousset's words: balance, check, a loan's schedule (#286), deleting it,
  * then the last lines. `schedule`, read for a loan alone: null for any other account, or a loan
@@ -866,7 +922,7 @@ function showText(
     [
       `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}, ${kept}.${closed}`,
       figureText(detail),
-      `Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`,
+      ...firstBlockText(detail),
       ...settles,
       ...movements,
       ...envelope,
@@ -2789,6 +2845,8 @@ export const accountsTool = defineTool<
       },
       show: {
         line: "one account's balance, its last lines, the check against its statement, a benefit account's credits, a loan's schedule (reads).",
+        detail:
+          "It heads with what the account's page heads with, by kind: a current account's balance today; a deferred card's amount to be debited from its current account, for how many purchases since its last debit, and its last three debits; a savings account's balance and its envelope's cap; a loan's capital left and its schedule; a benefit account's restricted balance and what expires when; an investment account's value, its positions with its cash; a closed account's day and what was on it when it closed, saying when no line took that money out. Money in and out this month only for an account money moves through (current, card, benefit). Then its lines by month, newest first, how many and their sum, the last 12 months that have lines.",
         example: { action: "show", name: "Livret A", institution: "Riverside Bank" },
       },
       create: {

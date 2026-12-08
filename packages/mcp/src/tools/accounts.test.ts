@@ -1305,3 +1305,67 @@ describe("the accounts tool", () => {
     });
   });
 });
+
+// The 1.0 account page (#509): show heads with what the page's first block says, by kind.
+describe("accounts show, the kind's own first block (#509)", () => {
+  test("a current account: its balance, its month in and out, and its lines by month", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Current account",
+      institution: "Riverside Bank",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(`Balance at the end of ${TODAY}: 4,277.24 EUR`);
+    expect(text).toContain("Money in this month so far: 0.00 EUR; out: 23.80 EUR.");
+    expect(text).toContain(
+      "Lines by month, newest first (how many, their sum): 2026-11: 1 line, -23.80 EUR; 2026-10: 2 lines, +2,458.54 EUR.",
+    );
+  });
+
+  test("a savings account says no month in and out: money does not move through it", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Livret A",
+      institution: "Riverside Bank",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).not.toContain("Money in this month so far");
+  });
+
+  test("a deferred card: what its current account will debit, and its last debits", async () => {
+    const card = account("Deferred card", {
+      kind: "card",
+      settlesIntoAccountId: current.id,
+      openingBalanceMinor: -49_873,
+    });
+
+    const rows: MemoryRows = {
+      accounts: [current, card],
+      lines: [
+        line(card.id, "2026-09-30", 49_873, "DEBIT CARD"),
+        line(card.id, "2026-10-12", -44_035, "CB GREENMARKET"),
+        line(card.id, "2026-10-31", 44_035, "DEBIT CARD"),
+        line(card.id, "2026-11-03", -4280, "CB CORNER GROCER"),
+        line(card.id, "2026-11-20", -2491, "CB FUELSTOP"),
+      ],
+    };
+
+    const { text, isError } = await accounts({ action: "show", name: "Deferred card" }, rows);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "To be debited: 67.71 EUR from Current account, for 2 purchases since 2026-11-01. Its last debits: 2026-10-31, 440.35 EUR; 2026-09-30, 498.73 EUR.",
+    );
+  });
+
+  test("a closed account: what was on it when it closed, and that no line took it out", async () => {
+    const { text, isError } = await accounts({ action: "show", name: "Old savings" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "On it when it closed: 12.34 EUR, and no line took it out: if it went to another of the user's accounts, its transfer is missing.",
+    );
+  });
+});
