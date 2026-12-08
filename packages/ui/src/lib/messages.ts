@@ -930,14 +930,10 @@ function uiMessages(locale: Locale) {
     investments: {
       /** The figures of an investment account, at cost until prices come (#251). */
       cash: m.uiInvestmentsCash({}, options),
-      positionsAtCost: m.uiInvestmentsPositionsAtCost({}, options),
-      totalAtCost: m.uiInvestmentsTotalAtCost({}, options),
       /** The positions' columns. */
       position: m.uiInvestmentsPosition({}, options),
-      isin: m.uiInvestmentsIsin({}, options),
       units: m.uiInvestmentsUnits({}, options),
       averageCost: m.uiInvestmentsAverageCost({}, options),
-      cost: m.uiInvestmentsCost({}, options),
       /** A position that sold more than it held (docs/data-model.md, v0.6). */
       incomplete: m.uiInvestmentsIncomplete({}, options),
       noPosition: m.uiInvestmentsNoPosition({}, options),
@@ -949,17 +945,11 @@ function uiMessages(locale: Locale) {
         dividend: m.uiInvestmentsKindDividend({}, options),
         fee: m.uiInvestmentsKindFee({}, options),
       },
-      /** A trade: "2.9791 units of World index ETF"; `count` reads the quantity's plural. */
-      unitsOf: (count: number, quantity: string, name: string) =>
-        pluralRules[locale].select(count) === "one"
-          ? m.uiInvestmentsUnitsOfOne({ quantity, name }, options)
-          : m.uiInvestmentsUnitsOfOther({ quantity, name }, options),
       /** A dividend's withholding tax, after its security. */
       tax: (amount: string) => m.uiInvestmentsTax({ amount }, options),
       /** A deposit or a withdrawal paired with the other account's line. */
       betweenAccounts: m.uiInvestmentsBetweenAccounts({}, options),
       noOperation: m.uiInvestmentsNoOperation({}, options),
-      showOlder: m.uiInvestmentsShowOlder({}, options),
       correct: m.uiInvestmentsCorrect({}, options),
       delete: m.uiInvestmentsDelete({}, options),
       fields: {
@@ -985,19 +975,15 @@ function uiMessages(locale: Locale) {
       computedSale: (amount: string) => m.uiInvestmentsComputedSale({ amount }, options),
       /** A position's value at its latest price (#251), and the account's with its cash. */
       value: m.uiInvestmentsValue({}, options),
-      valueNote: m.uiInvestmentsValueNote({}, options),
-      /** Under the value of an account kept by its balance (#399): the day of that balance. */
-      valueNotedOn: (day: string) => m.uiInvestmentsValueNotedOn({ day }, options),
       price: m.uiInvestmentsPrice({}, options),
-      asOf: m.uiInvestmentsAsOf({}, options),
-      /** Under the cost a position with no price is shown at, in its value's place. */
-      atCost: m.uiInvestmentsAtCost({}, options),
       enteredByHand: m.uiInvestmentsEnteredByHand({}, options),
       /** A price older than the days it stays fresh; always more than one day. */
       stale: (days: number) => m.uiInvestmentsStale({ days }, options),
       enterPrice: m.uiInvestmentsEnterPrice({}, options),
       /** The button that opens a priced position's menu: its price's actions. */
       priceActions: (name: string) => m.uiInvestmentsPriceActions({ name }, options),
+      operationActions: (operation: string, day: string) =>
+        m.uiInvestmentsOperationActions({ operation, day }, options),
       deletePrice: m.uiInvestmentsDeletePrice({}, options),
       savePrice: m.uiInvestmentsSavePrice({}, options),
       priceDay: m.uiInvestmentsPriceDay({}, options),
@@ -1006,19 +992,71 @@ function uiMessages(locale: Locale) {
       priceUnitHelp: (currency: string) => m.uiInvestmentsPriceUnitHelp({ currency }, options),
       /** The net contributions, the gain and the annualised return (#252). */
       contributed: m.uiInvestmentsContributed({}, options),
-      contributedYear: (year: string, amount: string) =>
-        m.uiInvestmentsContributedYear({ year, amount }, options),
       gain: m.uiInvestmentsGain({}, options),
-      gainParts: (realised: string, latent: string) =>
-        m.uiInvestmentsGainParts({ realised, latent }, options),
       annualised: m.uiInvestmentsAnnualised({}, options),
-      rateSince: (day: string) => m.uiInvestmentsRateSince({ day }, options),
       rate: (rate: string) => m.uiInvestmentsRate({ rate }, options),
       overall: (currency: string) => m.uiInvestmentsOverall({ currency }, options),
-      /** The chart over all accounts of a currency (#399), and an account's split by security. */
+      /** The chart over all accounts of a currency (#399). */
       overallChart: (currency: string) => m.uiInvestmentsOverallChart({ currency }, options),
-      split: m.uiInvestmentsSplit({}, options),
-      cashApart: (amount: string) => m.uiInvestmentsCashApart({ amount }, options),
+      /** The 1.0 screen (#511): what was put in, net, and the chart's legend with last figures. */
+      putIn: m.uiInvestmentsPutIn({}, options),
+      legendValue: (amount: string) => m.uiInvestmentsLegendValue({ amount }, options),
+      legendPutIn: (amount: string) => m.uiInvestmentsLegendPutIn({ amount }, options),
+      /** The headline's label: "Value · Northbank PEA", or what was put in without a value. */
+      headlineValue: (name: string) => m.uiInvestmentsHeadlineValue({ name }, options),
+      headlinePutIn: (name: string) => m.uiInvestmentsHeadlinePutIn({ name }, options),
+      /** "€1,098.81 more" than "the €8,050.00 you put in". */
+      gainMore: (amount: string) => m.uiInvestmentsGainMore({ amount }, options),
+      gainLess: (amount: string) => m.uiInvestmentsGainLess({ amount }, options),
+      thanPutIn: (amount: string) => m.uiInvestmentsThanPutIn({ amount }, options),
+      sameAsPutIn: (amount: string) => m.uiInvestmentsSameAsPutIn({ amount }, options),
+      valueUnknown: (why: string) => m.uiInvestmentsValueUnknown({ why }, options),
+      enterPrices: m.uiInvestmentsEnterPrices({}, options),
+      /** The line that explains the value: its return over its period, its gain, its prices. */
+      returnLabel: m.uiInvestmentsReturn({}, options),
+      returnMissing: (why: string) => m.uiInvestmentsReturnMissing({ why }, options),
+      over: (period: string) => m.uiInvestmentsOver({ period }, options),
+      onWhatYouHold: m.uiInvestmentsOnWhatYouHold({}, options),
+      realised: m.uiInvestmentsRealised({}, options),
+      pricesOf: m.uiInvestmentsPricesOf({}, options),
+      pricesByHand: m.uiInvestmentsPricesByHand({}, options),
+      pricesFetched: m.uiInvestmentsPricesFetched({}, options),
+      notedOn: m.uiInvestmentsNotedOn({}, options),
+      /** A position's share of the value, for screen readers beside its bar: "96% of the value". */
+      share: (share: string) => m.uiInvestmentsShare({ share }, options),
+      noPrice: m.uiInvestmentsNoPrice({}, options),
+      priceByHand: (day: string) => m.uiInvestmentsPriceByHand({ day }, options),
+      /** A trade's title: "Purchase · 2.7731 units"; `count` reads the quantity's plural. */
+      kindUnits: (kind: string, count: number, quantity: string) =>
+        pluralRules[locale].select(count) === "one"
+          ? m.uiInvestmentsKindUnitsOne({ kind, quantity }, options)
+          : m.uiInvestmentsKindUnitsOther({ kind, quantity }, options),
+      /** The month under way with no operation yet. */
+      noneYet: m.uiInvestmentsNoneYet({}, options),
+      earlierIn: (year: string) => m.uiInvestmentsEarlierIn({ year }, options),
+      /** What a folded month or year holds: "5 operations, a dividend". */
+      fold: (count: number, dividends: number) => {
+        const written = new Intl.NumberFormat(locale).format(count);
+        const one = pluralRules[locale].select(count) === "one";
+
+        if (dividends === 0) {
+          return one
+            ? m.uiInvestmentsFoldOne({ count: written }, options)
+            : m.uiInvestmentsFoldOther({ count: written }, options);
+        }
+
+        if (dividends === 1) {
+          return one
+            ? m.uiInvestmentsFoldDividendOne({ count: written }, options)
+            : m.uiInvestmentsFoldDividendOther({ count: written }, options);
+        }
+
+        return m.uiInvestmentsFoldDividendsOther(
+          { count: written, dividends: new Intl.NumberFormat(locale).format(dividends) },
+          options,
+        );
+      },
+      showMore: m.uiInvestmentsShowMore({}, options),
     },
     /** The installation's price settings (#251), the administrator's to change. */
     prices: {

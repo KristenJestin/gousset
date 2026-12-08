@@ -1153,3 +1153,45 @@ test("one security's position on an account is read by ISIN, open or sold out, a
     new AccountNotFound({ accountId: missing }),
   );
 });
+
+test("operations folded by month: each month counted, a fold read by its period", async () => {
+  // Issue #511: the investments page folds an account's operations by month; each fold says how
+  // many it holds and whether a dividend is among them, and reads its own period when it opens.
+  const accountId = await newAccount("Folded PEA", "investment");
+  const fund = isin("FOLD00001");
+
+  await enter(accountId, { kind: "deposit", bookedOn: "2026-09-02", amountMinor: 50_000 });
+  await enter(accountId, {
+    kind: "purchase",
+    bookedOn: "2026-09-03",
+    isin: fund,
+    securityName: "Invented Folded Fund",
+    quantity: "1",
+    unitPrice: "100",
+  });
+  await enter(accountId, {
+    kind: "dividend",
+    bookedOn: "2026-10-20",
+    amountMinor: 250,
+    isin: fund,
+  });
+  await enter(accountId, { kind: "fee", bookedOn: "2026-11-28", amountMinor: -150 });
+
+  const page = await run(investmentOperations(owner, accountId));
+
+  expect(page.months).toEqual([
+    { month: "2026-11", operations: 1, dividends: 0 },
+    { month: "2026-10", operations: 1, dividends: 1 },
+    { month: "2026-09", operations: 2, dividends: 0 },
+  ]);
+
+  // September alone: its two operations, newest first, and the months still whole.
+  const september = await run(
+    investmentOperations(owner, accountId, { from: "2026-09-01", to: "2026-09-30" }),
+  );
+
+  expect(september.operations.map((each) => each.kind)).toEqual(["purchase", "deposit"]);
+  expect(september.total).toBe(2);
+  expect(september.next).toBeNull();
+  expect(september.months).toHaveLength(3);
+});

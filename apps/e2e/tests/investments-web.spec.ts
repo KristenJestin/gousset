@@ -113,18 +113,21 @@ function seededPea() {
   };
 }
 
-/** The positions: a table on a wide screen, a list of cards on a phone. */
-const positions = (page: Page) =>
-  page.getByRole(onPhone(page) ? "list" : "table", { name: "Positions of Northbank PEA" });
+/** The positions: one table at every width (#511), its units and prices from a large screen. */
+const positions = (page: Page) => page.getByRole("table", { name: "Positions of Northbank PEA" });
 
-/** A position's row, or its card on a phone, by its security's name. */
+/** A position's row, by its security's name. */
 function positionOf(page: Page, name: string) {
-  const role = onPhone(page) ? "listitem" : "row";
-
-  return positions(page).getByRole(role).filter({ hasText: name });
+  return positions(page).getByRole("row").filter({ hasText: name });
 }
 
-const operations = (page: Page) => page.getByRole("list", { name: "Operations of Northbank PEA" });
+/** The operations, folded by month (#511): the latest month's rows are listed first. */
+const operations = (page: Page) =>
+  page.getByRole("region", { name: "Operations of Northbank PEA" });
+
+/** What one unit cost, to the cent, as the positions' table writes it (#511). */
+const averageCost = (costMinor: number, tenThousandths: number) =>
+  eur(Math.round((costMinor * 10_000) / tenThousandths));
 
 /** The page's sentence saying what was done. */
 const said = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
@@ -159,15 +162,13 @@ test("the PEA's positions show at cost, with its cash", async ({ page, app, user
   await visit(page, "/investments");
 
   const pea = seededPea();
-  const figures = page.getByRole("region", { name: "Northbank PEA" });
 
-  await expect(figures).toContainText("PEA");
-  await expect(figures).toContainText("Northbank");
-  await expect(figures).toContainText(`Cash${eur(pea.cashMinor)}`);
-
+  // Each position's units and its average cost to the cent (#511, decision 4); the cash its row.
   await expect(worldRow(page)).toContainText(WORLD_INDEX);
   await expect(worldRow(page)).toContainText(units(pea.worldTenThousandths));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor));
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor, pea.worldTenThousandths),
+  );
   await expect(positionOf(page, "Emerging Markets ETF")).toBeVisible();
   await expect(positionOf(page, "Cash").last()).toContainText(eur(pea.cashMinor));
 
@@ -180,7 +181,7 @@ test("the PEA's positions show at cost, with its cash", async ({ page, app, user
     "between your accounts",
   );
   await expect(listed.filter({ hasText: "Purchase" }).first()).toContainText(
-    /units of (World Index|Emerging Markets) ETF/,
+    /Purchase · [\d.]+ units?(World Index|Emerging Markets) ETF/,
   );
 });
 
@@ -200,15 +201,16 @@ test("a purchase entered by hand updates its position", async ({ page, app, user
   await expect(dialog).toBeHidden();
   await expect(said(page, "Operation added: Purchase")).toBeVisible();
   await expect(worldRow(page)).toContainText(units(pea.worldTenThousandths + 15_000));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor + 15_099));
-  await expect(page.getByRole("region", { name: "Northbank PEA" })).toContainText(
-    `Cash${eur(pea.cashMinor - 15_099)}`,
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor + 15_099, pea.worldTenThousandths + 15_000),
   );
+  await expect(positionOf(page, "Cash").last()).toContainText(eur(pea.cashMinor - 15_099));
 
+  // Entered today, it opens the month under way, its security whole under its title.
   const entered = operations(page).getByRole("listitem").first();
 
-  await expect(entered).toContainText("Purchase");
-  await expect(entered).toContainText("1.5 units of World Index ETF");
+  await expect(entered).toContainText("Purchase · 1.5 units");
+  await expect(entered).toContainText("World Index ETF");
   await expect(entered).toContainText(eur(-15_099));
 });
 
@@ -249,8 +251,20 @@ test("a purchase's quantity, price and fees fill its amount; one typed otherwise
   await expect(dialog).toBeHidden();
   await expect(said(page, "Operation added: Purchase")).toBeVisible();
   await expect(operations(page).getByRole("listitem").first()).toContainText(eur(-33_512));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor + 33_512));
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor + 33_512, pea.worldTenThousandths + 22_000),
+  );
 });
+
+/** Chooses one of a row's actions: its button, or on a phone the item of the row's menu. */
+async function onRow(page: Page, row: Locator, action: string) {
+  if (onPhone(page)) {
+    await row.getByRole("button", { name: /^Actions on / }).click();
+    await page.getByRole("menuitem", { name: action }).click();
+  } else {
+    await row.getByRole("button", { name: action }).click();
+  }
+}
 
 test("correcting a purchase and deleting it", async ({ page, app, user }) => {
   await personOn(page, app, user, "berthe");
@@ -264,7 +278,7 @@ test("correcting a purchase and deleting it", async ({ page, app, user }) => {
 
   const entered = operations(page).getByRole("listitem").first();
 
-  await entered.getByRole("button", { name: "Correct this operation" }).click();
+  await onRow(page, entered, "Correct this operation");
 
   const correct = page.getByRole("dialog", { name: "Correct the operation" });
 
@@ -275,11 +289,13 @@ test("correcting a purchase and deleting it", async ({ page, app, user }) => {
   await expect(correct).toBeHidden();
 
   await expect(said(page, "Operation corrected: Purchase")).toBeVisible();
-  await expect(entered).toContainText("2 units of World Index ETF");
+  await expect(entered).toContainText("Purchase · 2 units");
   await expect(worldRow(page)).toContainText(units(pea.worldTenThousandths + 20_000));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor + 20_000));
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor + 20_000, pea.worldTenThousandths + 20_000),
+  );
 
-  await entered.getByRole("button", { name: "Delete this operation" }).click();
+  await onRow(page, entered, "Delete this operation");
 
   const confirm = page.getByRole("alertdialog", { name: "Delete this operation?" });
 
@@ -289,7 +305,9 @@ test("correcting a purchase and deleting it", async ({ page, app, user }) => {
 
   await expect(said(page, "Operation deleted: Purchase")).toBeVisible();
   await expect(worldRow(page)).toContainText(units(pea.worldTenThousandths));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor));
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor, pea.worldTenThousandths),
+  );
   await expect(operations(page).getByRole("listitem").first()).toHaveAttribute("data-kind", "fee");
 });
 
@@ -328,13 +346,16 @@ test("the investments page on a phone: the positions and the operations fit its 
   await visit(page, "/investments");
 
   await expect(worldRow(page)).toBeVisible();
-  // On a phone each position is a card: its ISIN under its name, then a line each for its units,
-  // its cost, its price and its value; no table.
-  await expect(page.getByRole("table")).toBeHidden();
+  // On a phone the table keeps the position (its ISIN under its name), its value and its gain
+  // (#511); the units, the average cost and the price come from a large screen up.
   await expect(worldRow(page).getByText(WORLD_INDEX)).toBeVisible();
 
-  for (const line of ["Units", "Cost", "Price", "Value"]) {
-    await expect(worldRow(page).getByRole("term").filter({ hasText: line })).toBeVisible();
+  for (const column of ["Position", "Value", "Gain"]) {
+    await expect(positions(page).getByRole("columnheader", { name: column })).toBeVisible();
+  }
+
+  for (const column of ["Units", "Average cost", "Price"]) {
+    await expect(positions(page).getByRole("columnheader", { name: column })).toBeHidden();
   }
 
   await expect(operations(page)).toBeVisible();
@@ -364,8 +385,11 @@ test("a user with no investment account is pointed to the accounts page", async 
   await personOn(page, app, user, "eliott", false);
   await visit(page, "/investments");
 
+  // Sam's screen (#511): what it will hold, and the two ways to start.
   await expect(page.getByText("No investment account yet")).toBeVisible();
-  await page.getByRole("link", { name: "Go to the accounts" }).click();
+  await expect(page.getByText(/Gousset follows what you put in/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import a broker's statement" })).toBeVisible();
+  await page.getByRole("link", { name: "Add an investment account" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
 });
 
@@ -385,7 +409,7 @@ test("the operation just entered slides in, and nothing moves under reduced moti
 
   const entered = operations(page).getByRole("listitem").first();
 
-  await expect(entered).toContainText("1 unit of World Index ETF");
+  await expect(entered).toContainText("Purchase · 1 unit");
   await expect(entered).toHaveCSS("animation-duration", "0.2s");
   await animationsDone(page);
 
@@ -396,7 +420,7 @@ test("the operation just entered slides in, and nothing moves under reduced moti
 
   const cut = operations(page).getByRole("listitem").first();
 
-  await expect(cut).toContainText("3 units of World Index ETF");
+  await expect(cut).toContainText("Purchase · 3 units");
   await expect(cut).toHaveCSS("animation-duration", "0s");
   await expect(worldRow(page)).toHaveCSS("animation-duration", "0s");
 });
@@ -499,11 +523,11 @@ test("a position shows its value and the date of its price", async ({ page, app,
 
   await expect(fund).toContainText(eur(23_280));
   await expect(fund).toContainText(shortDay(PRICE_DAY));
-  await expect(fund).not.toContainText("at cost");
+  await expect(fund).not.toContainText("No price");
   await expect(fund).not.toContainText("Stale");
 
-  // The account's value waits for every position's: the made-up ETFs have none here.
-  await expect(page.getByRole("region", { name: "Northbank PEA" })).toContainText(
+  // The account's value waits for every position's: one of the made-up ETFs has none here.
+  await expect(page.getByRole("region", { name: "Northbank PEA", exact: true })).toContainText(
     /positions? ha(s|ve) no price in EUR/,
   );
 });
@@ -523,7 +547,9 @@ test("a position with no symbol shows its reason, and a price entered by hand va
   const fund = positionOf(page, "Invented Unlisted Fund");
 
   await expect(fund).toContainText("No symbol found at the source");
-  await expect(fund).toContainText("at cost");
+  // No value without a price (#511, decision 6): never its cost in its place.
+  await expect(fund).toContainText("No price");
+  await expect(fund).not.toContainText("at cost");
 
   await fund.getByRole("button", { name: "Enter a price" }).click();
 
@@ -537,8 +563,7 @@ test("a position with no symbol shows its reason, and a price entered by hand va
   // Two units at 95.50 EUR, on the page's today.
   await expect(said(page, "Price entered for Invented Unlisted Fund")).toBeVisible();
   await expect(fund).toContainText(eur(19_100));
-  await expect(fund).toContainText(shortDay(TODAY));
-  await expect(fund).toContainText("Entered by hand");
+  await expect(fund).toContainText(`${shortDay(TODAY)}, by hand`);
   await expect(fund).not.toContainText("No symbol found at the source");
 
   // Deleted, it goes back to its cost and its reason.
@@ -551,7 +576,7 @@ test("a position with no symbol shows its reason, and a price entered by hand va
   await expect(confirm).toBeHidden();
   await expect(said(page, "Price entered by hand deleted")).toBeVisible();
   await expect(fund).toContainText("No symbol found at the source");
-  await expect(fund).toContainText("at cost");
+  await expect(fund).toContainText("No price");
 });
 
 test("a price of zero is refused under its field", async ({ page, app, user }) => {
@@ -683,17 +708,18 @@ test("an account's gain and return match the hand-computed figures", async ({
   await enter("purchase", -100_000);
   await visit(page, `/investments?account=${pea}`);
 
-  // Exactly: once positions are held, "Philémon PEA by security" is a region of its own.
   const figures = page.getByRole("region", { name: "Philémon PEA", exact: true });
+  const headline = figures.locator('[data-slot="investment-headline"]');
 
-  // No price yet: no value, so neither gain nor return is told, and the page says why.
-  await expect(figures).toContainText("Net contributions€1,000.00");
-  await expect(figures).toContainText("2024: €1,000.00");
-  await expect(figures).toContainText("No value to measure it against");
+  // No price yet (#511, decision 6): what was put in is the headline, said so; the value unknown,
+  // and why; neither gain nor return is told.
+  await expect(headline).toContainText("Put in, net · Philémon PEA€1,000.00");
+  await expect(headline).toContainText("Value not known yet: 1 position has no price in EUR.");
+  await expect(headline).not.toContainText("Return");
 
   const row = page
-    .getByRole(onPhone(page) ? "list" : "table", { name: "Positions of Philémon PEA" })
-    .getByRole(onPhone(page) ? "listitem" : "row")
+    .getByRole("table", { name: "Positions of Philémon PEA" })
+    .getByRole("row")
     .filter({ hasText: "Invented Growth Fund" });
 
   await expect(row).toContainText("No price");
@@ -706,12 +732,12 @@ test("an account's gain and return match the hand-computed figures", async ({
   await sheet.getByRole("button", { name: "Save the price" }).click();
   await expect(sheet).toBeHidden();
 
-  await expect(figures).toContainText("Value€1,210.00");
-  await expect(figures).toContainText("Gain+€210.00");
-  await expect(figures).toContainText("+21.0%");
-  await expect(figures).toContainText("Realised €0.00 · latent +€210.00");
-  await expect(figures).toContainText("Annualised return+10.0%");
-  await expect(figures).toContainText("A year, since November 15, 2024");
+  // One headline, the value, explained against what was put in (decision 1); the return over its
+  // period, said plainly: two years, not "a year, since" (decision 2).
+  await expect(headline).toContainText("Value · Philémon PEA€1,210.00");
+  await expect(headline).toContainText("€210.00 more than the €1,000.00 you put in");
+  await expect(headline).toContainText("Return +10.0% a year, over 2 years");
+  await expect(headline).toContainText("Gain +€210.00 on what you hold, €0.00 realised");
   await expect(row).toContainText("+€210.00");
   await expect(row).toContainText("+21.0%");
 
@@ -746,20 +772,16 @@ test("an account kept by its balance shows its gain and return from its transfer
 
   const figures = page.getByRole("region", { name: BALANCE_PEA });
 
-  await expect(figures).toContainText("Value€2,640.00");
-  await expect(figures).toContainText("Net contributions€2,400.00");
-  await expect(figures).toContainText("2024: €1,200.00");
-  await expect(figures).toContainText("2025: €1,200.00");
-  await expect(figures).toContainText("Gain+€240.00");
-  await expect(figures).toContainText("+10.0%");
+  await expect(figures).toContainText(`Value · ${BALANCE_PEA}€2,640.00`);
+  await expect(figures).toContainText("€240.00 more than the €2,400.00 you put in");
   // Its balance mixes what is held at its value and the cash: no realised and latent parts.
-  await expect(figures).not.toContainText("Realised");
-  await expect(figures).toContainText("Annualised return+9.4%");
-  await expect(figures).toContainText("A year, since January 1, 2024");
+  await expect(figures).not.toContainText("realised");
+  await expect(figures).toContainText("Return +9.4% a year, over 2 years");
+  await expect(figures).toContainText("Balance noted on Jan 1");
   await expectAccessible(page);
 });
 
-test("the investments page of the invented PEA shows the value once, the chart, and the envelope's two bars", async ({
+test("the investments page of the invented PEA shows the value once and the chart", async ({
   page,
   app,
   user,
@@ -774,12 +796,11 @@ test("the investments page of the invented PEA shows the value once, the chart, 
   await visit(page, `/investments?account=${pea}`);
 
   const block = page.getByRole("region", { name: GLANCE_PEA });
-  const head = block.locator('[data-slot="investment-figures"]');
+  const head = block.locator('[data-slot="investment-headline"]');
 
-  // The value once, large; the gain, the net contributions and the return on one line under it.
-  await expect(head).toContainText("Value€812.30");
-  await expect(head).toContainText("Gain+€62.30");
-  await expect(head).toContainText("Net contributions€750.00");
+  // The value once, large; one sentence against what was put in under it.
+  await expect(head).toContainText(`Value · ${GLANCE_PEA}€812.30`);
+  await expect(head).toContainText("€62.30 more than the €750.00 you put in");
   // Once: an amount's text is read twice by `textContent` (the one for assistive technology and
   // the rolling digits), so the figures are counted, not the text.
   await expect(head.locator('[data-slot="amount"]').filter({ hasText: "€812.30" })).toHaveCount(1);
@@ -806,18 +827,8 @@ test("the investments page of the invented PEA shows the value once, the chart, 
   await expect(rows.last()).toContainText("€812.30");
   await expect(rows.last()).toContainText("€750.00");
 
-  // The envelope's two bars, apart: paid in against the cap, the time gone to the key date.
-  const envelope = page.getByRole("region", { name: "Tax envelope" });
-
-  await expect(envelope.getByRole("meter", { name: "Paid in" })).toHaveAttribute(
-    "aria-valuetext",
-    "€750 of €150,000",
-  );
-  await expect(envelope.getByRole("meter", { name: "Key date" })).toBeVisible();
-  await expect(envelope.locator('[data-slot="envelope-key-date"]')).toHaveCSS(
-    "border-top-style",
-    "solid",
-  );
+  // The envelope is the account's page's (docs/prototypes/1.0/02-account.html): no block here.
+  await expect(page.getByRole("region", { name: "Tax envelope" })).toHaveCount(0);
   await expectAccessible(page);
 });
 

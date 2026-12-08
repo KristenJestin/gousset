@@ -5,13 +5,10 @@ import { useUiMessages } from "../hooks/use-ui-messages";
 import { usePageLanguage } from "../hooks/use-page-language";
 import { formatMoney, formatQuantity, formatRate, formatUnitAmount } from "../lib/money";
 import type { Money, UnitAmount } from "../lib/money";
-import { staggerDelay } from "../lib/stagger";
+import type { OperationFold } from "../lib/operation-folds";
 import { cn } from "../lib/utils";
-import { FigureBox } from "./account-figures";
 import { Amount, AmountSkeleton } from "./amount";
-import { Breakdown } from "./breakdown";
 import { Button } from "./button";
-import { Chip } from "./chip";
 import { DatePicker } from "./date-picker";
 import { Dialog } from "./dialog";
 import { FormMessage } from "./form-message";
@@ -51,312 +48,174 @@ const KIND_ICONS = {
   fee: "merchant",
 } as const satisfies { [Kind in InvestmentKind]: IconName };
 
-export type InvestmentFiguresProps = {
-  /** The account's institution, as a chip ("Northbank"). */
-  institution?: string;
-  /** Its tax envelope, already worded, as a chip ("PEA"). */
-  envelope?: string;
-  /** Said as a chip when the account is closed, already worded ("Closed on 3 Feb."). */
+/** A yearly rate, as a fraction (0.064 is 6.4 % a year), over a period already worded. */
+export type ReturnFigure = { rate: number; period: string } | { missing: string };
+
+export type InvestmentHeadlineProps = {
+  /** The account's name, in the headline's label: "Value · Northbank PEA". */
+  name: string;
+  /** Said under the label when the account is closed, already worded ("Closed on Feb 3"). */
   closed?: string;
+  /** What was put in, net (#252): what the value is read against. */
+  putIn: Money;
   /**
-   * Its cash and what its open positions cost: only for an account kept by its lines that holds
-   * positions. Left out (an account kept by its balance, all cash; one holding nothing, worth its
-   * cash), neither they nor the total at cost are shown: no figure twice.
+   * Its value (#251, #491): its positions at their latest price with its cash, or its latest noted
+   * balance on an account kept by its balance (`notedOn`, already worded); or, without a price in
+   * its currency, why not ("2 positions have no price in EUR"), with what to do about it.
    */
-  holdings?: { cash: Money; positionsCost: Money };
-  /**
-   * The day of the balance its value is, already worded ("20 Nov."): an account kept by its
-   * balance. Left out, its value is at the latest prices, with its cash.
-   */
-  notedOn?: string;
-  /**
-   * Its value (#251): its positions at their latest price, with its cash, told only when every
-   * open position is valued in its currency; otherwise why not, already worded ("1 position has no
-   * price in EUR"). Left out, the row has no value.
-   */
-  value?: { withCash: Money } | { missing: string };
-  /** Its net contributions (#252): over all time, and by calendar year, oldest first. */
-  contributed?: ContributionsFigure;
-  /** Its gain (#252); or, already worded, why it is not told. */
-  gain?: GainFigure | { missing: string };
-  /** Its annualised return (#252); or, already worded, why it is not told. */
-  annualised?: RateFigure | { missing: string };
+  value:
+    | { worth: Money; notedOn?: string }
+    | { missing: string; onEnterPrices?: () => void; fetchHint?: string };
+  /** Its annualised return over its period (#252), or why none is told. */
+  annualised?: ReturnFigure;
+  /** Its gain on what it holds and what it realised; left out when they are not told apart. */
+  parts?: { latent: Money; realised: Money };
+  /** The day of its prices, already worded, and whether they were entered by hand or fetched. */
+  prices?: { day: string; origin: "entered" | "fetched" | "both" };
 };
 
-/** A gain: the value less what was put in, its realised and latent parts adding up to it. */
-export type GainFigure = {
-  total: Money;
-  /** The total over what was put in, as a fraction (0.072 is 7.2 %); null when nothing net was. */
-  percent: number | null;
-  /** Its realised and latent parts; null when they are not told apart (#370): no line for them. */
-  parts: { realised: Money; latent: Money } | null;
-};
-
-/** Net contributions: over all time, and by calendar year, oldest first. */
-export type ContributionsFigure = {
-  total: Money;
-  byYear: ReadonlyArray<{ year: string; amount: Money }>;
-};
-
-/** A yearly rate, as a fraction (0.064 is 6.4 % a year), since a day already worded. */
-export type RateFigure = { rate: number; since: string };
-
-/** A figure not told: a dash, and why beside it. */
-function NotTold({ why }: { why: string }) {
-  return (
-    <>
-      <span aria-hidden="true" className="font-semibold text-muted-foreground">
-        —
-      </span>
-      <span className="text-xs text-muted-foreground">{why}</span>
-    </>
-  );
-}
-
-/** One figure of the head's line: what it is, its value, a note under it. */
-function HeadFigure({
-  label,
-  note,
-  children,
-}: {
-  label: string;
-  note?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="flex flex-wrap items-baseline gap-x-2">{children}</dd>
-      {note === undefined || note === "" ? null : (
-        <dd className="text-xs text-muted-foreground">{note}</dd>
-      )}
-    </div>
-  );
-}
-
-/** The gain: its amount and share, its realised and latent parts under it; or why not. */
-function GainLine({ gain }: { gain: GainFigure | { missing: string } }) {
-  const messages = useUiMessages().investments;
-  const locale = usePageLanguage();
-
-  if ("missing" in gain) {
-    return (
-      <HeadFigure label={messages.gain}>
-        <NotTold why={gain.missing} />
-      </HeadFigure>
-    );
-  }
-
-  const signed = (money: Money) => formatMoney(money, { locale, sign: "always" });
-  const { parts } = gain;
-
-  return (
-    <HeadFigure
-      label={messages.gain}
-      note={
-        parts === null
-          ? undefined
-          : messages.gainParts(signed(parts.realised), signed(parts.latent))
-      }
-    >
-      <Amount value={gain.total} size="md" sign="always" locale={locale} />
-      {gain.percent === null ? null : (
-        <span className="text-sm font-medium text-muted-foreground tabular-nums">
-          {formatRate(gain.percent, { locale, sign: "always" })}
-        </span>
-      )}
-    </HeadFigure>
-  );
-}
-
-/** The net contributions, each year's under them. */
-function ContributedLine({ contributed }: { contributed: ContributionsFigure }) {
-  const messages = useUiMessages().investments;
-  const locale = usePageLanguage();
-
-  const years = contributed.byYear.map((each) =>
-    messages.contributedYear(each.year, formatMoney(each.amount, { locale })),
-  );
-
-  return (
-    <HeadFigure label={messages.contributed} note={years.join(" · ")}>
-      <Amount value={contributed.total} size="md" locale={locale} />
-    </HeadFigure>
-  );
-}
-
-/** The annualised return, since when; or why not. */
-function AnnualisedLine({ annualised }: { annualised: RateFigure | { missing: string } }) {
-  const messages = useUiMessages().investments;
-  const locale = usePageLanguage();
-
-  if ("missing" in annualised) {
-    return (
-      <HeadFigure label={messages.annualised}>
-        <NotTold why={annualised.missing} />
-      </HeadFigure>
-    );
-  }
-
-  return (
-    <HeadFigure label={messages.annualised} note={messages.rateSince(annualised.since)}>
-      <span className="text-base font-medium tabular-nums">
-        {formatRate(annualised.rate, { locale, sign: "always" })}
-      </span>
-    </HeadFigure>
-  );
+/** A figure in the explaining line: the ink, a little bolder than its words. */
+function Strong({ children }: { children: ReactNode }) {
+  return <b className="font-medium text-foreground tabular-nums">{children}</b>;
 }
 
 /**
- * An investment account's head (docs/wireframes, screen 4, block 1; #399): its institution and
- * envelope as chips; its value large, at the latest prices with its cash (#251) or its latest noted
- * balance (#370); under it, one line with its gain (amount and share of what was put in, its
- * realised and latent parts under it when they are told apart, #370), its net contributions (each
- * year's under them) and its annualised return since its first flow (#252). A figure that cannot be
- * told is a dash, with why beside it. Only an account kept by its lines that holds positions shows
- * its total at cost, its positions at cost and its cash, in boxes under the head: on any other,
- * they would repeat its value.
+ * An investment account's headline (#511; docs/prototypes/1.0/04-investments.html, decisions 1, 2
+ * and 6). One figure answers "how much is it worth": its value, large, the same as on Accounts and
+ * on the account's page (#491); one sentence explains it against what was put in ("€1,098.81 more
+ * than the €8,050.00 you put in"). Under it one line: its return a year over its period ("+13.6% a
+ * year, over 1 year and 11 months"), its gain on what it holds and what it realised, the day of
+ * its prices. Without a value, the headline is what was put in, said so, then why the value is not
+ * known and "Enter prices", the page's main action; nothing at cost stands in for a value.
  *
  * Motion: when a figure changes (an operation entered, a price entered), its digits roll to the
- * new value (200 ms, ease-out; `Amount`); a rate or a share changes at once. Cut under reduced
- * motion.
+ * new value (200 ms, ease-out; `Amount`); the rest changes at once. Cut under reduced motion.
  */
-export function InvestmentFigures({
-  institution,
-  envelope,
+export function InvestmentHeadline({
+  name,
   closed,
-  holdings,
-  notedOn,
+  putIn,
   value,
-  contributed,
-  gain,
   annualised,
-}: InvestmentFiguresProps) {
+  parts,
+  prices,
+}: InvestmentHeadlineProps) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
-  const hasChips = institution !== undefined || envelope !== undefined || closed !== undefined;
-  const hasLine = contributed !== undefined || gain !== undefined || annualised !== undefined;
+  const money = (amount: Money) => formatMoney(amount, { locale });
+  const signed = (amount: Money) => formatMoney(amount, { locale, sign: "always" });
+
+  if ("missing" in value) {
+    return (
+      <div data-slot="investment-headline" className="flex flex-col gap-4">
+        <dl className="flex flex-col gap-1">
+          <dt className="text-sm text-muted-foreground">{messages.headlinePutIn(name)}</dt>
+          <dd>
+            <Amount value={putIn} size="lg" locale={locale} />
+          </dd>
+          <dd className="text-sm text-soft-foreground">{messages.valueUnknown(value.missing)}</dd>
+          {closed === undefined ? null : (
+            <dd className="text-sm text-muted-foreground">{closed}</dd>
+          )}
+        </dl>
+        {value.onEnterPrices === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button icon="edit" onClick={value.onEnterPrices}>
+              {messages.enterPrices}
+            </Button>
+            {value.fetchHint === undefined ? null : (
+              <span className="text-xs text-muted-foreground">{value.fetchHint}</span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const gain = { ...value.worth, minor: value.worth.minor - putIn.minor };
 
   return (
-    <div data-slot="investment-figures" className="flex flex-col gap-4">
-      {hasChips ? (
-        <div className="flex flex-wrap gap-2">
-          {envelope === undefined ? null : <Chip>{envelope}</Chip>}
-          {institution === undefined ? null : <Chip>{institution}</Chip>}
-          {closed === undefined ? null : <Chip>{closed}</Chip>}
-        </div>
-      ) : null}
-      {value === undefined ? null : (
-        <div data-slot="investment-value" className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">{messages.value}</span>
-          {"withCash" in value ? (
-            <>
-              <Amount value={value.withCash} size="lg" locale={locale} />
-              <span className="text-xs text-muted-foreground">
-                {notedOn === undefined ? messages.valueNote : messages.valueNotedOn(notedOn)}
-              </span>
-            </>
+    <div data-slot="investment-headline" className="flex flex-col gap-4">
+      <dl className="flex flex-col gap-1">
+        <dt className="text-sm text-muted-foreground">{messages.headlineValue(name)}</dt>
+        <dd data-slot="investment-value">
+          <Amount value={value.worth} size="lg" locale={locale} />
+        </dd>
+        <dd data-slot="investment-why" className="text-sm text-soft-foreground">
+          {gain.minor === 0 ? (
+            messages.sameAsPutIn(money(putIn))
           ) : (
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <NotTold why={value.missing} />
-            </span>
+            <>
+              <Strong>
+                {gain.minor < 0
+                  ? messages.gainLess(money({ ...gain, minor: -gain.minor }))
+                  : messages.gainMore(money(gain))}
+              </Strong>{" "}
+              {messages.thanPutIn(money(putIn))}
+            </>
           )}
-        </div>
-      )}
-      {hasLine ? (
-        <dl data-slot="investment-returns" className="flex flex-wrap gap-x-8 gap-y-3">
-          {gain === undefined ? null : <GainLine gain={gain} />}
-          {contributed === undefined ? null : <ContributedLine contributed={contributed} />}
-          {annualised === undefined ? null : <AnnualisedLine annualised={annualised} />}
-        </dl>
-      ) : null}
-      {holdings === undefined ? null : (
-        <div data-slot="investment-costs" className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-          <FigureBox label={messages.totalAtCost}>
-            <Amount
-              value={{
-                ...holdings.cash,
-                minor: holdings.cash.minor + holdings.positionsCost.minor,
-              }}
-              size="md"
-              locale={locale}
-            />
-          </FigureBox>
-          <FigureBox label={messages.positionsAtCost}>
-            <Amount value={holdings.positionsCost} size="md" locale={locale} />
-          </FigureBox>
-          <FigureBox label={messages.cash}>
-            <Amount value={holdings.cash} size="md" locale={locale} />
-          </FigureBox>
-        </div>
-      )}
+        </dd>
+        {closed === undefined ? null : <dd className="text-sm text-muted-foreground">{closed}</dd>}
+      </dl>
+      <p
+        data-slot="investment-explain"
+        className="flex flex-wrap gap-x-8 gap-y-2 text-sm text-soft-foreground"
+      >
+        {annualised === undefined ? null : (
+          <span>
+            {"missing" in annualised ? (
+              messages.returnMissing(annualised.missing)
+            ) : (
+              <>
+                {messages.returnLabel}{" "}
+                <Strong>
+                  {messages.rate(formatRate(annualised.rate, { locale, sign: "always" }))}
+                </Strong>
+                {`, ${messages.over(annualised.period)}`}
+              </>
+            )}
+          </span>
+        )}
+        {parts === undefined ? null : (
+          <span>
+            {messages.gain} <Strong>{signed(parts.latent)}</Strong> {messages.onWhatYouHold},{" "}
+            <Strong>{signed(parts.realised)}</Strong> {messages.realised}
+          </span>
+        )}
+        {value.notedOn === undefined ? null : (
+          <span>
+            {messages.notedOn} <Strong>{value.notedOn}</Strong>
+          </span>
+        )}
+        {prices === undefined ? null : (
+          <span>
+            {messages.pricesOf} <Strong>{prices.day}</Strong>
+            {prices.origin === "both"
+              ? null
+              : `, ${prices.origin === "entered" ? messages.pricesByHand : messages.pricesFetched}`}
+          </span>
+        )}
+      </p>
     </div>
   );
 }
 
-/** `InvestmentFigures` on its way: the chips' place, the value, the line of three figures. */
-export function InvestmentFiguresSkeleton() {
+/** `InvestmentHeadline` on its way: the label, the value, the sentence and the line under it. */
+export function InvestmentHeadlineSkeleton() {
   return (
     <SkeletonFrame>
       <div className="flex flex-col gap-4">
-        <div className="flex gap-2">
-          <Skeleton className="h-5 w-12 rounded-full" />
-          <Skeleton className="h-5 w-24 rounded-full" />
-        </div>
         <div className="flex flex-col gap-1">
-          <Skeleton className="h-3 w-12" />
+          <Skeleton className="h-4 w-40" />
           <AmountSkeleton size="lg" />
-          <Skeleton className="h-3 w-32" />
+          <Skeleton className="h-4 w-64" />
         </div>
-        <div className="flex flex-wrap gap-x-8 gap-y-3">
-          {Array.from({ length: 3 }, (_, index) => (
-            <div key={index} className="flex flex-col gap-1">
-              <Skeleton className="h-3 w-20" />
-              <AmountSkeleton size="md" />
-            </div>
-          ))}
+        <div className="flex flex-wrap gap-x-8 gap-y-2">
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="h-4 w-64" />
         </div>
       </div>
     </SkeletonFrame>
-  );
-}
-
-/** One security's share of an account's positions at their value. */
-export type SplitRow = { id: string; name: string; value: Money };
-
-/**
- * An account's positions split by security (#399): each one's value at its latest price, a bar
- * of it against the largest, largest first; the cash apart, under them. Drawn only when every
- * position is valued in the account's currency, as its value is. A security's name is never cut
- * (#494): it wraps where its column ends.
- *
- * Motion: drawn at once when it appears; when a price changes, each bar moves to its new length in
- * 200 ms (ease-out) and the amounts roll (`Breakdown`); cut under reduced motion.
- */
-export function PositionSplit({
-  positions,
-  cash,
-  label,
-}: {
-  positions: ReadonlyArray<SplitRow>;
-  cash: Money;
-  /** What the split shows, for assistive technology: "Northbank PEA by security". */
-  label: string;
-}) {
-  const messages = useUiMessages().investments;
-  const locale = usePageLanguage();
-
-  return (
-    <section aria-label={label} data-slot="position-split" className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{messages.split}</h3>
-      <Breakdown
-        rows={positions
-          .toSorted((a, b) => b.value.minor - a.value.minor)
-          .map((each) => ({ id: each.id, name: each.name, amount: each.value }))}
-        footnote={messages.cashApart(formatMoney(cash, { locale }))}
-        wholeNames
-      />
-    </section>
   );
 }
 
@@ -447,25 +306,25 @@ export function InvestmentsOverall({ overall }: { overall: ReadonlyArray<Overall
 
 export type PositionRow = {
   id: string;
-  /** The security's name ("World index ETF"). */
+  /** The security's name ("World index ETF"): whole, it wraps. */
   name: string;
   isin: string | null;
   /** Exact, as Gousset holds it (`2.9791`); below zero for an incomplete position. */
   quantity: string;
   /** What one unit held cost; null when nothing is held. */
   averageCost: UnitAmount | null;
-  /** What the quantity held cost, fees included. */
-  cost: Money;
   /** More was sold than held: some earlier operations are missing. */
   incomplete: boolean;
   /**
    * Its value at its latest price (#251); or, already worded, why it has none ("No symbol found at
-   * the source"): it is then shown at cost.
+   * the source"): it then has no value, never its cost in its place (#511, decision 6).
    */
   value: { price: PositionPrice } | { noPrice: string };
+  /** Its share of the account's value, a fraction (0.96); left out while the value is unknown. */
+  share?: number;
   /**
    * Its gain (#252): its value less what the account's cash put into it, and that as a share; or,
-   * already worded, why it is not told ("No price"). Left out, the table has no gain column.
+   * already worded, why it is not told ("No price").
    */
   gain?: PositionGain;
 };
@@ -477,7 +336,7 @@ export type PositionGain = { total: Money; percent: number | null } | { missing:
 export type PositionPrice = {
   /** One unit's price, in the security's currency. */
   unit: UnitAmount;
-  /** The price's day, already worded ("14 Nov."). */
+  /** The price's day, already worded ("Dec 4"). */
   day: string;
   /** The units held at that price, in the security's currency. */
   value: Money;
@@ -490,8 +349,9 @@ export type PositionPrice = {
 export type PositionsTableProps = {
   /** Open positions, by name, as the account holds them. */
   positions: ReadonlyArray<PositionRow>;
-  /** The account's cash, its last row. */
+  /** The account's cash, its last row, and its share of the value when the value is known. */
   cash: Money;
+  cashShare?: number;
   /** The table's caption, for screen readers ("Positions of Northbank PEA"). */
   label: string;
   /** Offers to enter a price by hand for any position, priced or not, by its id. */
@@ -502,9 +362,12 @@ export type PositionsTableProps = {
 
 const headClasses = "py-2 pr-3 text-xs font-medium text-muted-foreground";
 
+/** Only from a large screen up: the units, the average cost and the price. */
+const wideOnly = "hidden lg:table-cell";
+
 type PositionsMessages = ReturnType<typeof useUiMessages>["investments"];
 
-/** A warning under a position's name: it is incomplete, or why it has no price. */
+/** A warning under a position's name: some of its earlier operations are missing. */
 function PositionNote({ children }: { children: string }) {
   return (
     <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
@@ -514,31 +377,83 @@ function PositionNote({ children }: { children: string }) {
   );
 }
 
-/** Under a price's day: that it is stale, how old, and that it was entered by hand. */
-function PriceNotes({ price, messages }: { price: PositionPrice; messages: PositionsMessages }) {
+/** The width of a share's bar, in pixels: 64, as the wireframe draws it. */
+const SHARE_WIDTH = 64;
+
+/**
+ * An amount with its share's bar: before it, as the wireframe draws it, from 1280 px; under it on a
+ * narrower large screen, whose columns leave a security's name its room (#502).
+ */
+const shareAndAmount =
+  "inline-flex flex-col-reverse items-end gap-1 xl:flex-row xl:items-center xl:justify-end xl:gap-2";
+
+/**
+ * A position's share of the account's value, as a small bar in the ink by its value (#511,
+ * decision 4), its figure for screen readers; from a large screen up. Both stop at all of the value
+ * and at none: with cash below zero, the positions are worth more than the account.
+ */
+function ShareBar({ share }: { share: number }) {
+  const locale = usePageLanguage();
+  const messages = useUiMessages().investments;
+  const part = Math.max(Math.min(share, 1), 0);
+  const filled = part * SHARE_WIDTH;
+
   return (
-    <>
+    <span data-slot="position-share" className="hidden items-center lg:inline-flex">
+      <svg aria-hidden="true" width={SHARE_WIDTH} height="6" className="overflow-visible">
+        <rect width={SHARE_WIDTH} height="6" rx="3" className="fill-muted" />
+        {filled === 0 ? null : (
+          <rect width={Math.max(filled, 2)} height="6" rx="3" className="fill-chart-1" />
+        )}
+      </svg>
+      <span className="sr-only">{messages.share(formatRate(part, { locale }))}</span>
+    </span>
+  );
+}
+
+/** A position's price: its figure to the cent, its day under it, and whether it is by hand. */
+function PriceCell({ price, messages }: { price: PositionPrice; messages: PositionsMessages }) {
+  const locale = usePageLanguage();
+
+  return (
+    <span className="flex flex-col items-end gap-0.5">
+      <span>{formatUnitAmount(price.unit, locale, "toTheCent")}</span>
+      <span className="text-xs text-muted-foreground">
+        {price.byHand ? messages.priceByHand(price.day) : price.day}
+      </span>
       {price.staleDays === undefined ? null : (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <Icon name="warning" size="sm" />
           {messages.stale(price.staleDays)}
         </span>
       )}
-      {price.byHand ? (
-        <span className="text-xs text-muted-foreground">{messages.enteredByHand}</span>
-      ) : null}
-    </>
+    </span>
   );
 }
 
-/** A position with no price, at its cost, said to be at cost. */
-function AtCost({ cost, messages }: { cost: Money; messages: PositionsMessages }) {
-  const locale = usePageLanguage();
+/** A position with no price: "No price" on the warning's fill, why under it, and what to do. */
+function NoPrice({
+  id,
+  why,
+  onEnterPrice,
+}: {
+  id: string;
+  why: string;
+  onEnterPrice: ((id: string) => void) | undefined;
+}) {
+  const messages = useUiMessages().investments;
 
   return (
-    <span className="flex flex-col items-end gap-0.5 text-muted-foreground">
-      <Amount value={cost} size="sm" locale={locale} />
-      <span className="text-xs">{messages.atCost}</span>
+    <span data-slot="no-price" className="flex flex-col items-end gap-1 text-right">
+      <span className="inline-flex items-center rounded-full bg-warning px-2 text-xs font-medium text-warning-foreground">
+        {messages.noPrice}
+      </span>
+      <span className="text-xs text-muted-foreground">{why}</span>
+      {onEnterPrice === undefined ? null : (
+        <Button variant="secondary" size="sm" onClick={() => onEnterPrice(id)}>
+          {messages.enterPrice}
+        </Button>
+      )}
     </span>
   );
 }
@@ -577,28 +492,12 @@ function PriceMenu({
   );
 }
 
-/** In a position's price's place when it has none: "Enter a price", or a dash when none can be. */
-function EnterPrice({
-  id,
-  onEnterPrice,
-}: {
-  id: string;
-  onEnterPrice: ((id: string) => void) | undefined;
-}) {
-  const messages = useUiMessages().investments;
-
-  if (onEnterPrice === undefined) {
-    return <span className="text-muted-foreground">—</span>;
-  }
-
-  return (
-    <Button variant="secondary" size="sm" onClick={() => onEnterPrice(id)}>
-      {messages.enterPrice}
-    </Button>
-  );
+/** A dash where a figure is not known. */
+function Unknown() {
+  return <span className="text-muted-foreground">—</span>;
 }
 
-/** A position's gain and its share, or a dash and why. */
+/** A position's gain and its share of what was put in, or a dash and why. */
 function GainCell({ gain }: { gain: PositionGain }) {
   const locale = usePageLanguage();
 
@@ -606,7 +505,7 @@ function GainCell({ gain }: { gain: PositionGain }) {
     return (
       <span className="flex flex-col items-end gap-0.5 text-muted-foreground">
         <span aria-hidden="true">—</span>
-        <span className="text-xs">{gain.missing}</span>
+        <span className="sr-only">{gain.missing}</span>
       </span>
     );
   }
@@ -623,37 +522,27 @@ function GainCell({ gain }: { gain: PositionGain }) {
   );
 }
 
-/** One line of a position's card on a phone: what it is, then its figure at the end. */
-function CardLine({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="flex flex-col items-end gap-0.5 text-right">{children}</dd>
-    </div>
-  );
-}
-
 /**
- * An investment account's positions by ISIN (docs/wireframes, screen 4, block 4), at cost and at
- * their latest price (#251): the security, its ISIN, the units held, their average cost and what
- * they cost, then one unit's price, its day and what the units are worth; then the cash. A stale
- * price and one entered by hand say so under their day. A position with no price says why under its
- * name, offers "Enter a price" in the price's place and shows its cost as its value, "at cost"; a
- * priced one offers to enter another price, or to delete the one entered by hand, in its menu. An
- * incomplete position says that some earlier operations are missing. With their gains (#252), a
- * last column gives each one's gain and its share of what was put in, or a dash and why.
+ * An investment account's positions (#511; docs/prototypes/1.0/04-investments.html, decision 4),
+ * one table at every width: each security's name whole (it wraps) with its ISIN under it, its
+ * units, its average cost to the cent, its price with that price's day (and "by hand"), its value
+ * with its share of the account's value as a small bar in the ink, and its gain with its share of
+ * what was put in; then the cash, with its share. "By security" has no list of its own any more:
+ * its bars are in the rows. A position with no price says "No price" on the warning's fill, why
+ * under it and "Enter a price", and has no value nor gain, a dash in their place. A priced
+ * position's menu enters another price, or deletes the one entered by hand.
  *
- * On a wide screen it is a table; below Tailwind's `xl` the ISIN goes under the name and the
- * average cost leaves. Below `lg` (a phone, a tablet beside the sidebar) each position is a card:
- * its name and ISIN, then a line each for the units, the cost, the price, the value and the gain.
+ * On a phone the table keeps the position, its value and its gain: the units, the average cost,
+ * the price and the bars come from a large screen up; a position with no price offers "Enter a
+ * price" under its name there.
  *
- * Motion: the rows and the cards fade and slide up on first paint (200 ms, staggered); a cost or a
- * value that changes rolls to its new figure (200 ms); the menu fades and grows out of its button
- * (150 ms, `Menu`). Cut under reduced motion.
+ * Motion: none of its own; a value that changes rolls to its new figure (200 ms, `Amount`), the
+ * menu fades and grows out of its button (150 ms, `Menu`). Cut under reduced motion.
  */
 export function PositionsTable({
   positions,
   cash,
+  cashShare,
   label,
   onEnterPrice,
   onDeletePrice,
@@ -661,73 +550,53 @@ export function PositionsTable({
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
   const withMenu = onEnterPrice !== undefined;
-  const withGain = positions.some((each) => each.gain !== undefined);
 
   return (
     <div data-slot="positions">
-      <table className="hidden w-full text-sm tabular-nums lg:table">
+      <table className="w-full text-sm tabular-nums">
         <caption className="sr-only">{label}</caption>
         <thead>
           <tr className="border-b text-left">
             <th scope="col" className={headClasses}>
               {messages.position}
             </th>
-            <th scope="col" className={cn(headClasses, "hidden xl:table-cell")}>
-              {messages.isin}
-            </th>
-            <th scope="col" className={cn(headClasses, "text-right")}>
+            <th scope="col" className={cn(headClasses, wideOnly, "text-right")}>
               {messages.units}
             </th>
-            <th scope="col" className={cn(headClasses, "hidden text-right xl:table-cell")}>
+            <th scope="col" className={cn(headClasses, wideOnly, "text-right")}>
               {messages.averageCost}
             </th>
-            <th scope="col" className={cn(headClasses, "text-right")}>
-              {messages.cost}
-            </th>
-            <th scope="col" className={cn(headClasses, "text-right")}>
+            <th scope="col" className={cn(headClasses, wideOnly, "text-right")}>
               {messages.price}
             </th>
             <th scope="col" className={cn(headClasses, "text-right")}>
-              {messages.asOf}
-            </th>
-            <th
-              scope="col"
-              className={cn(headClasses, "text-right", !withMenu && !withGain && "pr-0")}
-            >
               {messages.value}
             </th>
-            {withGain ? (
-              <th scope="col" className={cn(headClasses, "text-right", !withMenu && "pr-0")}>
-                {messages.gain}
-              </th>
-            ) : null}
-            {withMenu ? <td /> : null}
+            <th scope="col" className={cn(headClasses, "text-right", !withMenu && "pr-0")}>
+              {messages.gain}
+            </th>
+            {withMenu ? <td className="w-8" /> : null}
           </tr>
         </thead>
         <tbody className="divide-y">
           {positions.length === 0 ? (
             <tr>
-              <td colSpan={withGain ? 10 : 9} className="py-3 text-muted-foreground">
+              <td colSpan={7} className="py-3 text-muted-foreground">
                 {messages.noPosition}
               </td>
             </tr>
           ) : null}
-          {positions.map((position, index) => {
+          {positions.map((position) => {
             const price = "price" in position.value ? position.value.price : undefined;
 
             return (
-              <tr
-                key={position.id}
-                className={cn(
-                  "animate-in duration-200 fade-in fill-mode-both slide-in-from-bottom-1",
-                  staggerDelay(index),
-                )}
-              >
+              <tr key={position.id}>
                 <th scope="row" className="py-3 pr-3 text-left align-top font-medium break-words">
-                  <span className="flex flex-col gap-0.5">
-                    <span>{position.name}</span>
+                  {/* Room for a long name on two lines, whatever the other columns say. */}
+                  <span className="flex flex-col gap-0.5 lg:min-w-44">
+                    <span data-slot="position-name">{position.name}</span>
                     {position.isin === null ? null : (
-                      <span className="font-mono text-xs font-normal text-muted-foreground xl:hidden">
+                      <span className="font-mono text-xs font-normal text-muted-foreground">
                         {position.isin}
                       </span>
                     )}
@@ -735,53 +604,58 @@ export function PositionsTable({
                       <PositionNote>{messages.incomplete}</PositionNote>
                     ) : null}
                     {"noPrice" in position.value ? (
-                      <PositionNote>{position.value.noPrice}</PositionNote>
+                      <span className="flex flex-col items-start gap-1 pt-1 font-normal lg:hidden">
+                        <span className="inline-flex items-center rounded-full bg-warning px-2 text-xs font-medium text-warning-foreground">
+                          {messages.noPrice}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {position.value.noPrice}
+                        </span>
+                        {onEnterPrice === undefined ? null : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onEnterPrice(position.id)}
+                          >
+                            {messages.enterPrice}
+                          </Button>
+                        )}
+                      </span>
                     ) : null}
                   </span>
                 </th>
-                <td className="hidden py-3 pr-3 align-top font-mono text-xs text-muted-foreground xl:table-cell">
-                  {position.isin}
-                </td>
-                <td className="py-3 pr-3 text-right align-top whitespace-nowrap">
+                <td className={cn(wideOnly, "py-3 pr-3 text-right align-top whitespace-nowrap")}>
                   {formatQuantity(position.quantity, locale)}
                 </td>
-                <td className="hidden py-3 pr-3 text-right align-top whitespace-nowrap xl:table-cell">
+                <td className={cn(wideOnly, "py-3 pr-3 text-right align-top whitespace-nowrap")}>
                   {position.averageCost === null
                     ? null
-                    : formatUnitAmount(position.averageCost, locale)}
+                    : formatUnitAmount(position.averageCost, locale, "toTheCent")}
                 </td>
-                <td className="py-3 pr-3 text-right align-top">
-                  <Amount value={position.cost} size="sm" locale={locale} />
-                </td>
-                <td className="py-3 pr-3 text-right align-top whitespace-nowrap">
+                <td className={cn(wideOnly, "py-3 pr-3 text-right align-top whitespace-nowrap")}>
                   {price === undefined ? (
-                    <EnterPrice id={position.id} onEnterPrice={onEnterPrice} />
+                    <NoPrice
+                      id={position.id}
+                      why={"noPrice" in position.value ? position.value.noPrice : ""}
+                      onEnterPrice={onEnterPrice}
+                    />
                   ) : (
-                    formatUnitAmount(price.unit, locale)
+                    <PriceCell price={price} messages={messages} />
                   )}
                 </td>
-                <td className="py-3 pr-3 text-right align-top whitespace-nowrap">
+                <td className="py-3 pr-3 text-right align-top">
                   {price === undefined ? (
-                    <span className="text-muted-foreground">—</span>
+                    <Unknown />
                   ) : (
-                    <span className="flex flex-col items-end gap-0.5">
-                      <span>{price.day}</span>
-                      <PriceNotes price={price} messages={messages} />
+                    <span className={shareAndAmount}>
+                      {position.share === undefined ? null : <ShareBar share={position.share} />}
+                      <Amount value={price.value} size="sm" locale={locale} />
                     </span>
                   )}
                 </td>
-                <td className={cn("py-3 text-right align-top", (withMenu || withGain) && "pr-3")}>
-                  {price === undefined ? (
-                    <AtCost cost={position.cost} messages={messages} />
-                  ) : (
-                    <Amount value={price.value} size="sm" locale={locale} />
-                  )}
+                <td className={cn("py-3 text-right align-top", withMenu && "pr-3")}>
+                  {position.gain === undefined ? <Unknown /> : <GainCell gain={position.gain} />}
                 </td>
-                {withGain ? (
-                  <td className={cn("py-3 text-right align-top", withMenu && "pr-3")}>
-                    {position.gain === undefined ? null : <GainCell gain={position.gain} />}
-                  </td>
-                ) : null}
                 {onEnterPrice === undefined ? null : (
                   <td className="w-8 py-2 align-top">
                     {price === undefined ? null : (
@@ -801,101 +675,20 @@ export function PositionsTable({
             <th scope="row" className="py-3 pr-3 text-left font-medium">
               {messages.cash}
             </th>
-            <td className="hidden xl:table-cell" />
-            <td />
-            <td className="hidden xl:table-cell" />
-            <td />
-            <td />
-            <td />
-            <td className={cn("py-3 text-right", (withMenu || withGain) && "pr-3")}>
-              <Amount value={cash} size="sm" locale={locale} />
+            <td className={wideOnly} />
+            <td className={wideOnly} />
+            <td className={wideOnly} />
+            <td className="py-3 pr-3 text-right">
+              <span className={shareAndAmount}>
+                {cashShare === undefined ? null : <ShareBar share={cashShare} />}
+                <Amount value={cash} size="sm" locale={locale} />
+              </span>
             </td>
-            {withGain ? <td /> : null}
+            <td />
             {withMenu ? <td /> : null}
           </tr>
         </tbody>
       </table>
-      <ul aria-label={label} className="flex flex-col divide-y text-sm lg:hidden">
-        {positions.length === 0 ? (
-          <li className="py-3 text-muted-foreground">{messages.noPosition}</li>
-        ) : null}
-        {positions.map((position, index) => {
-          const price = "price" in position.value ? position.value.price : undefined;
-
-          return (
-            <li
-              key={position.id}
-              className={cn(
-                "flex flex-col gap-2 py-3",
-                "animate-in duration-200 fade-in fill-mode-both slide-in-from-bottom-1",
-                staggerDelay(index),
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium break-words">{position.name}</span>
-                  {position.isin === null ? null : (
-                    <span className="font-mono text-xs text-muted-foreground">{position.isin}</span>
-                  )}
-                  {position.incomplete ? <PositionNote>{messages.incomplete}</PositionNote> : null}
-                </div>
-                {price === undefined || onEnterPrice === undefined ? null : (
-                  <PriceMenu
-                    position={position}
-                    price={price}
-                    onEnterPrice={onEnterPrice}
-                    onDeletePrice={onDeletePrice}
-                  />
-                )}
-              </div>
-              <dl className="flex flex-col gap-1 tabular-nums">
-                <CardLine label={messages.units}>
-                  {formatQuantity(position.quantity, locale)}
-                </CardLine>
-                <CardLine label={messages.cost}>
-                  <Amount value={position.cost} size="sm" locale={locale} />
-                </CardLine>
-                <CardLine label={messages.price}>
-                  {price === undefined ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : (
-                    <>
-                      <span>{`${formatUnitAmount(price.unit, locale)} · ${price.day}`}</span>
-                      <PriceNotes price={price} messages={messages} />
-                    </>
-                  )}
-                </CardLine>
-                <CardLine label={messages.value}>
-                  {price === undefined ? (
-                    <AtCost cost={position.cost} messages={messages} />
-                  ) : (
-                    <Amount value={price.value} size="sm" locale={locale} />
-                  )}
-                </CardLine>
-                {position.gain === undefined ? null : (
-                  <CardLine label={messages.gain}>
-                    <GainCell gain={position.gain} />
-                  </CardLine>
-                )}
-              </dl>
-              {"noPrice" in position.value ? (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <PositionNote>{position.value.noPrice}</PositionNote>
-                  {onEnterPrice === undefined ? null : (
-                    <Button variant="secondary" size="sm" onClick={() => onEnterPrice(position.id)}>
-                      {messages.enterPrice}
-                    </Button>
-                  )}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-        <li className="flex items-center justify-between gap-3 py-3">
-          <span className="font-medium">{messages.cash}</span>
-          <Amount value={cash} size="sm" locale={locale} />
-        </li>
-      </ul>
     </div>
   );
 }
@@ -937,52 +730,59 @@ export type InvestmentOperationRow = {
   paired: boolean;
 };
 
+/** A row of the folded operations as the page gives it: its fold, and its rows once read. */
+export type OperationFoldRows = OperationFold & {
+  /** Its rows once read, newest first; left out until it is opened. */
+  rows?: ReadonlyArray<InvestmentOperationRow>;
+  /** While its rows are read. */
+  loading?: boolean;
+  /** Why its rows could not be read, already worded. */
+  error?: string;
+  /** Reads more of its rows ("Show more of this month"), or again what failed ("Try again"). */
+  onShowMore?: () => void;
+};
+
 export type InvestmentOperationsProps = {
-  /** Newest first, as the page orders them. */
-  rows: ReadonlyArray<InvestmentOperationRow>;
+  /** Newest first: the latest month first, open; then the folded months, the rest, the years. */
+  folds: ReadonlyArray<OperationFoldRows>;
+  /** The month under way when it has no operation yet (`YYYY-MM`), said above the rest. */
+  current?: string | null;
   /** What the list is, for screen readers ("Operations of Northbank PEA"). */
   label: string;
+  /** A fold opened by the user, by its id: the page reads its rows. */
+  onOpen?: (id: string) => void;
   /** The row just entered or corrected: it slides in from the side. */
   justChanged?: string;
   /** Offers to correct each row; left out, the rows are read only. */
   onCorrect?: (id: string) => void;
   /** Offers to delete each row. */
   onDelete?: (id: string) => void;
-  /** "Show older operations": left out, every operation is shown. */
-  onShowOlder?: () => void;
-  loadingOlder?: boolean;
-  /** Shown under the button when loading older operations failed. */
-  olderError?: string;
   /** The page's own words for an account with no operation; a general sentence otherwise. */
   emptyText?: string;
 };
 
-/** What a row says after its kind: its units and security, or what else tells it apart. */
-function detailOf(
-  row: InvestmentOperationRow,
-  messages: ReturnType<typeof useUiMessages>["investments"],
-  locale: string,
-): string | null {
+/** A row's title: its kind, with a trade's units ("Purchase · 2.7731 units"). */
+function titleOf(row: InvestmentOperationRow, messages: PositionsMessages, locale: string) {
+  const kind = messages.kinds[row.kind];
+
+  return (row.kind === "purchase" || row.kind === "sale") && row.quantity !== null
+    ? messages.kindUnits(kind, Math.abs(Number(row.quantity)), formatQuantity(row.quantity, locale))
+    : kind;
+}
+
+/** What a row says under its title: its security whole, or what else tells it apart. */
+function detailOf(row: InvestmentOperationRow, messages: PositionsMessages, locale: string) {
   switch (row.kind) {
     case "purchase":
-    case "sale": {
-      return row.quantity === null || row.security === null
-        ? row.security
-        : messages.unitsOf(
-            Number(row.quantity),
-            formatQuantity(row.quantity, locale),
-            row.security,
-          );
+    case "sale":
+    case "fee": {
+      return row.security;
     }
 
     case "dividend": {
       const tax = row.fees.minor > 0 ? messages.tax(formatMoney(row.fees, { locale })) : null;
 
       return [row.security, tax].filter((part) => part !== null).join(", ") || null;
-    }
-
-    case "fee": {
-      return row.security;
     }
 
     case "deposit":
@@ -992,33 +792,158 @@ function detailOf(
   }
 }
 
-/**
- * An investment account's operations (docs/wireframes, screen 4, block 5), newest first: the day,
- * the kind with its icon, what it moved (units of a security, a dividend's tax), and the cash,
- * money in coloured as the operations screen colours it. A deposit and a withdrawal (money coming
- * in or going out of the account) wear the transfer's icon, a trade the investments', so that the
- * two never read alike. `onCorrect` and `onDelete` add a row's buttons; `onShowOlder` a button
- * under the list.
- *
- * Motion: the row just entered or corrected slides in from the side and fades in (200 ms,
- * ease-out), as a newly added account does; a deleted row leaves at once. Cut under reduced
- * motion.
- */
-export function InvestmentOperations({
-  rows,
+/** A row's menu on a phone, where its two buttons would squeeze its words (decision 5). */
+function OperationMenu({
   label,
+  onCorrect,
+  onDelete,
+}: {
+  label: string;
+  onCorrect: (() => void) | undefined;
+  onDelete: (() => void) | undefined;
+}) {
+  const messages = useUiMessages().investments;
+
+  return (
+    <Menu align="end" trigger={<IconButton icon="more" label={label} size="sm" />}>
+      {onCorrect === undefined ? null : (
+        <MenuItem icon="edit" onSelect={onCorrect}>
+          {messages.correct}
+        </MenuItem>
+      )}
+      {onDelete === undefined ? null : (
+        <MenuItem icon="delete" destructive onSelect={onDelete}>
+          {messages.delete}
+        </MenuItem>
+      )}
+    </Menu>
+  );
+}
+
+/** One operation: its day, its kind's icon, its title and what it moved, its cash. */
+function OperationItem({
+  row,
   justChanged,
   onCorrect,
   onDelete,
-  onShowOlder,
-  loadingOlder,
-  olderError,
-  emptyText,
-}: InvestmentOperationsProps) {
+}: {
+  row: InvestmentOperationRow;
+  justChanged: string | undefined;
+  onCorrect: ((id: string) => void) | undefined;
+  onDelete: ((id: string) => void) | undefined;
+}) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
+  const title = titleOf(row, messages, locale);
+  const detail = detailOf(row, messages, locale);
+  const editable = onCorrect !== undefined || onDelete !== undefined;
 
-  if (rows.length === 0) {
+  return (
+    <li
+      data-kind={row.kind}
+      className={cn(
+        "flex min-h-14 items-center gap-3 py-2 text-sm",
+        row.id === justChanged &&
+          "animate-in duration-200 ease-out fade-in fill-mode-both slide-in-from-left-2",
+      )}
+    >
+      <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{row.day}</span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <Icon name={KIND_ICONS[row.kind]} size="sm" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span data-slot="operation-title" className="font-medium break-words">
+          {title}
+        </span>
+        {detail === null ? null : (
+          <span data-slot="operation-detail" className="text-xs break-words text-muted-foreground">
+            {detail}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 flex-col items-end sm:flex-row sm:justify-end">
+        <Amount
+          value={row.amount}
+          sign="always"
+          tone={row.amount.minor > 0 ? "in" : "neutral"}
+          size="sm"
+          locale={locale}
+          roll={false}
+        />
+        {editable ? (
+          // Drawn into the row's padding, so that the row keeps its height.
+          <span className="-my-1.5 flex sm:hidden">
+            <OperationMenu
+              label={messages.operationActions(title, row.day)}
+              onCorrect={onCorrect === undefined ? undefined : () => onCorrect(row.id)}
+              onDelete={onDelete === undefined ? undefined : () => onDelete(row.id)}
+            />
+          </span>
+        ) : null}
+      </span>
+      {editable ? (
+        <span className="hidden shrink-0 sm:flex">
+          {onCorrect === undefined ? null : (
+            <IconButton
+              icon="edit"
+              label={messages.correct}
+              size="sm"
+              onClick={() => onCorrect(row.id)}
+            />
+          )}
+          {onDelete === undefined ? null : (
+            <IconButton
+              icon="delete"
+              label={messages.delete}
+              size="sm"
+              onClick={() => onDelete(row.id)}
+            />
+          )}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** A month as a fold's title: "November 2026". */
+function monthTitle(month: string, locale: string) {
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${month}-01T00:00:00Z`));
+}
+
+/**
+ * An investment account's operations, folded by month (#511; docs/prototypes/1.0/04-investments
+ * .html, decision 5), newest first. The month under way says "none yet" while it has no operation;
+ * the latest month with operations is open; each of the two before it is one row ("October 2026 ·
+ * 4 operations"), the rest of their year one row ("Earlier in 2026"), each older year one row,
+ * each opening in place, its rows read when it first opens. A row is its day, its kind's icon, its
+ * title ("Purchase · 2.7731 units") with its security whole under it, on a phone too, and its cash,
+ * money in in the green with its +. A deposit and a withdrawal (money coming in or going out of the
+ * account) wear the transfer's icon, a trade the investments'. `onCorrect` and `onDelete` add a
+ * row's buttons; on a phone, one menu under its cash, so that no word of the row is broken.
+ *
+ * Motion: the row just entered or corrected slides in from the side and fades in (200 ms,
+ * ease-out), as a newly added account does; a fold opens at once, as does a deleted row leave; a
+ * phone's menu fades and grows out of its button (150 ms, `Menu`). Cut under reduced motion.
+ */
+export function InvestmentOperations({
+  folds,
+  current,
+  label,
+  onOpen,
+  justChanged,
+  onCorrect,
+  onDelete,
+  emptyText,
+}: InvestmentOperationsProps) {
+  const { investments: messages, states } = useUiMessages();
+  const locale = usePageLanguage();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+
+  if (folds.length === 0) {
     return (
       <p
         data-slot="investment-operations"
@@ -1029,77 +954,98 @@ export function InvestmentOperations({
     );
   }
 
-  return (
-    <div className="flex flex-col gap-3">
-      <ul aria-label={label} data-slot="investment-operations" className="flex flex-col divide-y">
-        {rows.map((row) => {
-          const detail = detailOf(row, messages, locale);
+  const toggle = (id: string) => {
+    const next = new Set(opened);
 
-          return (
-            <li
-              key={row.id}
-              data-kind={row.kind}
-              className={cn(
-                "flex min-h-12 items-center gap-3 py-2 text-sm",
-                row.id === justChanged &&
-                  "animate-in duration-200 ease-out fade-in fill-mode-both slide-in-from-left-2",
-              )}
-            >
-              <span className="w-14 shrink-0 text-muted-foreground sm:w-16">{row.day}</span>
-              <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
-                <span className="flex items-center gap-1.5 font-medium">
-                  <span className="flex text-muted-foreground">
-                    <Icon name={KIND_ICONS[row.kind]} />
-                  </span>
-                  {messages.kinds[row.kind]}
-                </span>
-                {detail === null ? null : (
-                  <span className="truncate text-muted-foreground">{detail}</span>
-                )}
-              </span>
-              <span className="flex shrink-0 justify-end sm:w-28">
-                <Amount
-                  value={row.amount}
-                  sign="always"
-                  tone={row.amount.minor > 0 ? "in" : "neutral"}
-                  size="sm"
-                  locale={locale}
-                  roll={false}
-                />
-              </span>
-              {onCorrect === undefined && onDelete === undefined ? null : (
-                <span className="flex shrink-0">
-                  {onCorrect === undefined ? null : (
-                    <IconButton
-                      icon="edit"
-                      label={messages.correct}
-                      size="sm"
-                      onClick={() => onCorrect(row.id)}
-                    />
-                  )}
-                  {onDelete === undefined ? null : (
-                    <IconButton
-                      icon="delete"
-                      label={messages.delete}
-                      size="sm"
-                      onClick={() => onDelete(row.id)}
-                    />
-                  )}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {onShowOlder === undefined ? null : (
-        <div className="flex flex-col items-start gap-2">
-          <Button variant="secondary" size="sm" onClick={onShowOlder} loading={loadingOlder}>
-            {messages.showOlder}
-          </Button>
-          <FormMessage message={olderError} />
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+      onOpen?.(id);
+    }
+
+    setOpened(next);
+  };
+
+  return (
+    <section aria-label={label} data-slot="investment-operations" className="flex flex-col">
+      {current === undefined || current === null ? null : (
+        <div className="flex h-8 items-center gap-2 border-b text-xs font-medium text-muted-foreground">
+          <span>{monthTitle(current, locale)}</span>
+          <span className="font-normal">{messages.noneYet}</span>
         </div>
       )}
-    </div>
+      {folds.map((fold, index) => {
+        const title =
+          fold.kind === "month" && fold.month !== null
+            ? monthTitle(fold.month, locale)
+            : fold.kind === "earlier"
+              ? messages.earlierIn(fold.year)
+              : fold.year;
+
+        const open = index === 0 || opened.has(fold.id);
+        const summary = messages.fold(fold.operations, fold.dividends);
+
+        return (
+          <section key={fold.id} aria-label={title} data-slot="operation-fold">
+            {index === 0 ? (
+              <h3 className="flex h-8 items-center gap-2 border-b text-xs font-medium text-muted-foreground">
+                {title}
+                <span className="font-normal">{summary}</span>
+              </h3>
+            ) : (
+              <h3>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-2 border-b text-left text-sm transition-colors duration-150 hover:bg-muted"
+                  onClick={() => toggle(fold.id)}
+                >
+                  <span className={cn("flex text-muted-foreground", open && "rotate-180")}>
+                    <Icon name="expand" size="sm" />
+                  </span>
+                  <span className="font-medium">{title}</span>
+                  <span className="text-muted-foreground">{summary}</span>
+                </button>
+              </h3>
+            )}
+            {open ? (
+              <div className="flex flex-col gap-2 pb-2">
+                {fold.rows === undefined || fold.rows.length === 0 ? null : (
+                  <ul className="flex flex-col divide-y">
+                    {fold.rows.map((row) => (
+                      <OperationItem
+                        key={row.id}
+                        row={row}
+                        justChanged={justChanged}
+                        onCorrect={onCorrect}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </ul>
+                )}
+                {fold.loading === true && fold.rows === undefined ? (
+                  <InvestmentOperationsSkeleton rows={Math.min(fold.operations, 5)} />
+                ) : null}
+                <FormMessage message={fold.error} />
+                {fold.onShowMore === undefined ? null : (
+                  <div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={fold.onShowMore}
+                      loading={fold.loading}
+                    >
+                      {fold.error === undefined ? messages.showMore : states.retry}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+    </section>
   );
 }
 
@@ -1109,8 +1055,9 @@ export function InvestmentOperationsSkeleton({ rows = 5 }: { rows?: number }) {
     <SkeletonFrame>
       <div className="flex flex-col divide-y">
         {Array.from({ length: rows }, (_, row) => (
-          <div key={row} className="flex h-12 items-center gap-3">
+          <div key={row} className="flex h-14 items-center gap-3">
             <Skeleton className="h-3.5 w-10 shrink-0" />
+            <Skeleton className="size-8 shrink-0 rounded-lg" />
             <Skeleton className="h-3.5 min-w-0 flex-1" />
             <AmountSkeleton size="sm" />
           </div>

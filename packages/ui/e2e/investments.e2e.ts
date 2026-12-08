@@ -2,7 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 // An investment account's positions at their latest price and the price entered by hand (#251),
-// on their stories: variant A, a table on a wide screen and a card per position on a phone.
+// their share of the value in their rows, one table at every width (#511); its operations folded by
+// month (#511), on their stories.
 
 const story = (name: string) =>
   `/iframe.html?id=investments-investmentfigures--${name}&viewMode=story`;
@@ -37,9 +38,12 @@ function positionsOf(page: Page) {
 }
 
 test.describe("PositionsTable, on a wide screen", () => {
-  test.skip(({ isMobile }) => isMobile, "A table from 1024 px on; the phone's cards below");
+  test.skip(
+    ({ isMobile }) => isMobile,
+    "The units, the cost, the price and the bars from 1024 px on",
+  );
 
-  test("a position with no price says why, is shown at cost and offers to enter a price", async ({
+  test("a position with no price says so and why, has no value, and offers to enter a price", async ({
     page,
   }) => {
     await page.goto(story("positions-prices"));
@@ -47,13 +51,32 @@ test.describe("PositionsTable, on a wide screen", () => {
     const { row } = positionsOf(page);
     const bond = row("Euro bond fund");
 
+    await expect(bond).toContainText("No price");
     await expect(bond).toContainText("No symbol found at the source");
-    await expect(bond).toContainText("at cost");
+    // An unknown figure is said unknown (#511, decision 6): never its cost as a value.
+    await expect(bond).not.toContainText("at cost");
     await expect(bond.getByRole("button", { name: "Enter a price" })).toBeVisible();
-    // A stale price says how old it is; one entered by hand says so.
+    // A stale price says how old it is; one entered by hand says so beside its day.
     await expect(row("Emerging Markets ETF")).toContainText("Stale · 8 days old");
-    await expect(row("Green Energy ETF")).toContainText("Entered by hand");
+    await expect(row("Green Energy ETF")).toContainText("20 Oct., by hand");
     await expect(row("World Index ETF")).toContainText("23 Oct.");
+  });
+
+  test("each position's share of the value is a bar in its row, its average cost to the cent", async ({
+    page,
+  }) => {
+    await page.goto(story("positions"));
+
+    const { row } = positionsOf(page);
+    const world = row("World Index ETF");
+
+    // "By security" joined the positions (#511, decision 4): no list of its own.
+    await expect(page.locator('[data-slot="position-split"]')).toHaveCount(0);
+    await expect(world.locator('[data-slot="position-share"]')).toBeVisible();
+    await expect(world).toContainText("96.8% of the value");
+    await expect(world).toContainText("€142.27");
+    await expect(world).not.toContainText("€142.2708");
+    await expect(row("Cash").locator('[data-slot="position-share"]')).toBeVisible();
   });
 
   test("a priced position's menu enters a price; only one entered by hand can be deleted", async ({
@@ -76,38 +99,31 @@ test.describe("PositionsTable, on a wide screen", () => {
     await expect(remove).toHaveCount(0);
   });
 
-  test("the rows fade and slide up in 200 ms, and not under reduced motion", async ({ page }) => {
+  test("the rows stay still: no motion of their own", async ({ page }) => {
     await page.goto(story("positions-prices"));
-    await expect(positionsOf(page).row("World Index ETF")).toHaveCSS("animation-duration", "0.2s");
-
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(story("positions-prices"));
-    await expect(positionsOf(page).row("World Index ETF")).toHaveCSS("animation-duration", "0s");
+    await expect(positionsOf(page).row("World Index ETF")).toHaveCSS("animation-name", "none");
   });
 });
 
 test.describe("PositionsTable, on a phone", () => {
-  test("each position is a card: its units, cost, price and value, one line each", async ({
+  test("one table: the position, its value and its gain; Enter a price under a name", async ({
     page,
   }) => {
     await page.setViewportSize(PHONE);
     await page.goto(story("positions-prices-phone"));
 
-    const cards = page.getByRole("list", { name: "Positions of Northbank PEA" });
-    const card = (name: string) => cards.getByRole("listitem").filter({ hasText: name });
-    const world = card("World Index ETF");
+    const { table, row } = positionsOf(page);
 
-    await expect(page.getByRole("table")).toBeHidden();
+    await expect(table.getByRole("columnheader", { name: "Position" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Value" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Gain" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Units" })).toBeHidden();
+    await expect(table.getByRole("columnheader", { name: "Price" })).toBeHidden();
 
-    for (const line of ["Units", "Cost", "Price", "Value"]) {
-      await expect(world.getByRole("term").filter({ hasText: line })).toBeVisible();
-    }
+    // Under its name: the row says it again in the price's column, hidden at this width.
+    const bond = row("Euro bond fund").getByRole("rowheader");
 
-    await expect(world).toContainText("23 Oct.");
-
-    const bond = card("Euro bond fund");
-
-    await expect(bond).toContainText("No symbol found at the source");
+    await expect(bond.getByText("No symbol found at the source")).toBeVisible();
     await expect(bond.getByRole("button", { name: "Enter a price" })).toBeVisible();
 
     const overflow = await page.evaluate(
@@ -115,6 +131,134 @@ test.describe("PositionsTable, on a phone", () => {
     );
 
     expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+/** The folds of the operations, the open one first. */
+const folds = (page: Page) => page.locator('[data-slot="operation-fold"]');
+
+test.describe("InvestmentOperations, folded by month", () => {
+  test("the latest month open, the two before it, the rest of the year and older years folded", async ({
+    page,
+  }) => {
+    await page.goto(story("operations"));
+
+    const list = page.getByRole("region", { name: "Operations of Northbank PEA" });
+
+    await expect(folds(page)).toHaveCount(5);
+    await expect(list.getByRole("listitem")).toHaveCount(4);
+    await expect(list.getByRole("listitem").nth(1)).toContainText("Purchase · 2.2 units");
+    await expect(list.getByRole("listitem").nth(1)).toContainText("World Index ETF");
+
+    for (const { title, summary } of [
+      { title: "September 2026", summary: "3 operations, a dividend" },
+      { title: "August 2026", summary: "4 operations" },
+      { title: "Earlier in 2026", summary: "30 operations, a dividend" },
+      { title: "2025", summary: "48 operations, a dividend" },
+    ]) {
+      const fold = list.getByRole("button", { name: title });
+
+      await expect(fold).toContainText(summary);
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  test("a fold opens in place, at once", async ({ page }) => {
+    await page.goto(story("operations-opened"));
+
+    const september = page.getByRole("button", { name: "September 2026" });
+
+    await september.click();
+    await expect(september).toHaveAttribute("aria-expanded", "true");
+
+    const region = page.getByRole("region", { name: "September 2026" });
+
+    await expect(region.getByRole("listitem")).toHaveCount(3);
+    await expect(region.getByRole("listitem").first()).toContainText("Emerging Markets ETF, tax");
+    await september.click();
+    await expect(region.getByRole("listitem")).toHaveCount(0);
+  });
+
+  test("a fold that could not be read offers to try again", async ({ page }) => {
+    await page.goto(story("operations-older-failed"));
+
+    const list = page.locator('[data-slot="investment-operations"]');
+
+    await expect(list).toContainText("Older operations could not be loaded.");
+    await expect(list.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  test("the month under way says it has no operation yet", async ({ page }) => {
+    await page.goto(story("operations-none-yet"));
+    await expect(page.locator('[data-slot="investment-operations"]')).toContainText(
+      "November 2026none yet",
+    );
+  });
+});
+
+/** The words of an element that run over two lines: broken inside. */
+const brokenWords = (element: Locator) =>
+  element.evaluate((node) => {
+    const broken: Array<string> = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+
+    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+      for (const word of (text.textContent ?? "").matchAll(/\S+/gu)) {
+        const range = document.createRange();
+
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+
+        if (new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size > 1) {
+          broken.push(word[0]);
+        }
+      }
+    }
+
+    return broken;
+  });
+
+test.describe("InvestmentOperations, on a phone", () => {
+  // The screen's stories give the rows their real width, inside the page's block.
+  for (const id of ["split-on-the-screen", "split-on-the-screen-french", "operations-phone"]) {
+    test(`${id}: no word of a row is broken inside, each label whole`, async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await page.goto(story(id));
+
+      const labels = page.locator('[data-slot="operation-title"], [data-slot="operation-detail"]');
+
+      await expect(labels.first()).toBeVisible();
+
+      for (const label of await labels.all()) {
+        expect(await brokenWords(label)).toEqual([]);
+        expect(
+          await label.evaluate((node) => node.scrollWidth - node.clientWidth),
+          await label.innerText(),
+        ).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  test("a row's actions are in its menu", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto(story("operations"));
+
+    const row = page.getByRole("listitem").nth(1);
+
+    await expect(row.getByRole("button", { name: "Correct this operation" })).toHaveCount(0);
+    await row.getByRole("button", { name: "Actions on Purchase · 2.2 units" }).click();
+    await expect(page.getByRole("menuitem", { name: "Correct this operation" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Delete this operation" })).toBeVisible();
+  });
+});
+
+test.describe("A position's share of the value", () => {
+  test("stops at all of it and at none, in its figure as in its bar", async ({ page }) => {
+    await page.goto(story("positions-negative-cash"));
+
+    const shares = positionsOf(page).table.locator('[data-slot="position-share"]');
+
+    await expect(shares).toHaveText(["100.0% of the value", "0.0% of the value"]);
   });
 });
 

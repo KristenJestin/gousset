@@ -9,6 +9,7 @@ import { addUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFigure, importedFile, question } from "../src/import-screen";
 
 // Issue #19, the import screen's CSV preview: a CSV file detection could not read whole waits, its
 // card saying so with an action that opens its first lines in a side sheet (#210); there the user
@@ -91,7 +92,7 @@ async function choose(page: Page, list: string, option: string | RegExp) {
 
 /** Says which account the file just dropped goes to. */
 async function chooseAccount(page: Page, file: string) {
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+  await expect(question(page, "account")).toBeVisible({
     timeout: 30_000,
   });
   await choose(page, `Account of ${file}`, ACCOUNT);
@@ -109,7 +110,7 @@ const sheetOf = (page: Page, file: string) =>
 async function previewOf(page: Page, path: string, file: string) {
   await drop(page, path);
   await chooseAccount(page, file);
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+  await expect(question(page, "columns")).toBeVisible({
     timeout: 30_000,
   });
   await confirmColumns(page).click();
@@ -119,13 +120,6 @@ async function previewOf(page: Page, path: string, file: string) {
 }
 
 const testRead = (page: Page) => page.getByRole("region", { name: "Test read" });
-
-/** A file's summary, by its name. */
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
-const added = (page: Page, file: string) =>
-  summaryOf(page, file).first().locator('[data-figure="added"] dd .sr-only');
 
 /** The profile an import of `fileName` recorded: one of the user's, by its name, or shipped. */
 async function profileOfImport(database: string, owner: string, fileName: string) {
@@ -174,14 +168,14 @@ test("a profile made from a preview reads the file", async ({ app, user, page },
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
   await expect(sheetOf(page, "december.csv")).toBeHidden();
-  await expect(summaryOf(page, "december.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "december.csv")).toHaveText("2");
+  await expect(importedFile(page, "december.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "december.csv", "added")).toHaveText("2 new");
 
   // The next file with that header is read with the profile, without a preview.
   await drop(page, await frenchExport(testInfo, "december-again.csv", "05"));
   await chooseAccount(page, "december-again.csv");
-  await expect(summaryOf(page, "december-again.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "december-again.csv")).toHaveText("2");
+  await expect(importedFile(page, "december-again.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "december-again.csv", "added")).toHaveText("2 new");
 
   expect(await profileOfImport(app.database, owner, "december-again.csv")).toEqual({
     profile: "Market bank",
@@ -247,7 +241,7 @@ test("a CSV said to go up to the import's day reaches it, and its profile keeps 
   await sheet.getByRole("textbox", { name: "Name of the profile" }).fill("Halles bank");
   await sheet.getByRole("button", { name: "Read the file this way" }).click();
   await expect(sheet).toBeHidden();
-  await expect(summaryOf(page, "february.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, "february.csv")).toBeVisible({ timeout: 30_000 });
 
   const first = await periodOfImport(app.database, owner, "february.csv");
 
@@ -257,7 +251,7 @@ test("a CSV said to go up to the import's day reaches it, and its profile keeps 
   // The next file with that header is read with the profile, without a question.
   await drop(page, await frenchExport(testInfo, "february-again.csv", "05", "02"));
   await chooseAccount(page, "february-again.csv");
-  await expect(summaryOf(page, "february-again.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, "february-again.csv")).toBeVisible({ timeout: 30_000 });
 
   const again = await periodOfImport(app.database, owner, "february-again.csv");
 
@@ -314,8 +308,8 @@ test("a profile exported as a file is imported back and reads the file", async (
   await expect(testRead(page)).toContainText("CB MARCHÉ DES HALLES");
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(summaryOf(page, "shared.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "shared.csv")).toHaveText("2");
+  await expect(importedFile(page, "shared.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "shared.csv", "added")).toHaveText("2 new");
 
   expect(await profileOfImport(app.database, owner, "shared.csv")).toEqual({
     profile: "french-bank",
@@ -343,8 +337,8 @@ test("choosing a library profile reads a file in its style, without taking it", 
   await expect(testRead(page)).toContainText("−€18.40");
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(summaryOf(page, "shipped.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "shipped.csv")).toHaveText("2");
+  await expect(importedFile(page, "shipped.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "shipped.csv", "added")).toHaveText("2 new");
 
   expect(await profileOfImport(app.database, owner, "shipped.csv")).toEqual({
     profile: null,
@@ -386,7 +380,7 @@ test("a CSV of unknown columns: the card shows its state and action, the sheet h
   await chooseAccount(page, "sheet.csv");
 
   // The card says where the file stands and offers the action; the form is not in the page.
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+  await expect(question(page, "columns")).toBeVisible({
     timeout: 30_000,
   });
   await expect(confirmColumns(page)).toBeVisible();
@@ -414,7 +408,7 @@ test("a CSV of unknown columns: the card shows its state and action, the sheet h
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(confirmColumns(page)).toBeFocused();
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible();
+  await expect(question(page, "columns")).toBeVisible();
 
   // Mapped, named and confirmed: the profile is saved, the sheet closes, the lines are imported.
   // The card's action is gone with the question: focus goes to the file's row.
@@ -425,10 +419,10 @@ test("a CSV of unknown columns: the card shows its state and action, the sheet h
   await sheet.getByRole("button", { name: "Read the file this way" }).click();
   await expect(sheet).toBeHidden();
   await expect(
-    page.locator('[role="cell"][data-column="file"]').filter({ hasText: "sheet.csv" }),
+    page.locator('[data-slot="import-waiting-file"] [data-file]').filter({ hasText: "sheet.csv" }),
   ).toBeFocused();
-  await expect(summaryOf(page, "sheet.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "sheet.csv")).toHaveText("2");
+  await expect(importedFile(page, "sheet.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "sheet.csv", "added")).toHaveText("2 new");
 
   expect(await profileOfImport(app.database, owner, "sheet.csv")).toEqual({
     profile: "Halles bank",

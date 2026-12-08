@@ -67,21 +67,19 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "feedback-toaster--failed" },
   { id: "feedback-job-progress--running" },
   { id: "import-file-drop--default" },
-  { id: "import-import-files--checking" },
-  // The import screen's states (#125), on a desktop and at a phone's width.
-  { id: "import-import-files--waiting-for-account" },
-  // A CSV's columns to confirm: the card's state and its action, the form in a sheet (#210).
-  { id: "import-import-files--waiting-for-columns" },
-  { id: "import-import-files--imported" },
-  { id: "import-import-files--failed" },
+  // The import screen (#510): the first import's zone; the files waiting, those imported folded by
+  // month, and how far each account is imported, on a desktop and at a phone's width.
+  { id: "import-file-drop--first" },
+  { id: "import-file-drop--first", width: 390, name: "import-file-drop--first-phone" },
+  { id: "import-import-history--default", fullPage: true },
   {
-    id: "import-import-files--waiting-for-account",
+    id: "import-import-history--default",
     width: 390,
-    name: "import-import-files--waiting-for-account-phone",
+    fullPage: true,
+    name: "import-import-history--default-phone",
   },
-  { id: "import-import-files--imported", width: 390, name: "import-import-files--imported-phone" },
-  { id: "import-import-files--failed", width: 390, name: "import-import-files--failed-phone" },
-  { id: "import-import-summary--default" },
+  { id: "import-import-history--nothing-waiting" },
+  { id: "import-import-reach--default" },
   { id: "data-statuschip--tones" },
   { id: "import-csv-mapping--default" },
   { id: "import-csv-settings--default" },
@@ -137,6 +135,25 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "investments-investmentfigures--account-kept-by-lines-phone", width: 390, fullPage: true },
   { id: "investments-investmentfigures--overall-with-chart" },
   { id: "charts-value-chart--default" },
+  // The 1.0 screen (#511): the headline worth less than what was put in, an account without a
+  // price (what was put in alone, "Enter prices"), the operations folded by month (the month under
+  // way with none yet, a fold opened), the value chart over two years with its euros and years,
+  // and without a value; the screen whole, full and empty.
+  { id: "investments-investmentfigures--figures-loss" },
+  { id: "investments-investmentfigures--account-without-price" },
+  { id: "investments-investmentfigures--account-without-price-phone", width: 390, fullPage: true },
+  { id: "investments-investmentfigures--operations-none-yet" },
+  { id: "investments-investmentfigures--operations-phone", width: 390, fullPage: true },
+  { id: "charts-value-chart--two-years" },
+  { id: "charts-value-chart--two-years-phone", width: 390 },
+  { id: "charts-value-chart--without-value" },
+  {
+    id: "investments-investmentfigures--split-on-the-screen",
+    width: 1440,
+    fullPage: true,
+    name: "investments-investmentfigures--split-on-the-screen-desktop",
+  },
+  { id: "investments-investmentfigures--screen-empty", width: 1440 },
   { id: "settings-pricesettings--failed" },
   { id: "settings-pricesettings--off" },
   { id: "settings-pricesettings--read-only" },

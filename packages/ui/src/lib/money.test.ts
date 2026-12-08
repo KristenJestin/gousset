@@ -203,6 +203,15 @@ describe("quantities and unit prices of securities", () => {
       `10,00${NO_BREAK_SPACE}€`,
     );
   });
+
+  it("writes an average cost to the cent in the positions' table (#511)", () => {
+    expect(formatUnitAmount({ value: "25.7203563574", currency: "EUR" }, "en", "toTheCent")).toBe(
+      "€25.72",
+    );
+    expect(formatUnitAmount({ value: "101.205", currency: "EUR" }, "en", "toTheCent")).toBe(
+      "€101.21",
+    );
+  });
 });
 
 describe("comparing to a reference", () => {
