@@ -20,7 +20,8 @@ import { openUserData } from "../src/user-data";
 
 // Issue #491, "How to verify": the accounts page counts an investment account at its value, its
 // open positions at their latest prices with its cash, as the investments page does, not at its
-// cash alone; a position without a price makes its value unknown; MCP's `accounts` `list` agrees.
+// cash alone; a position without a price makes its value unknown; MCP's `accounts` `list` and
+// `show` agree.
 // Each test has a user of its own with the issue's invented example: Northbank PEA, kept by its
 // lines, a deposit of 9,000.00 then two purchases that leave 52.14 of cash, its World Index ETF
 // priced by hand at 8,791.92 and its Emerging Markets ETF at 304.75 (9,148.81 in all), beside a
@@ -242,6 +243,20 @@ test("accounts list on the MCP door agrees with the page", async ({
     "- Northbank PEA (Northbank), PEA: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR;",
   );
   expect(text).toContain("Total: 27,398.81 EUR");
+
+  const shown = await client.callTool({
+    name: "accounts",
+    arguments: { action: "show", name: PEA },
+  });
+
+  const [first] = shown.content ?? [];
+  const detail = first?.type === "text" ? first.text : "";
+
+  expect(shown.isError, detail).not.toBe(true);
+  // The door's today is the server's: the day is left unchecked.
+  expect(detail).toMatch(
+    /Value at the end of \d{4}-\d{2}-\d{2}: 9,148\.81 EUR, its positions at their latest prices with its cash of 52\.14 EUR;/,
+  );
 
   await fixDay(page, TODAY);
   await visit(page, "/accounts");

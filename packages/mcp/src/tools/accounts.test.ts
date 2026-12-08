@@ -282,7 +282,7 @@ const priced = (minor: number): PositionValue => ({
 // prices with its cash, as the investments page reads it (`accountTotal`), not at its cash alone.
 // The issue's invented example: Northbank PEA, cash 52.14 EUR, World Index ETF 8,791.92 EUR and
 // Emerging Markets ETF 304.75 EUR, beside a Livret A of 18,250.00 EUR.
-describe("accounts list, an investment account's value", () => {
+describe("an investment account's value", () => {
   const savings = account("Livret A", {
     kind: "savings",
     envelope: "livret_a",
@@ -330,6 +330,55 @@ describe("accounts list, an investment account's value", () => {
       "- Northbank PEA (Northbank), PEA: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR; no statement yet.",
     );
     expect(text).toContain("Total: 27,398.81 EUR.");
+  });
+
+  test("show gives the same value as the page, not its cash alone", async () => {
+    const { text, isError } = await accounts({ action: "show", name: "Northbank PEA" }, rows, [
+      world,
+      emerging,
+    ]);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      `Value at the end of ${TODAY}: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR; no statement yet.`,
+    );
+    expect(text).not.toContain("Balance at the end of");
+  });
+
+  test("show says the value is unknown, as list does, when a position has no price", async () => {
+    const unpriced = holding("Emerging Markets ETF", "XX0000000010", { none: "noPriceYet" });
+
+    const { text, isError } = await accounts({ action: "show", name: "Northbank PEA" }, rows, [
+      world,
+      unpriced,
+    ]);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      `Value at the end of ${TODAY}: value unknown (no price for Emerging Markets ETF), its cash 52.14 EUR; no statement yet.`,
+    );
+  });
+
+  test("a write's answer reads back the same value", async () => {
+    const connected = await connectInProcess(
+      goussetServer,
+      { run: onToday(rows, {}, [world, emerging]) },
+      writer,
+      "2025-11-25",
+    );
+
+    const result = await connected.callTool({
+      name: "accounts",
+      arguments: { action: "close", name: "Northbank PEA" },
+    });
+
+    const [first] = result.content ?? [];
+    const text = first?.type === "text" ? first.text : "";
+
+    expect(result.isError, text).not.toBe(true);
+    expect(text).toContain(
+      `Value at the end of ${TODAY}: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR;`,
+    );
   });
 
   test("says the value is unknown when a position has no price, not its cash as the whole", async () => {

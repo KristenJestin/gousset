@@ -29,6 +29,7 @@ import {
   setInstitutionLogo,
   setLoanSchedule,
   showAccount,
+  showAccountAtValue,
   today,
   valuedAccounts,
 } from "@gousset/core";
@@ -473,8 +474,11 @@ function keyDateText(figures: EnvelopeFigures): string {
   return `key date ${figures.keyDate}${until}${share}`;
 }
 
+/** One account's page with what it is worth, as `showAccountAtValue` reads it. */
+type ValuedDetail = AccountDetail & Pick<ValuedAccount, "worth">;
+
 /** What an account is worth (#491): an investment account's value with its cash, or why unknown. */
-function worthText(account: ValuedAccount): string {
+function worthText(account: Pick<ValuedAccount, "kind" | "mode" | "balance" | "worth">): string {
   const { worth } = account;
 
   if ("unvalued" in worth) {
@@ -514,6 +518,18 @@ function cashAloneText(accounts: ReadonlyArray<ValuedAccount>): string {
   return names.length === 1
     ? `, counting ${names.join("")} at its cash alone: its value is unknown`
     : `, counting ${names.join(", ")} at their cash alone: their values are unknown`;
+}
+
+/** One account's figure today: its balance; an investment account's value, as its page heads it. */
+function figureText(detail: ValuedDetail): string {
+  const { account, balance, worth } = detail;
+
+  const figure =
+    account.kind === "investment"
+      ? `Value at the end of ${detail.day}: ${worthText({ ...account, balance, worth })}`
+      : `Balance at the end of ${detail.day}: ${amount(balance)}`;
+
+  return `${figure}; ${statementsText(account.statementsUntil)}.`;
 }
 
 function groupText(group: ValuedAccountList["groups"][number]): string {
@@ -786,7 +802,7 @@ function deletionText(deletion: AccountDeletion): string {
  * without one.
  */
 function showText(
-  detail: AccountDetail,
+  detail: ValuedDetail,
   deletion: AccountDeletion,
   linesCount: number,
   schedule: LoanSchedule | null,
@@ -849,7 +865,7 @@ function showText(
   return [
     [
       `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}, ${kept}.${closed}`,
-      `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
+      figureText(detail),
       `Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`,
       ...settles,
       ...movements,
@@ -1516,7 +1532,7 @@ const CARD_EXAMPLE: Encoded = {
 };
 
 /** An account's settings after a write, read back: what the caller can check it did. */
-function settingsText(detail: AccountDetail): string {
+function settingsText(detail: ValuedDetail): string {
   const { account } = detail;
 
   const kept =
@@ -1542,13 +1558,13 @@ function settingsText(detail: AccountDetail): string {
       ? []
       : [envelopeText(account.envelopeFigures, account.currency)]),
     ...recognisedText(account),
-    `Balance at the end of ${detail.day}: ${amount(detail.balance)}; ${statementsText(account.statementsUntil)}.`,
+    figureText(detail),
   ].join("\n");
 }
 
 /** What a write on an account answers: what it did, the account's settings now, and how to read it. */
 const writtenText = (owner: string, accountId: string, done: string) =>
-  showAccount(owner, accountId, { limit: 1 }).pipe(
+  showAccountAtValue(owner, accountId, { limit: 1 }).pipe(
     Effect.map((detail) =>
       [
         done,
@@ -1618,7 +1634,11 @@ const show = (owner: string, input: AccountsInput) => {
       return yield* instalmentsShown(owner, found, input.instalments_from);
     }
 
-    const shown = yield* showAccount(owner, found.id, { limit: linesCount, before: input.before });
+    const shown = yield* showAccountAtValue(owner, found.id, {
+      limit: linesCount,
+      before: input.before,
+    });
+
     const deletion = yield* accountDeletion(owner, found.id);
     // Only a loan has a schedule (#286): no other account's page reads one.
     const schedule = found.kind === "loan" ? yield* loanSchedule(owner, found.id) : null;

@@ -11,7 +11,7 @@ import type { PositionRead } from "./rows";
 import { accountTotal } from "./total";
 
 // What each account is worth on the accounts page, an investment account's page and the MCP door's
-// `accounts` `list` (#491; docs/data-model.md, "An account's value"): its balance, but an investment
+// `accounts` (#491; docs/data-model.md, "An account's value"): its balance, but an investment
 // account's open positions at their value with its cash, as the investments page reads it
 // (`accountTotal`), never its cash alone as if it were the whole. While one of its positions has no
 // value in its currency its value is unknown: its cash counts in the totals, and they say so.
