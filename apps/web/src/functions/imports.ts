@@ -29,12 +29,27 @@ export const getImport = createServerFn({ method: "GET" })
     ),
   );
 
-/** The user's imports, newest first, a page at a time. */
-export const listImports = createServerFn({ method: "GET" })
+/**
+ * What the import screen shows first (#510): the files waiting, the months of those imported, how
+ * far each account is imported.
+ */
+export const getImportHistory = createServerFn({ method: "GET" })
   .middleware([signedIn])
-  .validator(Schema.toStandardSchemaV1(Schema.Struct({ before: Schema.NullOr(Schema.String) })))
+  .handler(({ context }) => runCore(Imports.use((imports) => imports.history(context.owner))));
+
+/** A month's imported files (#510), newest first, a page at a time. */
+export const listImportMonth = createServerFn({ method: "GET" })
+  .middleware([signedIn])
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        month: Schema.String.check(Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])$/)),
+        before: Schema.NullOr(Schema.String),
+      }),
+    ),
+  )
   .handler(({ data, context }) =>
-    runCore(Imports.use((imports) => imports.list(context.owner, data.before))),
+    runCore(Imports.use((imports) => imports.month(context.owner, data.month, data.before))),
   );
 
 /** The accounts a file may go to. */

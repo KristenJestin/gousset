@@ -11,6 +11,7 @@ import type { TestUser } from "../src/auth";
 import { importsOn, statementFile } from "../src/imports";
 import { animationsDone, connectMcp, expect, openDetails, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFile } from "../src/import-screen";
 
 // Issue #458: an account learns the IBAN or the number of a file the user gave it, so that the next
 // file naming it goes to it with no question; its page and MCP's `accounts` show them and clear
@@ -88,18 +89,15 @@ async function drop(page: Page, testInfo: TestInfo, statement: ReturnType<typeof
   return statement.fileName;
 }
 
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
 const question = (page: Page, file: string) =>
   page.getByRole("combobox", { name: `Account of ${file}` });
 
-/** Answers the account of a waiting file, and waits for its summary. */
+/** Answers the account of a waiting file, and waits for its line among those imported. */
 async function pick(page: Page, file: string, into = EVERYDAY) {
   await question(page, file).click();
   await page.getByRole("option", { name: into }).click();
   await page.getByRole("button", { name: "Import into this account" }).click();
-  await expect(summaryOf(page, file)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, file)).toBeVisible({ timeout: 30_000 });
 }
 
 test("an invented OFX file with ACCTID 12345678901 waits, the user picks Everyday account, and a second file with that ACCTID imports into it with no question", async ({
@@ -121,9 +119,11 @@ test("an invented OFX file with ACCTID 12345678901 waits, the user picks Everyda
 
   const second = await drop(page, testInfo, statementOf("ofx", "09"));
 
-  await expect(summaryOf(page, second)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, second)).toBeVisible({ timeout: 30_000 });
   await expect(question(page, second)).toHaveCount(0);
-  await expect(page.getByRole("cell", { name: EVERYDAY })).toHaveCount(2);
+  await expect(page.locator('[data-slot="import-done"]').filter({ hasText: EVERYDAY })).toHaveCount(
+    2,
+  );
 
   // The account's page shows what it is recognised by, and forgets it: the next file asks again.
   await visit(page, `/accounts/${everydayId}`);
@@ -160,9 +160,11 @@ test("a CAMT.053 file waits, the user picks Everyday account, and a second file 
 
   const second = await drop(page, testInfo, statementOf("camt053", "09"));
 
-  await expect(summaryOf(page, second)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, second)).toBeVisible({ timeout: 30_000 });
   await expect(question(page, second)).toHaveCount(0);
-  await expect(page.getByRole("cell", { name: EVERYDAY })).toHaveCount(2);
+  await expect(page.locator('[data-slot="import-done"]').filter({ hasText: EVERYDAY })).toHaveCount(
+    2,
+  );
 
   // The account's page shows it, and forgets it: the next file asks again.
   const shown = page.getByText(iban.replaceAll(/(.{4})(?=.)/g, "$1 "), { exact: true });
@@ -211,7 +213,7 @@ test("an account named for a file whose IBAN another account has keeps none, and
   }
 
   await pick(page, file);
-  await expect(summaryOf(page, file)).toContainText(
+  await expect(importedFile(page, file)).toContainText(
     `${EVERYDAY} did not keep this file's IBAN: ${SAVINGS} has it`,
   );
   await animationsDone(page);
@@ -253,7 +255,7 @@ test("of the two invented statements under one IBAN, the USD one waits for its a
 
   await expect(question(page, dollars)).toBeVisible({ timeout: 30_000 });
   await pick(page, dollars, DOLLARS);
-  await expect(summaryOf(page, dollars)).toContainText(
+  await expect(importedFile(page, dollars)).toContainText(
     `${DOLLARS} did not keep this file's IBAN: ${EVERYDAY} has it`,
   );
   await animationsDone(page);

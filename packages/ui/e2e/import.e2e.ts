@@ -6,30 +6,16 @@ import { openStory } from "./story";
 const story = (component: string, name: string) =>
   `/iframe.html?id=import-${component}--${name}&viewMode=story`;
 
-/** Where a test fixes the page's clock: its timers keep running until it pauses them. */
-const NOON = new Date("2026-10-24T12:00:00Z");
-
-/** One frame of the page's clock, as its `requestAnimationFrame` counts them. */
-const FRAME_MS = 16;
-
-/** What to read at each frame: an element's clip, or whether a digit column shows two digits. */
-type Reading = { selector: string; read: "clip" | "rolling" };
-
 /**
  * Presses the button named `trigger` and, from that press, samples at every frame for half a
- * second what `reading` names: the clip of the first element `selector` matches ("none" while
- * there is none), or whether any element it matches has more than one child. Returns the values.
+ * second the clip of the first element `selector` matches ("none" while there is none). Returns
+ * the distinct clips it took while it appeared (its absence left out): `Unfold` reveals its content
+ * by its clip, never by its height.
  */
-async function sampleWhile(page: Page, trigger: string, reading: Reading) {
-  const samples = page.evaluate(({ selector, read }) => {
+async function clipsWhileAppearing(page: Page, trigger: string, selector: string) {
+  const samples = page.evaluate((matched) => {
     const value = () => {
-      if (read === "rolling") {
-        return String(
-          [...document.querySelectorAll(selector)].some((element) => element.children.length > 1),
-        );
-      }
-
-      const element = document.querySelector(selector);
+      const element = document.querySelector(matched);
 
       return element === null ? "none" : getComputedStyle(element).clipPath;
     };
@@ -57,21 +43,11 @@ async function sampleWhile(page: Page, trigger: string, reading: Reading) {
         { once: true, capture: true },
       );
     });
-  }, reading);
+  }, selector);
 
   await page.getByRole("button", { name: trigger }).click();
 
-  return samples;
-}
-
-/**
- * The distinct clips an element took while it appeared (its absence left out): `Unfold` reveals
- * its content by its clip, never by its height.
- */
-async function clipsWhileAppearing(page: Page, trigger: string, selector: string) {
-  const samples = await sampleWhile(page, trigger, { selector, read: "clip" });
-
-  return new Set(samples.filter((sample) => sample !== "none")).size;
+  return new Set((await samples).filter((sample) => sample !== "none")).size;
 }
 
 /** A drag of made-up files, as the browser hands it to the page. */
@@ -193,44 +169,121 @@ test.describe("FileDrop", () => {
   });
 });
 
-test.describe("ImportFiles", () => {
-  test("one row per file under four column headers", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name === "phone", "A phone stacks each file: no header row");
-    await page.goto(story("import-files", "checking"));
+/** The files waiting and those imported, in the import screen's lists (#510). */
+const waitingFiles = (page: Page) => page.locator('[data-slot="import-waiting-file"]');
 
-    const table = page.getByRole("table", { name: "Files to import" });
+const doneFiles = (page: Page) =>
+  page.getByRole("list", { name: "December 2026" }).locator('[data-slot="import-done"]');
 
-    await expect(table.getByRole("columnheader")).toHaveText([
-      "File",
-      "New",
-      "Already known",
-      "State",
-    ]);
-    await expect(table.locator('[data-slot="import-file"]')).toHaveCount(6);
+test.describe("ImportWaiting", () => {
+  test("one line per file waiting, in a named list, and no table", async ({ page }) => {
+    await page.goto(story("import-history", "default"));
+    await expect(page.getByRole("list", { name: "Waiting for you" })).toBeVisible();
+    await expect(waitingFiles(page)).toHaveCount(3);
+    await expect(page.getByRole("table")).toHaveCount(0);
   });
 
   test("the file's name comes first, its facts set back under it", async ({ page }) => {
-    await page.goto(story("import-files", "imported"));
+    await page.goto(story("import-history", "default"));
 
-    const file = page.locator('[data-slot="import-file"]').first().locator('[data-column="file"]');
-    const name = file.locator('[data-slot="import-file-name"]');
-    const facts = file.locator('[data-slot="import-file-facts"]');
+    const first = waitingFiles(page).first();
+    const name = first.locator('[data-slot="import-file-name"]');
+    const facts = first.locator('[data-slot="import-file-facts"]');
 
-    // Each fact named for screen readers, its name hidden from sight.
-    await expect(facts).toHaveText(
-      "Format recognised: OFX · Account: Current account · Period: 1 Jan. 2016 – 31 Oct. 2026",
-    );
-    await expect(facts.locator(".sr-only").first()).toHaveText("Format recognised: ");
+    await expect(facts).toHaveText("OFX · Dec 1 to Dec 7 · 9 lines");
     await expect(name).toHaveCSS("font-weight", "500");
     await expect(facts).toHaveCSS("font-size", "12px");
     expect(await name.evaluate((element) => getComputedStyle(element).color)).not.toBe(
       await facts.evaluate((element) => getComputedStyle(element).color),
     );
+    expect((await facts.boundingBox())?.y).toBeGreaterThan((await name.boundingBox())?.y ?? 0);
+  });
+
+  test("a file's question unfolds when it appears", async ({ page }) => {
+    await page.goto(story("import-history", "opening-row"));
+    // Nothing, then the clips on the way, then the whole content.
+    expect(
+      await clipsWhileAppearing(
+        page,
+        "Ask for the account",
+        '[data-slot="import-waiting-file"] [data-slot="unfold"]',
+      ),
+    ).toBeGreaterThan(3);
+    await expect(page.getByRole("button", { name: "Import into this account" })).toBeVisible();
+  });
+
+  test("a file's question appears at once under reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(story("import-history", "opening-row"));
+    expect(
+      await clipsWhileAppearing(
+        page,
+        "Ask for the account",
+        '[data-slot="import-waiting-file"] [data-slot="unfold"]',
+      ),
+    ).toBeLessThanOrEqual(2);
+  });
+});
+
+/** The first of two imported lines: the one that arrives once the import finishes. */
+const ARRIVING = '[data-slot="import-done"]:first-child:nth-last-child(2) [data-slot="unfold"]';
+
+test.describe("ImportDone", () => {
+  test("says each count with what it counts, the new lines in the ink's weight", async ({
+    page,
+  }) => {
+    await page.goto(story("import-history", "default"));
+
+    const first = doneFiles(page).first();
+    const added = first.locator('[data-figure="added"]');
+
+    await expect(added).toHaveText("3 new");
+    await expect(added).toHaveCSS("font-weight", "500");
+    await expect(first.locator('[data-figure="known"]')).toHaveText("41 already known");
+    // A finished file stays quiet: no state to read, no summary under it.
+    await expect(first.locator('[data-slot="status-chip"]')).toHaveCount(0);
+  });
+
+  test("the link to review shows only on a file with lines to review", async ({ page }) => {
+    await page.goto(story("import-history", "default"));
+    await expect(doneFiles(page).nth(0).getByRole("link", { name: "1 to review" })).toBeVisible();
+    await expect(doneFiles(page).nth(1).locator('[data-figure="review"]')).toHaveCount(0);
+  });
+
+  test("a file undone says so in place of its counts", async ({ page }) => {
+    await page.goto(story("import-history", "default"));
+
+    const undone = doneFiles(page).nth(3);
+
+    await expect(undone).toHaveAttribute("data-undone", "true");
+    await expect(undone.locator('[data-figure="undone"]')).toHaveText("Undone");
+    await expect(undone.locator('[data-figure="added"]')).toHaveCount(0);
+    await expect(undone.locator('[data-figure="known"]')).toHaveCount(0);
+  });
+
+  test("says the page's note under a file's line, and none without one", async ({ page }) => {
+    await page.goto(story("import-history", "default"));
+    await expect(doneFiles(page).nth(2).locator('[data-slot="import-done-note"]')).toHaveText(
+      /^This file's balance looks empty and was ignored/,
+    );
+    await expect(doneFiles(page).first().locator('[data-slot="import-done-note"]')).toHaveCount(0);
+  });
+
+  test("undoing is set back in the line's menu", async ({ page }) => {
+    await openStory(page, "import-import-history--default");
+    await expect(page.getByRole("menuitem", { name: "Undo this import" })).toHaveCount(0);
+
+    const actions = page.getByRole("button", {
+      name: "Actions of riverside-current-2026-12-07.ofx",
+    });
+
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: "Undo this import" })).toBeVisible();
   });
 
   test("a long name keeps its end whole and gives way at its start", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === "phone", "A phone shows the name on two lines");
-    await page.goto(story("import-files", "imported"));
+    await page.goto(story("import-history", "long-name"));
 
     const name = page.locator('[data-slot="import-file-name"]').first();
     const full = "northbank_current-account_statement_full-history_2016-01-01_to_2026-10-31.ofx";
@@ -246,161 +299,32 @@ test.describe("ImportFiles", () => {
     expect(await end.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 
-  test("each state is a chip: coloured only where something waits or failed", async ({ page }) => {
-    await page.goto(story("import-files", "checking"));
-
-    const chips = page.locator('[data-slot="import-file"] [data-slot="status-chip"]');
-
-    await expect(chips).toHaveText([
-      "Account to choose",
-      "Reading",
-      "Failed",
-      "Imported",
-      "Imported",
-      "Undone",
-    ]);
-    await expect(chips.nth(0)).toHaveAttribute("data-tone", "action");
-    await expect(chips.nth(2)).toHaveAttribute("data-tone", "error");
-    await expect(chips.nth(3)).toHaveAttribute("data-tone", "done");
-
-    // Every chip holds on one line.
-    for (const chip of await chips.all()) {
-      expect((await chip.boundingBox())?.height).toBeLessThanOrEqual(24);
-    }
-  });
-
-  test("no state wraps in French either", async ({ page }) => {
-    await page.goto(story("import-files", "french"));
-
-    const chip = page.locator('[data-slot="status-chip"]', { hasText: "Colonnes à confirmer" });
-
-    expect((await chip.boundingBox())?.height).toBeLessThanOrEqual(24);
-  });
-
-  test("on a phone each file is a stack: name, facts, then its state and counts", async ({
+  test("on a phone a file's name takes two lines at most, its day left out", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "phone", "The stacked layout is the phone's");
-    await page.goto(story("import-files", "imported"));
-    await expect(page.getByRole("columnheader").first()).toBeHidden();
+    test.skip(testInfo.project.name !== "phone", "The narrow line is the phone's");
+    await page.goto(story("import-history", "long-name"));
 
-    const first = page.locator('[data-slot="import-file"]').first();
-    const name = await first.locator('[data-column="file"]').boundingBox();
-    const chip = await first.locator('[data-column="state"]').boundingBox();
-    const added = await first.locator('[data-column="added"]').boundingBox();
+    const name = page.locator('[data-slot="import-file-name"]').first();
 
-    await expect(first.locator('[data-column="added"]')).toHaveText(/New\s*4,790/);
-    expect(chip?.y).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0) - 1);
-    // The counts on the chip's line, after it.
-    expect(Math.abs((added?.y ?? 0) - (chip?.y ?? 0))).toBeLessThan(8);
-    expect(added?.x).toBeGreaterThan(chip?.x ?? 0);
+    await expect(name).toBeVisible();
+    expect((await name.boundingBox())?.height).toBeLessThanOrEqual(40);
+    await expect(doneFiles(page).first().getByText("today", { exact: true })).toBeHidden();
   });
 
-  test("counts are tabular and right-aligned", async ({ page }) => {
-    await page.goto(story("import-files", "large-counts"));
-
-    const added = page
-      .locator('[data-slot="import-file"]')
-      .first()
-      .locator('[data-column="added"]');
-
-    await expect(added).toHaveCSS("font-variant-numeric", "tabular-nums");
-    await expect(added).toContainText("1,204");
-    await expect(
-      page.locator('[data-slot="import-file"]').first().locator('[data-column="known"]'),
-    ).toContainText("13,870");
+  test("a finished file unfolds when it arrives", async ({ page }) => {
+    await page.goto(story("import-history", "arriving"));
+    await expect(doneFiles(page)).toHaveCount(1);
+    expect(await clipsWhileAppearing(page, "Finish the import", ARRIVING)).toBeGreaterThan(3);
+    await expect(doneFiles(page)).toHaveCount(2);
   });
 
-  test("a count not made yet shows a dash, heard as not known yet", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name === "phone", "A phone leaves out counts not made yet");
-    await page.goto(story("import-files", "just-dropped"));
-
-    const first = page.locator('[data-slot="import-file"]').first();
-
-    for (const fact of ["format", "account", "period"]) {
-      await expect(first.locator(`[data-fact="${fact}"]`)).toContainText("—");
-      await expect(first.locator(`[data-fact="${fact}"]`)).toContainText("Not known yet");
-    }
-
-    for (const column of ["added", "known"]) {
-      await expect(first.locator(`[data-column="${column}"]`)).toContainText("—");
-      await expect(first.locator(`[data-column="${column}"] .sr-only`)).toHaveText("Not known yet");
-    }
-  });
-
-  test("the account question sits on one line under its file, with no gap", async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name === "phone", "A phone stacks the question");
-    await page.goto(story("import-files", "waiting-for-account"));
-
-    const prompt = page.locator('[data-slot="import-prompt"]');
-
-    const select = prompt.getByRole("combobox", {
-      name: "Account of mealcard-transactions-export-2026-10-31T18-42-07.csv",
-    });
-
-    const button = prompt.getByRole("button", { name: "Import into this account" });
-
-    const box = await prompt.boundingBox();
-    const selectBox = await select.boundingBox();
-    const buttonBox = await button.boundingBox();
-
-    // The sentence, the select and the button share one line: the inset is one control high.
-    expect(box?.height).toBeLessThanOrEqual(52);
-    expect(Math.abs((selectBox?.y ?? 0) - (buttonBox?.y ?? 0))).toBeLessThan(2);
-    expect(buttonBox?.x).toBeGreaterThan(selectBox?.x ?? 0);
-  });
-
-  test("on a phone the account question stacks, its button full width", async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== "phone", "The stacked question is the phone's");
-    await page.goto(story("import-files", "waiting-for-account"));
-
-    const prompt = page.locator('[data-slot="import-prompt"]');
-    const select = await prompt.getByRole("combobox").boundingBox();
-    const button = await prompt.getByRole("button").boundingBox();
-
-    expect(button?.y).toBeGreaterThan(select?.y ?? 0);
-    expect(Math.abs((button?.width ?? 0) - (select?.width ?? 0))).toBeLessThan(2);
-  });
-
-  test("a row's content unfolds when it appears", async ({ page }) => {
-    await page.goto(story("import-files", "opening-row"));
-    // Nothing, then the clips on the way, then the whole content.
-    expect(
-      await clipsWhileAppearing(
-        page,
-        "Import the first file",
-        '[data-slot="import-file-content"] [data-slot="unfold"]',
-      ),
-    ).toBeGreaterThan(3);
-    await expect(
-      page.getByRole("progressbar", {
-        name: "Importing northbank-pea-operations-2025-annual.csv",
-      }),
-    ).toBeVisible();
-  });
-
-  test("a row's content appears at once under reduced motion", async ({ page }) => {
+  test("a finished file arrives at once under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(story("import-files", "opening-row"));
-    expect(
-      await clipsWhileAppearing(
-        page,
-        "Import the first file",
-        '[data-slot="import-file-content"] [data-slot="unfold"]',
-      ),
-    ).toBeLessThanOrEqual(2);
-  });
-
-  test("writes its counts in French on a French page", async ({ page }) => {
-    await page.goto(story("import-files", "french"));
-    await expect(
-      page.locator('[data-slot="import-file"]').first().locator('[data-column="known"]'),
-    ).toContainText(/13\s870/);
-    await expect(page.getByText("Pas encore connu").first()).toBeAttached();
+    await page.goto(story("import-history", "arriving"));
+    await expect(doneFiles(page)).toHaveCount(1);
+    expect(await clipsWhileAppearing(page, "Finish the import", ARRIVING)).toBeLessThanOrEqual(2);
+    await expect(doneFiles(page)).toHaveCount(2);
   });
 });
 
@@ -436,160 +360,47 @@ test.describe("ImportPrompt", () => {
     );
   });
 
-  test("a waiting state and a failure carry one mark each, the same in chip and prompt", async ({
+  test("a failure carries its mark; a question waits on the primary's tint", async ({ page }) => {
+    await page.goto(story("import-prompt", "failed"));
+
+    const prompt = page.locator('[data-slot="import-prompt"]');
+
+    await expect(prompt.locator("p svg")).toHaveClass(/tabler-icon-alert-circle/);
+    await expect(prompt).not.toHaveClass(/bg-primary/);
+    await page.goto(story("import-prompt", "default"));
+    await expect(prompt).toHaveClass(/bg-primary/);
+    await expect(prompt.locator("p svg")).toHaveCount(0);
+  });
+
+  test("the account question sits on one line, with no gap", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "phone", "A phone stacks the question");
+    await page.goto(story("import-prompt", "default"));
+
+    const prompt = page.locator('[data-slot="import-prompt"]');
+    const select = prompt.getByRole("combobox", { name: "Account of statement_october.ofx" });
+    const button = prompt.getByRole("button", { name: "Import into this account" });
+    const box = await prompt.boundingBox();
+    const selectBox = await select.boundingBox();
+    const buttonBox = await button.boundingBox();
+
+    // The sentence, the select and the button share one line: the inset is one control high,
+    // its edge included.
+    expect(box?.height).toBeLessThanOrEqual(52);
+    expect(Math.abs((selectBox?.y ?? 0) - (buttonBox?.y ?? 0))).toBeLessThan(2);
+    expect(buttonBox?.x).toBeGreaterThan(selectBox?.x ?? 0);
+  });
+
+  test("on a phone the account question stacks, its button full width", async ({
     page,
-  }) => {
-    await page.goto(story("import-files", "checking"));
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "The stacked question is the phone's");
+    await page.goto(story("import-prompt", "default"));
 
-    const failedChipMark = page.locator('[data-slot="status-chip"][data-tone="error"] svg').first();
+    const prompt = page.locator('[data-slot="import-prompt"]');
+    const select = await prompt.getByRole("combobox").boundingBox();
+    const button = await prompt.getByRole("button").boundingBox();
 
-    const failedPromptMark = page
-      .locator('[data-slot="import-prompt"][data-tone="error"] svg')
-      .first();
-
-    expect(await failedChipMark.getAttribute("class")).toContain("tabler-icon-alert-circle");
-    expect(await failedPromptMark.getAttribute("class")).toContain("tabler-icon-alert-circle");
-    await expect(
-      page.locator('[data-slot="status-chip"][data-tone="action"] svg').first(),
-    ).toHaveClass(/tabler-icon-info-circle/);
-  });
-});
-
-test.describe("ImportSummary", () => {
-  test("says each count with what it counts", async ({ page }) => {
-    await page.goto(story("import-summary", "default"));
-
-    const summary = page.getByRole("region", { name: "Import summary" });
-
-    for (const { figure, count, label } of [
-      { figure: "read", count: "89", label: "lines read" },
-      { figure: "added", count: "63", label: "added" },
-      { figure: "known", count: "24", label: "already known" },
-      { figure: "review", count: "2", label: "to review" },
-    ]) {
-      const term = summary.locator(`[data-figure="${figure}"]`);
-
-      await expect(term.locator("dt")).toHaveText(label);
-      await expect(term.locator('[data-slot="rolling-count"] > .sr-only')).toHaveText(count);
-    }
-
-    await expect(summary.getByRole("link", { name: "Continue to the review" })).toBeVisible();
-  });
-
-  test("the way forward comes last, undo set apart and quiet", async ({ page }, testInfo) => {
-    await page.goto(story("import-summary", "default"));
-
-    const summary = page.getByRole("region", { name: "Import summary" });
-    const undo = summary.getByRole("button", { name: "Undo this import" });
-    const next = summary.getByRole("link", { name: "Continue to the review" });
-    const undoBox = await undo.boundingBox();
-    const nextBox = await next.boundingBox();
-
-    if (testInfo.project.name === "phone") {
-      // Stacked under the figures, full width, the way forward on top.
-      expect(nextBox?.y).toBeLessThan(undoBox?.y ?? 0);
-      expect(Math.abs((nextBox?.width ?? 0) - (undoBox?.width ?? 0))).toBeLessThan(2);
-    } else {
-      // One line at the right edge, the way forward last, a wider gap between them.
-      expect(Math.abs((nextBox?.y ?? 0) - (undoBox?.y ?? 0))).toBeLessThan(2);
-      expect(nextBox?.x).toBeGreaterThanOrEqual((undoBox?.x ?? 0) + (undoBox?.width ?? 0) + 16);
-    }
-
-    // Undo draws no surface; it turns red only on hover, in 150 ms.
-    await expect(undo).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(undo).toHaveCSS("transition-duration", "0.15s");
-  });
-
-  test("undo's colours change at once under reduced motion", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(story("import-summary", "default"));
-    await expect(page.getByRole("button", { name: "Undo this import" })).toHaveCSS(
-      "transition-duration",
-      "0s",
-    );
-  });
-
-  test("says the page's note under its figures, and none without one", async ({ page }) => {
-    await page.goto(story("import-summary", "with-note"));
-
-    const summary = page.getByRole("region", { name: "Import summary" });
-
-    await expect(summary.locator('[data-slot="import-summary-note"]')).toHaveText(
-      /^This file's balance looks empty and was ignored/,
-    );
-    await page.goto(story("import-summary", "default"));
-    await expect(page.locator('[data-slot="import-summary-note"]')).toHaveCount(0);
-  });
-
-  test("lines to review stand out only while there are some", async ({ page }) => {
-    await page.goto(story("import-summary", "default"));
-    await expect(page.locator('[data-figure="review"] dd')).toHaveClass(/text-primary/);
-    await page.goto(story("import-summary", "nothing-to-review"));
-    await expect(page.locator('[data-figure="review"] dd')).not.toHaveClass(/text-primary/);
-  });
-
-  test("its counts roll to the new values", async ({ page }) => {
-    await page.goto(story("import-summary", "rolling"));
-
-    const samples = await sampleWhile(page, "Add the second file", {
-      selector: '[data-slot="rolling-digit"]',
-      read: "rolling",
-    });
-
-    // The roll lasts 200 ms: about a dozen frames show two digits in a column. More than 2 leaves
-    // room for a slow runner, as Amount's own check does, and is far from reduced motion's.
-    expect(samples.filter((sample) => sample === "true").length).toBeGreaterThan(2);
-    await expect(page.locator('[data-figure="read"] .sr-only')).toHaveText("1,315");
-  });
-
-  test("its counts jump under reduced motion", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    // The page's frames run on Playwright's clock, set before the page loads so that Motion's
-    // frame loop takes it.
-    await page.clock.setFixedTime(NOON);
-    await openStory(page, "import-import-summary--rolling");
-
-    const read = page.locator('[data-figure="read"] [data-slot="rolling-count"]');
-    // A column on its way to a new digit holds two: the one leaving and the one coming.
-    const rolling = page.locator('[data-slot="rolling-digit"] > :nth-child(2)');
-
-    // A column's leaving digit is removed by a render React runs after Motion's frame, as a task
-    // of its own: sampled in real time, the next frame could come first and see it once more
-    // (#382). With the clock paused, no frame runs but the one the test lets through, and every
-    // render that frame starts has time to land.
-    await page.clock.pauseAt(NOON);
-
-    try {
-      await page.getByRole("button", { name: "Add the second file" }).click();
-      await expect(read.locator(".sr-only")).toHaveText("1,315");
-      await page.clock.runFor(FRAME_MS);
-      // One frame on, and no other: each column holds its new digit alone, where a roll of 200 ms
-      // would still hold two.
-      await expect(rolling).toHaveCount(0);
-      await expect(read.locator('[aria-hidden="true"]')).toHaveText("1,315");
-    } finally {
-      await page.clock.resume();
-    }
-  });
-
-  test("it unfolds when it first appears", async ({ page }) => {
-    await page.goto(story("import-summary", "unfolding"));
-    expect(
-      await clipsWhileAppearing(page, "Finish the import", '[data-slot="unfold"]'),
-    ).toBeGreaterThan(3);
-    await expect(page.getByRole("region", { name: "Import summary" })).toBeVisible();
-  });
-
-  test("it appears at once under reduced motion", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(story("import-summary", "unfolding"));
-    expect(
-      await clipsWhileAppearing(page, "Finish the import", '[data-slot="unfold"]'),
-    ).toBeLessThanOrEqual(2);
-  });
-
-  test("writes its counts in French on a French page", async ({ page }) => {
-    await page.goto(story("import-summary", "french"));
-    await expect(page.locator('[data-figure="read"] .sr-only')).toHaveText(/^1\s315$/);
+    expect(button?.y).toBeGreaterThan(select?.y ?? 0);
+    expect(Math.abs((button?.width ?? 0) - (select?.width ?? 0))).toBeLessThan(2);
   });
 });

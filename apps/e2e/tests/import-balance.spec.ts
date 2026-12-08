@@ -1,7 +1,6 @@
 import { writeFile } from "node:fs/promises";
 
 import type { Client } from "@modelcontextprotocol/client";
-import type { Page } from "@playwright/test";
 import { exampleStatement, writeStatement } from "@gousset/fixture";
 import type { Statement } from "@gousset/fixture";
 import { accountBalance } from "@gousset/db/schema/ledger";
@@ -12,6 +11,7 @@ import type { TestUser } from "../src/auth";
 import { importsOn, statementFile } from "../src/imports";
 import { animationsDone, connectMcp, expect, fixDay, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFile } from "../src/import-screen";
 
 // Issue #130, "How to verify": some banks write a closing balance of 0.00 although the account is
 // not empty. A balance of zero that the account's lines contradict on its day is treated as not
@@ -193,10 +193,6 @@ test("an empty balance an earlier import kept shows no false gap on the account'
   await expect(page.getByText("Balance does not match")).toHaveCount(0);
 });
 
-/** A file's summary on the import screen, by its name. */
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
 test("the import screen says a file's empty balance was ignored", async ({
   app,
   user,
@@ -224,8 +220,8 @@ test("the import screen says a file's empty balance was ignored", async ({
   await page.context().addCookies([...person.cookies]);
   await visit(page, "/import");
   await page.locator('[data-slot="file-drop-input"]').setInputFiles(path);
-  await expect(summaryOf(page, file.fileName)).toBeVisible({ timeout: 30_000 });
-  await expect(summaryOf(page, file.fileName).getByText(NOTE)).toBeVisible();
+  await expect(importedFile(page, file.fileName)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, file.fileName).getByText(NOTE)).toBeVisible();
   await animationsDone(page);
 });
 

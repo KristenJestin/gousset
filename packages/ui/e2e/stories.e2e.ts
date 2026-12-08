@@ -67,21 +67,19 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "feedback-toaster--failed" },
   { id: "feedback-job-progress--running" },
   { id: "import-file-drop--default" },
-  { id: "import-import-files--checking" },
-  // The import screen's states (#125), on a desktop and at a phone's width.
-  { id: "import-import-files--waiting-for-account" },
-  // A CSV's columns to confirm: the card's state and its action, the form in a sheet (#210).
-  { id: "import-import-files--waiting-for-columns" },
-  { id: "import-import-files--imported" },
-  { id: "import-import-files--failed" },
+  // The import screen (#510): the first import's zone; the files waiting, those imported folded by
+  // month, and how far each account is imported, on a desktop and at a phone's width.
+  { id: "import-file-drop--first" },
+  { id: "import-file-drop--first", width: 390, name: "import-file-drop--first-phone" },
+  { id: "import-import-history--default", fullPage: true },
   {
-    id: "import-import-files--waiting-for-account",
+    id: "import-import-history--default",
     width: 390,
-    name: "import-import-files--waiting-for-account-phone",
+    fullPage: true,
+    name: "import-import-history--default-phone",
   },
-  { id: "import-import-files--imported", width: 390, name: "import-import-files--imported-phone" },
-  { id: "import-import-files--failed", width: 390, name: "import-import-files--failed-phone" },
-  { id: "import-import-summary--default" },
+  { id: "import-import-history--nothing-waiting" },
+  { id: "import-import-reach--default" },
   { id: "data-statuschip--tones" },
   { id: "import-csv-mapping--default" },
   { id: "import-csv-settings--default" },

@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import { addUser } from "../src/auth";
 import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFigure, importedFile, question } from "../src/import-screen";
 
 // Issue #250, part 2, on the import screen. Gousset ships no broker's profile: a Fortuneo file is
 // read with the library's profile file (`packages/import/profiles/`), imported on the screen and
@@ -90,18 +91,12 @@ async function choose(page: Page, list: string, option: string | RegExp) {
 /** Drops the file and chooses its account. */
 async function dropInto(page: Page, path: string, file: string, accountName: string) {
   await drop(page, path);
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+  await expect(question(page, "account")).toBeVisible({
     timeout: 30_000,
   });
   await choose(page, `Account of ${file}`, accountName);
   await page.getByRole("button", { name: "Import into this account" }).click();
 }
-
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
-const figure = (page: Page, file: string, name: string) =>
-  summaryOf(page, file).first().locator(`[data-figure="${name}"] dd .sr-only`);
 
 const testRead = (page: Page) => page.getByRole("region", { name: "Test read" });
 
@@ -194,7 +189,7 @@ async function referencedBroker(testInfo: TestInfo, fileName: string, rows: Read
  * sheet (#231).
  */
 async function preview(page: Page, file: string) {
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+  await expect(question(page, "columns")).toBeVisible({
     timeout: 30_000,
   });
   await page.getByRole("button", { name: "Confirm the columns" }).click();
@@ -233,12 +228,11 @@ test("a Fortuneo file is read with the library's profile file, imported on the s
   await expect(testRead(page)).toContainText("−€252.95");
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(summaryOf(page, "fortuneo.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(summaryOf(page, "fortuneo.csv")).toContainText("Operations read");
-  await expect(summaryOf(page, "fortuneo.csv")).toContainText(
+  await expect(importedFile(page, "fortuneo.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFile(page, "fortuneo.csv")).toContainText(
     `Read as a broker's operations with fortuneo-operations, into ${PEA}.`,
   );
-  await expect(figure(page, "fortuneo.csv", "added")).toHaveText("2");
+  await expect(importedFigure(page, "fortuneo.csv", "added")).toHaveText("2 new");
 
   expect(await operationsOf(owner, pea)).toEqual([
     ["purchase", -25_295],
@@ -262,7 +256,9 @@ test("a library profile imported, then a matching file dropped, is read with it 
   await preview(page, "fortuneo.csv");
   await importLibraryProfile(page);
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(figure(page, "fortuneo.csv", "added")).toHaveText("2", { timeout: 30_000 });
+  await expect(importedFigure(page, "fortuneo.csv", "added")).toHaveText("2 new", {
+    timeout: 30_000,
+  });
 
   // The next export is read with the profile imported, its columns found by their names: nothing
   // to pick, no preview.
@@ -272,11 +268,11 @@ test("a library profile imported, then a matching file dropped, is read with it 
     "fortuneo-later.csv",
     PEA,
   );
-  await expect(summaryOf(page, "fortuneo-later.csv")).toContainText(
+  await expect(importedFile(page, "fortuneo-later.csv")).toContainText(
     `Read as a broker's operations with fortuneo-operations, into ${PEA}.`,
     { timeout: 30_000 },
   );
-  await expect(figure(page, "fortuneo-later.csv", "added")).toHaveText("2");
+  await expect(importedFigure(page, "fortuneo-later.csv", "added")).toHaveText("2 new");
   await expect(
     page.getByRole("table", { name: "The first lines of fortuneo-later.csv" }),
   ).toHaveCount(0);
@@ -347,9 +343,9 @@ test("map an unknown broker's CSV by hand as operations, save it as a profile, a
   await expect(page.getByText("Saved as Harbour broker")).toBeVisible();
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(summaryOf(page, "harbour.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(figure(page, "harbour.csv", "added")).toHaveText("3");
-  await expect(summaryOf(page, "harbour.csv")).toContainText(
+  await expect(importedFile(page, "harbour.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "harbour.csv", "added")).toHaveText("3 new");
+  await expect(importedFile(page, "harbour.csv")).toContainText(
     `Read as a broker's operations with Harbour broker, into ${PEA}.`,
   );
 
@@ -442,7 +438,7 @@ test("a file mapped with each row's reference unique, imported again with a row 
   await page.getByRole("button", { name: "Save as a profile" }).click();
   await expect(page.getByText("Saved as Referenced broker")).toBeVisible();
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(figure(page, "refs.csv", "added")).toHaveText("2", { timeout: 30_000 });
+  await expect(importedFigure(page, "refs.csv", "added")).toHaveText("2 new", { timeout: 30_000 });
 
   const [saved] = await data.asUser(owner, (transaction) =>
     transaction
@@ -465,12 +461,12 @@ test("a file mapped with each row's reference unique, imported again with a row 
     "refs-again.csv",
     PEA,
   );
-  await expect(summaryOf(page, "refs-again.csv")).toContainText(
+  await expect(importedFile(page, "refs-again.csv")).toContainText(
     `Read as a broker's operations with Referenced broker, into ${PEA}.`,
     { timeout: 30_000 },
   );
-  await expect(figure(page, "refs-again.csv", "added")).toHaveText("1");
-  await expect(figure(page, "refs-again.csv", "known")).toHaveText("1");
+  await expect(importedFigure(page, "refs-again.csv", "added")).toHaveText("1 new");
+  await expect(importedFigure(page, "refs-again.csv", "known")).toHaveText("1 already known");
 
   expect(await operationsOf(owner, pea)).toEqual([
     ["deposit", 2000],

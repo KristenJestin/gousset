@@ -638,8 +638,11 @@ export {
 export type {
   CsvPreview,
   CsvReadRefusal,
+  AccountImportedTo,
   CsvTestLine,
   ImportFormat,
+  ImportHistory,
+  ImportMonth,
   ImportProfileEntry,
   ImportStatus,
   ImportStep,
