@@ -1840,6 +1840,7 @@
   "uiInvestmentsNoOperation": "Aucune opération pour l'instant.",
   "uiInvestmentsCorrect": "Corriger cette opération",
   "uiInvestmentsDelete": "Supprimer cette opération",
+  "uiInvestmentsOperationActions": "Actions sur {operation}, {day}",
   "uiInvestmentsFieldKind": "Type",
   "uiInvestmentsFieldDay": "Jour",
   "uiInvestmentsFieldAmount": "Montant",

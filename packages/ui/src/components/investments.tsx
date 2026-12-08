@@ -792,6 +792,34 @@ function detailOf(row: InvestmentOperationRow, messages: PositionsMessages, loca
   }
 }
 
+/** A row's menu on a phone, where its two buttons would squeeze its words (decision 5). */
+function OperationMenu({
+  label,
+  onCorrect,
+  onDelete,
+}: {
+  label: string;
+  onCorrect: (() => void) | undefined;
+  onDelete: (() => void) | undefined;
+}) {
+  const messages = useUiMessages().investments;
+
+  return (
+    <Menu align="end" trigger={<IconButton icon="more" label={label} size="sm" />}>
+      {onCorrect === undefined ? null : (
+        <MenuItem icon="edit" onSelect={onCorrect}>
+          {messages.correct}
+        </MenuItem>
+      )}
+      {onDelete === undefined ? null : (
+        <MenuItem icon="delete" destructive onSelect={onDelete}>
+          {messages.delete}
+        </MenuItem>
+      )}
+    </Menu>
+  );
+}
+
 /** One operation: its day, its kind's icon, its title and what it moved, its cash. */
 function OperationItem({
   row,
@@ -806,7 +834,9 @@ function OperationItem({
 }) {
   const messages = useUiMessages().investments;
   const locale = usePageLanguage();
+  const title = titleOf(row, messages, locale);
   const detail = detailOf(row, messages, locale);
+  const editable = onCorrect !== undefined || onDelete !== undefined;
 
   return (
     <li
@@ -822,12 +852,16 @@ function OperationItem({
         <Icon name={KIND_ICONS[row.kind]} size="sm" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium break-words">{titleOf(row, messages, locale)}</span>
+        <span data-slot="operation-title" className="font-medium break-words">
+          {title}
+        </span>
         {detail === null ? null : (
-          <span className="text-xs break-words text-muted-foreground">{detail}</span>
+          <span data-slot="operation-detail" className="text-xs break-words text-muted-foreground">
+            {detail}
+          </span>
         )}
       </span>
-      <span className="flex shrink-0 justify-end">
+      <span className="flex shrink-0 flex-col items-end sm:flex-row sm:justify-end">
         <Amount
           value={row.amount}
           sign="always"
@@ -836,9 +870,19 @@ function OperationItem({
           locale={locale}
           roll={false}
         />
+        {editable ? (
+          // Drawn into the row's padding, so that the row keeps its height.
+          <span className="-my-1.5 flex sm:hidden">
+            <OperationMenu
+              label={messages.operationActions(title, row.day)}
+              onCorrect={onCorrect === undefined ? undefined : () => onCorrect(row.id)}
+              onDelete={onDelete === undefined ? undefined : () => onDelete(row.id)}
+            />
+          </span>
+        ) : null}
       </span>
-      {onCorrect === undefined && onDelete === undefined ? null : (
-        <span className="flex shrink-0">
+      {editable ? (
+        <span className="hidden shrink-0 sm:flex">
           {onCorrect === undefined ? null : (
             <IconButton
               icon="edit"
@@ -856,7 +900,7 @@ function OperationItem({
             />
           )}
         </span>
-      )}
+      ) : null}
     </li>
   );
 }
@@ -879,11 +923,11 @@ function monthTitle(month: string, locale: string) {
  * title ("Purchase · 2.7731 units") with its security whole under it, on a phone too, and its cash,
  * money in in the green with its +. A deposit and a withdrawal (money coming in or going out of the
  * account) wear the transfer's icon, a trade the investments'. `onCorrect` and `onDelete` add a
- * row's buttons.
+ * row's buttons; on a phone, one menu under its cash, so that no word of the row is broken.
  *
  * Motion: the row just entered or corrected slides in from the side and fades in (200 ms,
- * ease-out), as a newly added account does; a fold opens at once, as does a deleted row leave.
- * Cut under reduced motion.
+ * ease-out), as a newly added account does; a fold opens at once, as does a deleted row leave; a
+ * phone's menu fades and grows out of its button (150 ms, `Menu`). Cut under reduced motion.
  */
 export function InvestmentOperations({
   folds,

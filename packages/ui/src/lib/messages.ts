@@ -962,6 +962,8 @@ function uiMessages(locale: Locale) {
       enterPrice: m.uiInvestmentsEnterPrice({}, options),
       /** The button that opens a priced position's menu: its price's actions. */
       priceActions: (name: string) => m.uiInvestmentsPriceActions({ name }, options),
+      operationActions: (operation: string, day: string) =>
+        m.uiInvestmentsOperationActions({ operation, day }, options),
       deletePrice: m.uiInvestmentsDeletePrice({}, options),
       savePrice: m.uiInvestmentsSavePrice({}, options),
       priceDay: m.uiInvestmentsPriceDay({}, options),

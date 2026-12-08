@@ -196,6 +196,62 @@ test.describe("InvestmentOperations, folded by month", () => {
   });
 });
 
+/** The words of an element that run over two lines: broken inside. */
+const brokenWords = (element: Locator) =>
+  element.evaluate((node) => {
+    const broken: Array<string> = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+
+    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+      for (const word of (text.textContent ?? "").matchAll(/\S+/gu)) {
+        const range = document.createRange();
+
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+
+        if (new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size > 1) {
+          broken.push(word[0]);
+        }
+      }
+    }
+
+    return broken;
+  });
+
+test.describe("InvestmentOperations, on a phone", () => {
+  // The screen's stories give the rows their real width, inside the page's block.
+  for (const id of ["split-on-the-screen", "split-on-the-screen-french", "operations-phone"]) {
+    test(`${id}: no word of a row is broken inside, each label whole`, async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await page.goto(story(id));
+
+      const labels = page.locator('[data-slot="operation-title"], [data-slot="operation-detail"]');
+
+      await expect(labels.first()).toBeVisible();
+
+      for (const label of await labels.all()) {
+        expect(await brokenWords(label)).toEqual([]);
+        expect(
+          await label.evaluate((node) => node.scrollWidth - node.clientWidth),
+          await label.innerText(),
+        ).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  test("a row's actions are in its menu", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto(story("operations"));
+
+    const row = page.getByRole("listitem").nth(1);
+
+    await expect(row.getByRole("button", { name: "Correct this operation" })).toHaveCount(0);
+    await row.getByRole("button", { name: "Actions on Purchase · 2.2 units" }).click();
+    await expect(page.getByRole("menuitem", { name: "Correct this operation" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Delete this operation" })).toBeVisible();
+  });
+});
+
 test.describe("A position's share of the value", () => {
   test("stops at all of it and at none, in its figure as in its bar", async ({ page }) => {
     await page.goto(story("positions-negative-cash"));

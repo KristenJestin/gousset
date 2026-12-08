@@ -256,6 +256,16 @@ test("a purchase's quantity, price and fees fill its amount; one typed otherwise
   );
 });
 
+/** Chooses one of a row's actions: its button, or on a phone the item of the row's menu. */
+async function onRow(page: Page, row: Locator, action: string) {
+  if (onPhone(page)) {
+    await row.getByRole("button", { name: /^Actions on / }).click();
+    await page.getByRole("menuitem", { name: action }).click();
+  } else {
+    await row.getByRole("button", { name: action }).click();
+  }
+}
+
 test("correcting a purchase and deleting it", async ({ page, app, user }) => {
   await personOn(page, app, user, "berthe");
   await visit(page, "/investments");
@@ -268,7 +278,7 @@ test("correcting a purchase and deleting it", async ({ page, app, user }) => {
 
   const entered = operations(page).getByRole("listitem").first();
 
-  await entered.getByRole("button", { name: "Correct this operation" }).click();
+  await onRow(page, entered, "Correct this operation");
 
   const correct = page.getByRole("dialog", { name: "Correct the operation" });
 
@@ -285,7 +295,7 @@ test("correcting a purchase and deleting it", async ({ page, app, user }) => {
     averageCost(pea.worldCostMinor + 20_000, pea.worldTenThousandths + 20_000),
   );
 
-  await entered.getByRole("button", { name: "Delete this operation" }).click();
+  await onRow(page, entered, "Delete this operation");
 
   const confirm = page.getByRole("alertdialog", { name: "Delete this operation?" });
 
