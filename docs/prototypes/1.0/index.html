@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assets/proto.css">
 <link rel="stylesheet" href="assets/icons.css">
 <link rel="stylesheet" href="assets/wire.css">
+<link rel="stylesheet" href="assets/look.css">
 <style>
   html, body { height: auto; }
   .index { max-width: 960px; margin: 0 auto; padding: 48px 24px; display: flex; flex-direction: column; gap: 24px; }
@@ -30,6 +31,19 @@
     <p class="t-p">The second phase of the 1.0 redesign (#496), after the inventory (<code>docs/design/inventory.md</code>). Layout and words only: the theme's greys, Geist and Tabler, the violet on the one main action of a screen. No colour is chosen here. Every name and amount is invented, on the inventory's users (Morgan, Alex, Sam) and its day, Monday, December 7, 2026; the figures agree across the four pages.</p>
     <p class="t-p">Each page has a toolbar (light or dark; desktop 1440, phone 390, or both side by side; notes shown or hidden), a switch of its states (full, empty, and the account's kinds), and a side panel: each decision numbered as on the screen, the inventory rows it answers, what was rejected, and what is left for later.</p>
   </header>
+
+  <section class="stack" style="gap:8px">
+    <h2 class="t-heading">The look (#505)</h2>
+    <p class="t-p">The same four pages, now with a switch <b>Grey / Look</b> in their toolbar (Look by default; Grey is the validated wireframe, unchanged) and <b>Vision: Deuteranopia</b>. A palette without brown: spent a deep blue, set aside a teal, left a grey, money in the green, a warning an amber fill under the ink, charts in the ink, the violet primary kept. Each page's side panel says what each colour means there.</p>
+    <div class="block screens">
+      <a href="05-scale.html"><span class="icon"><span class="i i-palette lg"></span></span><span class="stack"><span class="t-strong">5 · The scale of the look</span>
+        <ul><li>Every token, its one meaning, its hex in light and dark</li><li>Every text, mark and edge pair, its contrast measured in the browser, both schemes</li><li>The colours that meet, their distance with deuteranopia</li><li>The diff of <code>globals.css</code>, proposed</li></ul></span><span class="i i-chevron-right"></span>
+        <span class="shots"><img class="desk" src="shots/look/overview-1440-light.png" alt="The Overview's look at 1440 px, light"><img class="phone" src="shots/look/overview-390-dark.png" alt="The Overview's look at 390 px, dark"></span></a>
+      <a href="04-investments.html?look=look"><span class="icon"><span class="i i-chart-line lg"></span></span><span class="stack"><span class="t-strong">Previews</span>
+        <ul><li><code>shots/look/</code>: Overview, a current account, the mortgage, Import, Investments; light and dark; 1440 and 390 px</li></ul></span><span class="i i-chevron-right"></span>
+        <span class="shots"><img class="desk" src="shots/look/investments-1440-dark.png" alt="Investments' look at 1440 px, dark"><img class="phone" src="shots/look/account-loan-390-light.png" alt="The mortgage's look at 390 px, light"></span></a>
+    </div>
+  </section>
 
   <section class="block screens">
     <a href="01-overview.html"><span class="icon"><span class="i i-chart-donut lg"></span></span><span class="stack"><span class="t-strong">1 · Overview, the monthly review</span>
@@ -90,7 +104,7 @@
           <tr class="screen"><td colspan="3">Left out of this issue</td></tr>
           <tr><td>Accounts, the list</td><td>wrong, noise</td><td>Not one of the four screens: it follows the account headlines once chosen (#491 fixes its figure)</td></tr>
           <tr><td>Operations, Planned, Subjects, Settings</td><td>–</td><td>Fixes only (the inventory's “Screens that need fixes only”), their own issues</td></tr>
-          <tr><td>Colour</td><td>noise</td><td>The look phase: here, greys only</td></tr>
+          <tr><td>Colour</td><td>noise</td><td>The look (#505): every page's “Look”, and 5 · The scale</td></tr>
         </tbody>
       </table>
     </div>

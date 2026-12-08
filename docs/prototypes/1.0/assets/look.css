@@ -1,0 +1,272 @@
+/* The look of the 1.0 screens (#505), over proto.css and wire.css. Everything here applies only
+   while the root carries `data-look="look"` (the toolbar's "Look"); "Grey" leaves the validated
+   wireframes exactly as they were.
+
+   The first block is the theme's tokens as proposed for packages/ui/src/styles/globals.css (the
+   scale page, 05-scale.html, shows the diff and measures every pair). The rest dresses the
+   wireframes' grey pieces in those tokens, by what each piece means; no block moves.
+
+   One colour, one meaning:
+   - the violet primary: what to do next (unchanged, the brand);
+   - money out, "spent": a deep blue;            - set aside: a teal;
+   - money in: the green, on amounts with their +; - left: no hue, the grey of what remains;
+   - a warning: an amber fill under dark ink, never amber text (it turns brown at 4.5:1);
+   - an error: the red (unchanged);              - done: no colour, a quiet state;
+   - a chart's series: the ink; a second series dotted in the muted grey, or in a money role's
+     colour when it is that role (what was put in is set aside);
+   - a category's or a name's own colour: the palette, on its tile, its icon and its bar only.
+   Neutrals turn from warm greys (hue 75, read as beige and taupe beside the data) to cool ones
+   with the violet's hue at a trace of chroma. */
+
+[data-look="look"] {
+  /* ── Interface: the same lightness steps, a cool hue. ── */
+  --background: light-dark(oklch(0.975 0.003 285), oklch(0.17 0.006 285));
+  --foreground: light-dark(oklch(0.21 0.012 285), oklch(0.93 0.008 285));
+  --card: light-dark(oklch(1 0 0), oklch(0.215 0.006 285));
+  --popover: light-dark(oklch(1 0 0), oklch(0.24 0.006 285));
+  --popover-border: light-dark(oklch(0.8 0.008 285), oklch(0.4 0.008 285));
+  --popover-shadow:
+    0 1px 2px light-dark(oklch(0.21 0.012 285 / 0.08), oklch(0 0 0 / 0.4)),
+    0 10px 28px -6px light-dark(oklch(0.21 0.012 285 / 0.18), oklch(0 0 0 / 0.7));
+  --overlay: light-dark(oklch(0.21 0.012 285 / 0.3), oklch(0.05 0 0 / 0.62));
+  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.17 0.006 285));
+  --secondary: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));
+  --muted: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));
+  --accent: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));
+  --muted-foreground: light-dark(oklch(0.49 0.014 285), oklch(0.72 0.012 285));
+  --soft-foreground: light-dark(oklch(0.38 0.014 285), oklch(0.83 0.01 285));
+  --border: light-dark(oklch(0.905 0.006 285), oklch(0.29 0.006 285));
+  --input: light-dark(oklch(0.87 0.008 285), oklch(0.34 0.008 285));
+
+  /* ── States. Done is quiet: no hue of its own (a green check read as money in). A warning is
+     an amber fill under the ink: amber as text is brown at 4.5:1 on white. ── */
+  --success: var(--muted-foreground);
+  --warning: light-dark(oklch(0.87 0.15 88), oklch(0.84 0.14 88));
+  --warning-foreground: light-dark(oklch(0.21 0.012 285), oklch(0.17 0.006 285));
+
+  /* ── Money: three hues, kept apart by lightness too, so that they read apart without hue
+     (deuteranopia: the scale page measures it). "Left" is what remains: no hue. ── */
+  --money-spent: light-dark(oklch(0.4 0.135 258), oklch(0.63 0.14 255));
+  --money-saved: light-dark(oklch(0.53 0.09 185), oklch(0.8 0.1 185));
+  --money-left: light-dark(oklch(0.66 0.012 285), oklch(0.55 0.012 285));
+  --money-income: light-dark(oklch(0.52 0.13 150), oklch(0.78 0.15 150));
+  --amount-in: light-dark(oklch(0.49 0.13 150), oklch(0.78 0.15 150));
+  --money-restricted: light-dark(oklch(0.5 0.012 285), oklch(0.7 0.01 285));
+
+  /* ── The user's palette (#205): its twelve keys, unchanged but three. Orange is vivid instead
+     of rust; amber and olive take the most chroma their lightness allows. ── */
+  --palette-red: light-dark(oklch(0.49 0.17 25), oklch(0.76 0.13 25));
+  --palette-orange: light-dark(oklch(0.485 0.15 42), oklch(0.76 0.14 48));
+  --palette-amber: light-dark(oklch(0.48 0.1 85), oklch(0.82 0.13 85));
+  --palette-olive: light-dark(oklch(0.465 0.1 118), oklch(0.8 0.13 118));
+  --palette-green: light-dark(oklch(0.46 0.13 145), oklch(0.76 0.14 145));
+  --palette-teal: light-dark(oklch(0.465 0.085 180), oklch(0.76 0.1 180));
+  --palette-cyan: light-dark(oklch(0.465 0.085 215), oklch(0.76 0.1 215));
+  --palette-blue: light-dark(oklch(0.475 0.14 250), oklch(0.76 0.12 250));
+  --palette-indigo: light-dark(oklch(0.485 0.15 275), oklch(0.76 0.12 275));
+  --palette-violet: light-dark(oklch(0.49 0.15 305), oklch(0.76 0.13 305));
+  --palette-pink: light-dark(oklch(0.495 0.16 350), oklch(0.76 0.13 350));
+  --palette-grey: light-dark(oklch(0.47 0.012 285), oklch(0.76 0.01 285));
+
+  /* ── Charts: the ink is a series; a role's colour only for a series that is that role. ── */
+  --chart-1: var(--foreground);
+  --chart-2: var(--muted-foreground);
+  --chart-3: var(--money-spent);
+  --chart-4: var(--money-saved);
+  --chart-5: var(--money-income);
+  --chart-positive: var(--amount-in);
+  --chart-negative: var(--foreground);
+  --chart-area: color-mix(in oklab, var(--chart-1) 7%, transparent);
+}
+
+/* ═══════════════ The wireframes' pieces, dressed by meaning ═══════════════ */
+
+/* The month's parts (Overview 2): received is the whole bar, so its key is the bar's track. */
+[data-look="look"] .m-spent {
+  background: var(--money-spent);
+}
+[data-look="look"] .m-saved {
+  background: var(--money-saved);
+}
+[data-look="look"] .m-left {
+  background: var(--money-left);
+}
+[data-look="look"] .m-received {
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+[data-look="look"] .m-planned {
+  background: repeating-linear-gradient(135deg, var(--money-left) 0 1.5px, transparent 1.5px 5px);
+  box-shadow: inset 0 0 0 1px var(--money-left);
+}
+[data-look="look"] .meter .today {
+  border-left-color: var(--foreground);
+}
+
+/* A row says what a payment to come will be: a key before its words. */
+[data-look="look"] .r-spent .split::before,
+[data-look="look"] .r-saved .split::before,
+[data-look="look"] .r-both .split::before,
+[data-look="look"] .sums .r-spent dt::before,
+[data-look="look"] .sums .r-saved dt::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: 0;
+}
+[data-look="look"] .r-spent .split::before,
+[data-look="look"] .sums .r-spent dt::before {
+  background: var(--money-spent);
+}
+[data-look="look"] .r-saved .split::before,
+[data-look="look"] .sums .r-saved dt::before {
+  background: var(--money-saved);
+}
+[data-look="look"] .r-both .split::before {
+  background: linear-gradient(90deg, var(--money-spent) 0 50%, var(--money-saved) 50%);
+}
+
+/* Money in: the green, with its + (docs/design.md, "One colour per role"). Out stays the ink. */
+[data-look="look"] .amt.in,
+[data-look="look"] .in-amt {
+  color: var(--amount-in);
+}
+
+/* A track's fill: data in the ink unless it is a role; a category's bar in its own colour. */
+[data-look="look"] .track > span {
+  background: var(--chart-1);
+}
+[data-look="look"] .track > span.m-saved {
+  background: var(--money-saved);
+}
+[data-look="look"] .track > i {
+  background: var(--foreground);
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+
+/* ── The user's palette: `.pal-<key>` gives a category or a name its colour. ── */
+[data-look="look"] .pal-red { --own: var(--palette-red); }
+[data-look="look"] .pal-orange { --own: var(--palette-orange); }
+[data-look="look"] .pal-amber { --own: var(--palette-amber); }
+[data-look="look"] .pal-olive { --own: var(--palette-olive); }
+[data-look="look"] .pal-green { --own: var(--palette-green); }
+[data-look="look"] .pal-teal { --own: var(--palette-teal); }
+[data-look="look"] .pal-cyan { --own: var(--palette-cyan); }
+[data-look="look"] .pal-blue { --own: var(--palette-blue); }
+[data-look="look"] .pal-indigo { --own: var(--palette-indigo); }
+[data-look="look"] .pal-violet { --own: var(--palette-violet); }
+[data-look="look"] .pal-pink { --own: var(--palette-pink); }
+[data-look="look"] .pal-grey { --own: var(--palette-grey); }
+/* A name's avatar: the palette's tile, its colour on 15 % of it. */
+[data-look="look"] .av[class*="pal-"] {
+  background: color-mix(in oklab, var(--own) 15%, var(--card));
+  color: var(--own);
+}
+/* A category in the breakdown: its icon and its bar. */
+[data-look="look"] .cat[class*="pal-"] > .i {
+  color: var(--own);
+}
+[data-look="look"] .cat[class*="pal-"] .track > span {
+  background: var(--own);
+}
+
+/* ── States ── */
+/* Something waits for a look: an amber fill, the ink on it, its words beside. */
+[data-look="look"] .chip.to-review,
+[data-look="look"] .warn-pill,
+[data-look="look"] .warn-mark {
+  background: var(--warning);
+  color: var(--warning-foreground);
+  box-shadow: none;
+}
+[data-look="look"] .warn-mark {
+  padding: 1px 6px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+[data-look="look"] .warn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-weight: 500;
+}
+[data-look="look"] .warn-pill .i {
+  color: var(--warning-foreground);
+}
+/* What the user is asked to answer: the primary's own tint, as its button. */
+[data-look="look"] .answer {
+  background: color-mix(in oklab, var(--primary) 7%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 22%, var(--card));
+}
+[data-look="look"] .answer .control {
+  background: var(--card);
+}
+/* An import in progress: the primary, as the app's progress. */
+[data-look="look"] .bar-progress span {
+  background: var(--primary);
+}
+
+/* ── Charts ── */
+[data-look="look"] .chart .line {
+  stroke: var(--chart-1);
+}
+[data-look="look"] .chart .area {
+  fill: var(--chart-area);
+}
+[data-look="look"] .chart .dot {
+  stroke: var(--chart-1);
+  fill: var(--card);
+}
+[data-look="look"] .chart .ref {
+  stroke: var(--chart-2);
+}
+[data-look="look"] .chart .ref.contrib {
+  stroke: var(--money-saved);
+  stroke-width: 1.75;
+  stroke-dasharray: 4 3;
+}
+[data-look="look"] .chart .line.contrib {
+  stroke: var(--money-saved);
+  stroke-dasharray: 4 3;
+}
+[data-look="look"] .chart .dot.contrib {
+  stroke: var(--money-saved);
+}
+[data-look="look"] .legend .solid {
+  border-top-color: var(--chart-1);
+}
+[data-look="look"] .legend .dashed {
+  border-top-color: var(--chart-2);
+}
+[data-look="look"] .legend .dashed.contrib {
+  border-top: 2px dashed var(--money-saved);
+}
+
+/* ── Only in the look: its notes in the side panel; only in grey: nothing. ── */
+[data-look="grey"] .look-only {
+  display: none !important;
+}
+[data-look="look"] .grey-only {
+  display: none !important;
+}
+/* The notes' colour swatches. */
+.notes .sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+/* ── Seen with deuteranopia (the toolbar's "Vision"): a filter over the frames only. ── */
+[data-vision="deutan"] .devices,
+[data-vision="deutan"] .vision-sample {
+  filter: url("#deutan");
+}

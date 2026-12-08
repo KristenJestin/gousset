@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assets/proto.css">
 <link rel="stylesheet" href="assets/icons.css">
 <link rel="stylesheet" href="assets/wire.css">
+<link rel="stylesheet" href="assets/look.css">
 <style>
   .acct-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3); }
   .acct-head .stack { flex: 1; min-width: 0; gap: 2px; }
@@ -56,6 +57,25 @@
 <aside class="notes">
   <h2>The question</h2>
   <p>Arriving from Accounts, “what is this account at, and is it right?”. The answer depends on the kind: what a current account has, what a card will take, what a loan still owes, what a PEA is worth. So the <b>first block is the kind's own</b>; what follows (lines, details) is shared.</p>
+
+  <section class="look-only">
+  <h2>The look: what each colour means here</h2>
+  <ul>
+    <li><span class="sw" style="background:var(--chart-1)"></span><b>Every chart in the ink</b>: a balance, the capital owed. A balance is not spending, so the orange of spent goes; the area under it is the ink at 7 %.</li>
+    <li><span class="sw" style="background:var(--chart-2)"></span><b>A reference dotted in the muted grey</b>: the Livret A's cap.</li>
+    <li><span class="sw" style="background:var(--money-saved)"></span><b>Set aside, the teal</b>, on the envelopes' bars (the Livret A toward its cap, the PEA's contributions) and the loan's repaid part: the capital repaid is set aside (<code>docs/vision.md</code>). The envelope's bar is no longer the primary violet (inventory: “data in the accent's colour”).</li>
+    <li><span class="sw" style="background:var(--amount-in)"></span><b>Money in, the green</b>, with its +, in the lines (salary, transfers in, the employer's credit). Money out stays the ink, its − written.</li>
+    <li><span class="sw" style="background:var(--warning)"></span><b>“To review”</b> on a line: the amber fill under the ink.</li>
+    <li><span class="sw" style="background:var(--palette-teal)"></span><b>A merchant's tile</b> in its palette colour; a transfer, a credit and a fee keep a grey icon.</li>
+    <li><b>The figures stay the ink</b>: a balance, a debt, a value, a gain. Only a list of amounts by direction colours money in.</li>
+  </ul>
+  <h3>Rejected</h3>
+  <ul class="rejected">
+    <li><b>The debt in red</b>: owing on a schedule is no error.</li>
+    <li><b>The gain in green</b>: a change in value is money neither in nor out (<code>docs/design.md</code>, #411).</li>
+    <li><b>The closed account's question in amber</b>: it is a decision, already carried by the primary button.</li>
+  </ul>
+  </section>
 
   <h2>Decisions</h2>
   <ol class="decisions">
@@ -168,7 +188,7 @@
       <dl class="headline"><span class="n">1</span><div class="lead"><dt>Balance</dt><dd>€18,250.00</dd></div><div class="lead"><dd class="why">on Nov 30, its last statement · +€250.00 each month from Current account</dd></div></dl>
       <div class="envelope">
         <div class="row"><span class="row"><span class="n">7</span><span class="t-strong">Livret A</span></span><span class="num">€18,250.00 of €22,950.00</span></div>
-        <div class="track"><span style="width:79.5%"></span></div>
+        <div class="track"><span class="m-saved" style="width:79.5%"></span></div>
         <div class="row"><span class="t-caption">€4,700.00 left under its cap · interest is paid each Dec 31: €275.00 last year</span><span class="t-caption">opened May 4, 2015</span></div>
       </div>
       <div class="chart-box">
@@ -182,7 +202,7 @@
   <section class="block k loan">
     <div class="first">
       <dl class="headline"><span class="n">1</span><div class="lead"><dt>Capital owed</dt><dd>€160,568.62</dd></div><div class="lead"><dd class="why">of €180,000.00 borrowed · €19,431.38 repaid</dd></div></dl>
-      <div class="track" role="img" aria-label="10.8% repaid"><span style="width:10.8%"></span></div>
+      <div class="track" role="img" aria-label="10.8% repaid"><span class="m-saved" style="width:10.8%"></span></div>
       <dl class="figs">
         <div class="fig"><dt><span class="n">4</span>Next instalment, Dec 10</dt><dd class="small">€1,023.28</dd><span class="why">€596.86 capital · €401.42 interest · €25.00 insurance, from Current account</span></div>
         <div class="fig"><dt>Cost so far</dt><dd class="small">€15,360.14</dd><span class="why">€14,510.14 interest · €850.00 insurance, 34 instalments</span></div>
@@ -239,7 +259,7 @@
     <div class="first">
       <div class="envelope">
         <div class="row"><span class="row"><span class="n">7</span><span class="t-strong">PEA</span></span><span class="num">€8,050.00 of €150,000.00 paid in</span></div>
-        <div class="track"><span style="width:5.4%"></span></div>
+        <div class="track"><span class="m-saved" style="width:5.4%"></span></div>
         <div class="row"><span class="t-caption">€141,950.00 left under its cap</span><span class="t-caption">opened Jan 12, 2025 · a withdrawal keeps the plan open from Jan 12, 2030</span></div>
       </div>
     </div>
@@ -289,9 +309,9 @@
     <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
     <div class="rows">
       <div class="sep">December 2026<b>+€2,175.91</b></div>
-      <div><span class="day">Dec 6</span><span class="av">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption t-mono">CB FUELSTOP 0412 RIVERTON</span></div><span class="chip line desk-only">To review</span><span class="amt">−€45.09</span></div>
-      <div><span class="day">Dec 5</span><span class="av">GH</span><div class="main-col"><span class="t-strong">Glycine Homes</span><span class="t-caption">Housing › Rent</span></div><span class="amt">−€690.00</span></div>
-      <div><span class="day">Dec 2</span><span class="av">AC</span><div class="main-col"><span class="t-strong">Acme Consulting</span><span class="t-caption">Salary › Pay</span></div><span class="amt">+€2,911.00</span></div>
+      <div><span class="day">Dec 6</span><span class="av pal-teal">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption t-mono">CB FUELSTOP 0412 RIVERTON</span></div><span class="chip line to-review desk-only">To review</span><span class="amt">−€45.09</span></div>
+      <div><span class="day">Dec 5</span><span class="av pal-indigo">GH</span><div class="main-col"><span class="t-strong">Glycine Homes</span><span class="t-caption">Housing › Rent</span></div><span class="amt">−€690.00</span></div>
+      <div><span class="day">Dec 2</span><span class="av pal-blue">AC</span><div class="main-col"><span class="t-strong">Acme Consulting</span><span class="t-caption">Salary › Pay</span></div><span class="amt in">+€2,911.00</span></div>
     </div>
     <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">9 lines · +€70.52</span></button>
   </section>
@@ -299,11 +319,11 @@
   <section class="block k card">
     <div class="block-head"><span class="n">5</span><h2>Purchases</h2><span class="aside">December, to be debited Dec 31</span></div>
     <div class="rows">
-      <div><span class="day">Dec 6</span><span class="av">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries · to review</span></div><span class="amt">−€48.00</span></div>
-      <div><span class="day">Dec 5</span><span class="av">RC</span><div class="main-col"><span class="t-strong">Riverside Cinema</span><span class="t-caption">Leisure · to review</span></div><span class="amt">−€35.00</span></div>
-      <div><span class="day">Dec 4</span><span class="av">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption">Transport › Fuel</span></div><span class="amt">−€42.91</span></div>
-      <div><span class="day">Dec 3</span><span class="av">CG</span><div class="main-col"><span class="t-strong">Corner Grocer</span><span class="t-caption">Groceries</span></div><span class="amt">−€42.80</span></div>
-      <div><span class="day">Dec 1</span><span class="av">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries</span></div><span class="amt">−€86.20</span></div>
+      <div><span class="day">Dec 6</span><span class="av pal-green">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries · to review</span></div><span class="amt">−€48.00</span></div>
+      <div><span class="day">Dec 5</span><span class="av pal-pink">RC</span><div class="main-col"><span class="t-strong">Riverside Cinema</span><span class="t-caption">Leisure · to review</span></div><span class="amt">−€35.00</span></div>
+      <div><span class="day">Dec 4</span><span class="av pal-teal">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption">Transport › Fuel</span></div><span class="amt">−€42.91</span></div>
+      <div><span class="day">Dec 3</span><span class="av pal-olive">CG</span><div class="main-col"><span class="t-strong">Corner Grocer</span><span class="t-caption">Groceries</span></div><span class="amt">−€42.80</span></div>
+      <div><span class="day">Dec 1</span><span class="av pal-green">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries</span></div><span class="amt">−€86.20</span></div>
     </div>
     <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">debited Nov 30 · −€386.05</span></button>
   </section>
@@ -312,9 +332,9 @@
     <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
     <div class="rows">
       <div class="sep">2026<b>+€2,750.00</b></div>
-      <div><span class="day">Nov 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
-      <div><span class="day">Oct 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
-      <div><span class="day">Sep 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
+      <div><span class="day">Nov 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt in">+€250.00</span></div>
+      <div><span class="day">Oct 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt in">+€250.00</span></div>
+      <div><span class="day">Sep 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt in">+€250.00</span></div>
     </div>
     <button class="fold" type="button"><span class="i i-chevron-down"></span>8 more in 2026, then 2025<span class="aside">Jan 20 to Aug 20</span></button>
   </section>
@@ -322,8 +342,8 @@
   <section class="block k benefit">
     <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
     <div class="rows">
-      <div><span class="day">Dec 3</span><span class="av">LB</span><div class="main-col"><span class="t-strong">Little Bistro</span><span class="t-caption">Eating out · to review</span></div><span class="amt">−€22.34</span></div>
-      <div><span class="day">Dec 1</span><span class="av"><span class="i i-coins"></span></span><div class="main-col"><span class="t-strong">Credit from your employer</span><span class="t-caption">Restricted income · expires Feb 28, 2027</span></div><span class="amt">+€220.00</span></div>
+      <div><span class="day">Dec 3</span><span class="av pal-orange">LB</span><div class="main-col"><span class="t-strong">Little Bistro</span><span class="t-caption">Eating out · to review</span></div><span class="amt">−€22.34</span></div>
+      <div><span class="day">Dec 1</span><span class="av"><span class="i i-coins"></span></span><div class="main-col"><span class="t-strong">Credit from your employer</span><span class="t-caption">Restricted income · expires Feb 28, 2027</span></div><span class="amt in">+€220.00</span></div>
     </div>
     <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">14 lines</span></button>
   </section>

@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assets/proto.css">
 <link rel="stylesheet" href="assets/icons.css">
 <link rel="stylesheet" href="assets/wire.css">
+<link rel="stylesheet" href="assets/look.css">
 <style>
   .drop-row { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-5); border: 1.5px dashed var(--input); border-radius: var(--radius-lg); background: var(--card); }
   .drop-row .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--muted); color: var(--soft-foreground); flex-shrink: 0; }
@@ -58,6 +59,20 @@
 <aside class="notes">
   <h2>The question</h2>
   <p>“What do I still have to do to bring my accounts up to date?”, once a month. The page used to answer “what did every file ever do?”, at 7,700 px.</p>
+
+  <section class="look-only">
+  <h2>The look: what each colour means here</h2>
+  <ul>
+    <li><span class="sw" style="background:var(--primary)"></span><b>What waits for your answer, the violet's tint</b>: each question's panel takes the primary at 7 %, its edge at 22 %, as its button does; the progress of a file being read is the primary, as the app draws it.</li>
+    <li><span class="sw" style="background:var(--warning)"></span><b>An account behind, the amber fill</b>: “Nov 30” for the Livret A and the PEA. The same mark as the Overview's status line: one fact, one look.</li>
+    <li><span class="sw" style="background:var(--success)"></span><b>A finished file stays quiet</b>: its check in the muted grey. Done is no news.</li>
+  </ul>
+  <h3>Rejected</h3>
+  <ul class="rejected">
+    <li><b>A green check for a done file</b>: green is money in.</li>
+    <li><b>“1 to review” in amber</b>: it is a link to an action; its words and underline carry it.</li>
+  </ul>
+  </section>
 
   <h2>Decisions</h2>
   <ol class="decisions">
@@ -156,8 +171,8 @@
       <section class="block acct-status">
         <div class="block-head"><span class="n">4</span><h2>Your accounts</h2><span class="aside">imported to</span></div>
         <div class="rows tight">
-          <div><span class="i i-pig-money"></span><span class="grow behind">Livret A</span><span class="behind num">Nov 30</span></div>
-          <div><span class="i i-chart-line"></span><span class="grow behind">Northbank PEA</span><span class="behind num">Nov 30</span></div>
+          <div><span class="i i-pig-money"></span><span class="grow behind">Livret A</span><span class="behind num warn-pill">Nov 30</span></div>
+          <div><span class="i i-chart-line"></span><span class="grow behind">Northbank PEA</span><span class="behind num warn-pill">Nov 30</span></div>
           <div><span class="i i-credit-card"></span><span class="grow">Deferred card</span><span class="ok num">Dec 6</span></div>
           <div><span class="i i-building-bank"></span><span class="grow">Current account</span><span class="ok num">Dec 7</span></div>
           <div><span class="i i-wallet"></span><span class="grow">MealCard</span><span class="ok num">Dec 7</span></div>
