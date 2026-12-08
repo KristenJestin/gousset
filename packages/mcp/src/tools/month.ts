@@ -309,6 +309,14 @@ const toCome = (input: MonthInput) => (refused: FutureMonthRefused) =>
     }),
   );
 
+/** What says a month is under way, and how many days of the others it is held against (#492). */
+const underWay = ({ day, days }: { readonly day: number; readonly days: number }) =>
+  ` after ${day} of ${days} days, the month under way; over the same first ${day} day(s):`;
+
+/** `spending`'s first words after its currency: what each row is held against (#499). */
+const spendingAgainst = (read: MonthSpending | SubjectSpendingRead) =>
+  `each at its net cost${read.partial === null ? ":" : `,${underWay(read.partial)}`} ${againstText(read)}.`;
+
 /** What a month is held against, in words. */
 function againstText(read: MonthSpending | SubjectSpendingRead | MonthReview["summary"]): string {
   const average =
@@ -388,10 +396,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
       : `previous month ${amount(summary.previousSpent)}`;
 
   // A month under way is held against as many days of the others, never whole months (#492).
-  const against =
-    summary.partial === null
-      ? ";"
-      : ` after ${summary.partial.day} of ${summary.partial.days} days, the month under way; over the same first ${summary.partial.day} day(s):`;
+  const against = summary.partial === null ? ";" : underWay(summary.partial);
 
   const restricted =
     summary.restricted.minor === 0
@@ -573,7 +578,14 @@ function categoryLine(row: CategorySpending, indent: string): string {
   return `${indent}- ${row.name}${archived}: ${figuresText(row)}; ${benchmarkText(row)}${drifts}`;
 }
 
-function categoriesText(rows: ReadonlyArray<CategorySpending>): ReadonlyArray<string> {
+function categoriesText(
+  rows: ReadonlyArray<CategorySpending>,
+  partial: MonthSpending["partial"],
+): ReadonlyArray<string> {
+  // In a month under way the rows are read over its days alone, the benchmarks over months (#499).
+  const read = partial === null ? "months" : "days";
+  const whole = partial === null ? "" : "; benchmarks and drifts are whole months'";
+
   let leftOut = 0;
   const lines: Array<string> = [];
 
@@ -591,11 +603,11 @@ function categoriesText(rows: ReadonlyArray<CategorySpending>): ReadonlyArray<st
 
   return [
     lines.length === 0
-      ? "Nothing was spent in these months."
-      : `Expense categories, the largest first (children indented; a top-level category counts its children's spending; a category drifts when it spent more than its benchmark):\n${lines.join("\n")}`,
+      ? `Nothing was spent in these ${read}.`
+      : `Expense categories, the largest first (children indented; a top-level category counts its children's spending; a category drifts when it spent more than its benchmark${whole}):\n${lines.join("\n")}`,
     leftOut === 0
       ? ""
-      : `${leftOut} categor${leftOut === 1 ? "y" : "ies"} with nothing spent in these months left out.`,
+      : `${leftOut} categor${leftOut === 1 ? "y" : "ies"} with nothing spent in these ${read} left out.`,
   ];
 }
 
@@ -640,7 +652,10 @@ function namedRows(read: MonthSpending): ReadonlyArray<{ id: string | null; name
 function spendingText(read: MonthSpending): string {
   const [first] = namedRows(read);
 
-  const rows = read.by === "category" ? categoriesText(read.rows) : merchantsText(read, read.rows);
+  const rows =
+    read.by === "category"
+      ? categoriesText(read.rows, read.partial)
+      : merchantsText(read, read.rows);
 
   const daysCall = {
     action: "days",
@@ -650,7 +665,7 @@ function spendingText(read: MonthSpending): string {
   };
 
   return nonEmpty([
-    `Where the money went in ${read.month}, by ${read.by}, in ${read.currency}, each at its net cost: ${againstText(read)}.`,
+    `Where the money went in ${read.month}, by ${read.by}, in ${read.currency}, ${spendingAgainst(read)}`,
     ...rows,
     `One row day by day: month ${JSON.stringify(daysCall)}.`,
   ]).join("\n\n");
@@ -669,7 +684,7 @@ function subjectSpendingText(read: SubjectSpendingRead): string {
   );
 
   return nonEmpty([
-    `Where the money went in ${read.month}, by subject, in ${read.currency}, each at its net cost: ${againstText(read)}.`,
+    `Where the money went in ${read.month}, by subject, in ${read.currency}, ${spendingAgainst(read)}`,
     lines.length === 0
       ? "No expense of the month is attached to a subject."
       : `Subjects with an expense in the month, by path, each parent before its children. A parent counts its children's expenses with its own, each once; an expense on several subjects counts whole in each, and most have none: these rows never add up, nor make the month's spending.\n${lines.join("\n")}`,
@@ -799,6 +814,8 @@ export const monthTool = defineTool<
       },
       spending: {
         line: "where the money went, by category (default), merchant or subject, each row against its average and the previous month.",
+        detail:
+          "In the month under way, each row's average and previous month count only as many days as the month has had, today's included, never whole months, and the result says so; a month over is held against whole months. A category's benchmark and drift are whole months' in both.",
         example: { action: "spending", by: "merchant", month: "2026-10" },
       },
       days: {

@@ -15,8 +15,8 @@ import type { UserTransaction } from "@gousset/db/user-data";
 import type { Client } from "@modelcontextprotocol/client";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { seedGroceries } from "../src/review";
-import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
+import { block, seedGroceries } from "../src/review";
+import { addUser, connectMcp, expect, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #32 through the MCP door: `month` `summary`, `spending` and `days` read the user's own
@@ -290,6 +290,65 @@ test("month summary on the MCP door says the same as the screen", async ({
 
   expect(past.isError, past.text).toBe(false);
   expect(past.text).toContain("Spent 70.00 EUR; no average yet; no previous month.");
+});
+
+// Issue #499, "How to verify": in the month under way, `spending`'s rows are held against the same
+// number of days as the screen's, and the door says the month is under way. The same groceries as
+// above, today the server's and the browser's.
+test("month spending on the MCP door agrees with the screen", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const person = await personWithMonth(page, app, user, "soizic", true);
+  const thisMonth = monthFromNow(0);
+
+  await seedGroceries(data, await data.ownerOf(person.email), [
+    [`${LAST_MONTH}-01`, 2000],
+    [`${LAST_MONTH}-28`, 5000],
+    [`${thisMonth}-01`, 1000],
+  ]);
+
+  const { client } = await connectMcp({
+    baseURL: app.baseURL,
+    page,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const { text, isError } = await callTool(client, "month", { action: "spending" });
+  const now = new Date();
+  const day = now.getDate();
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const before = day >= 28 ? 70 : 20;
+
+  expect(isError, text).toBe(false);
+  expect(text).toContain(
+    `Where the money went in ${thisMonth}, by category, in EUR, each at its net cost, after ${day} of ${days} days, the month under way; over the same first ${day} day(s): averages over 1 month(s)`,
+  );
+  expect(text).toContain(
+    `- Groceries: spent 10.00 EUR; average ${before}.00 EUR; previous month ${before}.00 EUR`,
+  );
+
+  await visit(page, `/?month=${thisMonth}`);
+
+  const spending = block(page, "Where the money goes");
+
+  await spending.getByRole("button", { name: /^Groceries/ }).click();
+
+  const panel = spending.getByRole("group", { name: "Groceries" });
+  const figures = panel.getByRole("list", { name: "Groceries against" }).getByRole("listitem");
+
+  await expect(
+    panel.getByText(day === 1 ? "spending, first day" : `spending, first ${day} days`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(figures).toHaveCount(2);
+  await expect(figures.nth(0)).toContainText(`€${before}`);
+  await expect(figures.nth(1)).toContainText(`€${before}`);
 });
 
 // Issue #235, "How to verify", through the MCP door: a benefit account kept by lines entered by
