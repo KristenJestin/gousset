@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1 · Overview · Wireframes 1.0 · Gousset</title>
+<link rel="stylesheet" href="assets/proto.css">
+<link rel="stylesheet" href="assets/icons.css">
+<link rel="stylesheet" href="assets/wire.css">
+<style>
+  .month-body { display: flex; flex-direction: column; gap: var(--s-5); }
+  .month-figs { --cols: 5; }
+  .month-figs .fig.after { padding-left: var(--s-6); border-left: 1px solid var(--border); }
+  .app.phone .month-figs { --phone-cols: 2; }
+  .app.phone .month-figs .fig.after { grid-column: 1 / -1; padding: var(--s-3) 0 0; border-left: 0; border-top: 1px solid var(--border); }
+  .meter-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .meter-scale { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; font-size: var(--text-xs); line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .pace { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); padding-top: var(--s-4); border-top: 1px solid var(--border); color: var(--soft-foreground); }
+  .pace b { color: var(--foreground); font-weight: 500; }
+  .cat { display: grid; grid-template-columns: 24px minmax(0, 1fr) 200px 120px; align-items: center; gap: var(--s-3); }
+  .cat .i { color: var(--soft-foreground); }
+  .cat .end { align-items: flex-end; }
+  .app.phone .cat { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .cat .end .t-caption { white-space: nowrap; }
+  .app.phone .cat .track { grid-column: 2 / -1; grid-row: 2; }
+  .app.phone .cat .end { grid-column: 3; grid-row: 1; }
+  .split { display: block; font-size: var(--text-xs); line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .sums { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-top: 1px solid var(--border); }
+  .app.phone .sums { padding: var(--s-3) var(--s-4); }
+  .sums dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sums dt { font-size: var(--text-xs); line-height: 16px; color: var(--muted-foreground); }
+  .flow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .flow .i { color: var(--muted-foreground); }
+</style>
+</head>
+<body>
+<div class="proto">
+<header class="bar" data-title="1 · Overview, the monthly review"></header>
+<main class="canvas">
+<div class="state-switch">
+  <span class="seg" role="group" aria-label="Who looks">
+    <button type="button" data-show="state:full" data-default>Morgan, on Monday Dec 7 (a week in)</button>
+    <button type="button" data-show="state:empty">Sam, nothing imported</button>
+  </span>
+</div>
+<div class="devices">
+<section class="device desktop">
+<div class="caption">Desktop · 1440 px</div>
+<div class="screen"><div class="app"><aside class="sidebar" data-current="review"></aside><div class="main" data-stamp="page"></div></div></div>
+</section>
+<section class="device phone">
+<div class="caption">Phone · 390 px</div>
+<div class="screen"><div class="app phone"><div class="statusbar"></div><div class="main" data-stamp="page"></div><nav class="tabbar" data-current="review"></nav></div></div>
+</section>
+</div>
+</main>
+
+<aside class="notes">
+  <h2>The question</h2>
+  <p>“Where did my money go?”, read once a month, at a desk, on a month that may be a week old (<code>docs/vision.md</code>, “The monthly review”). Every figure here answers one question and appears once.</p>
+
+  <h2>Decisions</h2>
+  <ol class="decisions">
+    <li><span class="n">1</span><b>One line says how complete the month is</b>: the day (7 of 31) and which statements are behind, once, under the title, with Import beside it. No “Flagged” block. A closed account and a loan kept by its schedule ask for no statement, so they are not counted (“2 of 5 up to date”).
+      <span class="answers">Answers: Overview · Header line (redundant); Flagged (redundant); The issue's example “Accounts not imported, in the header and again under Flagged”; Vocabulary “imported up to” (one fact three ways).</span></li>
+    <li><span class="n">2</span><b>The month reads as its four blocks, then what is left once the planned is paid</b>: received, spent, set aside, left, and a fifth figure apart: “≈ €230.89 after what is planned”. The bar draws the four in greys, the planned part outlined inside “left”. Left below zero would read as a figure with its minus, never “over” in red while a salary may still come.
+      <span class="answers">Answers: “The month”: the bar; the issue's example “199 € over in red on the 4th”; Still to come (“Will I have enough until the month's end?”).</span></li>
+    <li><span class="n">3</span><b>A partial month is compared with the same days of the others</b>: “€1,012.34 by the 7th; usually €1,140.00 by the 7th”, the median of the last 12 months' first seven days. No percentage, no arrow, no green. The whole-month average returns once the month is over (or every account is imported to its last day).
+      <span class="answers">Answers: “The month”: vs. average (wrong, #492); the issue's example “−90 % vs average”.</span></li>
+    <li><span class="n">4</span><b>Restricted money stays out of “received”</b>: the employer's €220 to the MealCard is said apart, under the figures, with the word “restricted”, linked to the account. “Restricted” is the benefit accounts' balance everywhere else (€965.00), never this month's credit.
+      <span class="answers">Answers: “The month”: received (wrong); “The month”: the bar (“€198 restricted” vs “€965”); Operations · Employer credit; Vocabulary “restricted money”.</span></li>
+    <li><span class="n">5</span><b>To review comes first in the columns, and on a phone right after the month</b>: it is the screen's task. It holds the one main action of the screen, “Review the 4 lines”, in the primary. Its count is the month's, said as such.
+      <span class="answers">Answers: To review (misplaced: last of eight blocks on a phone, 1,100 px of empty page); Operations · Count (two counts of one word: this one is “in December”).</span></li>
+    <li><span class="n">6</span><b>Where the money went: only categories with spending</b>, each with its benchmark written in words (“about €280 a month”) beside its tick. A category at €0 is not listed; “Show the other 6” is gone.
+      <span class="answers">Answers: Where the money goes (the tick has no label; €0 categories before “Show the other”).</span></li>
+    <li><span class="n">7</span><b>Planned payments in one place: “Still to come”</b>, one list by day, planned, detected and the loan's instalment together, ended ones never. Each says what it will be: spent, set aside (the instalment's capital, a transfer), or already counted (the deferred card's debit). Its two sums are the only “to come” figures. What was paid folds under it. The calendar and the list of every planned payment stay on Planned.
+      <span class="answers">Answers: Still to come (capital counted as spent; the detected rent at €0 for Alex); Recurring payments and Subscriptions and instalments (redundant, the issue's example “the same thing three times”); Weekly magazine (#493); Vocabulary “a planned payment” (four names).</span></li>
+    <li><span class="n">8</span><b>Money in, and between your accounts</b>, kept short: where it came from and where it went, the transfers to come being in Still to come. A phone folds it to one row.
+      <span class="answers">Answers: Movements (fine as such; kept, smaller).</span></li>
+    <li><span class="n">9</span><b>Two columns of matching weight</b> (3:2) under a full-width month: the left one ends near the right one; no block lists what another lists.
+      <span class="answers">Answers: Screens to rethink · “nine blocks of unequal height”; the issue's example “long pages of stacked cards”.</span></li>
+  </ol>
+
+  <h2>Rejected</h2>
+  <ul class="rejected">
+    <li><b>Projecting the month's end from the days gone</b> (€1,012 × 31/7 ≈ €4,483): rent and salary fall once a month; the projection lies more than the comparison it replaces.</li>
+    <li><b>Hiding the comparison until the month ends</b>: the one question a week-old month can answer is “am I ahead of my usual pace?”.</li>
+    <li><b>Keeping the agenda (Month / Agenda) on the Overview</b>: it is Planned's; the Overview needs only what is still to come.</li>
+    <li><b>A “Flagged” block for future alarms</b>: an alarm sits beside what it is about (a statement behind, in the status line; a category over its benchmark, in its row).</li>
+    <li><b>Received including restricted credits, marked hatched in the bar</b>: “received” would still differ from the money one can spend.</li>
+  </ul>
+
+  <h2>Left for later</h2>
+  <ul class="later">
+    <li><b>How “usually by the 7th” is computed</b> (median or mean, 12 months or all): a question for <code>packages/core</code>; the wireframe shows the figure and its words.</li>
+    <li><b>The colours of the four blocks</b>: grey here; the look phase picks them (the inventory's dark-theme note on “left” and “set aside” too).</li>
+    <li><b>The due day moved to a business day</b> (Rent “Dec 7, paid” for a line of Dec 5): a fix of Planned, said there.</li>
+    <li><b>A whole month (November)</b>: the same screen, with “vs. average” in place of “usually by the 7th” and no “still to come”; not drawn.</li>
+  </ul>
+
+  <h2>Phone</h2>
+  <p>One column: the month (its five figures on two rows), To review, Still to come, Where the money went, Money in. Nothing is collapsed but the paid payments and the money in: what the screen asks first is open.</p>
+
+  <h2>Motion</h2>
+  <p>As today (<code>docs/design.md</code>, “Motion”): a month change rolls the figures, approving a line folds it and the count goes down; cut under reduced motion. Nothing new.</p>
+</aside>
+</div>
+
+<template id="page">
+<div class="page wide">
+  <header class="page-head">
+    <h1 class="t-title">Review</h1>
+    <div class="month-nav if-full"><button class="icon-btn" type="button" aria-label="November 2026"><span class="i i-chevron-left"></span></button><b>December 2026</b><button class="icon-btn" type="button" aria-label="January 2027" disabled><span class="i i-chevron-right"></span></button></div>
+  </header>
+
+  <!-- ═══ Sam: nothing imported ═══ -->
+  <section class="block if-empty">
+    <div class="empty">
+      <span class="tile"><span class="i i-chart-donut lg"></span></span>
+      <div class="stack" style="gap:4px">
+        <h2 class="t-heading">Your review starts with your first statement</h2>
+        <p>Each month, Gousset reads your banks' statements and says where the money went: what came in, what was spent, what was set aside, what is left.</p>
+      </div>
+      <div class="steps">
+        <div><span class="n">1</span><div class="stack"><span class="t-strong">Add your accounts</span><span class="t-caption">Current, card, savings, a loan, meal vouchers.</span></div></div>
+        <div><span class="n">2</span><div class="stack"><span class="t-strong">Import a statement</span><span class="t-caption">OFX, QIF, CAMT.053, MT940 or CSV.</span></div></div>
+        <div><span class="n">3</span><div class="stack"><span class="t-strong">Review the month</span><span class="t-caption">Check what the rules could not place.</span></div></div>
+      </div>
+      <div class="row"><a class="btn primary" href="#"><span class="i i-file-import"></span>Import a statement</a><a class="btn secondary" href="#">Add an account</a></div>
+    </div>
+  </section>
+
+  <!-- ═══ Morgan, Dec 7 ═══ -->
+  <p class="status-line if-full"><span class="n">1</span><span class="row" style="gap:6px"><span class="i i-calendar"></span>Day 7 of 31</span><span class="row" style="gap:6px"><span class="i i-file-alert"></span>2 of 5 accounts imported to Dec 7 · Deferred card to Dec 6, Livret A and Northbank PEA to Nov 30</span><a class="link" href="#">Import</a></p>
+
+  <section class="block if-full" aria-labelledby="m-title">
+    <div class="block-head"><span class="n">2</span><h2 id="m-title">December so far</h2><span class="aside">7 of 31 days</span></div>
+    <div class="block-body month-body">
+      <dl class="figs month-figs">
+        <div class="fig"><dt><span class="key g4"></span>Received</dt><dd>€2,911.00</dd><span class="why">Salary · Acme Consulting</span></div>
+        <div class="fig"><dt><span class="key g1"></span>Spent</dt><dd>€1,012.34</dd></div>
+        <div class="fig"><dt><span class="key g2"></span>Set aside</dt><dd>€0.00</dd><span class="why">€1,196.86 planned</span></div>
+        <div class="fig"><dt><span class="key g3"></span>Left</dt><dd>€1,898.66</dd></div>
+        <div class="fig after"><dt>After what is planned</dt><dd>≈ €230.89</dd><span class="why">left once €470.91 is spent and €1,196.86 set aside</span></div>
+      </dl>
+      <div class="meter-wrap">
+        <div class="meter" role="img" aria-label="Of €2,911.00 received: €1,012.34 spent, €1,898.66 left, of which €1,667.77 planned">
+          <span class="g1" style="width:34.8%"></span>
+          <span class="g3" style="width:7.9%"></span>
+          <span class="hatch" style="width:57.3%"></span>
+        </div>
+        <div class="meter-scale"><span class="legend"><span><span class="key g1"></span>spent</span><span><span class="key g3"></span>left</span><span><span class="key hatch"></span>left, but planned before Dec 31</span></span><span>of €2,911.00 received</span></div>
+      </div>
+      <p class="pace"><span class="n">3</span><span>Spent by the 7th: <b>€1,012.34</b></span><span>Usually by the 7th: <b>€1,140.00</b> <span class="t-muted">(the last 12 months)</span></span></p>
+      <p class="row t-soft" style="flex-wrap:wrap"><span class="n">4</span><span class="i i-lock"></span><span>Also <b class="t-strong">+€220.00 restricted</b> to <a class="link" href="#">MealCard</a> from your employer: not in received.</span></p>
+    </div>
+  </section>
+
+  <div class="cols c-2-1 if-full">
+    <div class="stack">
+      <section class="block" aria-labelledby="r-title">
+        <div class="block-head"><span class="n">5</span><h2 id="r-title">To review</h2><span class="count">4</span><span class="aside">in December</span></div>
+        <div class="rows">
+          <div><span class="av">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption t-mono">CB FUELSTOP 0412 RIVERTON</span></div><div class="chips desk-only"><span class="chip line">Transport › Fuel?</span></div><div class="end"><span class="amt">−€45.09</span><span class="t-caption">Dec 6 · Current</span></div></div>
+          <div><span class="av">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption t-mono">CB GREENMARKET 2110</span></div><div class="chips desk-only"><span class="chip line">Groceries?</span></div><div class="end"><span class="amt">−€48.00</span><span class="t-caption">Dec 6 · Card</span></div></div>
+          <div><span class="av">RC</span><div class="main-col"><span class="t-strong">Riverside Cinema</span><span class="t-caption t-mono">CB RIVERSIDE CINE</span></div><div class="chips desk-only"><span class="chip line">Leisure?</span></div><div class="end"><span class="amt">−€35.00</span><span class="t-caption">Dec 5 · Card</span></div></div>
+          <div><span class="av">LB</span><div class="main-col"><span class="t-strong">Little Bistro</span><span class="t-caption t-mono">MEALCARD LITTLE BISTRO</span></div><div class="chips desk-only"><span class="chip line">Eating out?</span></div><div class="end"><span class="amt">−€22.34</span><span class="t-caption">Dec 3 · MealCard</span></div></div>
+        </div>
+        <div class="block-foot"><a class="btn primary" href="#"><span class="i i-checks"></span>Review the 4 lines</a><span class="t-caption">Each correction can become a rule.</span></div>
+      </section>
+
+      <section class="block" aria-labelledby="w-title">
+        <div class="block-head"><span class="n">6</span><h2 id="w-title">Where the money went</h2><span class="seg desk-only" style="margin-left:auto"><button type="button" aria-pressed="true">Categories</button><button type="button">Merchants</button><button type="button">Subjects</button></span></div>
+        <div class="rows">
+          <div class="cat"><span class="i i-home"></span><span class="t-strong">Housing</span><span class="track"><span style="width:100%"></span><i style="left:98%"></i></span><span class="end"><span class="amt">€690.00</span><span class="t-caption">about €700 a month</span></span></div>
+          <div class="cat"><span class="i i-shopping-cart"></span><span class="t-strong">Groceries</span><span class="track"><span style="width:63%"></span><i style="left:100%"></i></span><span class="end"><span class="amt">€177.00</span><span class="t-caption">about €280 a month</span></span></div>
+          <div class="cat"><span class="i i-gas-station"></span><span class="t-strong">Transport</span><span class="track"><span style="width:63%"></span><i style="left:100%"></i></span><span class="end"><span class="amt">€88.00</span><span class="t-caption">about €140 a month</span></span></div>
+          <div class="cat"><span class="i i-movie"></span><span class="t-strong">Leisure</span><span class="track"><span style="width:29%"></span><i style="left:100%"></i></span><span class="end"><span class="amt">€35.00</span><span class="t-caption">about €120 a month</span></span></div>
+          <div class="cat"><span class="i i-tools-kitchen-2"></span><span class="t-strong">Eating out</span><span class="track"><span style="width:17%"></span><i style="left:100%"></i></span><span class="end"><span class="amt">€22.34</span><span class="t-caption">about €130 a month</span></span></div>
+        </div>
+        <div class="block-foot"><span class="t-caption">Bars run to each benchmark, the tick. Spent €1,012.34 in all.</span></div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="block" aria-labelledby="c-title">
+        <div class="block-head"><span class="n">7</span><h2 id="c-title">Still to come</h2><span class="aside">until Dec 31</span></div>
+        <div class="rows">
+          <div><span class="day">Dec 10</span><div class="main-col"><span class="t-strong">Mortgage instalment</span><span class="split">€426.42 spent · €596.86 set aside</span></div><span class="amt">−€1,023.28</span></div>
+          <div><span class="day">Dec 12</span><div class="main-col"><span class="t-strong">To Northbank PEA</span><span class="split">set aside · transfer</span></div><span class="amt">−€350.00</span></div>
+          <div><span class="day">Dec 15</span><div class="main-col"><span class="t-strong">Streamly</span><span class="split">spent · planned</span></div><span class="amt">−€9.49</span></div>
+          <div><span class="day">Dec 17</span><div class="main-col"><span class="t-strong">Riverside Gym</span><span class="split">spent · detected, not planned</span></div><span class="amt">−€35.00</span></div>
+          <div><span class="day">Dec 20</span><div class="main-col"><span class="t-strong">To Livret A</span><span class="split">set aside · transfer</span></div><span class="amt">−€250.00</span></div>
+          <div class="done"><span class="day">Dec 31</span><div class="main-col"><span class="t-strong">Deferred card debit</span><span class="split">already in spent, so far</span></div><span class="amt dim">−€254.91</span></div>
+        </div>
+        <dl class="sums"><div><dt>To spend</dt><dd>€470.91</dd></div><div><dt>To set aside</dt><dd>€1,196.86</dd></div></dl>
+        <button class="fold" type="button"><span class="i i-chevron-down"></span>Paid this month<span class="aside">Salary Dec 2 · Rent Dec 5</span></button>
+        <div class="block-foot"><a class="link" href="#">Planned payments</a><span class="t-caption">Current account on Dec 31: ≈ €3,429.58</span></div>
+      </section>
+
+      <section class="block" aria-labelledby="f-title">
+        <div class="block-head"><span class="n">8</span><h2 id="f-title">Money in</h2><span class="aside">and between your accounts</span></div>
+        <div class="rows tight">
+          <div><span class="day">Dec 2</span><span class="flow grow"><span class="truncate">Acme Consulting</span><span class="i i-arrow-right sm"></span><span class="truncate t-strong">Current account</span></span><span class="amt">+€2,911.00</span></div>
+          <div><span class="day">Dec 1</span><span class="flow grow"><span class="truncate">Employer</span><span class="i i-arrow-right sm"></span><span class="truncate t-strong">MealCard</span><span class="i i-lock sm"></span></span><span class="amt dim">+€220.00</span></div>
+        </div>
+        <div class="block-foot"><span class="t-caption">No transfer between your accounts yet; two are planned above.</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+</template>
+<script src="assets/proto.js"></script>
+</body>
+</html>

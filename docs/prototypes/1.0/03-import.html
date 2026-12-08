@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3 · Import · Wireframes 1.0 · Gousset</title>
+<link rel="stylesheet" href="assets/proto.css">
+<link rel="stylesheet" href="assets/icons.css">
+<link rel="stylesheet" href="assets/wire.css">
+<style>
+  .drop-row { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-5); border: 1.5px dashed var(--input); border-radius: var(--radius-lg); background: var(--card); }
+  .drop-row .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--muted); color: var(--soft-foreground); flex-shrink: 0; }
+  .app.phone .drop-row { flex-wrap: wrap; padding: var(--s-4); }
+  .app.phone .drop-row .btn { width: 100%; }
+  .file { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-top: 1px solid var(--border); }
+  .app.phone .file { padding: var(--s-3) var(--s-4); }
+  .file-top { display: flex; align-items: flex-start; gap: var(--s-3); }
+  .file-top .i-file-text { margin-top: 2px; color: var(--muted-foreground); }
+  .file-top .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .file-top .name { font-weight: 500; overflow-wrap: anywhere; }
+  .answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3); margin-left: 28px; border-radius: var(--radius-md); background: var(--muted); }
+  .app.phone .answer { margin-left: 0; }
+  .answer .grow { min-width: 200px; }
+  .answer .control { min-width: 200px; background: var(--card); }
+  .app.phone .answer .control, .app.phone .answer .btn { width: 100%; }
+  .bar-progress { height: 6px; border-radius: 3px; background: var(--muted); overflow: hidden; }
+  .bar-progress span { display: block; height: 100%; background: var(--soft-foreground); }
+  .done-row .t-caption b { color: var(--soft-foreground); font-weight: 500; }
+  .rows .done-row .main-col .t-caption { white-space: normal; }
+  .done-row .t-strong { overflow-wrap: anywhere; }
+  .acct-status .ok { color: var(--soft-foreground); }
+  .acct-status .behind { color: var(--foreground); font-weight: 500; }
+  .placeholder { color: var(--muted-foreground); }
+</style>
+</head>
+<body>
+<div class="proto">
+<header class="bar" data-title="3 · Import"></header>
+<main class="canvas">
+<div class="state-switch">
+  <span class="seg" role="group" aria-label="Who imports">
+    <button type="button" data-show="state:full" data-default>Morgan, 2 files waiting, 41 past</button>
+    <button type="button" data-show="state:empty">Sam, the first import</button>
+  </span>
+</div>
+<div class="devices">
+<section class="device desktop">
+<div class="caption">Desktop · 1440 px</div>
+<div class="screen"><div class="app"><aside class="sidebar" data-current="import"></aside><div class="main" data-stamp="page"></div></div></div>
+</section>
+<section class="device phone">
+<div class="caption">Phone · 390 px</div>
+<div class="screen"><div class="app phone"><div class="statusbar"></div><div class="main" data-stamp="page"></div><nav class="tabbar" data-current="more"></nav></div></div>
+</section>
+</div>
+</main>
+
+<aside class="notes">
+  <h2>The question</h2>
+  <p>“What do I still have to do to bring my accounts up to date?”, once a month. The page used to answer “what did every file ever do?”, at 7,700 px.</p>
+
+  <h2>Decisions</h2>
+  <ol class="decisions">
+    <li><span class="n">1</span><b>What waits for an answer comes first</b>, under the drop zone: a file whose account is to choose, a CSV whose columns are to confirm, a file being read. Each says its question in a sentence and has its answer beside it; the first waiting file's answer is the page's one primary action.
+      <span class="answers">Answers: Screens to rethink · “the files waiting first”; A waiting file (kept as it was: clear).</span></li>
+    <li><span class="n">2</span><b>A finished file is one row</b>: its name, its account and period, “3 new · 41 already known”, and “1 to review” as a link only when there is one. No open summary, no “Continue to the review” at 0.
+      <span class="answers">Answers: Files (~40 summaries open, a purple button at 0 to review); “Already known” (a column and a count: now said once).</span></li>
+    <li><span class="n">3</span><b>Past files fold by month</b>: this month's are rows; each earlier month is one row (“November 2026 · 6 files · 58 new lines”) that opens in place. Forty files are five rows.
+      <span class="answers">Answers: Files (7,700 px at 1440); the issue's example “long pages of stacked cards”.</span></li>
+    <li><span class="n">4</span><b>Each account says up to which day it is imported</b>, behind ones first, in a column beside the files (under them on a phone). It is the Overview's status line, opened: one fact, one wording, “imported to Dec 6”. A loan kept by its schedule and a closed account ask for nothing.
+      <span class="answers">Answers: Vocabulary “imported up to” (one fact three ways); Overview · Header line; Missing: nothing said which statement to fetch next.</span></li>
+    <li><span class="n">5</span><b>Money in keeps its sign</b> in the CSV's test read (“+€25.00”), as everywhere: drawn in the sheet, not on this page; noted here.
+      <span class="answers">Answers: The CSV's columns (money in without its “+”; the date format cut).</span></li>
+  </ol>
+
+  <h2>Rejected</h2>
+  <ul class="rejected">
+    <li><b>Dropping the history altogether</b>: a file imported twice by mistake is found here, and “already known” is what reassures.</li>
+    <li><b>A table of files with seven columns</b> (0.2 cut it to four): a past file needs one line of words, not columns.</li>
+    <li><b>Paging the history</b>: months are the unit the user thinks in; folding by month is shorter and needs no page numbers.</li>
+  </ul>
+
+  <h2>Left for later</h2>
+  <ul class="later">
+    <li><b>The progress while a file is read</b>: drawn as a bar with its count; the inventory did not film it, the real motion is the existing one (steps follow real progress).</li>
+    <li><b>The CSV sheet</b> (its date format cut, the sign of the test read): a fix of the sheet, outside this page's layout.</li>
+    <li><b>No skeleton on Import</b> (Loading, missing): the folded page loads less; a skeleton of the waiting block is for the build.</li>
+  </ul>
+
+  <h2>Empty</h2>
+  <p>Sam: the drop zone larger, the formats, and the one thing to know: a statement that names its account creates it; otherwise the page asks which.</p>
+
+  <h2>Motion</h2>
+  <p>A month row opens in place (250 ms, ease-out); a finished file leaves “Waiting” and arrives at the top of December's rows; cut under reduced motion.</p>
+</aside>
+</div>
+
+<template id="page">
+<div class="page wide">
+  <header class="page-head"><h1 class="t-title">Import</h1></header>
+
+  <!-- ═══ Sam ═══ -->
+  <section class="block if-empty">
+    <div class="empty">
+      <span class="tile"><span class="i i-cloud-upload lg"></span></span>
+      <div class="stack" style="gap:4px">
+        <h2 class="t-heading">Drop your first statement here</h2>
+        <p>Download a statement from your bank's website, then drop it here. Several files at once is fine, and nothing is ever added twice.</p>
+      </div>
+      <div class="steps">
+        <div><span class="i i-file-text"></span><div class="stack"><span class="t-strong">The formats</span><span class="t-caption">OFX, QFX, QIF, CAMT.053, MT940, or CSV with a profile; up to 10 MB each.</span></div></div>
+        <div><span class="i i-building-bank"></span><div class="stack"><span class="t-strong">Its account</span><span class="t-caption">A file that names its account creates it; otherwise you choose it.</span></div></div>
+        <div><span class="i i-lock"></span><div class="stack"><span class="t-strong">It stays here</span><span class="t-caption">No bank login: the file is read on this server.</span></div></div>
+      </div>
+      <div class="row"><button class="btn primary" type="button"><span class="i i-folder"></span>Choose files</button></div>
+    </div>
+  </section>
+
+  <!-- ═══ Morgan ═══ -->
+  <div class="drop-row if-full"><span class="tile"><span class="i i-cloud-upload lg"></span></span><div class="stack grow"><span class="t-strong">Drop your statements here</span><span class="t-caption">OFX, QFX, QIF, CAMT.053, MT940 or CSV, up to 10 MB each</span></div><button class="btn secondary" type="button"><span class="i i-folder"></span>Choose files</button></div>
+
+  <div class="cols c-2-1 if-full">
+    <div class="stack">
+      <section class="block">
+        <div class="block-head"><span class="n">1</span><h2>Waiting for you</h2><span class="count">3</span></div>
+        <div class="file">
+          <div class="file-top"><span class="i i-file-text"></span><div class="main-col"><span class="name">northbank-export-2026-12-07.ofx</span><span class="t-caption">OFX · Dec 1 to Dec 7 · 9 lines</span></div></div>
+          <div class="answer"><span class="grow">This file does not say which account it is for.</span><span class="control sm select" role="combobox" tabindex="0"><span class="placeholder">Choose the account</span><span class="i i-selector"></span></span><button class="btn sm primary" type="button">Import into this account</button></div>
+        </div>
+        <div class="file">
+          <div class="file-top"><span class="i i-file-text"></span><div class="main-col"><span class="name">livret-a-releve-2026-12.csv</span><span class="t-caption">CSV · Livret A · 2 lines</span></div></div>
+          <div class="answer"><span class="grow">A CSV from a bank with no profile yet: say what each column holds, once.</span><button class="btn sm secondary" type="button"><span class="i i-adjustments-horizontal"></span>Confirm the columns</button></div>
+        </div>
+        <div class="file">
+          <div class="file-top"><span class="i i-file-text"></span><div class="main-col"><span class="name">riverside-card-2026-12-07.qif</span><span class="t-caption">QIF · Deferred card · reading 4 of 7 lines</span></div></div>
+          <div class="bar-progress" role="progressbar" aria-valuenow="4" aria-valuemax="7" style="margin-left:28px"><span style="width:57%"></span></div>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="block-head"><span class="n">2</span><h2>Imported</h2><span class="aside">41 files since Jan 2025</span></div>
+        <div class="rows">
+          <div class="sep">December 2026</div>
+          <div class="done-row"><span class="i i-file-check"></span><div class="main-col"><span class="t-strong">riverside-current-2026-12-07.ofx</span><span class="t-caption">Current account · Dec 1 to Dec 7 · <b>3 new</b> · 41 already known</span></div><a class="link" href="#">1 to review</a><span class="t-caption desk-only">today</span></div>
+          <div class="done-row"><span class="i i-file-check"></span><div class="main-col"><span class="t-strong">mealcard-2026-12-07.csv</span><span class="t-caption">MealCard · Dec 1 to Dec 7 · <b>2 new</b> · 12 already known</span></div><a class="link" href="#">1 to review</a><span class="t-caption desk-only">today</span></div>
+          <div class="done-row"><span class="i i-file-check"></span><div class="main-col"><span class="t-strong">riverside-card-2026-12-06.qif</span><span class="t-caption">Deferred card · Nov 1 to Dec 6 · <b>5 new</b> · 38 already known</span></div><a class="link" href="#">2 to review</a><span class="t-caption desk-only">Dec 6</span></div>
+        </div>
+        <button class="fold" type="button"><span class="n">3</span><span class="i i-chevron-down"></span>November 2026<span class="aside">6 files · 58 new lines</span></button>
+        <button class="fold" type="button"><span class="i i-chevron-down"></span>October 2026<span class="aside">5 files · 61 new lines</span></button>
+        <button class="fold" type="button"><span class="i i-chevron-down"></span>September 2026<span class="aside">5 files · 57 new lines</span></button>
+        <button class="fold" type="button"><span class="i i-chevron-down"></span>Earlier<span class="aside">22 files, Jan 2025 to Aug 2026</span></button>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="block acct-status">
+        <div class="block-head"><span class="n">4</span><h2>Your accounts</h2><span class="aside">imported to</span></div>
+        <div class="rows tight">
+          <div><span class="i i-pig-money"></span><span class="grow behind">Livret A</span><span class="behind num">Nov 30</span></div>
+          <div><span class="i i-chart-line"></span><span class="grow behind">Northbank PEA</span><span class="behind num">Nov 30</span></div>
+          <div><span class="i i-credit-card"></span><span class="grow">Deferred card</span><span class="ok num">Dec 6</span></div>
+          <div><span class="i i-building-bank"></span><span class="grow">Current account</span><span class="ok num">Dec 7</span></div>
+          <div><span class="i i-wallet"></span><span class="grow">MealCard</span><span class="ok num">Dec 7</span></div>
+          <div><span class="i i-home"></span><span class="grow t-soft">Mortgage</span><span class="t-caption">its schedule</span></div>
+        </div>
+        <div class="block-foot"><span class="t-caption">Old savings, closed Dec 7, asks for nothing.</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+</template>
+<script src="assets/proto.js"></script>
+</body>
+</html>
