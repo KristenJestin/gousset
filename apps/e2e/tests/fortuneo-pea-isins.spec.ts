@@ -26,6 +26,7 @@ import { addUser } from "../src/auth";
 import { importsOn } from "../src/imports";
 import { animationsDone, connectMcp, expect, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFigure, importedFile, question, undoImport } from "../src/import-screen";
 
 // Issue #453: Fortuneo's export of a PEA's history names its securities without their ISIN. With
 // the library's Fortuneo profile, taken by the user, the import waits on each security's name, the
@@ -153,7 +154,7 @@ async function exportFile(testInfo: TestInfo, fileName: string, rows = FORTUNEO_
 /** Drops the file on the import screen and chooses the PEA. */
 async function dropIntoPea(page: Page, path: string, file: string) {
   await page.locator('[data-slot="file-drop-input"]').setInputFiles(path);
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+  await expect(question(page, "account")).toBeVisible({
     timeout: 30_000,
   });
   await page.getByRole("combobox", { name: `Account of ${file}` }).click();
@@ -162,12 +163,6 @@ async function dropIntoPea(page: Page, path: string, file: string) {
 }
 
 const notifications = (page: Page) => page.getByRole("region", { name: "Notifications" });
-
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
-const figure = (page: Page, file: string, name: string) =>
-  summaryOf(page, file).first().locator(`[data-figure="${name}"] dd .sr-only`);
 
 test("the invented Fortuneo PEA export with the library's profile waits on its fund, read once its ISIN is given; a second file with the same name is read with no question", async ({
   app,
@@ -186,7 +181,7 @@ test("the invented Fortuneo PEA export with the library's profile waits on its f
   await dropIntoPea(page, await exportFile(testInfo, file), file);
 
   // It waits on the fund's name, never guessing its ISIN.
-  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+  await expect(question(page, "isins")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(FUND, { exact: true })).toBeVisible();
   expect(await operationsOf(owner, pea)).toEqual([]);
 
@@ -197,8 +192,8 @@ test("the invented Fortuneo PEA export with the library's profile waits on its f
 
   await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill(ISIN);
   await page.getByRole("button", { name: "Import with these ISINs" }).click();
-  await expect(figure(page, file, "added")).toHaveText("2", { timeout: 30_000 });
-  await expect(summaryOf(page, file)).toContainText("Operations read");
+  await expect(importedFigure(page, file, "added")).toHaveText("2 new", { timeout: 30_000 });
+  await expect(importedFile(page, file)).toContainText("Read as a broker's operations");
 
   // Two purchases: 8 at 6.02 for 48.16 and 12 at 6.215 for 74.58, no fees.
   expect(await operationsOf(owner, pea)).toEqual(TWO_PURCHASES);
@@ -207,8 +202,8 @@ test("the invented Fortuneo PEA export with the library's profile waits on its f
   const later = "HistoriqueOperationsBourse_du_01_11_2026_au_30_11_2026.csv";
 
   await dropIntoPea(page, await exportFile(testInfo, later, LATER_ROWS), later);
-  await expect(figure(page, later, "added")).toHaveText("1", { timeout: 30_000 });
-  await expect(page.getByRole("cell", { name: "ISINs to give" })).toHaveCount(0);
+  await expect(importedFigure(page, later, "added")).toHaveText("1 new", { timeout: 30_000 });
+  await expect(question(page, "isins")).toHaveCount(0);
   expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, LATER_PURCHASE]);
 
   await animationsDone(page);
@@ -230,7 +225,7 @@ test("the import screen takes the ISINs filled, and says under its field which o
   const path = await exportFile(testInfo, file, [...FORTUNEO_PEA_ROWS, BONDS_ROW]);
 
   await dropIntoPea(page, path, file);
-  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+  await expect(question(page, "isins")).toBeVisible({ timeout: 30_000 });
 
   const fund = page.getByRole("textbox", { name: `ISIN of ${FUND}` });
   const bonds = page.getByRole("textbox", { name: `ISIN of ${BONDS}` });
@@ -254,7 +249,7 @@ test("the import screen takes the ISINs filled, and says under its field which o
 
   await bonds.fill(BONDS_ISIN);
   await give.click();
-  await expect(figure(page, file, "added")).toHaveText("3", { timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("3 new", { timeout: 30_000 });
   expect(await operationsOf(owner, pea)).toEqual([...TWO_PURCHASES, BONDS_PURCHASE]);
 
   await animationsDone(page);
@@ -479,7 +474,7 @@ test("an answered name is listed; changed to another invented ISIN, the next exp
 
   await visit(page, "/import");
   await dropIntoPea(page, await exportFile(testInfo, later, LATER_ROWS), later);
-  await expect(figure(page, later, "added")).toHaveText("1", { timeout: 30_000 });
+  await expect(importedFigure(page, later, "added")).toHaveText("1 new", { timeout: 30_000 });
   expect(await operationsOf(owner, pea)).toEqual([...TWO_WRONG, LATER_PURCHASE]);
 
   await visit(page, "/settings/investments");
@@ -491,7 +486,7 @@ test("an answered name is listed; changed to another invented ISIN, the next exp
 
   await visit(page, "/import");
   await dropIntoPea(page, await exportFile(testInfo, last, LAST_ROWS), last);
-  await expect(page.getByRole("cell", { name: "ISINs to give" })).toBeVisible({ timeout: 30_000 });
+  await expect(question(page, "isins")).toBeVisible({ timeout: 30_000 });
   expect(await operationsOf(owner, pea)).toEqual([...TWO_WRONG, LATER_PURCHASE]);
 
   await animationsDone(page);
@@ -514,9 +509,9 @@ test("undoing an import says the ISINs given with it stay, and where to change t
   await dropIntoPea(page, await exportFile(testInfo, file), file);
   await page.getByRole("textbox", { name: `ISIN of ${FUND}` }).fill(ISIN);
   await page.getByRole("button", { name: "Import with these ISINs" }).click();
-  await expect(figure(page, file, "added")).toHaveText("2", { timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("2 new", { timeout: 30_000 });
 
-  await summaryOf(page, file).getByRole("button", { name: "Undo this import" }).click();
+  await undoImport(page, file);
   await expect(
     notifications(page).getByText("change or forget them in Settings, Investments", {
       exact: false,

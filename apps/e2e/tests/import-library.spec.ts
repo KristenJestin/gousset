@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { addUser } from "../src/auth";
 import { animationsDone, expect, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFigure, importedFile, question } from "../src/import-screen";
 
 // Issue #258 on the import screen: Gousset ships no import profile. A new user's CSV in a style it
 // shipped until 0.6 (the French debit and credit columns) is read by no profile: it waits for its
@@ -90,13 +91,6 @@ async function choose(page: Page, list: string, option: string | RegExp) {
 
 const testRead = (page: Page) => page.getByRole("region", { name: "Test read" });
 
-/** A file's summary, by its name. */
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
-const added = (page: Page, file: string) =>
-  summaryOf(page, file).first().locator('[data-figure="added"] dd .sr-only');
-
 /** The profile an import of `fileName` recorded: one of the user's, by its name, or a key. */
 async function profileOfImport(database: string, owner: string, fileName: string) {
   const data = openUserData(database);
@@ -130,12 +124,12 @@ test("a new user's CSV in a former shipped style is not read by any profile unti
   // No profile reads it: it waits for its account, then for its columns, where until 0.6 the
   // shipped French style read it at once.
   await drop(page, await frenchExport(testInfo, "first.csv", "01"));
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+  await expect(question(page, "account")).toBeVisible({
     timeout: 30_000,
   });
   await choose(page, "Account of first.csv", ACCOUNT);
   await page.getByRole("button", { name: "Import into this account" }).click();
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+  await expect(question(page, "columns")).toBeVisible({
     timeout: 30_000,
   });
   // Its columns are confirmed in the side sheet its card opens (#231).
@@ -165,15 +159,15 @@ test("a new user's CSV in a former shipped style is not read by any profile unti
   await expect(page.getByText(`Saved as ${LIBRARY_FRENCH}`)).toBeVisible();
 
   await page.getByRole("button", { name: "Read the file this way" }).click();
-  await expect(summaryOf(page, "first.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "first.csv")).toHaveText("2");
+  await expect(importedFile(page, "first.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "first.csv", "added")).toHaveText("2 new");
 
   // His next file of that style is read with it on its own, without a preview.
   await drop(page, await frenchExport(testInfo, "second.csv", "05"));
   await choose(page, "Account of second.csv", ACCOUNT);
   await page.getByRole("button", { name: "Import into this account" }).click();
-  await expect(summaryOf(page, "second.csv")).toBeVisible({ timeout: 30_000 });
-  await expect(added(page, "second.csv")).toHaveText("2");
+  await expect(importedFile(page, "second.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "second.csv", "added")).toHaveText("2 new");
 
   expect(await profileOfImport(app.database, owner, "second.csv")).toEqual({
     profile: LIBRARY_FRENCH,
