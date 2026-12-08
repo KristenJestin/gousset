@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { automaticColorOf } from "../src/lib/automatic-color";
+import { openStory, storyAtRest } from "./story";
 
 const story = (id: string) => `/iframe.html?id=${id}&viewMode=story`;
 
@@ -290,6 +291,73 @@ async function framesWithTwoLabels(page: Page) {
   );
 }
 
+/**
+ * Presses previous, pauses the labels' animations halfway through the slide and reads what the
+ * browser draws then: each label's opacity, how far it stands from its place, and how long its
+ * animations last. Then lets them end.
+ *
+ * Not a count of the frames drawn: the slide runs on the browser's clock, so a loaded runner
+ * draws fewer of its frames.
+ */
+async function slideHalfway(page: Page) {
+  return page
+    .getByRole("button", { name: "Previous month", exact: true })
+    .evaluate(async (button) => {
+      // A reader looks at the month before pressing. Nothing moves meanwhile, and Firefox's
+      // animation timeline stays at the last frame drawn: the fade started that far in, or not
+      // at all (#517).
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      // React renders the press in a microtask, where Motion asks for its frame. Asking for ours
+      // after it, we run after Motion in the same frame, before any of the slide has gone by.
+      await Promise.resolve();
+
+      // Each label fades and moves: two animations each. A slide that never starts leaves the
+      // loop after 30 frames, and fails on what it reads.
+      for (let waited = 0; waited < 30; waited += 1) {
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+
+        const moving = [...document.querySelectorAll('[data-slot="month-label"]')].filter(
+          (label) => label.getAnimations().length === 2,
+        );
+
+        if (moving.length === 2) {
+          break;
+        }
+      }
+
+      return [...document.querySelectorAll('[data-slot="month-label"]')].map((label) => {
+        const animations = label.getAnimations();
+
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = 100;
+        }
+
+        const { opacity, transform } = getComputedStyle(label);
+
+        const read = {
+          month: label.textContent,
+          durations: animations.map(({ effect }) =>
+            Math.round(Number(effect?.getComputedTiming().duration)),
+          ),
+          opacity: Number(opacity),
+          offset: new DOMMatrixReadOnly(transform).m41,
+        };
+
+        for (const animation of animations) {
+          animation.play();
+        }
+
+        return read;
+      });
+    });
+}
+
 test.describe("MonthSwitcher", () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-10-24T12:00:00"));
@@ -358,15 +426,34 @@ test.describe("MonthSwitcher", () => {
     await expect(month(page)).toHaveText("octobre 2026");
     await expect(page.getByRole("button", { name: "Mois précédent", exact: true })).toBeVisible();
   });
+});
 
+// Apart from the block above for its clock: `setFixedTime` also swaps `requestAnimationFrame` and
+// `performance.now` for Playwright's timers, which are not the browser's frames. This story gives
+// `latest`, so it needs no fixed day.
+test.describe("MonthSwitcher", () => {
   test("the label slides, and changes at once under reduced motion", async ({ page }) => {
-    await page.goto(story("data-monthswitcher--default"));
-    // The slide lasts 200 ms: most of its dozen frames draw both labels.
-    expect(await framesWithTwoLabels(page)).toBeGreaterThan(4);
+    await openStory(page, "data-monthswitcher--default");
+
+    const labels = await slideHalfway(page);
+    const leaving = labels.find((label) => label.month === "October 2026");
+    const coming = labels.find((label) => label.month === "September 2026");
+
+    for (const label of [leaving, coming]) {
+      expect(label?.durations).toEqual([200, 200]);
+      // Halfway, both are drawn, partly faded.
+      expect(label?.opacity).toBeGreaterThan(0);
+      expect(label?.opacity).toBeLessThan(1);
+    }
+
+    // The month before comes from the left, and October goes out to the right.
+    expect(coming?.offset).toBeLessThan(0);
+    expect(leaving?.offset).toBeGreaterThan(0);
     await expect(page.locator('[data-slot="month-label"]')).toHaveCount(1);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.reload();
+    await storyAtRest(page);
     expect(await framesWithTwoLabels(page)).toBe(0);
     await expect(month(page)).toHaveText("September 2026");
   });

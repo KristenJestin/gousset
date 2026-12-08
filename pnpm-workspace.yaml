@@ -33,6 +33,8 @@ minimumReleaseAgeExclude:
   - "@ui-sdk/react@0.1.0-beta.24"
 # Exact versions only. motion-dom@14.14.0: its WAAPI start times are put on the animation's
 # timeline, which in Firefox can trail performance.now() by seconds and delay every fade (#167).
+# Outside a frame, where that timeline still reads the last frame drawn, a new animation is left
+# for the browser to start: converted then, a fade started late in, or not at all (#517).
 # A Renovate bump of motion or motion-dom must re-apply this patch to the new version, or drop it
 # once upstream fixes it; until then it applies to 14.14.0 alone.
 # @ui-sdk/core@0.1.0-beta.24: since beta.20 a press where a closing sheet's or dialog's backdrop was

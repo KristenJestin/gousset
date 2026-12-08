@@ -1,5 +1,5 @@
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8524fa5b6 100644
+index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..b7a1a6ba58a0f04fbd4a530aa35103911fa9d570 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
 @@ -41,6 +41,18 @@ const time = {
@@ -21,7 +21,7 @@ index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8
  // If this number is a decimal, make it just five decimal places
  // to avoid exponents
  const sanitize = (v) => Math.round(v * 100000) / 100000;
-@@ -2869,10 +2881,19 @@ class NativeAnimation extends WithPromise {
+@@ -2869,10 +2881,28 @@ class NativeAnimation extends WithPromise {
              : this.animation.playState;
      }
      get startTime() {
@@ -36,6 +36,15 @@ index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8
      set startTime(newStartTime) {
 -        this.manualStartTime = this.animation.startTime = newStartTime;
 +        this.manualStartTime = newStartTime;
++        /**
++         * Gousset's patch (KristenJestin/gousset#517): outside a frame, the
++         * timeline may still read the last frame drawn (Firefox, once nothing
++         * moves), and `timelineLag` would take that wait for a lag, starting
++         * the animation that far in. The browser starts one not yet started
++         * on its next frame, on the timeline itself.
++         */
++        if (!frameData.isProcessing && this.animation.startTime === null)
++            return;
 +        this.animation.startTime =
 +            newStartTime === null
 +                ? newStartTime
@@ -43,7 +52,7 @@ index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8
      }
      /**
       * Attaches a timeline to the animation, for instance the `ScrollTimeline`.
-@@ -3782,7 +3803,7 @@ function createGroup(owner) {
+@@ -3782,7 +3812,7 @@ function createGroup(owner) {
      const create = (keyframes, options) => new Animation(new KeyframeEffect(element, keyframes, options));
      const add = (animation, offset, end = Infinity) => {
          const segment = { animation, offset, end };
@@ -52,7 +61,7 @@ index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8
          /**
           * Animations finish when the WAAPI animation reaches their end.
           * Once a loop has taken over, the finished animation isn't needed.
-@@ -4260,7 +4281,7 @@ function createGroup(owner) {
+@@ -4260,7 +4290,7 @@ function createGroup(owner) {
              else if (rate) {
                  animation.playbackRate !== rate &&
                      (animation.playbackRate = rate);
@@ -62,10 +71,16 @@ index 61c69b5042cc211cc1a455e70771a569eb7bfcb8..42279a16c79e7be5126cc158195266f8
              else {
                  /**
 diff --git a/dist/es/animation/NativeAnimation.mjs b/dist/es/animation/NativeAnimation.mjs
-index 0bf676e46c4af09d3ac3bc50751a10c15997bfb5..4a6cf31db55548dfbf55b97749a45ad71d5aa427 100644
+index 0bf676e46c4af09d3ac3bc50751a10c15997bfb5..215a856f925d5786e42605343b47144bf52b16b7 100644
 --- a/dist/es/animation/NativeAnimation.mjs
 +++ b/dist/es/animation/NativeAnimation.mjs
-@@ -6,6 +6,7 @@ import { WithPromise } from './utils/WithPromise.mjs';
+@@ -1,4 +1,5 @@
+ import { invariant, millisecondsToSeconds, secondsToMilliseconds, noop } from 'motion-utils';
++import { frameData } from '../frameloop/frame-data.mjs';
+ import { setStyle } from '../render/dom/style-set.mjs';
+ import { supportsScrollTimeline } from '../utils/supports/scroll-timeline.mjs';
+ import { getFinalKeyframe } from './keyframes/get-final.mjs';
+@@ -6,6 +7,7 @@ import { WithPromise } from './utils/WithPromise.mjs';
  import { notifyAnimationStart } from './utils/notify-inspector.mjs';
  import { startWaapiAnimation } from './waapi/start-waapi-animation.mjs';
  import { applyGeneratorOptions } from './waapi/utils/apply-generator.mjs';
@@ -73,7 +88,7 @@ index 0bf676e46c4af09d3ac3bc50751a10c15997bfb5..4a6cf31db55548dfbf55b97749a45ad7
  
  /**
   * NativeAnimation implements AnimationPlaybackControls for the browser's Web Animations API.
-@@ -163,11 +164,24 @@ class NativeAnimation extends WithPromise {
+@@ -163,11 +165,33 @@ class NativeAnimation extends WithPromise {
              ? "finished"
              : this.animation.playState;
      }
@@ -93,6 +108,15 @@ index 0bf676e46c4af09d3ac3bc50751a10c15997bfb5..4a6cf31db55548dfbf55b97749a45ad7
      set startTime(newStartTime) {
 -        this.manualStartTime = this.animation.startTime = newStartTime;
 +        this.manualStartTime = newStartTime;
++        /**
++         * Gousset's patch (KristenJestin/gousset#517): outside a frame, the
++         * timeline may still read the last frame drawn (Firefox, once nothing
++         * moves), and `timelineLag` would take that wait for a lag, starting
++         * the animation that far in. The browser starts one not yet started
++         * on its next frame, on the timeline itself.
++         */
++        if (!frameData.isProcessing && this.animation.startTime === null)
++            return;
 +        this.animation.startTime =
 +            newStartTime === null
 +                ? newStartTime
