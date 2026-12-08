@@ -377,6 +377,9 @@ function spend(
   });
 }
 
+/** The summary's spent, as it says it. */
+const spentIn = (said: string) => /Spent [^ ]+ EUR/.exec(said)?.[0];
+
 /**
  * Ada's months: a salary, groceries at Greenmarket and a bakery under them, a purchase through
  * PayPal, a transfer to her savings; September for the month before, her data from April on.
@@ -665,6 +668,38 @@ describe("month summary", () => {
       "Also +220.00 EUR restricted to MealCard: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.",
     );
     expect(text).toContain("restricted credit, not income: EMPLOYER CREDIT → MealCard, 220.00 EUR");
+  });
+
+  // Issue #508, the maintainer's decision (2026-12-08): what a benefit card paid leaves spent, said
+  // apart in the screen's words; its category still shows it.
+  test("spending paid with a benefit card is said apart, neither spent nor left", async () => {
+    const { rows, current } = ada();
+    const meals = account(rows, "MealCard", "benefit");
+    const restaurants = category(rows, "expense", "Restaurants");
+
+    spend(rows, { category: restaurants, account: meals }, "2026-10-05", 20_000, "CB BISTRO");
+
+    const plain = await month({ action: "summary", month: "2026-10" }, { month: ada().rows });
+
+    const { text, isError } = await month(
+      { action: "summary", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Also 200.00 EUR paid with MealCard: not in spent nor left; its categories still show it.",
+    );
+
+    expect(spentIn(text)).toBe(spentIn(plain.text));
+
+    const spending = await month(
+      { action: "spending", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(spending.text).toContain("Restaurants");
+    expect(spending.text).toContain("200.00 EUR");
   });
 
   // Issue #235: a benefit account kept by lines entered by hand, never imported, expects no file.

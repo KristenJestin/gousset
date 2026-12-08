@@ -89,7 +89,7 @@ const MOVEMENTS_LISTED = 60;
 
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
+\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) with what benefit accounts received and paid apart, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
 
 \`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
 
@@ -407,6 +407,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? ""
       : `Also ${summary.restrictedIn.map((each) => `+${amount(each.amount)} restricted to ${each.account}`).join(", ")}: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.`;
 
+  // What a benefit account paid leaves spent as its credit leaves received (#508).
+  const paidWith =
+    summary.paidWith.length === 0
+      ? ""
+      : `Also ${summary.paidWith.map((each) => `${amount(each.amount)} paid with ${each.account}`).join(", ")}: not in spent nor left; its categories still show it.`;
+
   const elsewhere =
     summary.elsewhere.length === 0
       ? ""
@@ -445,6 +451,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts${repaid}).`,
     `Left ${amount(summary.left)}.`,
     restricted,
+    paidWith,
     values,
     debts,
     elsewhere,
@@ -932,7 +939,7 @@ export const monthTool = defineTool<
       summary: {
         line: "how the month went: received, spent, set aside, left, still to come, lines to review, imports, flags.",
         detail:
-          "As the review's screen says it. Received leaves out a credit on a benefit account (an employer's to a meal card): it is said apart as restricted, in neither received nor left. In the month under way, still to come lists by day the planned payments, the loans' instalments and the subscriptions detected and not planned, each spent or set aside (an instalment's capital is set aside, its interest and insurance spent), with the sums to spend and to set aside; 'after what is planned' is left, plus what is to receive, less those sums. A month over has nothing still to come. Imports count the accounts that still expect a statement: not one closed, nor a loan kept by its schedule.",
+          "As the review's screen says it. Received leaves out a credit on a benefit account (an employer's to a meal card): it is said apart as restricted, in neither received nor left. Spent leaves out what a benefit account paid (a restaurant with a meal card): it is said apart as paid with it, in neither spent nor left, and its categories still show it. In the month under way, still to come lists by day the planned payments, the loans' instalments and the subscriptions detected and not planned, each spent or set aside (an instalment's capital is set aside, its interest and insurance spent), with the sums to spend and to set aside; 'after what is planned' is left, plus what is to receive, less those sums. A month over has nothing still to come. Imports count the accounts that still expect a statement: not one closed, nor a loan kept by its schedule.",
         example: { action: "summary" },
       },
       spending: {
