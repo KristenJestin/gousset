@@ -26,7 +26,7 @@ function occurrence(
     plannedPaymentId: name,
     name,
     kind: "expense",
-    account: { id: "current", name: "Current account" },
+    account: { id: "current", name: "Current account", kind: "current" },
     occursOn: dueOn,
     dueOn,
     amount: eur(minor),
@@ -148,6 +148,25 @@ describe("stillToComeOf", () => {
     expect(coming.payments[0]?.spent).toEqual(eur(0));
     expect(coming.toReceive).toEqual(eur(50_000));
     expect(coming.afterPlanned).toEqual(eur(60_000));
+  });
+
+  // Issue #508, review: a credit to a meal card is restricted money (decision 4), so is one planned.
+  test("an income planned to a benefit account is listed, never counted after what is planned", () => {
+    const coming = stillToComeOf(
+      planned([
+        occurrence("Meal credit", "2026-12-20", 22_000, {
+          kind: "income",
+          account: { id: "meals", name: "Meal card", kind: "benefit" },
+        }),
+      ]),
+      calendar([]),
+      eur(10_000),
+      "EUR",
+    );
+
+    expect(coming.payments.map((each) => each.name)).toEqual(["Meal credit"]);
+    expect(coming.toReceive).toEqual(eur(0));
+    expect(coming.afterPlanned).toEqual(eur(10_000));
   });
 
   test("what was paid this month folds under it, by day: planned, a loan's and detected alike", () => {

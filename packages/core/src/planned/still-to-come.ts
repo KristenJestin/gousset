@@ -121,7 +121,15 @@ export function stillToComeOf(
 
   const toSpend = sum((each) => each.spent.minor);
   const toSetAside = sum((each) => each.setAside.minor);
-  const toReceive = sum((each) => (each.kind === "income" ? each.amount.minor : 0));
+
+  // An income to a benefit account is restricted money, never received (decision 4): listed only.
+  const restricted = new Set(
+    planned.occurrences.flatMap((each) => (each.account?.kind === "benefit" ? [each.id] : [])),
+  );
+
+  const toReceive = sum((each) =>
+    each.kind === "income" && !restricted.has(each.id) ? each.amount.minor : 0,
+  );
 
   const paid = [
     ...planned.occurrences.flatMap((each) =>

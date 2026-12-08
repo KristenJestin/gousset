@@ -19,7 +19,7 @@ import {
   memoryLineStore,
 } from "@gousset/core";
 import { storedAs } from "@gousset/core/account-values";
-import type { AccountRecord, PlannedPayment, PlannedRows } from "@gousset/core";
+import type { AccountRecord, PlannedAccount, PlannedPayment, PlannedRows } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 import { describe, expect, test } from "vite-plus/test";
@@ -38,7 +38,13 @@ const reader: Caller = { userId: "ada", canWrite: false, currency: "EUR" };
 const TODAY = "2026-03-20";
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
-const CURRENT = { id: "current", name: "Everyday account", institution: null, currency: "EUR" };
+const CURRENT: PlannedAccount = {
+  id: "current",
+  name: "Everyday account",
+  institution: null,
+  currency: "EUR",
+  kind: "current",
+};
 
 function payment(
   id: string,

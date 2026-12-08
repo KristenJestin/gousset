@@ -9,6 +9,7 @@ import type { QueryFailed } from "@gousset/db/user-data";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
+import type { AccountKind } from "../account-values";
 import { listAccounts } from "../accounts";
 import { addDays } from "../balances";
 import { lastDayOf } from "../benchmarks";
@@ -44,7 +45,11 @@ export type MonthOccurrence = {
    * The account it is paid from or into; null for a loan's instalment, which its schedule does not
    * say who pays.
    */
-  readonly account: { readonly id: string; readonly name: string } | null;
+  readonly account: {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: AccountKind;
+  } | null;
   /** Its own day; a loan's instalment's is its due day. */
   readonly occursOn: string;
   readonly dueOn: string;
@@ -134,7 +139,7 @@ export function plannedOccurrenceOf(
     plannedPaymentId: payment.id,
     name: payment.name,
     kind: payment.kind,
-    account: { id: payment.account.id, name: payment.account.name },
+    account: { id: payment.account.id, name: payment.account.name, kind: payment.account.kind },
     occursOn: occurrence.occursOn,
     dueOn: occurrence.dueOn,
     amount: occurrence.amount,

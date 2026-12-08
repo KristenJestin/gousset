@@ -23,6 +23,7 @@ import type { EntryKind } from "../category-store";
 import { PlannedPaymentNotFound, PlannedPaymentRefused } from "../errors";
 import { isId } from "../imports/rows";
 import { institutionNameOf } from "../institutions/columns";
+import type { AccountKind } from "../account-values";
 import type { LineAccount } from "../lines";
 import { lookOf } from "../look";
 import type { Look } from "../look";
@@ -66,7 +67,11 @@ import type { PlannedStatus } from "./values";
 // row is the user's, through `UserData`.
 
 /** A planned payment's account: its name, its bank and its currency, the amount's. */
-export type PlannedAccount = LineAccount & { readonly currency: string };
+/** Its kind says whether what it receives is restricted (a benefit account's, #508). */
+export type PlannedAccount = LineAccount & {
+  readonly currency: string;
+  readonly kind: AccountKind;
+};
 
 /** An amount of a planned payment and the day it took effect (#449). */
 export type PlannedAmount = {
@@ -177,6 +182,7 @@ export const rowsOf = (transaction: UserTransaction) =>
       earlier: earlierAmountsOf(plannedPayment.id),
       accountId: account.id,
       accountName: account.name,
+      accountKind: account.kind,
       institution: institutionNameOf(account.institutionId),
       currency: account.currency,
       categoryId: category.id,
@@ -227,6 +233,7 @@ export function paymentOf(row: Row): PlannedPayment {
       name: row.accountName,
       institution: row.institution,
       currency: row.currency,
+      kind: row.accountKind,
     },
     category:
       row.categoryId === null || row.categoryName === null
