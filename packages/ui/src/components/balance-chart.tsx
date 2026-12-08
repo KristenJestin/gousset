@@ -1,3 +1,5 @@
+import { curveStepAfter } from "d3-shape";
+
 import { useHydrated } from "../hooks/use-hydrated";
 import { useUiMessages } from "../hooks/use-ui-messages";
 import type { BalanceDay, BalanceRow } from "../lib/chart-amounts";
@@ -69,9 +71,9 @@ function EmptyChart({ message }: { message: string }) {
 }
 
 /**
- * An account's balance day by day (docs/wireframes, screen 7, block 3): Bklit's line chart, a
- * crosshair on hover and a sober tooltip whose amount rolls. A loan's balance, negative, draws
- * below zero (Bklit's y-domain pads a negative minimum, no special casing needed here).
+ * An account's balance day by day (docs/wireframes, screen 7, block 3): Bklit's line chart in
+ * steps, a crosshair on hover and a sober tooltip whose amount rolls. A loan's balance, negative,
+ * draws below zero (Bklit's y-domain pads a negative minimum, no special casing needed here).
  *
  * Drawn once the page has hydrated: Bklit sizes its frame with `style` attributes, which the
  * Content Security Policy drops from the server's markup. Until then, a blank frame of the same
@@ -98,8 +100,10 @@ export function BalanceChart({ days, currency, label, valueLabel }: BalanceChart
           animationDuration={duration.slow * 1000}
         >
           <Grid />
+          {/* A day's balance holds until the next: a step, never a value the account never had. */}
           <Line
             dataKey="value"
+            curve={curveStepAfter}
             stroke="var(--chart-1)"
             strokeWidth={2}
             fadeEdges={false}

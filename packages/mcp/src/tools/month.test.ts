@@ -719,6 +719,51 @@ describe("month spending", () => {
     );
   });
 
+  // Read on November 24: October's 28th is past the days the month has had (#499).
+  test("a month under way: each row against the same first days, and says so", async () => {
+    const { rows } = ada();
+    const [current] = rows.accounts;
+    const groceries = rows.categories.find((each) => each.name === "Groceries");
+    const travel = rows.categories.find((each) => each.name === "Travel");
+
+    if (current === undefined || groceries === undefined || travel === undefined) {
+      throw new Error("Ada's account and categories are missing.");
+    }
+
+    spend(rows, { category: groceries, account: current }, "2026-10-28", 7000, "GREENMARKET");
+    spend(rows, { category: travel, account: current }, "2026-10-29", 8000, "RAILWAY");
+    spend(rows, { category: groceries, account: current }, "2026-11-02", 3000, "GREENMARKET");
+
+    const underWay =
+      "each at its net cost, after 24 of 30 days, the month under way; over the same first 24 day(s): averages over 6 month(s) of 2026-05 to 2026-10; the previous month is 2026-10.";
+
+    const byCategory = await month({ action: "spending" }, { month: rows });
+
+    expect(byCategory.isError, byCategory.text).toBe(false);
+    expect(byCategory.text).toContain(underWay);
+    // October's first 24 days: 240 and 15 of its bakery, not the 70 of the 28th; with September's
+    // 200, over six months.
+    expect(byCategory.text).toContain(
+      "- Groceries: spent 30.00 EUR; average 75.83 EUR; previous month 255.00 EUR; benchmark",
+    );
+    // A category's benchmark is not cut to those days.
+    expect(byCategory.text).toContain("benchmarks and drifts are whole months'");
+    expect(byCategory.text).toContain("with nothing spent in these days left out.");
+
+    const byMerchant = await month({ action: "spending", by: "merchant" }, { month: rows });
+
+    expect(byMerchant.isError, byMerchant.text).toBe(false);
+    expect(byMerchant.text).toContain(underWay);
+    expect(byMerchant.text).toContain(
+      "- Greenmarket: spent 30.00 EUR; average 73.33 EUR; previous month 240.00 EUR",
+    );
+
+    const bySubject = await month({ action: "spending", by: "subject" }, { month: rows });
+
+    expect(bySubject.isError, bySubject.text).toBe(false);
+    expect(bySubject.text).toContain(underWay);
+  });
+
   test("by subject: each by its path, a parent counting an expense once, saying the rows never add up", async () => {
     const { rows } = ada();
     const house = { id: memoryId(), parentId: null, name: "House", archived: false };

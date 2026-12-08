@@ -299,6 +299,36 @@ export const OpeningADetail: Story = { render: () => <Opening /> };
  */
 export const DetailFigures: Story = { render: () => <OpenWithFigures /> };
 
+/**
+ * An open row's figures in a month under way: the `lead` says the references count only as many
+ * days as the month has had.
+ */
+export const DetailFiguresSoFar: Story = {
+  render: () => (
+    <div className="max-w-xl">
+      <BreakdownFigures
+        value={{ minor: 18_000, currency: "EUR" }}
+        label="Groceries against"
+        lead="spending, first 7 days"
+        comparisons={[
+          {
+            id: "average",
+            label: "Average",
+            reference: { minor: 16_500, currency: "EUR" },
+            referenceLabel: "your average over the first 7 days",
+          },
+          {
+            id: "previous",
+            label: "September",
+            reference: { minor: 21_000, currency: "EUR" },
+            referenceLabel: "September's first 7 days",
+          },
+        ]}
+      />
+    </div>
+  ),
+};
+
 /** The month changes: the bars grow to their new lengths. */
 export const ChangingMonth: Story = { render: () => <SwitchingMonths /> };
 

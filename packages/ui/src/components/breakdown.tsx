@@ -470,6 +470,11 @@ export type BreakdownFiguresProps = {
   comparisons: ReadonlyArray<BreakdownComparison>;
   /** What the figures are, for screen readers: "Groceries against". */
   label: string;
+  /**
+   * Above the figures, what the references count when it is not their whole months: "spending,
+   * first 7 days" in a month under way. Nothing when left out.
+   */
+  lead?: string;
   /** Under the figures: the row's chart. */
   children?: ReactNode;
   /** The page's language (`<html lang>`) unless given. */
@@ -479,7 +484,8 @@ export type BreakdownFiguresProps = {
 /**
  * The figures of an open row, for the `detail` of a `Breakdown`: one line per reference it is held
  * against (its average, the month before), the reference's amount and the change, its amounts
- * aligned in tabular figures; then `children`, its chart.
+ * aligned in tabular figures; then `children`, its chart. A `lead` above the lines says what the
+ * references count.
  *
  * Motion: none of its own; it fades in with the panel's detail, and its amounts roll when the
  * month changes (`Amount`). Cut under reduced motion.
@@ -488,6 +494,7 @@ export function BreakdownFigures({
   value,
   comparisons,
   label,
+  lead,
   children,
   locale,
 }: BreakdownFiguresProps) {
@@ -496,6 +503,7 @@ export function BreakdownFigures({
 
   return (
     <div data-slot="breakdown-figures" className="flex flex-col gap-3">
+      {lead === undefined ? null : <p className="text-xs text-muted-foreground">{lead}</p>}
       <ul aria-label={label} className="flex flex-col divide-y">
         {comparisons.map((comparison) => (
           <li key={comparison.id} className="flex h-9 items-center gap-3 text-sm">

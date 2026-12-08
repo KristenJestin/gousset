@@ -107,3 +107,34 @@ export function statusOf(
 
   return pausedSince === null ? "active" : "paused";
 }
+
+/**
+ * Whether a payment had ended before `first`, a month's first day, so that the month's list leaves
+ * it out (#493): its declaration's own end (a day or a count), read as `statusOf` reads it on that
+ * day, or the user's end on an earlier day.
+ */
+export function endedBefore(schedule: Schedule, first: string, isHoliday: IsHoliday): boolean {
+  if (schedule.endedOn !== null && schedule.endedOn < first) {
+    return true;
+  }
+
+  return statusOf({ ...schedule, endedOn: null }, null, first, isHoliday) === "ended";
+}
+
+/**
+ * Whether the list of the month ending on `last` says a payment is paused (#493): `statusOf`'s
+ * answer today, as the Planned page gives it, but not in a month gone by before the pause began.
+ */
+export function pausedIn(
+  schedule: Schedule,
+  pausedSince: string | null,
+  last: string,
+  day: string,
+  isHoliday: IsHoliday,
+): boolean {
+  if (pausedSince === null || statusOf(schedule, pausedSince, day, isHoliday) !== "paused") {
+    return false;
+  }
+
+  return day <= last || pausedSince <= last;
+}

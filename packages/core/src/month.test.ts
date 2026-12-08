@@ -27,6 +27,7 @@ import type {
   BenefitLine,
   MonthAccount,
   MonthLoanCapital,
+  Money,
   MonthMerchant,
   MonthPart,
   MonthPayback,
@@ -442,6 +443,49 @@ describe("monthSummary", () => {
     ]);
   });
 
+  test("a past month is held against whole months", async () => {
+    const { rows, current, groceries } = household();
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-28", minor: 3000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.partial).toBeNull();
+    expect(summary.previousSpent?.minor).toBe(3000);
+  });
+
+  test("overview of the current month on its 7th: the same number of days of the average month and of the previous month", async () => {
+    const { rows, current, groceries } = household();
+
+    for (const month of ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]) {
+      entry(rows, { category: groceries, account: current, day: `${month}-05`, minor: 6000 });
+      entry(rows, { category: groceries, account: current, day: `${month}-07`, minor: 600 });
+      entry(rows, { category: groceries, account: current, day: `${month}-08`, minor: 30_000 });
+    }
+
+    entry(rows, { category: groceries, account: current, day: "2026-12-03", minor: 1000 });
+
+    const summary = await run(monthSummary("ada", "2026-12", "EUR"), rows, "2026-12-07");
+
+    expect(summary.spent.minor).toBe(1000);
+    expect(summary.partial).toEqual({ day: 7, days: 31 });
+    expect(summary.monthsAveraged).toBe(6);
+    expect(summary.averageSpent).toEqual({ minor: 6600, currency: "EUR" });
+    expect(summary.previousSpent).toEqual({ minor: 6600, currency: "EUR" });
+  });
+
+  test("on the 31st, a month of 30 days counts whole", async () => {
+    const { rows, current, groceries } = household();
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-30", minor: 4000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-02", minor: 1000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-10-31");
+
+    expect(summary.partial).toEqual({ day: 31, days: 31 });
+    expect(summary.previousSpent?.minor).toBe(4000);
+  });
+
   test("a new user's average counts only the months since their first entry", async () => {
     const { rows, current, groceries } = household();
 
@@ -658,6 +702,60 @@ describe("monthSpending", () => {
       ["Greenmarket", look],
       [null, null],
     ]);
+  });
+});
+
+/** Six whole months of groceries, €60 on the 3rd and €460 on the 20th, then €18 on December 3. */
+function groceriesSoFar() {
+  const { rows, current, groceries } = household();
+  const market = merchant(rows, "Greenmarket", "GREENMARKET");
+  const van = subject(rows, "Van");
+  const bought = { category: groceries, account: current, label: "GREENMARKET" };
+
+  rows.firstDay = "2026-06-03";
+
+  for (const month of ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]) {
+    const early = entry(rows, { ...bought, day: `${month}-03`, minor: 6000 });
+    const late = entry(rows, { ...bought, day: `${month}-20`, minor: 46_000 });
+
+    attach(rows, early.entryId, van);
+    attach(rows, late.entryId, van);
+  }
+
+  const now = entry(rows, { ...bought, day: "2026-12-03", minor: 1800 });
+
+  attach(rows, now.entryId, van);
+
+  return { rows, groceries, market, van };
+}
+
+const heldAgainst = (row: { spent: Money; previous: Money | null; average: Money | null }) => [
+  row.spent.minor,
+  row.previous?.minor,
+  row.average?.minor,
+];
+
+describe("the spending rows of a month under way (#499)", () => {
+  test("on its 7th, a category, a merchant and a subject count only the first 7 days of the months they are compared with", async () => {
+    const { rows } = groceriesSoFar();
+    const day = "2026-12-07";
+    const review = await run(monthReview("ada", "2026-12", "EUR"), rows, day);
+
+    for (const read of [review.categories, review.merchants, review.subjects]) {
+      expect(read.partial).toEqual({ day: 7, days: 31 });
+      expect(read.rows.map(heldAgainst)).toEqual([[1800, 6000, 6000]]);
+    }
+  });
+
+  test("a past month: unchanged", async () => {
+    const { rows } = groceriesSoFar();
+    const review = await run(monthReview("ada", "2026-11", "EUR"), rows, "2026-12-07");
+
+    for (const read of [review.categories, review.merchants, review.subjects]) {
+      expect(read.partial).toBeNull();
+      // June to October whole, five months: the window of November starts in May, before the data.
+      expect(read.rows.map(heldAgainst)).toEqual([[52_000, 52_000, 52_000]]);
+    }
   });
 });
 

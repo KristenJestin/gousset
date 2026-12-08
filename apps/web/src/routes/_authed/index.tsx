@@ -115,6 +115,34 @@ const isOne = (count: number, locale: Locale) => plurals[locale].select(count) =
 const monthName = (month: string, locale: Locale) =>
   monthNames[locale].format(dateOf(`${month}-01`));
 
+/**
+ * What a month under way is held against (#492): its words say as many days of the others, the
+ * headline's and each spending row's (#499). A month over is held against whole months.
+ */
+function comparedWords(partial: MonthReview["summary"]["partial"], locale: Locale) {
+  if (partial === null) {
+    return {
+      lead: undefined,
+      average: m.reviewAverageReference(),
+      month: (month: string) => month,
+    };
+  }
+
+  const days = { days: partial.day };
+
+  return isOne(partial.day, locale)
+    ? {
+        lead: m.reviewSpendingSoFarOne(),
+        average: m.reviewAverageReferenceSoFarOne(),
+        month: (month: string) => m.reviewMonthReferenceSoFarOne({ month }),
+      }
+    : {
+        lead: m.reviewSpendingSoFarOther(days),
+        average: m.reviewAverageReferenceSoFarOther(days),
+        month: (month: string) => m.reviewMonthReferenceSoFarOther({ month, ...days }),
+      };
+}
+
 /** The month a review opens on: the address's, never one to come; today's when it names none. */
 const monthShown = (asked: string | undefined, currentMonth: string) =>
   asked === undefined || asked > currentMonth ? currentMonth : asked;
@@ -358,6 +386,9 @@ function Summary({ month }: { month: string }) {
   const locale = getLocale();
   const { summary } = useMonthReview(month);
   const comparisons: Array<DeltaListItem> = [];
+  const previous = monthName(summary.previousMonth, locale);
+  // A month under way is held against as many days of the others (#492), and says so.
+  const words = comparedWords(summary.partial, locale);
 
   if (summary.averageSpent !== null) {
     comparisons.push({
@@ -365,19 +396,17 @@ function Summary({ month }: { month: string }) {
       label: m.reviewAverageShort(),
       value: summary.spent,
       reference: summary.averageSpent,
-      referenceLabel: m.reviewAverageReference(),
+      referenceLabel: words.average,
     });
   }
 
   if (summary.previousSpent !== null) {
-    const previous = monthName(summary.previousMonth, locale);
-
     comparisons.push({
       id: "previous",
       label: m.reviewMonthShort({ month: previous }),
       value: summary.spent,
       reference: summary.previousSpent,
-      referenceLabel: previous,
+      referenceLabel: words.month(previous),
     });
   }
 
@@ -396,7 +425,7 @@ function Summary({ month }: { month: string }) {
       maybeRefunds={summary.maybeRefunds}
       comparison={
         comparisons.length === 0 ? undefined : (
-          <DeltaList lead={m.reviewSpendingWord()} items={comparisons} />
+          <DeltaList lead={words.lead ?? m.reviewSpendingWord()} items={comparisons} />
         )
       }
       notes={[
@@ -586,6 +615,7 @@ function SpendingRows({
   const [open, setOpen] = useState<string | null>(null);
   const entry = rows.find((candidate) => candidate.row.id === open);
   const previous = monthName(addMonths(month, -1), locale);
+  const words = comparedWords(useMonthReview(month).summary.partial, locale);
 
   const comparisons = (figures: SpendingEntry["figures"]) => {
     const against: Array<BreakdownComparison> = [];
@@ -595,7 +625,7 @@ function SpendingRows({
         id: "average",
         label: m.reviewAverage(),
         reference: figures.average,
-        referenceLabel: m.reviewAverageReference(),
+        referenceLabel: words.average,
       });
     }
 
@@ -604,12 +634,14 @@ function SpendingRows({
         id: "previous",
         label: previous.charAt(0).toLocaleUpperCase(locale) + previous.slice(1),
         reference: figures.previous,
-        referenceLabel: previous,
+        referenceLabel: words.month(previous),
       });
     }
 
     return against;
   };
+
+  const against = entry === undefined ? [] : comparisons(entry.figures);
 
   return (
     <Breakdown
@@ -623,8 +655,9 @@ function SpendingRows({
         entry === undefined ? null : (
           <BreakdownFigures
             value={entry.row.amount}
-            comparisons={comparisons(entry.figures)}
+            comparisons={against}
             label={m.reviewFiguresLabel({ name: entry.row.name })}
+            lead={against.length === 0 ? undefined : words.lead}
             locale={locale}
           >
             <Suspense fallback={<SpendingChartSkeleton />}>
