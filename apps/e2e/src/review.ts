@@ -409,3 +409,63 @@ export function seedYearlyTax(data: ReturnType<typeof openUserData>, owner: stri
     }
   });
 }
+
+/**
+ * Groceries paid from one everyday account, one line and entry per `[day, amount in minor units]`,
+ * as the app writes them. Every name and amount is invented.
+ */
+export function seedGroceries(
+  data: ReturnType<typeof openUserData>,
+  owner: string,
+  payments: ReadonlyArray<readonly [string, number]>,
+) {
+  return data.asUser(owner, async (transaction) => {
+    const [everyday] = await transaction
+      .insert(account)
+      .values({ userId: owner, name: "Everyday account", kind: "current", currency: "EUR" })
+      .returning({ id: account.id });
+
+    if (everyday === undefined) {
+      throw new Error("The account was not made.");
+    }
+
+    const groceries = await categoryNamed(transaction, "expense", "Groceries");
+
+    for (const [bookedOn, amountMinor] of payments) {
+      const [line] = await transaction
+        .insert(statementLine)
+        .values({
+          userId: owner,
+          accountId: everyday.id,
+          source: "manual",
+          bookedOn,
+          amountMinor: -amountMinor,
+          label: "GREENMARKET",
+        })
+        .returning({ id: statementLine.id });
+
+      const [made] = await transaction
+        .insert(entry)
+        .values({
+          userId: owner,
+          kind: "expense",
+          happenedOn: bookedOn,
+          categoryId: groceries,
+          classifiedBy: "user",
+        })
+        .returning({ id: entry.id });
+
+      if (line === undefined || made === undefined) {
+        throw new Error("The line or its entry was not made.");
+      }
+
+      await transaction.insert(entryPart).values({
+        userId: owner,
+        entryId: made.id,
+        lineId: line.id,
+        role: "payment",
+        amountMinor,
+      });
+    }
+  });
+}
