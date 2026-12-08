@@ -442,6 +442,49 @@ describe("monthSummary", () => {
     ]);
   });
 
+  test("a past month is held against whole months", async () => {
+    const { rows, current, groceries } = household();
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-28", minor: 3000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.partial).toBeNull();
+    expect(summary.previousSpent?.minor).toBe(3000);
+  });
+
+  test("overview of the current month on its 7th: the same number of days of the average month and of the previous month", async () => {
+    const { rows, current, groceries } = household();
+
+    for (const month of ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]) {
+      entry(rows, { category: groceries, account: current, day: `${month}-05`, minor: 6000 });
+      entry(rows, { category: groceries, account: current, day: `${month}-07`, minor: 600 });
+      entry(rows, { category: groceries, account: current, day: `${month}-08`, minor: 30_000 });
+    }
+
+    entry(rows, { category: groceries, account: current, day: "2026-12-03", minor: 1000 });
+
+    const summary = await run(monthSummary("ada", "2026-12", "EUR"), rows, "2026-12-07");
+
+    expect(summary.spent.minor).toBe(1000);
+    expect(summary.partial).toEqual({ day: 7, days: 31 });
+    expect(summary.monthsAveraged).toBe(6);
+    expect(summary.averageSpent).toEqual({ minor: 6600, currency: "EUR" });
+    expect(summary.previousSpent).toEqual({ minor: 6600, currency: "EUR" });
+  });
+
+  test("on the 31st, a month of 30 days counts whole", async () => {
+    const { rows, current, groceries } = household();
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-30", minor: 4000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-02", minor: 1000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows, "2026-10-31");
+
+    expect(summary.partial).toEqual({ day: 31, days: 31 });
+    expect(summary.previousSpent?.minor).toBe(4000);
+  });
+
   test("a new user's average counts only the months since their first entry", async () => {
     const { rows, current, groceries } = household();
 

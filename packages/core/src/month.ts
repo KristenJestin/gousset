@@ -286,9 +286,15 @@ export type MonthSummary = Against & {
   }>;
   /** The expense entries, each at its net cost (a works council's funding does not lower it). */
   readonly spent: Money;
-  /** The monthly mean of the months averaged; null when none counts. */
+  /**
+   * The current month's days gone by, today's included, out of its days (#492): the average and the
+   * month before then count their first `day` days alone, never a whole month against a week. Null
+   * for a month over, held against whole months.
+   */
+  readonly partial: { readonly day: number; readonly days: number } | null;
+  /** The monthly mean of the months averaged (their first `partial.day` days); null when none counts. */
   readonly averageSpent: Money | null;
-  /** The month before's; null before the user's first entry. */
+  /** The month before's (its first `partial.day` days); null before the user's first entry. */
   readonly previousSpent: Money | null;
   /**
    * What moved, net, onto savings and investment accounts from accounts of any other kind, and the
@@ -1005,13 +1011,22 @@ function summaryOf(reading: Reading): MonthSummary {
     })
     .toSorted((a, b) => b.amount.minor - a.amount.minor || a.name.localeCompare(b.name));
 
+  const partial =
+    month === reading.currentMonth
+      ? { day: Number(reading.today.slice(8, 10)), days: Number(lastDayOf(month).slice(8, 10)) }
+      : null;
+
+  // In a month under way, the months it is held against count as many days as it has had (#492).
+  const thatFar = partial?.day ?? 31;
+
   const spentIn = (from: string, to: string) =>
     reading.entries.reduce(
       (sum, entry) =>
         entry.kind === "expense" &&
         entry.currency === currency &&
         entry.month >= from &&
-        entry.month <= to
+        entry.month <= to &&
+        Number(entry.happenedOn.slice(8, 10)) <= thatFar
           ? sum + entry.minor
           : sum,
       0,
@@ -1035,6 +1050,7 @@ function summaryOf(reading: Reading): MonthSummary {
     maybeRefunds: { count: waiting.length, amount: money(own(maybeRefunds), currency) },
     receivedFrom,
     spent: money(own(spent), currency),
+    partial,
     averageSpent:
       reading.monthsAveraged === 0
         ? null
