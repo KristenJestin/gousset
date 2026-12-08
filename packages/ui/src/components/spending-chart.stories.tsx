@@ -14,7 +14,7 @@ const NOTHING_YET = DAILY_SPENDING.map((day) => ({ ...day, current: null }));
 
 /**
  * This month's cumulative spending, day by day, against the month before drawn dashed
- * (`--chart-1` solid, `--chart-5` dashed, on `--chart-grid`). Amounts come in integer minor
+ * (`--chart-3`, spent, solid; `--chart-2`, a reference, dashed; on `--chart-grid`). Amounts come in integer minor
  * units; the chart draws major units and every text formats the minor ones. It stops on the last
  * day this month has: the month before is drawn to the same day.
  *

@@ -4,14 +4,17 @@ import { CATEGORY_COLORS } from "@gousset/core/category-looks";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  DISTANCE_MINIMUM,
   EDGE_MINIMUM,
-  MONEY_COLORS,
+  MARK_MINIMUM,
   contrastRatio,
   hexToLinearRgb,
-  hueDistance,
+  measureDistances,
   measureEdgePairs,
+  measureMarkPairs,
   measurePalette,
   measureTextPairs,
+  oklabDistance,
   over,
   readDeclarations,
   resolveColor,
@@ -58,12 +61,27 @@ describe("contrast", () => {
     expect(toOklch(violet).h).toBeGreaterThan(280);
     expect(toOklch(violet).h).toBeLessThan(300);
   });
+
+  it("measures the OKLab distance between two colours", () => {
+    expect(oklabDistance({ l: 0.5, c: 0.1, h: 0 }, { l: 0.5, c: 0.1, h: 180 })).toBeCloseTo(0.2, 6);
+    expect(oklabDistance({ l: 0.4, c: 0, h: 0 }, { l: 0.7, c: 0, h: 90 })).toBeCloseTo(0.3, 6);
+  });
 });
 
 describe("the theme", () => {
   it.each(measureTextPairs(css))("sets $text on $surface at 4.5:1 or more", (pair) => {
     expect(pair.light).toBeGreaterThanOrEqual(4.5);
     expect(pair.dark).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(measureMarkPairs(css))("draws the mark $text on $surface at 3:1 or more", (pair) => {
+    expect(pair.light).toBeGreaterThanOrEqual(MARK_MINIMUM);
+    expect(pair.dark).toBeGreaterThanOrEqual(MARK_MINIMUM);
+  });
+
+  it.each(measureDistances(css))("keeps $text and $surface 0.1 or more apart in OKLab", (pair) => {
+    expect(pair.light).toBeGreaterThanOrEqual(DISTANCE_MINIMUM);
+    expect(pair.dark).toBeGreaterThanOrEqual(DISTANCE_MINIMUM);
   });
 
   it.each(measureEdgePairs(css))(
@@ -97,33 +115,57 @@ describe("the theme", () => {
     expect(declarations.get("--popover-shadow")).toContain("light-dark(");
   });
 
-  it.each(["light", "dark"] as const)(
-    "keeps the accent apart from every money colour in %s",
-    (scheme) => {
-      const declarations = readDeclarations(css);
-      const primary = resolveColor(declarations, "--primary", scheme);
+  it("says done quietly, in the muted grey: no hue to be read as money in", () => {
+    expect(readDeclarations(css).get("--success")).toBe("var(--muted-foreground)");
+  });
 
-      for (const money of MONEY_COLORS) {
-        expect(
-          hueDistance(primary, resolveColor(declarations, money, scheme)),
-        ).toBeGreaterThanOrEqual(45);
-      }
-    },
-  );
+  it("draws a warning as an amber fill under the ink, never as text", () => {
+    const declarations = readDeclarations(css);
 
-  it.each(["light", "dark"] as const)(
-    "keeps the success colour apart from every money colour in %s",
-    (scheme) => {
-      const declarations = readDeclarations(css);
-      const success = resolveColor(declarations, "--success", scheme);
+    expect(declarations.get("--warning-foreground")).toBeDefined();
+    expect(css).toContain("--color-warning-foreground: var(--warning-foreground);");
 
-      for (const money of MONEY_COLORS) {
-        expect(
-          hueDistance(success, resolveColor(declarations, money, scheme)),
-        ).toBeGreaterThanOrEqual(45);
-      }
-    },
-  );
+    for (const scheme of ["light", "dark"] as const) {
+      const warning = resolveColor(declarations, "--warning", scheme);
+
+      // Amber, light enough to be a fill in both schemes: never the brown of amber text.
+      expect(warning.l).toBeGreaterThan(0.8);
+      expect(warning.h).toBeGreaterThan(70);
+      expect(warning.h).toBeLessThan(100);
+    }
+  });
+
+  it("draws a chart's series in the ink, not in a money role", () => {
+    const declarations = readDeclarations(css);
+
+    expect(declarations.get("--chart-1")).toBe("var(--foreground)");
+    expect(declarations.get("--chart-2")).toBe("var(--muted-foreground)");
+  });
+
+  it.each(["light", "dark"] as const)("keeps every grey cool, no warm hue, in %s", (scheme) => {
+    const declarations = readDeclarations(css);
+
+    for (const grey of [
+      "--background",
+      "--foreground",
+      "--card",
+      "--popover",
+      "--muted",
+      "--muted-foreground",
+      "--soft-foreground",
+      "--border",
+      "--input",
+      "--popover-border",
+      "--money-left",
+      "--money-restricted",
+      "--palette-grey",
+    ]) {
+      const color = resolveColor(declarations, grey, scheme);
+
+      // White has no hue; any other grey takes the violet's, at a trace of chroma.
+      expect(color.c === 0 || (color.h >= 270 && color.h <= 300)).toBe(true);
+    }
+  });
 
   it("uses the brand violet as the accent and the focus ring", () => {
     const declarations = readDeclarations(css);

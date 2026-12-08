@@ -18,7 +18,7 @@ const TODAY = "2026-11-15";
 const OCTOBER = "/?month=2026-10";
 
 /** The page's background, `--background`, as the browser's own bars take it. */
-const THEME = { light: "#f8f7f4", dark: "#110f0d" } as const;
+const THEME = { light: "#f6f6f9", dark: "#0f0f12" } as const;
 
 /** The home indicator of a phone without a home button: the bottom inset an installed app gets. */
 const HOME_INDICATOR = 34;

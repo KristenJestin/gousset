@@ -39,7 +39,7 @@ function LegendItem({ label, steps }: { label: string; steps: boolean }) {
             points="0,7 8,7 8,1 16,1"
             fill="none"
             strokeWidth="1.5"
-            className="stroke-chart-5"
+            className="stroke-chart-4"
           />
         ) : (
           <line x1="0" x2="16" y1="4" y2="4" strokeWidth="2" className="stroke-chart-1" />
@@ -168,7 +168,7 @@ export function ValueChart({ days, currency, label, emptyText }: ValueChartProps
           <Line
             dataKey="contributed"
             curve={curveStepAfter}
-            stroke="var(--chart-5)"
+            stroke="var(--chart-4)"
             strokeWidth={1.5}
             fadeEdges={false}
             showHighlight={false}

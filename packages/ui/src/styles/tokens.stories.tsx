@@ -2,7 +2,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 
 import { cn } from "@gousset/ui/lib/utils";
-import { measureEdgePairs, measurePalette, measureTextPairs } from "@gousset/ui/lib/contrast";
+import {
+  measureDistances,
+  measureEdgePairs,
+  measureMarkPairs,
+  measurePalette,
+  measureTextPairs,
+} from "@gousset/ui/lib/contrast";
 import type { MeasuredPair } from "@gousset/ui/lib/contrast";
 import { PALETTE_COLORS, paletteBackground } from "@gousset/ui/lib/palette";
 import { duration, easeOut } from "@gousset/ui/lib/motion";
@@ -35,6 +41,7 @@ const SWATCHES = new Map(
     "--accent-foreground": "bg-accent-foreground",
     "--destructive": "bg-destructive",
     "--warning": "bg-warning",
+    "--warning-foreground": "bg-warning-foreground",
     "--border": "bg-border",
     "--input": "bg-input",
     "--ring": "bg-ring",
@@ -105,12 +112,20 @@ const NOTES = new Map(
     "--primary": "the brand violet: the accent",
     "--ring": "the focus ring: the accent",
     "--radius": "rounded-lg: 12 px corners on blocks",
-    "--money-spent": "spent",
+    "--success": "done: quiet, the muted grey",
+    "--warning": "something waits for a look: a fill, never text",
+    "--warning-foreground": "the ink on the warning's fill",
+    "--money-spent": "spent: money out for good",
     "--money-saved": "set aside",
-    "--money-left": "left",
-    "--money-income": "income",
+    "--money-left": "left: what remains, no hue",
+    "--money-income": "income as a role (incomes to come)",
     "--amount-in": "money in, an amount's text in a list by direction",
     "--money-restricted": "the stroke of the hatching for money apart",
+    "--chart-1": "a chart's series: the ink",
+    "--chart-2": "a reference, dotted: a cap, an average",
+    "--chart-3": "a series that is spent",
+    "--chart-4": "a series that is set aside (what was put in)",
+    "--chart-5": "a series that is income",
     "--icon-size": "Tabler icons, unless a size class says otherwise",
     "--icon-stroke": "Tabler icons, outline",
   }),
@@ -177,7 +192,15 @@ function TokenGroup({ title, holds }: { title: string; holds: (name: string) => 
   );
 }
 
-function ContrastTable({ label, pairs }: { label: string; pairs: ReadonlyArray<MeasuredPair> }) {
+function ContrastTable({
+  label,
+  pairs,
+  unit = ":1",
+}: {
+  label: string;
+  pairs: ReadonlyArray<MeasuredPair>;
+  unit?: string;
+}) {
   return (
     <table className="w-full text-sm tabular-nums">
       <thead className="text-left text-muted-foreground">
@@ -197,8 +220,14 @@ function ContrastTable({ label, pairs }: { label: string; pairs: ReadonlyArray<M
             <td className="py-1">
               <code>{pair.surface}</code>
             </td>
-            <td className="py-1 text-right">{pair.light.toFixed(2)}:1</td>
-            <td className="py-1 text-right">{pair.dark.toFixed(2)}:1</td>
+            <td className="py-1 text-right">
+              {pair.light.toFixed(2)}
+              {unit}
+            </td>
+            <td className="py-1 text-right">
+              {pair.dark.toFixed(2)}
+              {unit}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -240,6 +269,21 @@ function TokenSheet() {
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-muted-foreground">
+          Contrast of every mark: a bar, a key, a chart&rsquo;s line (3:1 or more, computed from
+          globals.css)
+        </h2>
+        <ContrastTable label="Mark" pairs={measureMarkPairs(globals)} />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Distance between colours that meet (OKLab, 0.1 or more, computed from globals.css)
+        </h2>
+        <ContrastTable label="Colour" pairs={measureDistances(globals)} unit="" />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground">
           Contrast of the edge of a floating surface (1.7:1 or more, computed from globals.css)
         </h2>
         <ContrastTable label="Edge" pairs={measureEdgePairs(globals)} />
@@ -268,9 +312,9 @@ function TokenSheet() {
  * Every token of the theme, in the scheme shown, with the contrast of every text pair in both.
  *
  * The accent is the brand violet as it is, `#6a44c8` in light and `#b49af7` in dark: it passes
- * 4.5:1 as text and under its own foreground in both schemes, and its hue sits 56° or more from
- * every money colour (the nearest is `--money-saved`, blue), so it is never read as one of them.
- * Nothing was adjusted.
+ * 4.5:1 as text and under its own foreground in both schemes. Spent, its nearest money colour (a
+ * deep blue), stays 0.1 or more from it in OKLab, and lighter or darker, so it is never read as
+ * one of them (#505). Nothing was adjusted.
  *
  * Don't: set a colour that is not a token (`@shadcn/lint` refuses `bg-pink-500` and
  * `p-[13px]`); give the accent to data, which keeps the money colours.

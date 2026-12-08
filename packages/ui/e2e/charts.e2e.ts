@@ -361,9 +361,9 @@ test.describe("the value chart (#399)", () => {
 
     await expect(legend.getByText("Value")).toBeVisible();
     await expect(legend.getByText("Net contributions")).toBeVisible();
-    // Two lines: the value's, and the contributions' steps in the muted series colour.
+    // Two lines: the value's in the ink, and the contributions' steps in set aside's colour.
     await expect(figure.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
-    await expect(figure.locator('path[stroke="var(--chart-5)"]').first()).toBeVisible();
+    await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toBeVisible();
   });
 
   test("hovering shows the day's value, net contributions and gain", async ({ page }) => {

@@ -208,7 +208,7 @@ export const ThroughItsSubjectsOnPhone: Story = {
 /** The server refuses: the line detached comes back, a refusal is said in the sheet. */
 export const Refused: Story = { args: { refuse: true } };
 
-/** Every state, as a pill: the user's to do in violet, paid back with its green mark. */
+/** Every state, as a pill: the user's to do in violet, paid back with its quiet mark. */
 export const States: Story = {
   render: () => (
     <div className="flex flex-wrap gap-2">

@@ -97,9 +97,10 @@ test("the token page shows every token in both schemes", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(TOKENS);
-    // The text pairs, the floating surfaces' edges and the palette (12 colours, each on 4 surfaces
-    // and 3 tiles, #205), each table with its header.
-    await expect(page.getByRole("row")).toHaveCount(42 + 1 + 12 * 7);
+    // The text pairs (35), the marks (10), the distances (8, #507), the floating surfaces' edges
+    // (4) and the palette (12 colours, each on 4 surfaces and 3 tiles, #205), each table with its
+    // header.
+    await expect(page.getByRole("row")).toHaveCount(36 + 11 + 9 + 5 + 1 + 12 * 7);
 
     const shown = await page.locator("li code").allTextContents();
 
@@ -129,7 +130,7 @@ test("switching the scheme changes ui-sdk's parts and Bklit's charts together, w
   const light = await drawnColours(page);
 
   expect(light.picker).toBe(await resolveToken(page, "--muted"));
-  expect(light.chart).toContain(await resolveToken(page, "--chart-1"));
+  expect(light.chart).toContain(await resolveToken(page, "--chart-3"));
   await expect(page).toHaveScreenshot("scheme-light.png");
 
   await page.getByRole("radio", { name: "Dark" }).click();
@@ -145,7 +146,7 @@ test("switching the scheme changes ui-sdk's parts and Bklit's charts together, w
   expect(dark.picker).not.toBe(light.picker);
   expect(dark.picker).toBe(await resolveToken(page, "--muted"));
   expect(dark.chart).not.toEqual(light.chart);
-  expect(dark.chart).toContain(await resolveToken(page, "--chart-1"));
+  expect(dark.chart).toContain(await resolveToken(page, "--chart-3"));
   await expect(html).toHaveAttribute("data-same-document", "yes");
   await expect(page).toHaveScreenshot("scheme-dark.png");
 

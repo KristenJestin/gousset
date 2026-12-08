@@ -24,7 +24,7 @@ const ICON_OF = {
 /**
  * Where something stands, as a pill (an import's "Imported", "Account to choose", "Failed").
  * Colour only where the user has something to do (violet) or something failed (red); a finished
- * state stays a quiet grey pill with a green mark, an undone one is outlined, a running one carries
+ * state stays a quiet grey pill with a quiet mark, an undone one is outlined, a running one carries
  * the loader. The words are the page's. It never wraps.
  *
  * Motion: none of its own; the loader of a running state falls, and pulses under reduced motion.

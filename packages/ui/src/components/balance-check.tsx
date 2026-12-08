@@ -73,7 +73,7 @@ export function BalanceCheck(props: BalanceCheckProps) {
       data-state={props.state}
       className="flex animate-in items-start gap-2 fade-in rounded-lg border p-3 duration-200"
     >
-      <span className={cn("flex shrink-0", agrees ? "text-money-income" : "text-destructive")}>
+      <span className={cn("flex shrink-0", agrees ? "text-success" : "text-destructive")}>
         <Icon name={agrees ? "success" : "warning"} />
       </span>
       <div className="flex flex-col gap-1">

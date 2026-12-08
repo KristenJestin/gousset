@@ -10,46 +10,90 @@ export type LinearRgb = { readonly r: number; readonly g: number; readonly b: nu
 /** A colour in OKLCH: lightness 0..1, chroma, hue in degrees. */
 export type Oklch = { readonly l: number; readonly c: number; readonly h: number };
 
-/** Every text colour of the theme, on every surface it is set on. */
+/**
+ * Every text colour of the theme, on every surface it is set on: the scale page's text pairs
+ * (`docs/prototypes/1.0/05-scale.html`, #505), on a block, the page and a muted band.
+ */
 export const TEXT_PAIRS = [
+  ["--foreground", "--card"],
   ["--foreground", "--background"],
   ["--foreground", "--muted"],
   ["--card-foreground", "--card"],
   ["--popover-foreground", "--popover"],
   ["--secondary-foreground", "--secondary"],
   ["--accent-foreground", "--accent"],
-  ["--muted-foreground", "--background"],
-  ["--muted-foreground", "--card"],
-  ["--muted-foreground", "--muted"],
-  ["--soft-foreground", "--background"],
   ["--soft-foreground", "--card"],
+  ["--soft-foreground", "--background"],
   ["--soft-foreground", "--muted"],
+  ["--muted-foreground", "--card"],
+  ["--muted-foreground", "--background"],
+  ["--muted-foreground", "--muted"],
+  // Done: quiet, the muted grey, on a block and on a pill's band.
   ["--success", "--card"],
   ["--success", "--muted"],
-  ["--primary-foreground", "--primary"],
-  ["--primary", "--background"],
   ["--primary", "--card"],
-  ["--destructive", "--background"],
-  ["--destructive", "--card"],
-  ["--warning", "--card"],
-  ["--warning", "--background"],
-  ["--money-spent", "--background"],
-  ["--money-spent", "--card"],
-  ["--money-saved", "--background"],
-  ["--money-saved", "--card"],
-  ["--money-left", "--background"],
-  ["--money-left", "--card"],
-  ["--money-income", "--background"],
-  ["--money-income", "--card"],
+  ["--primary", "--background"],
+  ["--primary", "--muted"],
   // An operation's amount, on its row and on the band of a hovered or open row.
   ["--amount-in", "--card"],
+  ["--amount-in", "--background"],
   ["--amount-in", "--muted"],
-  ["--money-restricted", "--background"],
-  ["--money-restricted", "--card"],
+  ["--money-income", "--card"],
+  ["--money-income", "--background"],
+  // Spent and set aside are also an amount's colour (`Amount`'s tones; what is still to come).
+  ["--money-spent", "--card"],
+  ["--money-spent", "--background"],
+  ["--money-saved", "--card"],
+  ["--money-saved", "--background"],
+  ["--destructive", "--card"],
+  ["--destructive", "--background"],
+  ["--destructive", "--muted"],
+  // A fill and its ink: the primary button, and a warning, an amber fill never amber text.
+  ["--primary-foreground", "--primary"],
+  ["--warning-foreground", "--warning"],
   ["--chart-label", "--chart-background"],
   ["--chart-tooltip-foreground", "--chart-tooltip-background"],
   ["--chart-tooltip-muted", "--chart-tooltip-background"],
 ] as const;
+
+/**
+ * Every mark of the theme (a bar, a key, a chart's line, the hatching's stroke) on what it is drawn
+ * on: the scale page's marks, at `MARK_MINIMUM` (WCAG 1.4.11, non-text contrast).
+ */
+export const MARK_PAIRS = [
+  ["--money-spent", "--card"],
+  ["--money-spent", "--background"],
+  ["--money-saved", "--card"],
+  ["--money-saved", "--background"],
+  ["--money-saved", "--muted"],
+  ["--money-left", "--card"],
+  ["--chart-1", "--card"],
+  ["--chart-1", "--muted"],
+  ["--chart-2", "--card"],
+  ["--money-restricted", "--card"],
+] as const;
+
+/** The least contrast of a mark, in both schemes. */
+export const MARK_MINIMUM = 3;
+
+/**
+ * Colours that meet, or could be taken for one another, and the OKLab distance kept between them
+ * (the scale page's "distances"): the money roles side by side, a chart's series against what was
+ * put in and its reference, spent against the primary, money in against the ink and an error.
+ */
+export const DISTANCE_PAIRS = [
+  ["--money-spent", "--money-saved"],
+  ["--money-spent", "--money-left"],
+  ["--money-saved", "--money-left"],
+  ["--chart-1", "--money-saved"],
+  ["--chart-1", "--chart-2"],
+  ["--money-spent", "--primary"],
+  ["--amount-in", "--foreground"],
+  ["--amount-in", "--destructive"],
+] as const;
+
+/** The least OKLab distance between two colours of `DISTANCE_PAIRS`, in both schemes. */
+export const DISTANCE_MINIMUM = 0.1;
 
 /**
  * The edge of a floating surface (menu, popover, list, tooltip, toast, dialog), against every
@@ -74,15 +118,6 @@ export const PALETTE_SURFACES = ["--background", "--card", "--muted", "--popover
 
 /** The opacity of a palette colour's tile (`bg-palette-<key>/15`). */
 export const PALETTE_TILE_ALPHA = 0.15;
-
-/** The colours of money, which the accent must never be read as. */
-export const MONEY_COLORS = [
-  "--money-spent",
-  "--money-saved",
-  "--money-left",
-  "--money-income",
-  "--amount-in",
-] as const;
 
 const DECLARATION = /^\s*(--[a-z0-9-]+):\s*([^;]+);/gm;
 const LIGHT_DARK = /^light-dark\((.+),\s*([^,]+)\)$/;
@@ -232,11 +267,37 @@ export function contrastRatio(first: LinearRgb, second: LinearRgb): number {
   return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05);
 }
 
-/** The shortest distance between two hues, in degrees. */
-export function hueDistance(first: Oklch, second: Oklch): number {
-  const distance = Math.abs(first.h - second.h) % 360;
+/** The Euclidean distance between two colours in OKLab (ΔE OK), 0 for one colour. */
+export function oklabDistance(first: Oklch, second: Oklch): number {
+  const axes = (color: Oklch) => {
+    const radians = (color.h * Math.PI) / 180;
 
-  return Math.min(distance, 360 - distance);
+    return [color.l, color.c * Math.cos(radians), color.c * Math.sin(radians)] as const;
+  };
+
+  const [l1, a1, b1] = axes(first);
+  const [l2, a2, b2] = axes(second);
+
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+/** The OKLab distance of every pair of `DISTANCE_PAIRS`, in both schemes. */
+export function measureDistances(css: string): ReadonlyArray<MeasuredPair> {
+  const declarations = readDeclarations(css);
+
+  // As the browser shows it: clipped to the sRGB gamut first.
+  const shown = (token: string, scheme: ColorScheme) =>
+    toOklch(toLinearRgb(resolveColor(declarations, token, scheme)));
+
+  const distance = (first: string, second: string, scheme: ColorScheme) =>
+    oklabDistance(shown(first, scheme), shown(second, scheme));
+
+  return DISTANCE_PAIRS.map(([first, second]) => ({
+    text: first,
+    surface: second,
+    light: distance(first, second, "light"),
+    dark: distance(first, second, "dark"),
+  }));
 }
 
 export type MeasuredPair = {
@@ -249,6 +310,11 @@ export type MeasuredPair = {
 /** The contrast of every text pair, in both schemes. */
 export function measureTextPairs(css: string): ReadonlyArray<MeasuredPair> {
   return measurePairs(css, TEXT_PAIRS);
+}
+
+/** The contrast of every mark on what it is drawn on, in both schemes. */
+export function measureMarkPairs(css: string): ReadonlyArray<MeasuredPair> {
+  return measurePairs(css, MARK_PAIRS);
 }
 
 /** The contrast of a floating surface's edge on every surface around it, in both schemes. */

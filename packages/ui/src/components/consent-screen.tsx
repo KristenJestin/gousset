@@ -121,13 +121,14 @@ export function ConsentScreen({
             </Part>
             {write === undefined ? null : (
               <Part title={write.title}>
-                <div className="bg-warning/10 flex items-start gap-3 rounded-md p-3 text-sm">
-                  <span className="text-warning flex pt-0.5">
+                {/* A warning is an amber fill under the ink, never amber text (#505). */}
+                <div className="bg-warning text-warning-foreground flex items-start gap-3 rounded-md p-3 text-sm">
+                  <span className="flex pt-0.5">
                     <Icon name="edit" />
                   </span>
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <p className="font-medium">{write.summary}</p>
-                    <p className="text-muted-foreground">{write.detail}</p>
+                    <p>{write.detail}</p>
                   </div>
                 </div>
               </Part>
