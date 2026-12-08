@@ -168,6 +168,9 @@ export type Grouped<Account> = {
   readonly closed: ReadonlyArray<Account>;
 };
 
+/** What a total counts of an account by default: its balance (#491 counts a value instead). */
+const balanceOf = (account: Groupable): Money => account.balance;
+
 const byName = (a: Groupable, b: Groupable) =>
   a.name.localeCompare(b.name) ||
   (a.institution ?? "").localeCompare(b.institution ?? "") ||
@@ -175,10 +178,12 @@ const byName = (a: Groupable, b: Groupable) =>
 
 /**
  * The open accounts in their groups (docs/data-model.md, "Accounts"), by name within each, and
- * each group's totals per currency; the closed accounts apart, out of the totals.
+ * each group's totals per currency of what `counted` gives (their balances by default); the closed
+ * accounts apart, out of the totals.
  */
 export function groupAccounts<Account extends Groupable>(
   accounts: ReadonlyArray<Account>,
+  counted: (account: Account) => Money = balanceOf,
 ): Grouped<Account> {
   const sorted = [...accounts].sort(byName);
   const open = sorted.filter((account) => account.closedOn === null);
@@ -190,7 +195,7 @@ export function groupAccounts<Account extends Groupable>(
       return {
         group,
         accounts: members,
-        totals: totalsByCurrency(members.map((account) => account.balance)),
+        totals: totalsByCurrency(members.map(counted)),
       };
     }),
     closed: sorted.filter((account) => account.closedOn !== null),
@@ -251,6 +256,7 @@ function byInstitution(
  */
 export function groupByInstitution<Account extends AtInstitution>(
   accounts: ReadonlyArray<Account>,
+  counted: (account: Account) => Money = balanceOf,
 ): ReadonlyArray<InstitutionGroup<Account>> {
   const open = [...accounts].sort(byName).filter((account) => account.closedOn === null);
 
@@ -272,7 +278,7 @@ export function groupByInstitution<Account extends AtInstitution>(
   return [...groups.values()].sort(byInstitution).map((group) => ({
     institution: group.institution,
     accounts: group.accounts,
-    totals: totalsByCurrency(group.accounts.map((account) => account.balance)),
+    totals: totalsByCurrency(group.accounts.map(counted)),
   }));
 }
 

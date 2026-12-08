@@ -860,6 +860,15 @@ export type { HeldHistory, HistoryFacts, HistoryPoint, ValueHistory } from "./in
 
 export { accountTotal } from "./investments/total";
 
+export { showAccountAtValue, valuedAccounts } from "./investments/worth";
+
+export type {
+  AccountWorth,
+  UnvaluedPosition,
+  ValuedAccount,
+  ValuedAccountList,
+} from "./investments/worth";
+
 export type { AccountTotal, TotalFacts, TotalMissing } from "./investments/total";
 
 export { accountReturns, overallReturns, positionReturns } from "./investments/gain";

@@ -85,6 +85,10 @@ A line that names no one by its operation (#418: a loan's instalment, a bank fee
 
 A palette colour is a name's, never a money role nor a state, and never on an amount.
 
+### An investment account on the accounts page
+
+An investment account counts at its **value** (#491): its row, its group's total, its tile and its bank's total read its positions at their latest prices with its cash, as the investments page does, and its page's headline reads "Value on Dec 7" in place of "Balance on". While one of its positions has no price in its currency, its row says **"Value unknown"**, muted, in the amount's place, never its cash as if it were the whole; its page's headline says the same, large and muted, with why under it ("1 position has no price in EUR"); and the totals count its cash alone, which one muted sentence under the tiles says ("Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR."), naming its bank too when another account has its name. Motion: none of its own; the row and the tiles move as before.
+
 ### The list of planned payments
 
 The **name comes first** (#485): after the merchant's avatar, it is never cut (it wraps), with an income's chip whole beside it. Under it, small and muted, its account (only while every account is shown) and its rhythm. Then the next occurrence, the amount on one line ("≈ €640.00 ±5%", the word "about" kept for screen readers) and the latest occurrence's state as its chip alone, whose detail a tooltip shows on hover and when the row has the keyboard's focus, and which the payment's page shows too; the chip keeps the card behind it, so that a hovered row does not lower its contrast. While the list is narrower than 672 px (a phone), a row is its name, its next date and its amount. Motion: none of its own.

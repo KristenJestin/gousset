@@ -1,7 +1,8 @@
+import type { AccountList, LineAccount } from "@gousset/core";
 import type { AccountChoice, AccountGroup } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
 
-// The words for an account's choice and group, kept apart from the components so that a page
+// The words for an account's name, choice and group, kept apart from the components so that a page
 // composes them without writing text of its own (AGENTS.md, "Pages only compose packages/ui
 // components").
 
@@ -40,4 +41,21 @@ const ENVELOPE_CHOICES: ReadonlySet<AccountChoice> = new Set(["livret_a", "pea",
 /** The envelope's words for a row's chip ("Livret A", "PEA"); `undefined` for a choice with none. */
 export function accountEnvelopeLabel(choice: AccountChoice): string | undefined {
   return ENVELOPE_CHOICES.has(choice) ? accountChoiceLabel(choice) : undefined;
+}
+
+/** How an account is named on a page: with its institution when another account has its name. */
+export function accountNames(list: AccountList | undefined) {
+  const counts = new Map<string, number>();
+
+  for (const account of [
+    ...(list?.groups.flatMap((group) => group.accounts) ?? []),
+    ...(list?.closed ?? []),
+  ]) {
+    counts.set(account.name, (counts.get(account.name) ?? 0) + 1);
+  }
+
+  return (account: Pick<LineAccount, "name" | "institution">) =>
+    (counts.get(account.name) ?? 0) > 1 && account.institution !== null
+      ? m.operationsAccountWithInstitution({ name: account.name, institution: account.institution })
+      : account.name;
 }
