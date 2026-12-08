@@ -79,7 +79,8 @@ function SwitchingMonths() {
  * received ended. Money back that may be a refund (#208) is no income: a quiet line says how much
  * waits so.
  *
- * Loading: `MonthBarSkeleton`, the four figures, the bar and its key at the same heights.
+ * Loading: `MonthBarSkeleton`, shaped like a month under way with no money apart (`UnderWay`):
+ * the five figures, the bar and its key, the pace, at the same heights.
  *
  * Motion: when the month changes, the parts grow or shrink to their new widths in 200 ms
  * (ease-out) and the amounts roll; cut under reduced motion. Widths are SVG attributes, so the
@@ -105,6 +106,9 @@ type Story = StoryObj<typeof meta>;
 
 /** A month a week in: the five figures, the planned part, the pace and the restricted money. */
 export const Default: Story = {};
+
+/** A month under way with no money apart: what the skeleton is shaped like. */
+export const UnderWay: Story = { args: { restricted: undefined } };
 
 /** A month over: no figure after what is planned, the whole month against the average. */
 export const MonthOver: Story = {
@@ -148,6 +152,16 @@ export const NarrowPart: Story = {
  */
 export const MaybeRefunds: Story = {
   args: { maybeRefunds: { count: 1, amount: eur(3000) } },
+};
+
+/** The same on a French page, several lines. */
+export const MaybeRefundsFrench: Story = {
+  args: { maybeRefunds: { count: 2, amount: eur(5450) } },
+  render: (args) => (
+    <InFrench>
+      <MonthBar {...args} />
+    </InFrench>
+  ),
 };
 
 /** More went out than came in: left is a figure with its minus, in the ink, never red. */
@@ -227,8 +241,14 @@ export const French: Story = {
   ),
 };
 
-/** Loading: the skeleton, shaped like the figures and the bar. */
-export const Loading: Story = { render: () => <MonthBarSkeleton /> };
+/** Loading: the skeleton, shaped like `UnderWay`, in the same block. */
+export const Loading: Story = {
+  render: () => (
+    <Block title="December so far" aside="7 of 31 days">
+      <MonthBarSkeleton />
+    </Block>
+  ),
+};
 
 /** On the narrowest phone, in its block: the figures two a row, the fifth on its own. */
 export const Phone: Story = {

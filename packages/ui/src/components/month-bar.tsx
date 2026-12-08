@@ -366,34 +366,96 @@ export function MonthBar({
   );
 }
 
-function FigureSkeleton() {
+/** A figure on its way. `children`, its words under the amount: pieces that wrap as they do. */
+function FigureSkeleton({ apart = false, children }: { apart?: boolean; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5",
+        apart && "max-md:col-span-2 max-md:border-t max-md:pt-3 md:border-l md:pl-6",
+      )}
+    >
       <span className="flex h-4 items-center">
         <Skeleton className="h-3 w-16" />
       </span>
       <span className="flex h-7 items-center">
         <AmountSkeleton />
       </span>
+      {children === undefined ? null : <span className="flex flex-wrap gap-x-1">{children}</span>}
     </div>
   );
 }
 
-/** `MonthBar` on its way: the four figures, the bar and its key, the same heights. */
+/** A piece of small words on its way: a 16 px line around its bar. */
+function WordsSkeleton({ children }: { children: ReactNode }) {
+  return <span className="flex h-4 items-center">{children}</span>;
+}
+
+/**
+ * `MonthBar` on its way, shaped like a month under way, the one the review opens on: the five
+ * figures and the words under them, the bar and its key, the pace. Its pieces are about as wide as
+ * the words they stand for, so that they wrap where those do and the heights hold on a phone too.
+ * Money apart is not held: not every month has some.
+ */
 export function MonthBarSkeleton() {
   return (
     <SkeletonFrame>
       <div className="flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-5">
+          <FigureSkeleton>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-20" />
+            </WordsSkeleton>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-14" />
+            </WordsSkeleton>
+          </FigureSkeleton>
           <FigureSkeleton />
+          <FigureSkeleton>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-24" />
+            </WordsSkeleton>
+          </FigureSkeleton>
           <FigureSkeleton />
-          <FigureSkeleton />
-          <FigureSkeleton />
+          <FigureSkeleton apart>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-40" />
+            </WordsSkeleton>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-28" />
+            </WordsSkeleton>
+          </FigureSkeleton>
         </div>
         <div className="flex flex-col gap-1.5">
           <Skeleton className="h-4" />
-          <span className="flex h-4 items-center">
-            <Skeleton className="h-3 w-48" />
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              <WordsSkeleton>
+                <Skeleton className="h-3 w-12" />
+              </WordsSkeleton>
+              <WordsSkeleton>
+                <Skeleton className="h-3 w-9" />
+              </WordsSkeleton>
+              <WordsSkeleton>
+                <Skeleton className="h-3 w-48" />
+              </WordsSkeleton>
+            </span>
+            <WordsSkeleton>
+              <Skeleton className="h-3 w-30" />
+            </WordsSkeleton>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 border-t pt-4">
+          <span className="flex h-6 items-center">
+            <Skeleton className="h-4 w-48" />
+          </span>
+          <span className="flex flex-wrap gap-x-1">
+            <span className="flex h-6 items-center">
+              <Skeleton className="h-4 w-52" />
+            </span>
+            <span className="flex h-5 items-center">
+              <Skeleton className="h-3 w-32" />
+            </span>
           </span>
         </div>
       </div>
