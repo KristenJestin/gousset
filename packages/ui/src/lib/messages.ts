@@ -642,6 +642,8 @@ function uiMessages(locale: Locale) {
       investmentMarkLabel: m.uiOperationsInvestmentLabel({}, options),
       investmentDescription: m.uiOperationsInvestmentDescription({}, options),
       broker: m.uiOperationsBroker({}, options),
+      /** What stands for the category of a paired deposit or withdrawal (#482). */
+      transfer: m.uiRulesKindTransfer({}, options),
       /** `LineMerchant`: who was paid, and the payment service it went through. */
       merchant: m.uiOperationsMerchant({}, options),
       merchantThrough: (intermediary: string) =>
@@ -1062,8 +1064,6 @@ function uiMessages(locale: Locale) {
       nextDescription: m.uiPlannedNextDescription({}, options),
       previewNone: m.uiPlannedPreviewNone({}, options),
       columnName: m.uiPlannedColumnName({}, options),
-      columnAccount: m.uiPlannedColumnAccount({}, options),
-      columnRhythm: m.uiPlannedColumnRhythm({}, options),
       columnNext: m.uiPlannedColumnNext({}, options),
       columnAmount: m.uiPlannedColumnAmount({}, options),
       columnLatest: m.uiPlannedColumnLatest({}, options),

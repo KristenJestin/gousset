@@ -204,6 +204,9 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "brand-brand--with-wordmark" },
   { id: "layout-app-shell--desktop" },
   { id: "layout-app-shell--block-with-avatar" },
+  // A screen naming someone with a face after its sentence (#484), on a desktop and a phone.
+  { id: "layout-app-shell--with-who" },
+  { id: "layout-app-shell--with-who", name: "layout-app-shell--with-who-phone", width: 390 },
   // A page with `fill` on a phone: its list ends above the tab bar and scrolls in itself (#289).
   { id: "layout-app-shell--filled-page-on-phone", width: 390 },
   // The user's menu opened over the sidebar: a floating surface stands out from it (#104).
@@ -312,6 +315,22 @@ const SHOTS: ReadonlyArray<Shot> = [
   // its next occurrences, and what a line paid; on a desktop and a phone.
   { id: "planned-plannedlist--default" },
   { id: "planned-plannedlist--phone", width: 390 },
+  // An income's chip stays whole beside a long name (#483), at the app's 1240 px and on a phone.
+  { id: "planned-plannedlist--long-names", width: 984 },
+  {
+    id: "planned-plannedlist--long-names",
+    name: "planned-plannedlist--long-names-phone",
+    width: 390,
+  },
+  // Ten planned payments on their screen, the name first (#485), in the app's frame: its widths.
+  ...[1024, 1440, 1920, 390].flatMap((width) =>
+    ["on-the-screen", "on-the-screen-french"].map((story) => ({
+      id: `planned-plannedlist--${story}`,
+      name: `planned-plannedlist--${story}-${width}`,
+      width,
+      fullPage: true,
+    })),
+  ),
   { id: "planned-plannedoccurrences--default" },
   { id: "planned-plannedoccurrences--phone", width: 390 },
   { id: "planned-plannededitor--default" },
@@ -332,6 +351,11 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationslist--with-trades-on-phone", width: 390 },
   { id: "accounts-accountlines--with-trades" },
   { id: "operations-linedetail--trade" },
+  // A deposit's and a withdrawal's cash line (#482): their transfer, both lists and the detail.
+  { id: "operations-operationslist--with-cash-moves" },
+  { id: "operations-operationslist--with-cash-moves-on-phone", width: 390 },
+  { id: "accounts-accountlines--with-cash-moves" },
+  { id: "operations-linedetail--deposit" },
   // The user's note on a line (#457): in the list, where a row may take a third line, and its row in
   // the detail.
   { id: "operations-operationslist--with-notes" },

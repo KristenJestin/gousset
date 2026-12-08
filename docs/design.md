@@ -60,7 +60,7 @@ Restricted money in benefit accounts, credits that expire and the refunded part 
 
 ### A colour for a name: the palette
 
-One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions), and will beside a category's (#205) and a bank's (#209).
+One more use of colour, the user's own: a name's **avatar** (`Avatar` in `packages/ui`), its logo or, without one, its initials in a colour of the palette. It stands beside a merchant's name wherever one is named (the operations list and a line's detail, the merchants list and a merchant's page, the review's breakdown by merchant, the subscriptions, the planned payments' list and a planned payment's header, #484), and will beside a category's (#205) and a bank's (#209).
 
 A line reads by its **merchant's name** when it has one (#413): in the operations list, as the title of its detail and in the review's lines, with the bank's label under it, smaller and muted (in the review, in its fixed-width font); a line with no merchant (a transfer, a fee) reads by its label alone. The search still matches the label. No motion is added: the bank's label comes and goes with its row.
 
@@ -72,6 +72,8 @@ A line that **paid a planned payment's occurrence** (#454) says so in the operat
 
 A **trade's cash line** (#455: a purchase, a sale, a dividend, a fee on an investment account, none of the month's) reads as the trade: "Purchase · 20 units" (a dividend and a fee by their word alone), the security's name beneath, the **broker's** avatar (the account's bank) before it, and, in place of a category, **"Investment"**, muted, which a tooltip and screen readers complete: it counts in no month's figure. It is no category: no icon, no filter link. The operations list says it under the name while it is too narrow for the category column, first on that line, so that it starts where the name does on every row; an account's lines say it after the name, and give up it and the avatar on a phone. The line's detail has the same title and security, "Investment" with its reason and a link to the position (the investments page of that account), and a "Broker" row; it offers no merchant and no transfer. Motion: none, all of it is static.
 
+A **deposit's or a withdrawal's cash line** (#482) reads the same way, "Deposit" or "Withdrawal" at the broker, in place of its label. Beneath it, the other account of its transfer ("from Everyday account", "to Everyday account"), or "No transfer paired yet". Paired, **"Transfer"**, muted, stands in place of a category (after the name in an account's lines, given up on a phone); unpaired it keeps its category, as it counts in its month. The line's detail has that title and those words, a "Broker" row, and the category and transfer blocks of any line; it offers a merchant only when one was found in the label. Motion: none.
+
 A line carries **the user's own note** (#457): their words, never translated. In the operations list it is under the line's name (and under the bank's label), muted, on one line, cut; a row that already has a second line grows by one (64 px) to hold it. In the line's detail, a "Note" row shows it whole, with "Edit" or "Add a note", which opens a dialog; saved empty, it is removed. Every line has that row: the note is the bank line's own, so a purchase and its linked refund each show theirs. Motion: none beyond the detail's existing sheet and its dialog; the note comes and goes with its row.
 
 A line that names no one by its operation (#418: a loan's instalment, a bank fee, interest) reads by **its bank** (#209): the bank's avatar, its logo or its initials on its colour, before its name, the bank's label under it, in the operations list; a line paying a loan's instalment reads "Instalment of Mortgage" and shows the loan's bank. In the line's detail, a "Bank" row names it with its avatar. It is no merchant: nothing of it counts in a merchant's figures. No motion is added: the avatar and the name come and go with their row or the detail.
@@ -82,6 +84,10 @@ A line that names no one by its operation (#418: a loan's instalment, a bank fee
 - **A logo** is a PNG, JPEG or WebP the user uploads, stored by Gousset (`docs/data-model.md`); Gousset ships and fetches no logo. It is decorative (`alt=""`), the name sits beside it; if it fails to load, the initials take its place.
 
 A palette colour is a name's, never a money role nor a state, and never on an amount.
+
+### The list of planned payments
+
+The **name comes first** (#485): after the merchant's avatar, it is never cut (it wraps), with an income's chip whole beside it. Under it, small and muted, its account (only while every account is shown) and its rhythm. Then the next occurrence, the amount on one line ("≈ €640.00 ±5%", the word "about" kept for screen readers) and the latest occurrence's state as its chip alone, whose detail a tooltip shows on hover and when the row has the keyboard's focus, and which the payment's page shows too; the chip keeps the card behind it, so that a hovered row does not lower its contrast. While the list is narrower than 672 px (a phone), a row is its name, its next date and its amount. Motion: none of its own.
 
 ## Charts
 

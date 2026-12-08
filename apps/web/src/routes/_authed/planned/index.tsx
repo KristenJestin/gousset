@@ -16,7 +16,14 @@ import { useState } from "react";
 import { PlannedRowLink } from "@/components/app-link";
 import { PlannedSheet } from "@/components/planned-sheet";
 import { shortDay } from "@/lib/account-day";
-import { amountWords, latestDetail, rhythmWords, stateWords } from "@/lib/planned-words";
+import { merchantAvatar } from "@/lib/merchant-logo";
+import {
+  amountWords,
+  latestDetail,
+  rhythmWords,
+  shortAmountWords,
+  stateWords,
+} from "@/lib/planned-words";
 import { plannedQueries } from "@/queries/planned";
 
 /** A search value that cannot be read is left out, rather than refusing the page. */
@@ -39,7 +46,8 @@ const PlannedSearch = Schema.Struct({
 /**
  * The planned payments (#282; docs/wireframes, screen 12): what the user knows in advance, by the
  * next occurrence, with filters on their state (active, paused, ended, each with its count) and on
- * the account; ended ones keep their past and stay findable here. Each row opens the payment's page.
+ * the account; ended ones keep their past and stay findable here. A row puts the name first (#485),
+ * says its account only while every account is shown, and opens the payment's page.
  * "New planned payment", beside the title, opens the side sheet (screen 13).
  *
  * Motion: none of its own. The screen fades in as any screen does (200 ms); the filter's colours
@@ -159,27 +167,34 @@ function PlannedPage() {
           <StatusMessage message={m.plannedNoneShown()} />
         ) : (
           <PlannedList label={m.plannedListTitle()}>
-            {rows.map(({ payment, next, latest }) => (
-              <PlannedRowLink
-                key={payment.id}
-                to="/planned/$plannedId"
-                params={{ plannedId: payment.id }}
-                name={payment.name}
-                income={payment.kind === "income"}
-                account={payment.account.name}
-                rhythm={rhythmWords(payment.schedule, locale)}
-                next={next === null ? undefined : day(next.dueOn)}
-                amount={amountWords({ kind: payment.kind, ...termsShown(payment, next) }, locale)}
-                latest={
-                  latest === null
-                    ? undefined
-                    : {
-                        ...stateWords(latest.state),
-                        detail: latestDetail(latest, locale, list.today),
-                      }
-                }
-              />
-            ))}
+            {rows.map(({ payment, next, latest }) => {
+              const shownTerms = { kind: payment.kind, ...termsShown(payment, next) };
+
+              return (
+                <PlannedRowLink
+                  key={payment.id}
+                  to="/planned/$plannedId"
+                  params={{ plannedId: payment.id }}
+                  name={payment.name}
+                  avatar={payment.merchant === null ? undefined : merchantAvatar(payment.merchant)}
+                  income={payment.kind === "income"}
+                  // On one account alone, every row would repeat it (#485).
+                  account={search.account === undefined ? payment.account.name : undefined}
+                  rhythm={rhythmWords(payment.schedule, locale)}
+                  next={next === null ? undefined : day(next.dueOn)}
+                  amount={amountWords(shownTerms, locale)}
+                  shortAmount={shortAmountWords(shownTerms, locale)}
+                  latest={
+                    latest === null
+                      ? undefined
+                      : {
+                          ...stateWords(latest.state),
+                          detail: latestDetail(latest, locale, list.today),
+                        }
+                  }
+                />
+              );
+            })}
           </PlannedList>
         )}
       </Block>

@@ -98,7 +98,7 @@ import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
 import { institutionAvatar } from "@/lib/institution-logo";
-import { tradeReading } from "@/lib/trade-words";
+import { cashMoveReading, tradeReading } from "@/lib/trade-words";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import {
   OperationsSearch,
@@ -747,6 +747,7 @@ function toRow(
     note: line.note ?? undefined,
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
+    ...cashMoveRowOf(line, nameOf),
   };
 }
 
@@ -814,6 +815,38 @@ function tradeDetailOf(line: Line, locale: string) {
         </AppLink>
       ),
     },
+  };
+}
+
+/**
+ * What a deposit's or a withdrawal's cash line puts in its row (#482): its words in place of any
+ * name, at its broker, so no bank label and no merchant to filter by.
+ */
+function cashMoveRowOf(line: LineRow, nameOf: (account: LineAccount) => string) {
+  if (!line.cashMove) {
+    return;
+  }
+
+  return {
+    ...cashMoveReading(line.cashMove, nameOf),
+    bankLabel: undefined,
+    merchantId: undefined,
+  };
+}
+
+/** The same in its detail, whose bank words keep the line's own label. */
+function cashMoveDetailOf(line: Line, nameOf: (account: LineAccount) => string) {
+  if (!line.cashMove) {
+    return;
+  }
+
+  const { label, cashMove, avatar } = cashMoveReading(line.cashMove, nameOf);
+
+  return {
+    label,
+    bankLabel: undefined,
+    bank: undefined,
+    cashMove: { transfer: cashMove.transfer, broker: avatar },
   };
 }
 
@@ -1953,8 +1986,13 @@ function OpenLine({
           ? undefined
           : { id: line.category.id, name: categoryPath(line.category) }
       }
-      // A trade's cash line paid no one (#455).
-      merchant={line.trade ? undefined : <LineMerchantOf line={line} onRuleJob={onRuleJob} />}
+      // A trade's cash line paid no one (#455), nor did a deposit's or a withdrawal's, unless a
+      // merchant was found in its label (#482).
+      merchant={
+        line.trade || (line.cashMove && line.merchant === null) ? undefined : (
+          <LineMerchantOf line={line} onRuleJob={onRuleJob} />
+        )
+      }
       bank={bankAvatarOf(line)}
       restOf={
         line.restOf === null
@@ -1967,6 +2005,7 @@ function OpenLine({
       planned={<LinePlannedOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}
+      {...cashMoveDetailOf(line, nameOf)}
       amount={line.amount}
       account={nameOf(line.account)}
       accountId={line.account.id}

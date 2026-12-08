@@ -1,12 +1,25 @@
+import { createHash } from "node:crypto";
+
 import type { Locator, Page } from "@playwright/test";
 import { exampleStatement } from "@gousset/fixture";
-import { statementLine } from "@gousset/db/schema/ledger";
-import { eq } from "drizzle-orm";
+import { category, merchant, merchantLogo, statementLine } from "@gousset/db/schema/ledger";
+import { plannedPayment } from "@gousset/db/schema/planned";
+import { and, eq } from "drizzle-orm";
 
 import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { addUser, expect, fixDay, fullMotion, personOfItsOwn, test, visit } from "../src/test";
+import { solidPng } from "../src/pictures";
+import {
+  addUser,
+  expect,
+  expectAccessible,
+  fixDay,
+  fullMotion,
+  personOfItsOwn,
+  test,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #282, "How to verify": the planned payments' screens in the browser, against the built app
@@ -306,6 +319,235 @@ test("an account's page lists its planned payments, and See all opens the list o
   await block.getByRole("link", { name: "See all" }).click();
   await expect(page).toHaveURL(new RegExp(`/planned\\?account=${accountId}`));
   await expect(page.getByRole("link", { name: /Car insurance/ })).toBeVisible();
+});
+
+// Issue #484: who pays or is paid, in a planned payment's header and in the list.
+
+const SALARY = "Salary - Example Corp";
+const RENT = "Rent - Landlord";
+const PHONE = "Phone - Mobileco";
+
+/**
+ * The issue's planned payments: a salary of "Example Corp", which has a logo, a phone bill of
+ * "Mobileco", which has none, and a rent with no merchant, matched on a label.
+ */
+function declared(owner: string, accountId: string) {
+  return data.asUser(owner, async (transaction) => {
+    const merchants = await transaction
+      .insert(merchant)
+      .values([
+        { userId: owner, name: "Example Corp" },
+        { userId: owner, name: "Mobileco" },
+      ])
+      .returning({ id: merchant.id, name: merchant.name });
+
+    const idOf = (name: string) => merchants.find((each) => each.name === name)?.id ?? null;
+    const corp = idOf("Example Corp");
+
+    const [pay] = await transaction
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.kind, "income"), eq(category.name, "Pay")));
+
+    if (corp === null || pay === undefined) {
+      throw new Error("The merchant or the category is missing.");
+    }
+
+    const logo = solidPng(8, [40, 110, 80]);
+
+    await transaction.insert(merchantLogo).values({
+      merchantId: corp,
+      userId: owner,
+      mediaType: "image/png",
+      content: logo,
+      sha256: createHash("sha256").update(logo).digest("hex"),
+    });
+
+    const monthly = {
+      userId: owner,
+      accountId,
+      rhythm: "monthly" as const,
+      startsOn: "2026-03-01",
+    };
+
+    const payments = await transaction
+      .insert(plannedPayment)
+      .values([
+        {
+          ...monthly,
+          name: SALARY,
+          kind: "income",
+          amountMinor: 205_000,
+          tolerancePercent: 10,
+          categoryId: pay.id,
+          merchantId: corp,
+        },
+        {
+          ...monthly,
+          name: RENT,
+          kind: "expense",
+          amountMinor: 64_000,
+          labelPattern: "VIR LANDLORD",
+        },
+        {
+          ...monthly,
+          name: PHONE,
+          kind: "expense",
+          amountMinor: 999,
+          merchantId: idOf("Mobileco"),
+        },
+      ])
+      .returning({ id: plannedPayment.id, name: plannedPayment.name });
+
+    return (name: string) => `/planned/${payments.find((each) => each.name === name)?.id ?? ""}`;
+  });
+}
+
+/** An avatar showing the merchant's uploaded logo, drawn by the browser. */
+async function expectLogo(avatar: Locator) {
+  const image = avatar.locator("img");
+
+  await expect(image).toHaveAttribute("src", /^\/api\/merchants\/[^/]+\/logo\?v=[0-9a-f]{16}$/);
+  await expect
+    .poll(async () => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+    .toBeGreaterThan(0);
+}
+
+/** The screen's header: its title and what it says under it. */
+const screenHeader = (page: Page) => page.getByRole("main").locator("header").first();
+
+test("a planned payment with a merchant: its page shows the merchant's name and logo in the header", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "melisende");
+  const pageOf = await declared(owner, accountId);
+
+  await visit(page, pageOf(SALARY));
+
+  const header = screenHeader(page);
+
+  await expect(header).toContainText(`income · ${CURRENT} · Salary › Pay`);
+  await expect(header.locator('[data-slot="page-who"]')).toHaveText("Example Corp");
+  await expectLogo(header.locator('[data-slot="page-who"] [data-slot="avatar"]'));
+});
+
+test("a planned payment with a label and no merchant: its header shows the label it matches", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "barnabe");
+  const pageOf = await declared(owner, accountId);
+
+  await visit(page, pageOf(RENT));
+
+  const header = screenHeader(page);
+
+  await expect(header).toContainText(`expense · ${CURRENT} · label holding "VIR LANDLORD"`);
+  await expect(header.locator('[data-slot="avatar"]')).toHaveCount(0);
+});
+
+test("the list of planned payments shows each one's merchant logo or initials, and nothing for one matched by label", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "clotilde");
+
+  await declared(owner, accountId);
+  await visit(page, "/planned");
+
+  const row = (name: string) =>
+    page
+      .getByRole("list", { name: "Your planned payments" })
+      .getByRole("link", { name: new RegExp(name) });
+
+  // A row is drawn twice, for a phone and for a table: the one shown.
+  const slot = (name: string) =>
+    row(name).locator('[data-slot="planned-avatar"]').filter({ visible: true });
+
+  await expectLogo(slot(SALARY).locator('[data-slot="avatar"]'));
+  await expect(slot(PHONE).locator('[data-slot="avatar"]')).toHaveText("M");
+  await expect(slot(PHONE).locator("img")).toHaveCount(0);
+  await expect(slot(RENT)).toHaveCount(1);
+  await expect(slot(RENT).locator('[data-slot="avatar"]')).toHaveCount(0);
+
+  // The room is kept: every name starts at the same place.
+  const startOf = async (name: string) =>
+    (await row(name).getByText(name, { exact: true }).filter({ visible: true }).boundingBox())?.x;
+
+  expect(await startOf(RENT)).toBe(await startOf(SALARY));
+});
+
+// Issue #485: the list puts the name first.
+
+test("the list of planned payments puts the name first: whole at 1024 px, the account under it only under All accounts, ≈ on one line, the latest detail in a tooltip; at 390 px the name, the next date and the amount", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner, accountId } = await signedIn(page, app, user, "radegonde");
+  const savings = await imports.createAccount(owner, "Savings account");
+  const insurance = "Car insurance - Example Mutual Company";
+
+  await data.asUser(owner, async (transaction) => {
+    const monthly = { userId: owner, rhythm: "monthly" as const, startsOn: "2026-03-01" };
+
+    await transaction.insert(plannedPayment).values([
+      {
+        ...monthly,
+        accountId,
+        name: insurance,
+        kind: "expense",
+        amountMinor: 64_000,
+        tolerancePercent: 5,
+      },
+      {
+        ...monthly,
+        accountId: savings,
+        name: "Fibre internet - Example Networks",
+        kind: "expense",
+        amountMinor: 2999,
+      },
+    ]);
+  });
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await visit(page, "/planned");
+
+  const list = page.getByRole("list", { name: "Your planned payments" });
+  const row = list.getByRole("link", { name: new RegExp(insurance) });
+  const name = row.getByText(insurance, { exact: true });
+  const facts = row.locator('[data-slot="planned-facts"]');
+  const amount = row.locator('[data-slot="planned-amount"]');
+
+  expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  await expect(facts).toHaveText(`${CURRENT} · monthly, on the 1st`);
+  await expect(amount.locator('[aria-hidden="true"]')).toHaveText("≈ €640.00 ±5%");
+  // Screen readers are given the words.
+  await expect(row).toHaveAccessibleName(/about €640\.00 ±5%/);
+  await expect(row).toHaveAccessibleName(/late.*expected Mar 1/);
+
+  // The latest occurrence is its state's chip; its detail comes with the pointer.
+  await row.locator('[data-slot="status-chip"]').hover();
+  await expect(page.getByRole("tooltip").filter({ visible: true })).toHaveText("expected Mar 1");
+
+  await visit(page, `/planned?account=${accountId}`);
+  await expect(facts).toHaveText("monthly, on the 1st");
+
+  // A hovered row keeps its chip readable. Firefox hovers it as the page loads under the pointer
+  // left there; the others only once the pointer moves.
+  await name.hover();
+  await expectAccessible(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(name).toBeVisible();
+  await expect(row.locator('[data-slot="planned-next"]')).toHaveText("next Apr 1");
+  await expect(amount).toBeVisible();
+  await expect(facts).toBeHidden();
+  await expect(row.locator('[data-slot="status-chip"]')).toBeHidden();
 });
 
 test("motion: the create sheet slides in from its edge in 300 ms; under reduced motion it is there at once", async ({

@@ -95,7 +95,8 @@ export type PlannedPayment = {
     readonly name: string;
     readonly parentName: string | null;
   } | null;
-  readonly merchant: { readonly id: string; readonly name: string } | null;
+  /** Who pays or is paid, with its colour and logo (#484). */
+  readonly merchant: { readonly id: string; readonly name: string; readonly look: Look } | null;
   /** A text a line's label contains to pay it, read when no merchant is set (#279). */
   readonly labelPattern: string | null;
   readonly schedule: Schedule;
@@ -183,6 +184,8 @@ export const rowsOf = (transaction: UserTransaction) =>
       parentName: parent.name,
       merchantId: merchant.id,
       merchantName: merchant.name,
+      merchantColor: merchant.color,
+      merchantLogoSha: logoShaOf(merchant.id),
       labelPattern: plannedPayment.labelPattern,
       rhythm: plannedPayment.rhythm,
       every: plannedPayment.every,
@@ -232,7 +235,11 @@ export function paymentOf(row: Row): PlannedPayment {
     merchant:
       row.merchantId === null || row.merchantName === null
         ? null
-        : { id: row.merchantId, name: row.merchantName },
+        : {
+            id: row.merchantId,
+            name: row.merchantName,
+            look: lookOf(row.merchantColor, row.merchantLogoSha),
+          },
     labelPattern: row.labelPattern,
     schedule: {
       rhythm: row.rhythm,
@@ -1108,7 +1115,7 @@ export const monthPlanned = (owner: string, month: string) =>
       const ids = rows.map((row) => row.id);
 
       if (ids.length === 0) {
-        return { rows, skips: [], matches: [], looks: [] };
+        return { rows, skips: [], matches: [] };
       }
 
       return {
@@ -1121,15 +1128,8 @@ export const monthPlanned = (owner: string, month: string) =>
           .from(plannedPaymentSkip)
           .where(inArray(plannedPaymentSkip.plannedPaymentId, ids)),
         matches: await matchesIn(transaction, inArray(plannedPaymentMatch.plannedPaymentId, ids)),
-        looks: await transaction
-          .select({ id: merchant.id, color: merchant.color, logoSha: logoShaOf(merchant.id) })
-          .from(merchant)
-          .innerJoin(plannedPayment, eq(plannedPayment.merchantId, merchant.id))
-          .where(inArray(plannedPayment.id, ids)),
       };
     });
-
-    const looks = new Map(read.looks.map((row) => [row.id, lookOf(row.color, row.logoSha)]));
 
     return read.rows.map((row): MonthPlanned => {
       const payment = paymentOf(row);
@@ -1144,13 +1144,7 @@ export const monthPlanned = (owner: string, month: string) =>
       return {
         id: payment.id,
         name: payment.name,
-        merchant:
-          payment.merchant === null
-            ? null
-            : {
-                ...payment.merchant,
-                look: looks.get(payment.merchant.id) ?? lookOf(null, null),
-              },
+        merchant: payment.merchant,
         // The amount of the day read (#449): a past month's, as it was then.
         amount: amountOn(payment, asOf).amount,
         tolerance: amountOn(payment, asOf).tolerance,
