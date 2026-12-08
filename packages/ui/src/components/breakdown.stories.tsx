@@ -345,7 +345,7 @@ export const French: Story = {
 };
 
 /** Loading: five rows and the "+ N more" line, shaped like `Default`. */
-export const Loading: Story = { render: () => <BreakdownSkeleton rows={5} more /> };
+export const Loading: Story = { render: () => <BreakdownSkeleton rows={5} more benchmarks /> };
 
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
