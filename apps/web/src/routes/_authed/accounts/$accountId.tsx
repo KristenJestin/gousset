@@ -77,7 +77,7 @@ import { benefitCreditsOf, creditOrderLabel, expiringFigure } from "@/lib/benefi
 import { shownPath } from "@/lib/categories";
 import { categoryPath } from "@/lib/categories";
 import { avatarOf, readingOf } from "@/lib/line-reading";
-import { amountWords, stateWords } from "@/lib/planned-words";
+import { amountWords, markOfPlanned, stateWords } from "@/lib/planned-words";
 import { positionRowOf, pricesOf, shareOf, valueOf } from "@/lib/position-prices";
 import { accountReturnsOf } from "@/lib/returns";
 import { cashMoveReading, tradeReading } from "@/lib/trade-words";
@@ -236,6 +236,14 @@ function AccountPage() {
 
   const { data: list } = useSuspenseQuery(accountQueries.list());
 
+  // A loan's schedule, once it has one, is replaced from the header; the block says how to add one.
+  const { data: loan } = useQuery({
+    ...loanQueries.schedule(accountId),
+    enabled: account.kind === "loan",
+  });
+
+  const scheduled = loan?.ok === true && loan.schedule !== null;
+
   const settlesIntoChoices = list.groups
     .flatMap((group) => group.accounts)
     .filter((candidate) => candidate.kind === "current" && candidate.id !== account.id)
@@ -359,7 +367,7 @@ function AccountPage() {
               {m.accountImport()}
             </AppButtonLink>
           ) : null}
-          {account.kind === "loan" && kind !== "closed" ? (
+          {scheduled && kind !== "closed" ? (
             <Button
               variant="secondary"
               icon="retry"
@@ -677,6 +685,43 @@ function Mismatch({ detail }: { detail: Detail }) {
   );
 }
 
+/** What each envelope implies, under its figures. */
+const IMPLIES = {
+  pea: m.uiEnvelopeImpliesPea,
+  life_insurance: m.uiEnvelopeImpliesLifeInsurance,
+  livret_a: m.uiEnvelopeImpliesLivretA,
+  other: m.uiEnvelopeImpliesOther,
+} satisfies { readonly [Envelope in EnvelopeFigures["envelope"]]: () => string };
+
+/** How long until a key date, its two largest parts: "4 years and 3 months". */
+function timeLeftWords(left: { years: number; months: number; days: number }, locale: string) {
+  const parts = [
+    left.years === 0
+      ? null
+      : isOne(left.years, locale)
+        ? m.uiEnvelopeYearsOne({ count: left.years })
+        : m.uiEnvelopeYearsOther({ count: left.years }),
+    left.months === 0
+      ? null
+      : isOne(left.months, locale)
+        ? m.uiEnvelopeMonthsOne({ count: left.months })
+        : m.uiEnvelopeMonthsOther({ count: left.months }),
+    left.days === 0
+      ? null
+      : isOne(left.days, locale)
+        ? m.uiEnvelopeDaysOne({ count: left.days })
+        : m.uiEnvelopeDaysOther({ count: left.days }),
+  ].filter((part) => part !== null);
+
+  const [first, second] = parts;
+
+  if (first === undefined) {
+    return null;
+  }
+
+  return second === undefined ? first : m.uiEnvelopeTwoParts({ first, second });
+}
+
 /** A tax envelope's words, counted from its opening date (decision 7). */
 function Envelope({
   detail,
@@ -715,7 +760,10 @@ function Envelope({
           ? m.uiEnvelopeRoomUnknown()
           : figures.knownSince === null
             ? m.accountEnvelopeLeft({ amount: money(roomMinor) })
-            : m.uiEnvelopeLeftAtMost({ amount: money(roomMinor) });
+            : // Deposits before the first transfer may be missing (#397): said, with since when.
+              `${m.uiEnvelopeLeftAtMost({ amount: money(roomMinor) })} · ${m.uiEnvelopeKnownSince({ day: longDay(figures.knownSince, locale) })}`;
+
+  const until = figures.untilKey === null ? null : timeLeftWords(figures.untilKey, locale);
 
   const right = [
     figures.openedOn === null
@@ -724,6 +772,7 @@ function Envelope({
     figures.keyDate === null
       ? null
       : m.accountEnvelopeKeyDay({ day: dayWithYear(figures.keyDate, locale) }),
+    until === null ? null : m.accountEnvelopeUntil({ time: until }),
   ].filter((part) => part !== null);
 
   // A rule counted from the day it opened, with no such day: ask for it, state no rule.
@@ -739,6 +788,7 @@ function Envelope({
       }
       left={left}
       right={right.length === 0 ? undefined : right.join(" · ")}
+      note={IMPLIES[figures.envelope]()}
       missingOpening={
         asks
           ? {
@@ -1051,6 +1101,15 @@ function LoanHeadline({
       label: m.accountFigNextInstalment({ day: shortDay(next.dueOn, locale, detail.day) }),
       value: next.instalment,
       why: payer === undefined ? parts : m.accountPartsFrom({ parts, account: payer }),
+    });
+  }
+
+  // A table that starts mid-loan (#396): the capital it starts from, never named borrowed.
+  if (schedule.capitalBefore !== null) {
+    figures.push({
+      label: m.loanFigureCapitalBefore({ day: dayWithYear(schedule.capitalBefore.day, locale) }),
+      value: schedule.capitalBefore.amount,
+      why: m.loanFigureCapitalBeforeLine(),
     });
   }
 
@@ -1439,13 +1498,17 @@ function lineOf(line: LineRow, today: string, locale: string): AccountMonthLine 
     id: line.id,
     day: shortDay(line.bookedOn, locale, today),
     label: reading.label,
-    // The bank's words when the label is a name of its own, else what it is classified in.
-    bankLabel: "bankLabel" in reading && line.category === null ? reading.bankLabel : undefined,
+    // The bank's words when the label is a name of its own, then what it is classified in.
+    bankLabel: "bankLabel" in reading ? reading.bankLabel : undefined,
     category,
     toReview: line.toReview,
     amount: line.amount,
     avatar,
     icon: line.cashMove || line.category === null ? "transfer" : "operations",
+    subjects: line.subjects,
+    planned: markOfPlanned(line.planned, line.amount, locale, (day) =>
+      shortDay(day, locale, today),
+    ),
   };
 }
 
