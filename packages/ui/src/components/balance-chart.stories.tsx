@@ -28,9 +28,30 @@ const CASH_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 20 }, (_, inde
   return { date: new Date(Date.UTC(2026, 9, day)), balanceMinor };
 });
 
+/** A current account over twelve months, Dec 8, 2025 to Dec 7, 2026: paid on the 2nd, spent after. */
+const YEAR_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 365 }, (_, index) => {
+  const date = new Date(Date.UTC(2025, 11, 8 + index));
+  const day = date.getUTCDate();
+
+  return { date, balanceMinor: 260_000 + (day >= 2 ? 291_100 : 0) - Math.min(day, 28) * 9500 };
+});
+
+/** A Livret A over twelve months, €250.00 paid in on the 20th of each month, under its cap. */
+const LIVRET_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 12 }, (_, month) => ({
+  date: new Date(Date.UTC(2025, 11 + month, 20)),
+  balanceMinor: 1_550_000 + month * 25_000,
+}));
+
+/** A home loan's capital owed, from 2024 to 2044, a point a year. */
+const OWED_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 21 }, (_, year) => ({
+  date: new Date(Date.UTC(2024 + year, 0, 10)),
+  balanceMinor: Math.round(18_000_000 * (1 - (year / 20) ** 1.3)),
+}));
+
 /**
- * An account's balance day by day (docs/wireframes, screen 7, block 3): Bklit's line chart. A
- * loan's negative balance draws below zero.
+ * An account's balance day by day (#509, decision 3): Bklit's line chart in steps, in the ink over
+ * its area, euros on its axis and the year where it turns. A cap dotted, today marked on a chart
+ * that goes past it. A loan's negative balance draws below zero.
  *
  * Loading: `BalanceChartSkeleton`, the chart's place at the same height.
  */
@@ -59,6 +80,39 @@ export const Loan: Story = {
 /** A balance that jumps and comes back: flat from one day to the next, each change a step. */
 export const Steps: Story = {
   args: { days: CASH_DAYS, label: "The PEA's cash in October" },
+};
+
+/** Twelve months of a current account, with its title and where it started. */
+export const LastTwelveMonths: Story = {
+  args: {
+    days: YEAR_DAYS,
+    label: "Balance of the current account, the last 12 months",
+    title: "Balance, the last 12 months",
+    aside: "from €5,386.88 on Dec 8, 2025",
+  },
+};
+
+/** A Livret A under its cap: the cap dotted, named in the legend beside the balance. */
+export const UnderItsCap: Story = {
+  args: {
+    days: LIVRET_DAYS,
+    label: "Livret A, the last 12 months",
+    title: "Balance, the last 12 months",
+    valueLabel: "balance",
+    cap: { minor: 2_295_000, label: "cap, €22,950.00" },
+  },
+};
+
+/** A loan's capital owed to its end, today marked. */
+export const CapitalOwed: Story = {
+  args: {
+    days: OWED_DAYS,
+    label: "Capital owed, 2024 to 2044",
+    title: "Capital owed, 2024 to 2044",
+    aside: "today marked",
+    valueLabel: "Capital owed",
+    today: new Date(Date.UTC(2026, 11, 7)),
+  },
 };
 
 export const Empty: Story = { args: { days: [] } };

@@ -303,6 +303,12 @@ function uiMessages(locale: Locale) {
       creditsEditExpiryOf: (label: string) => m.uiAccountsCreditsEditExpiryOf({ label }, options),
       creditsUncovered: (amount: string) => m.uiAccountsCreditsUncovered({ amount }, options),
       creditsEmpty: m.uiAccountsCreditsEmpty({}, options),
+      /** The credits' table (#509): its columns, and a credit that never expires. */
+      creditsCredited: m.uiAccountsCreditsCredited({}, options),
+      creditsAmount: m.uiAccountsCreditsAmount({}, options),
+      creditsLeft: m.uiAccountsCreditsLeft({}, options),
+      creditsExpiresColumn: m.uiAccountsCreditsExpiresColumn({}, options),
+      creditsNoExpiry: m.uiAccountsCreditsNoExpiry({}, options),
       /** The accounts page's choice of grouping (#209): by use, or by bank. */
       grouping: m.uiAccountsGrouping({}, options),
       byUse: m.uiAccountsByUse({}, options),
