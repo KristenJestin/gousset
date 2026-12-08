@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import { addDays } from "../balances";
-import { monthFigures, pageFigures, statusOf } from "./figures";
+import { endedBefore, monthFigures, pageFigures, pausedIn, statusOf } from "./figures";
 import type { FigureOccurrence } from "./figures";
 import { occurrencesBetween, readableFrom } from "./occurrences";
 import type { Schedule } from "./occurrences";
@@ -176,5 +176,58 @@ describe("statusOf", () => {
     expect(statusOf({ ...SALARY, endsOn: "2026-02-01" }, "2026-01-30", "2026-03-24", NONE)).toBe(
       "ended",
     );
+  });
+});
+
+describe("endedBefore, what a month's list leaves out (#493)", () => {
+  test("a last day before the month's first, from the month after it", () => {
+    const magazine = { ...SALARY, startsOn: "2025-02-08", endsOn: "2026-04-08" };
+
+    expect(endedBefore(magazine, "2026-04-01", NONE)).toBe(false);
+    expect(endedBefore(magazine, "2026-05-01", NONE)).toBe(true);
+    expect(endedBefore(magazine, "2026-12-01", NONE)).toBe(true);
+  });
+
+  test("a count that ran out, as a last day does", () => {
+    const twice = { ...SALARY, count: 2 };
+
+    expect(endedBefore(twice, "2026-02-01", NONE)).toBe(false);
+    expect(endedBefore(twice, "2026-03-01", NONE)).toBe(true);
+  });
+
+  test("the user's end, from the month after its day", () => {
+    const ended = { ...SALARY, endedOn: "2026-03-10" };
+
+    expect(endedBefore(ended, "2026-03-01", NONE)).toBe(false);
+    expect(endedBefore(ended, "2026-04-01", NONE)).toBe(true);
+  });
+
+  test("the user's end given after its last day passed changes nothing", () => {
+    const late = { ...SALARY, endsOn: "2026-03-25", endedOn: "2026-06-10" };
+
+    expect(endedBefore(late, "2026-05-01", NONE)).toBe(true);
+  });
+
+  test("a payment that goes on never is", () => {
+    expect(endedBefore(SALARY, "2045-01-01", NONE)).toBe(false);
+  });
+});
+
+describe("pausedIn, what a month's list says is paused (#493)", () => {
+  test("in today's month, as the Planned page says", () => {
+    expect(pausedIn(SALARY, "2026-03-01", "2026-03-31", "2026-03-24", NONE)).toBe(true);
+    expect(pausedIn(SALARY, "2026-04-05", "2026-03-31", "2026-03-24", NONE)).toBe(true);
+    expect(pausedIn(SALARY, null, "2026-03-31", "2026-03-24", NONE)).toBe(false);
+  });
+
+  test("a month gone by says it only once the pause had begun", () => {
+    expect(pausedIn(SALARY, "2026-02-10", "2026-02-28", "2026-03-24", NONE)).toBe(true);
+    expect(pausedIn(SALARY, "2026-03-01", "2026-02-28", "2026-03-24", NONE)).toBe(false);
+  });
+
+  test("one the Planned page calls ended is not said paused", () => {
+    const over = { ...SALARY, endsOn: "2026-02-25" };
+
+    expect(pausedIn(over, "2026-02-01", "2026-02-28", "2026-03-24", NONE)).toBe(false);
   });
 });

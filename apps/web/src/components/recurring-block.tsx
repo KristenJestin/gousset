@@ -314,6 +314,7 @@ export function RecurringAnswers({
           ? m.reviewRecurringPlannedPaid({ cadence, paid: each.paid })
           : m.reviewRecurringPlannedNext({ cadence, paid: each.paid, day: day(each.nextOn) }),
       amount: each.amount,
+      chip: each.paused ? m.reviewRecurringPaused() : undefined,
       actions: [],
     };
   }

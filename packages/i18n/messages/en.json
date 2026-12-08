@@ -217,6 +217,7 @@
   "reviewRecurringEveryYears": "Every {every} years",
   "reviewRecurringPlannedNext": "{cadence} · {paid} paid · next {day}",
   "reviewRecurringPlannedPaid": "{cadence} · {paid} paid",
+  "reviewRecurringPaused": "Paused",
   "reviewRecurringMakePlanned": "Make it planned…",
   "reviewToReviewTitle": "To review",
   "reviewToReviewLink": "Review the month's lines",
