@@ -251,7 +251,9 @@ test("a purchase's quantity, price and fees fill its amount; one typed otherwise
   await expect(dialog).toBeHidden();
   await expect(said(page, "Operation added: Purchase")).toBeVisible();
   await expect(operations(page).getByRole("listitem").first()).toContainText(eur(-33_512));
-  await expect(worldRow(page)).toContainText(eur(pea.worldCostMinor + 33_512));
+  await expect(worldRow(page)).toContainText(
+    averageCost(pea.worldCostMinor + 33_512, pea.worldTenThousandths + 22_000),
+  );
 });
 
 test("correcting a purchase and deleting it", async ({ page, app, user }) => {
@@ -514,8 +516,8 @@ test("a position shows its value and the date of its price", async ({ page, app,
   await expect(fund).not.toContainText("No price");
   await expect(fund).not.toContainText("Stale");
 
-  // The account's value waits for every position's: the made-up ETFs have none here.
-  await expect(page.getByRole("region", { name: "Northbank PEA" })).toContainText(
+  // The account's value waits for every position's: one of the made-up ETFs has none here.
+  await expect(page.getByRole("region", { name: "Northbank PEA", exact: true })).toContainText(
     /positions? ha(s|ve) no price in EUR/,
   );
 });

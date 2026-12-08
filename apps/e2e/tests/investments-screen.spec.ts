@@ -11,6 +11,7 @@ import {
   isinCheckDigit,
 } from "@gousset/core";
 import type { AccountStore, HandPrices, Investments } from "@gousset/core";
+import { securityManualPrice } from "@gousset/db/schema/prices";
 import type { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 
@@ -321,8 +322,10 @@ test("5. A month opened is read again after a write", async ({ page, app, user }
 });
 
 test("6. Without a price, no value is drawn", async ({ page, app, user }) => {
-  // The made-up PEA: its two ETFs have no price here.
-  await personOn(page, app, user, "screen-no-price", { seeded: true, day: TODAY });
+  const owner = await personOn(page, app, user, "screen-no-price", { seeded: true, day: TODAY });
+
+  // The made-up PEA with neither of its two ETFs priced: the harness's seed enters one by hand.
+  await data.asUser(owner, (each) => each.delete(securityManualPrice));
   await visit(page, "/investments");
 
   const headline = headlineOf(page, "Northbank PEA");
