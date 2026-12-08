@@ -837,9 +837,15 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
   Effect.gen(function* () {
     const month = input.month ?? (yield* currentMonth);
 
-    const review = yield* monthReview(owner, month, currency);
-    const planned = yield* plannedInMonth(owner, month, currency);
-    const calendar = yield* subscriptionCalendar(owner, month);
+    // Three reads apart, at once, as the Overview's loader runs them.
+    const { review, planned, calendar } = yield* Effect.all(
+      {
+        review: monthReview(owner, month, currency),
+        planned: plannedInMonth(owner, month, currency),
+        calendar: subscriptionCalendar(owner, month),
+      },
+      { concurrency: "unbounded" },
+    );
 
     return summaryText(
       review,
