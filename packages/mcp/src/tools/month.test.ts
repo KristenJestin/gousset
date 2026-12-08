@@ -416,8 +416,20 @@ function ada() {
   });
 
   rows.reach.push(
-    { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-    { accountId: savings.id, importedTo: null, statementTo: "2026-10-15", keptByHand: false },
+    {
+      accountId: current.id,
+      importedTo: "2026-10-31",
+      statementTo: null,
+      keptByHand: false,
+      keptBySchedule: false,
+    },
+    {
+      accountId: savings.id,
+      importedTo: null,
+      statementTo: "2026-10-15",
+      keptByHand: false,
+      keptBySchedule: false,
+    },
   );
 
   return { rows, current, groceries };
@@ -584,7 +596,13 @@ describe("month summary", () => {
     const { rows, current } = ada();
     const perks = account(rows, "PerksHub", "benefit");
 
-    rows.reach.push({ accountId: perks.id, importedTo: null, statementTo: null, keptByHand: true });
+    rows.reach.push({
+      accountId: perks.id,
+      importedTo: null,
+      statementTo: null,
+      keptByHand: true,
+      keptBySchedule: false,
+    });
 
     const { text, isError } = await month(
       { action: "summary", month: "2026-10" },

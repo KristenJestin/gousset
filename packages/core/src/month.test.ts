@@ -845,9 +845,27 @@ describe("monthImportState", () => {
     account(rows, "Later account", "current", { openedOn: "2026-11-02" });
 
     rows.reach.push(
-      { accountId: current.id, importedTo: "2026-11-03", statementTo: null, keptByHand: false },
-      { accountId: card.id, importedTo: null, statementTo: "2026-10-20", keptByHand: false },
-      { accountId: fresh.id, importedTo: null, statementTo: null, keptByHand: false },
+      {
+        accountId: current.id,
+        importedTo: "2026-11-03",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: card.id,
+        importedTo: null,
+        statementTo: "2026-10-20",
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: fresh.id,
+        importedTo: null,
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -869,6 +887,7 @@ describe("monthImportState", () => {
       importedTo: TODAY,
       statementTo: null,
       keptByHand: false,
+      keptBySchedule: false,
     });
 
     const underway = await run(monthImportState("ada", "2026-11", "EUR"), rows);
@@ -881,39 +900,55 @@ describe("monthImportState", () => {
     ]);
   });
 
-  test("an account closed during the month is imported once its statements reach its closing", async () => {
+  // Issue #508: the status line counts the accounts that still expect a statement.
+  test("a closed account and a loan kept by its schedule ask for no statement", async () => {
     const rows = draft();
+    const current = account(rows, "Current account", "current");
     const closing = account(rows, "Closed account", "current", { closedOn: "2026-10-15" });
+    const mortgage = account(rows, "Mortgage", "loan");
+    const later = account(rows, "Closed later", "current", { closedOn: "2026-11-02" });
 
-    rows.reach.push({
-      accountId: closing.id,
-      importedTo: "2026-10-15",
-      statementTo: null,
-      keptByHand: false,
-    });
+    rows.reach.push(
+      {
+        accountId: current.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: closing.id,
+        importedTo: "2026-09-30",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: mortgage.id,
+        importedTo: null,
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: true,
+      },
+      {
+        accountId: later.id,
+        importedTo: "2026-10-20",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+    );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
 
+    // Closed by the month's last day, it expects nothing; closed after it, the month is still due.
     expect(state).toEqual({
       month: "2026-10",
       expected: "2026-10-31",
-      accounts: 1,
+      accounts: 2,
       imported: 1,
-      partial: [],
+      partial: [{ accountId: later.id, account: "Closed later", reached: "2026-10-20" }],
     });
-
-    rows.reach.splice(0, 1, {
-      accountId: closing.id,
-      importedTo: "2026-10-14",
-      statementTo: null,
-      keptByHand: false,
-    });
-
-    const short = await run(monthImportState("ada", "2026-10", "EUR"), rows);
-
-    expect(short.partial).toEqual([
-      { accountId: closing.id, account: "Closed account", reached: "2026-10-14" },
-    ]);
   });
 
   // Issue #235: a benefit account without a file is kept by lines entered by hand; no file will
@@ -925,10 +960,28 @@ describe("monthImportState", () => {
     const current = account(rows, "Current account", "current");
 
     rows.reach.push(
-      { accountId: perks.id, importedTo: null, statementTo: null, keptByHand: true },
+      {
+        accountId: perks.id,
+        importedTo: null,
+        statementTo: null,
+        keptByHand: true,
+        keptBySchedule: false,
+      },
       // Imported once, then kept by hand too: it still expects its statements.
-      { accountId: meals.id, importedTo: "2026-09-30", statementTo: null, keptByHand: false },
-      { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
+      {
+        accountId: meals.id,
+        importedTo: "2026-09-30",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: current.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -1000,9 +1053,27 @@ describe("monthFlags", () => {
     );
 
     rows.reach.push(
-      { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-      { accountId: meals.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-      { accountId: savings.id, importedTo: null, statementTo: "2026-10-15", keptByHand: false },
+      {
+        accountId: current.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: meals.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: savings.id,
+        importedTo: null,
+        statementTo: "2026-10-15",
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const asked: Array<MonthScope> = [];

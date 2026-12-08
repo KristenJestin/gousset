@@ -194,6 +194,11 @@ export async function monthRowsIn(
     .from(statementLine)
     .where(eq(statementLine.source, "manual"));
 
+  // The loans with a schedule: their instalments are read from it, no statement comes (#508).
+  const scheduled = await transaction
+    .selectDistinct({ accountId: loanInstalment.accountId })
+    .from(loanInstalment);
+
   // The subjects (#37), and those of the entries the scope reads, for "by subject".
   const subjects = await subjectNodesIn(transaction);
 
@@ -293,12 +298,14 @@ export async function monthRowsIn(
   const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
   const statementOf = new Map(statements.map((row) => [row.accountId, row.to]));
   const byHand = new Set(manual.map((row) => row.accountId));
+  const bySchedule = new Set(scheduled.map((row) => row.accountId));
 
   const reach = accounts.map((each): StatementReach => ({
     accountId: each.id,
     importedTo: importedOf.get(each.id) ?? null,
     statementTo: statementOf.get(each.id) ?? null,
     keptByHand: byHand.has(each.id) && !importedOf.has(each.id) && !statementOf.has(each.id),
+    keptBySchedule: bySchedule.has(each.id),
   }));
 
   return {

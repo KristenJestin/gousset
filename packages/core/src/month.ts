@@ -125,6 +125,8 @@ export type StatementReach = {
    * account without a file, #235). It expects no statement.
    */
   readonly keptByHand: boolean;
+  /** A loan kept by its schedule (#508): its instalments are read from it, no statement comes. */
+  readonly keptBySchedule: boolean;
 };
 
 /** What one read of the month asks for, every range decided by the logic. */
@@ -506,7 +508,10 @@ export type ImportState = {
   readonly month: string;
   /** The day they should reach: the month's last, or today in the month under way. */
   readonly expected: string;
-  /** The open accounts kept by their lines that existed in the month, but those kept by hand. */
+  /**
+   * The accounts kept by their lines that existed in the month and still expect a statement: not
+   * those kept by hand, a loan kept by its schedule, nor an account closed by `expected` (#508).
+   */
   readonly accounts: number;
   /** Those whose statements reach `expected`. */
   readonly imported: number;
@@ -1439,19 +1444,20 @@ function movementsOf(reading: Reading): MonthMovements {
 }
 
 function importStateOf(reading: Reading): ImportState {
-  const first = `${reading.month}-01`;
   const last = lastDayOf(reading.month);
   const expected = earlier(last, reading.today);
   const reach = new Map(reading.rows.reach.map((row) => [row.accountId, row]));
 
-  // The open accounts kept by their lines, opened by the month's end and not closed before it;
-  // one kept by hand, never imported, expects no file (#235).
+  // The open accounts kept by their lines, opened by the month's end; one kept by hand, never
+  // imported, expects no file (#235), nor a loan kept by its schedule, nor an account closed by the
+  // day the statements should reach (#508).
   const counted = reading.rows.accounts.filter(
     (account) =>
       account.mode === "lines" &&
       reach.get(account.id)?.keptByHand !== true &&
+      reach.get(account.id)?.keptBySchedule !== true &&
       (account.openedOn === null || account.openedOn <= last) &&
-      (account.closedOn === null || account.closedOn >= first),
+      (account.closedOn === null || account.closedOn > expected),
   );
 
   const partial = counted
@@ -1466,10 +1472,8 @@ function importStateOf(reading: Reading): ImportState {
       });
 
       const reached = until?.day ?? null;
-      // An account closed during the month has no statement after its closing day.
-      const due = account.closedOn === null ? expected : earlier(account.closedOn, expected);
 
-      return reached !== null && reached >= due
+      return reached !== null && reached >= expected
         ? []
         : [{ accountId: account.id, account: accountName(reading, account.id), reached }];
     })
