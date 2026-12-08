@@ -509,51 +509,8 @@ describe("monthSummary", () => {
     expect(newcomer.previousSpent).toBeNull();
   });
 
-  test("the restricted part of left is what sits on benefit accounts, never more than left", async () => {
-    const { rows, current, salary, groceries } = household();
-    const meals = account(rows, "Meal card", "benefit");
-
-    entry(rows, {
-      kind: "income",
-      category: salary,
-      account: current,
-      day: "2026-10-01",
-      minor: 10_000,
-    });
-
-    entry(rows, {
-      kind: "income",
-      category: salary,
-      account: meals,
-      day: "2026-10-02",
-      minor: 15_000,
-    });
-
-    rows.benefitLines.push({
-      accountId: meals.id,
-      id: "credit",
-      bookedOn: "2026-10-02",
-      amountMinor: 15_000,
-      label: "MEAL CREDIT",
-      expiresOn: null,
-    });
-
-    entry(rows, { category: groceries, account: current, day: "2026-10-05", minor: 20_000 });
-
-    const clamped = await run(monthSummary("ada", "2026-10", "EUR"), rows);
-
-    expect(clamped.left.minor).toBe(5000);
-    expect(clamped.restricted.minor).toBe(5000);
-
-    entry(rows, { category: groceries, account: current, day: "2026-10-06", minor: 9000 });
-
-    const overspent = await run(monthSummary("ada", "2026-10", "EUR"), rows);
-
-    expect(overspent.left.minor).toBe(-4000);
-    expect(overspent.restricted.minor).toBe(0);
-  });
-
-  test("a maybe refund on a benefit card is no more restricted than it is received", async () => {
+  // Issue #508, decision 4: an employer's credit to a meal card is restricted money, said apart.
+  test("a credit on a benefit account is restricted, apart from received and left", async () => {
     const { rows, current, salary, groceries } = household();
     const meals = account(rows, "Meal card", "benefit");
 
@@ -564,12 +521,46 @@ describe("monthSummary", () => {
       day: "2026-10-01",
       minor: 100_000,
     });
+
     entry(rows, {
       kind: "income",
       category: salary,
       account: meals,
       day: "2026-10-02",
-      minor: 10_000,
+      minor: 22_000,
+    });
+
+    entry(rows, { category: groceries, account: meals, day: "2026-10-05", minor: 2234 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.receivedFrom.map((from) => from.amount.minor)).toEqual([100_000]);
+    // What the card paid is spent all the same.
+    expect(summary.spent.minor).toBe(2234);
+    expect(summary.left.minor).toBe(97_766);
+    expect(summary.restrictedIn).toEqual([
+      { accountId: meals.id, account: "Meal card", amount: { minor: 22_000, currency: "EUR" } },
+    ]);
+
+    const { movements } = await run(monthMovements("ada", "2026-10", "EUR"), rows);
+
+    expect(movements.map((each) => [each.kind, each.to, each.amount.minor])).toEqual([
+      ["income", "Current account", 100_000],
+      ["restricted", "Meal card", 22_000],
+    ]);
+  });
+
+  test("a maybe refund on a benefit card is neither received nor restricted", async () => {
+    const { rows, current, salary, groceries } = household();
+    const meals = account(rows, "Meal card", "benefit");
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: current,
+      day: "2026-10-01",
+      minor: 100_000,
     });
     entry(rows, {
       category: groceries,
@@ -590,26 +581,11 @@ describe("monthSummary", () => {
 
     rows.maybeRefunds.push(back);
 
-    for (const [id, bookedOn, amountMinor] of [
-      ["credit", "2026-10-02", 10_000],
-      ["meal", "2026-10-03", -3000],
-      [back, "2026-10-04", 3000],
-    ] as const) {
-      rows.benefitLines.push({
-        accountId: meals.id,
-        id,
-        bookedOn,
-        amountMinor,
-        label: "MEALS",
-        expiresOn: null,
-      });
-    }
-
     const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
 
-    // Left counts 107,000, of which 7,000 sits on the card: the 30.00 back waits apart.
-    expect(summary.left.minor).toBe(107_000);
-    expect(summary.restricted.minor).toBe(7000);
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.maybeRefunds.amount.minor).toBe(3000);
+    expect(summary.restrictedIn).toEqual([]);
   });
 
   test("a month to come is refused", async () => {

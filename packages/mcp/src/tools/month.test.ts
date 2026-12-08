@@ -591,6 +591,34 @@ describe("month summary", () => {
     expect(text).not.toContain("maybe a refund");
   });
 
+  // Issue #508, decision 4: what the screen says apart, MCP says apart, in the same words.
+  test("a credit on a benefit account is restricted, neither received nor income", async () => {
+    const { rows, current } = ada();
+    const meals = account(rows, "MealCard", "benefit");
+    const perks = category(rows, "income", "Meal vouchers");
+
+    spend(
+      rows,
+      { category: perks, account: meals },
+      "2026-10-02",
+      22_000,
+      "EMPLOYER CREDIT",
+      "income",
+    );
+
+    const { text, isError } = await month(
+      { action: "summary", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain(
+      "Also +220.00 EUR restricted to MealCard: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.",
+    );
+    expect(text).toContain("restricted credit, not income: EMPLOYER CREDIT → MealCard, 220.00 EUR");
+  });
+
   // Issue #235: a benefit account kept by lines entered by hand, never imported, expects no file.
   test("an account kept by hand, never imported, is neither counted nor flagged as not imported", async () => {
     const { rows, current } = ada();

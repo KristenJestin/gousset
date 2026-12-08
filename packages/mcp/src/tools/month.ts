@@ -33,6 +33,7 @@ import type {
   MonthSpending,
   MonthSubscriptionsRead,
   Money,
+  Movement,
   PlannedFacts,
   SpendingDays,
   SubjectSpending,
@@ -398,10 +399,11 @@ function figuresOf(summary: MonthReview["summary"]): string {
   // A month under way is held against as many days of the others, never whole months (#492).
   const against = summary.partial === null ? ";" : underWay(summary.partial);
 
+  // A credit on a benefit account is restricted money, said apart as the screen says it (#508).
   const restricted =
-    summary.restricted.minor === 0
+    summary.restrictedIn.length === 0
       ? ""
-      : `, of which ${amount(summary.restricted)} restricted, on benefit accounts`;
+      : `Also ${summary.restrictedIn.map((each) => `+${amount(each.amount)} restricted to ${each.account}`).join(", ")}: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.`;
 
   const elsewhere =
     summary.elsewhere.length === 0
@@ -439,11 +441,31 @@ function figuresOf(summary: MonthReview["summary"]): string {
     apart,
     `Spent ${amount(summary.spent)}${against} ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts${repaid}).`,
-    `Left ${amount(summary.left)}${restricted}.`,
+    `Left ${amount(summary.left)}.`,
+    restricted,
     values,
     debts,
     elsewhere,
   ]).join("\n");
+}
+
+/**
+ * A movement's kind in words: a payback (#217) and a credit on a benefit account (#508) are no
+ * income, and say so.
+ */
+function movementKind(movement: Movement): string {
+  switch (movement.kind) {
+    case "payback":
+      return `payback of ${movement.subject?.name ?? movement.note ?? "a subject"}, not income`;
+    case "restricted":
+      return "restricted credit, not income";
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "value":
+    case "debt":
+      return movement.kind;
+  }
 }
 
 function movementsOf(review: MonthReview): string {
@@ -466,6 +488,7 @@ function movementsOf(review: MonthReview): string {
   // Paybacks of subjects (#217) and lines that may be refunds (#208) are named when listed.
   const apart = [
     ...(movements.some((each) => each.kind === "payback") ? ["paybacks of subjects"] : []),
+    ...(movements.some((each) => each.kind === "restricted") ? ["restricted credits"] : []),
     ...(movements.some((each) => each.kind === "maybe-refund")
       ? ["lines that may be refunds"]
       : []),
@@ -479,10 +502,7 @@ function movementsOf(review: MonthReview): string {
     `Incomes and transfers in${alsoIn} (${movements.length}, oldest first):`,
     ...shown.map((each) => {
       // A payback (#217) is no income: it pays back its subject, which it names in place of a note.
-      const kind =
-        each.kind === "payback"
-          ? `payback of ${each.subject?.name ?? each.note ?? "a subject"}, not income`
-          : each.kind;
+      const kind = movementKind(each);
 
       const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
 

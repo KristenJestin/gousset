@@ -280,7 +280,7 @@ export type MonthSummary = Against & {
   readonly currency: string;
   /**
    * The income entries that happened in the month, each at its net; a line that may be a refund,
-   * not answered yet, is not among them (#208).
+   * not answered yet, is not among them (#208), nor a credit on a benefit account (#508).
    */
   readonly received: Money;
   /** The lines coming back that may be refunds, waiting for the user's answer: apart (#208). */
@@ -307,8 +307,16 @@ export type MonthSummary = Against & {
   readonly capitalRepaid: Money;
   /** Received less spent less set aside; negative when the month cost more than it brought. */
   readonly left: Money;
-  /** The part of left on benefit accounts: never more than left, never less than nothing. */
-  readonly restricted: Money;
+  /**
+   * The month's credits on benefit accounts (an employer's to a meal card), by account (#508):
+   * restricted money, in neither received nor left. The accounts' balances say what is restricted.
+   */
+  readonly restrictedIn: ReadonlyArray<{
+    readonly accountId: string;
+    /** The name, the institution too when two share a name. */
+    readonly account: string;
+    readonly amount: Money;
+  }>;
   /**
    * The investment accounts kept by their balance whose value changed in the month, by name (#270):
    * apart, in no figure above.
@@ -429,11 +437,19 @@ export type SpendingDays = {
 /**
  * Money that came in from outside, or moved from one account of the user's to another; or a line
  * coming back that may be a refund, not answered yet (`maybe-refund`, #208): shown apart, it is no
- * income until answered; or a balance noted on an investment account (`value`, #270): a change in
+ * income until answered; or a credit on a benefit account (`restricted`, #508): restricted money, no
+ * income; or a balance noted on an investment account (`value`, #270): a change in
  * value, no income; or on a loan (`debt`, #285): the debt changing, no income.
  */
 export type Movement = {
-  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value" | "debt";
+  readonly kind:
+    | "income"
+    | "restricted"
+    | "maybe-refund"
+    | "transfer"
+    | "payback"
+    | "value"
+    | "debt";
   /**
    * An income's day, the day the side in was booked, a payback line's (#217), or the day a balance
    * was noted (#270, #285).
@@ -849,9 +865,14 @@ function accountName(reading: Reading, id: string): string {
   return shared && found.institution !== null ? `${found.name} (${found.institution})` : found.name;
 }
 
+/** An income on a benefit account: restricted money, never received (#508). */
+const restricted = (reading: Reading, entry: Pick<EntryNet, "kind" | "accountId">) =>
+  entry.kind === "income" && reading.accounts.get(entry.accountId)?.kind === "benefit";
+
 /**
  * What the month's figures need from what was read: spent and received by currency, a line that
- * may be a refund left out of received (#208); or those lines alone (`maybe-refund`).
+ * may be a refund (#208) or a credit on a benefit account (#508) left out of received; or the
+ * lines that may be refunds alone (`maybe-refund`).
  */
 function sumsOf(
   reading: Reading,
@@ -864,7 +885,8 @@ function sumsOf(
     const counted =
       kind === "maybe-refund"
         ? entry.maybeRefund
-        : entry.kind === kind && !(kind === "income" && entry.maybeRefund);
+        : entry.kind === kind &&
+          !(kind === "income" && (entry.maybeRefund || restricted(reading, entry)));
 
     if (counted && entry.month === month) {
       add(sums, entry.currency, entry.minor);
@@ -984,21 +1006,8 @@ function summaryOf(reading: Reading): MonthSummary {
   const setAside = setAsideOf(reading);
   const own = (sums: ReadonlyMap<string, number>) => sums.get(currency) ?? 0;
   const left = own(received) - own(spent) - own(setAside);
-  let onBenefit = 0;
-  // A line that may be a refund is not in left (#208): nor is it in its restricted part.
-  const waitingLines = new Set(reading.rows.maybeRefunds);
-
-  for (const line of reading.rows.benefitLines) {
-    if (
-      !waitingLines.has(line.id) &&
-      line.bookedOn.slice(0, 7) === month &&
-      reading.accounts.get(line.accountId)?.currency === currency
-    ) {
-      onBenefit += line.amountMinor;
-    }
-  }
-
   const sources = new Map<string, number>();
+  const onBenefit = new Map<string, number>();
 
   for (const entry of reading.entries) {
     if (
@@ -1007,9 +1016,21 @@ function summaryOf(reading: Reading): MonthSummary {
       entry.month === month &&
       entry.currency === currency
     ) {
-      add(sources, entry.categoryId, entry.minor);
+      if (restricted(reading, entry)) {
+        add(onBenefit, entry.accountId, entry.minor);
+      } else {
+        add(sources, entry.categoryId, entry.minor);
+      }
     }
   }
+
+  const restrictedIn = [...onBenefit]
+    .flatMap(([accountId, minor]) =>
+      minor === 0
+        ? []
+        : [{ accountId, account: accountName(reading, accountId), amount: money(minor, currency) }],
+    )
+    .toSorted((a, b) => b.amount.minor - a.amount.minor || a.account.localeCompare(b.account));
 
   const receivedFrom = [...sources]
     .flatMap(([categoryId, minor]) => {
@@ -1046,7 +1067,7 @@ function summaryOf(reading: Reading): MonthSummary {
     setAside: money(own(setAside), currency),
     capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
-    restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
+    restrictedIn,
     valueChanges: valueChangesOf(reading, "investment"),
     debtChanges: valueChangesOf(reading, "loan"),
     elsewhere: others.flatMap((other) => {
@@ -1372,7 +1393,11 @@ function movementsOf(reading: Reading): MonthMovements {
 
     return [
       {
-        kind: entry.maybeRefund ? "maybe-refund" : "income",
+        kind: entry.maybeRefund
+          ? "maybe-refund"
+          : restricted(reading, entry)
+            ? "restricted"
+            : "income",
         day: entry.happenedOn,
         from: merchant?.name ?? entry.counterpartyName ?? entry.label,
         to: accountName(reading, entry.accountId),

@@ -416,7 +416,6 @@ function Summary({ month }: { month: string }) {
       spent={summary.spent}
       saved={summary.setAside}
       left={summary.left}
-      restricted={summary.restricted.minor > 0 ? summary.restricted : undefined}
       note={
         summary.receivedFrom.length === 0
           ? undefined
@@ -747,6 +746,7 @@ function movementFrom(movement: Movement, locale: Locale, today: string): string
     case "debt":
       return m.reviewMovementBalanceNoted({ day: shortDay(movement.day, locale, today) });
     case "income":
+    case "restricted":
     case "maybe-refund":
     case "transfer":
     case "payback":
@@ -762,6 +762,7 @@ function movementFrom(movement: Movement, locale: Locale, today: string): string
 function movementNote(movement: Movement): string | undefined {
   switch (movement.kind) {
     case "income":
+    case "restricted":
     case "maybe-refund":
     case "transfer":
     case "value":
