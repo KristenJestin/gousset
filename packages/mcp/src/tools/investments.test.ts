@@ -452,14 +452,23 @@ function investmentsOf(state: Fake) {
         return Effect.fail(new AccountNotFound({ accountId }));
       }
 
-      const all = state.operations.filter((each) => each.accountId === accountId).toSorted(newest);
+      const every = state.operations
+        .filter((each) => each.accountId === accountId)
+        .toSorted(newest);
+
+      const all = every.filter(
+        (each) =>
+          each.bookedOn >= (paging.from ?? "0000-00-00") &&
+          each.bookedOn <= (paging.to ?? "9999-99-99"),
+      );
+
       const after = paging.after ?? null;
       const start = after === null ? 0 : all.findIndex((each) => each.id === after) + 1;
       const limit = paging.limit ?? 50;
       const operations = all.slice(start, start + limit);
       const months = new Map<string, { operations: number; dividends: number }>();
 
-      for (const each of all) {
+      for (const each of every) {
         const month = each.bookedOn.slice(0, 7);
         const counted = months.get(month) ?? { operations: 0, dividends: 0 };
 
@@ -1045,6 +1054,37 @@ describe("investments as the screen says them (#511)", () => {
     expect(text).toContain(
       "By month, newest first: 2026-10: 3 operations, 1 dividend; 2026-09: 1 operation.",
     );
+  });
+
+  test("show reads one month's operations, the next call keeping the month", async () => {
+    const call = await heldPea();
+
+    const asked = { action: "show", account: "Northbank PEA", month: "2026-10", limit: 2 };
+    const first = await call(asked);
+
+    expect(first.isError, first.text).toBe(false);
+    expect(first.text).toContain(
+      "Operations of Northbank PEA (Northbank) in 2026-10, newest first: 2 of 3.",
+    );
+
+    const next = callAfter(first.text, "More operations remain. Read them with: investments ");
+
+    expect(next).toMatchObject({ month: "2026-10" });
+
+    const second = await call(next ?? {});
+
+    expect(handlesOf(second.text)).toEqual([deposit.id]);
+    expect(second.text).not.toContain("More operations remain");
+
+    const september = await call({ ...asked, month: "2026-09" });
+
+    expect(handlesOf(september.text)).toEqual([soldOut.id]);
+
+    const august = await call({ ...asked, month: "2026-08" });
+
+    expect(august.isError, august.text).toBe(false);
+    expect(august.text).toContain("No operation of Northbank PEA (Northbank) in 2026-08.");
+    expect(august.text).toContain("By month, newest first: 2026-10: ");
   });
 });
 

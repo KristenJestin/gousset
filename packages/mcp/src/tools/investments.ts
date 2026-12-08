@@ -1,4 +1,5 @@
 import {
+  Month,
   STALE_AFTER_DAYS,
   accountNamed,
   accountTotal,
@@ -14,6 +15,7 @@ import {
   investmentPosition,
   investmentPositionByIsin,
   investmentsOverview,
+  lastDayOf,
   parseIsin,
   periodBetween,
   today,
@@ -109,6 +111,7 @@ const InvestmentsInput = Schema.Struct({
       description: "show, history: only as the result's next call gives it.",
     }),
   ),
+  month: Schema.optional(Month.annotate({ description: "show: YYYY-MM." })),
   operation: Schema.optional(
     Schema.String.annotate({
       description: "edit_operation, delete_operation: its handle, as show gives it.",
@@ -553,22 +556,29 @@ function pageText(
   input: InvestmentsInput,
   limit: number,
 ): string {
-  if (page.total === 0) {
+  if (page.months.length === 0) {
     return `${named(account)} has no operation yet. Enter one with add_operation, or import the broker's file with imports.`;
   }
 
+  const { month } = input;
+
+  if (page.total === 0) {
+    return `${monthsText(page.months)}\nNo operation of ${named(account)} in ${month}.`;
+  }
+
+  const within = month === undefined ? "" : ` in ${month}`;
   const after = input.after === undefined ? "" : ", after the page before";
 
   const more =
     page.next === null
       ? []
       : [
-          `More operations remain. Read them with: ${call({ action: "show", ...namedBy(account), limit, after: page.next })}`,
+          `More operations remain. Read them with: ${call({ action: "show", ...namedBy(account), month, limit, after: page.next })}`,
         ];
 
   return [
     monthsText(page.months),
-    `Operations of ${named(account)}, newest first${after}: ${page.operations.length} of ${page.total}.`,
+    `Operations of ${named(account)}${within}, newest first${after}: ${page.operations.length} of ${page.total}.`,
     ...page.operations.map(operationLine),
     ...more,
   ].join("\n");
@@ -743,9 +753,13 @@ const show = (owner: string, input: InvestmentsInput) =>
 
     const limit = input.limit ?? DEFAULT_OPERATIONS;
 
+    const { month } = input;
+
     const page = yield* investmentOperations(owner, found.id, {
       after: input.after ?? null,
       limit,
+      from: month === undefined ? null : `${month}-01`,
+      to: month === undefined ? null : lastDayOf(month),
     }).pipe(Effect.catchTags({ AccountNotFound: () => gone(name), QueryFailed: Effect.die }));
 
     const overview = yield* investmentsOverview(owner).pipe(
@@ -1381,7 +1395,7 @@ export const investmentsTool = defineTool<
       show: {
         line: "an account's operations, newest first, with its envelope and returns; or, with isin, one position, its returns and its operations (reads).",
         detail:
-          'Before its operations, a line counts them by month, newest first, every month that has one, dividends apart ("By month, newest first: 2026-11: 4 operations; 2026-09: 5 operations, 1 dividend."): the months the investments page folds them by. The operations then page as before, newest first.',
+          'Before its operations, a line counts them by month, newest first, every month that has one, dividends apart ("By month, newest first: 2026-11: 4 operations; 2026-09: 5 operations, 1 dividend."): the months the investments page folds them by. The operations then page as before, newest first. With account, month reads one of those months alone (month: "2026-09"), its next call keeping it; a position (isin) ignores it.',
         example: { action: "show", account: "Northbank PEA" },
       },
       history: {

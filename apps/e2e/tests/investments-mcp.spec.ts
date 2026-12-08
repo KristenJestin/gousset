@@ -557,6 +557,13 @@ test("an account's gain and return match the hand-computed figures", async ({
   expect(shown).toMatch(
     /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year, over 2 years since \d{4}-\d\d-\d\d\.\nBy month, newest first: \d{4}-\d\d: 2 operations\.\nOperations of /,
   );
+
+  // One of those months alone, as the page unfolds it.
+  const month = start.slice(0, 7);
+
+  await expect(
+    call("investments", { action: "show", account: "Octave PEA", month }),
+  ).resolves.toContain(` in ${month}, newest first: 2 of 2.`);
 });
 
 test("an account kept by its balance shows its gain and return from its transfers", async ({
