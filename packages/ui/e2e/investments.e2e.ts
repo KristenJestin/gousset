@@ -120,7 +120,8 @@ test.describe("PositionsTable, on a phone", () => {
     await expect(table.getByRole("columnheader", { name: "Units" })).toBeHidden();
     await expect(table.getByRole("columnheader", { name: "Price" })).toBeHidden();
 
-    const bond = row("Euro bond fund");
+    // Under its name: the row says it again in the price's column, hidden at this width.
+    const bond = row("Euro bond fund").getByRole("rowheader");
 
     await expect(bond.getByText("No symbol found at the source")).toBeVisible();
     await expect(bond.getByRole("button", { name: "Enter a price" })).toBeVisible();
