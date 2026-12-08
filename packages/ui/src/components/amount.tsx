@@ -39,7 +39,8 @@ function amountClasses(size: AmountSize, tone: AmountTone) {
     size === "lg" && "text-3xl font-semibold tracking-tight",
     tone === "spent" && "text-money-spent",
     tone === "saved" && "text-money-saved",
-    tone === "left" && "text-money-left",
+    // Left has no hue: its grey is a mark (3:1), so as a figure it is the ink.
+    tone === "left" && "text-foreground",
     tone === "income" && "text-money-income",
     tone === "in" && "text-amount-in",
     tone === "value" && "text-muted-foreground",

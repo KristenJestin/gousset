@@ -32,8 +32,8 @@ function PickerWithChart(props: ColorSchemePickerProps) {
         {hydrated ? (
           <LineChart data={MONTHS}>
             <Grid />
-            <Line dataKey="spent" stroke="var(--chart-1)" />
-            <Line dataKey="income" stroke="var(--chart-4)" />
+            <Line dataKey="spent" stroke="var(--chart-3)" />
+            <Line dataKey="income" stroke="var(--chart-5)" />
             <XAxis />
           </LineChart>
         ) : null}

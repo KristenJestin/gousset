@@ -47,7 +47,7 @@ const TONE_OF = {
 } satisfies { readonly [State in PaybackStateName]: StatusTone };
 
 /**
- * Where a paid-back subject stands, as a pill: "Paid back" (a green mark), "Partly paid back",
+ * Where a paid-back subject stands, as a pill: "Paid back" (a quiet mark), "Partly paid back",
  * "Asked on 4 May" (or "Asked" without its day), "To ask" (violet: the user's to do).
  *
  * Motion: none of its own.

@@ -6,7 +6,7 @@ import { StatusChip } from "./status-chip";
 /**
  * Where something stands, as a pill: an import's state in its row. Colour only where the user has
  * something to do (`action`, violet) or something failed (`error`, red); `done` is a quiet grey
- * pill with a green mark (a list of green pills is noise, and green already means income);
+ * pill with a quiet mark in the muted grey (green means money in, #505);
  * `busy` carries the loader; `undone` is outlined. The page gives the words.
  *
  * Motion: none of its own; a busy chip's loader falls, and pulses under reduced motion.

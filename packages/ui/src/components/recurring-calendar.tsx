@@ -83,8 +83,11 @@ const MARKS = {
   expiring: { icon: "expiring", tone: "text-soft-foreground" },
   planned: { icon: "planned", tone: "text-foreground" },
   late: { icon: "late", tone: "text-destructive" },
-  changed: { icon: "warning", tone: "text-warning" },
+  changed: { icon: "warning", tone: "text-foreground" },
 } satisfies { [Kind in RecurringKind]: { icon: IconName; tone: string } };
+
+/** Something to look at (a changed amount, a rise): an amber fill under the ink, never amber text. */
+const WARNING_FILL = "rounded-sm bg-warning text-warning-foreground";
 
 /** The kinds the legend always names. */
 const KINDS = [
@@ -208,11 +211,11 @@ function GridItem({ item, locale }: { item: RecurringItem; locale: string }) {
       data-kind={item.kind}
       className={cn("flex min-w-0 items-start gap-1", mark.tone)}
     >
-      <span className="flex h-4 items-center">
+      <span className={cn("flex h-4 items-center", item.kind === "changed" && WARNING_FILL)}>
         <Icon name={mark.icon} size="sm" />
       </span>
       {rise === null ? null : (
-        <span className="flex h-4 items-center text-warning sm:hidden">
+        <span className={cn("flex h-4 items-center sm:hidden", WARNING_FILL)}>
           <Icon name="up" size="sm" />
         </span>
       )}
@@ -231,7 +234,7 @@ function GridItem({ item, locale }: { item: RecurringItem; locale: string }) {
             {amount}
           </span>
           {rise === null ? null : (
-            <span className="flex items-center text-warning">
+            <span className={cn("flex items-center", WARNING_FILL)}>
               <Icon name="up" size="sm" />
               <span className="sr-only">{rise}</span>
             </span>
@@ -337,14 +340,14 @@ function Legend({ planned }: { planned: ReadonlySet<RecurringKind> }) {
     >
       {[...KINDS, ...PLANNED_KINDS.filter((kind) => planned.has(kind))].map((kind) => (
         <li key={kind} className="flex h-5 items-center gap-1.5">
-          <span className={cn("flex", MARKS[kind].tone)}>
+          <span className={cn("flex", MARKS[kind].tone, kind === "changed" && WARNING_FILL)}>
             <Icon name={MARKS[kind].icon} size="sm" />
           </span>
           {kindWord(messages, kind)}
         </li>
       ))}
       <li className="flex h-5 items-center gap-1.5">
-        <span className="flex text-warning">
+        <span className={cn("flex", WARNING_FILL)}>
           <Icon name="up" size="sm" />
         </span>
         {messages.priceRise}
@@ -443,8 +446,10 @@ function Agenda({
                   {item.avatar === undefined ? (
                     <span
                       className={cn(
-                        "grid size-8 shrink-0 place-items-center rounded-md bg-muted",
-                        mark.tone,
+                        "grid size-8 shrink-0 place-items-center rounded-md",
+                        item.kind === "changed"
+                          ? "bg-warning text-warning-foreground"
+                          : cn("bg-muted", mark.tone),
                       )}
                     >
                       <Icon name={mark.icon} />
@@ -468,20 +473,27 @@ function Agenda({
                       )}
                     >
                       {item.avatar === undefined ? null : (
-                        <span className={cn("flex", mark.tone)}>
+                        <span
+                          className={cn("flex", mark.tone, item.kind === "changed" && WARNING_FILL)}
+                        >
                           <Icon name={mark.icon} size="sm" />
                         </span>
                       )}
                       {kindWord(messages, item.kind)}
                     </span>
                     {rise === null ? null : (
-                      <span className="flex items-center gap-1 text-xs text-warning">
+                      <span
+                        className={cn(
+                          "flex items-center gap-1 self-start px-1 text-xs",
+                          WARNING_FILL,
+                        )}
+                      >
                         <Icon name="up" size="sm" />
                         {rise}
                       </span>
                     )}
                     {planned === null ? null : (
-                      <span className="text-xs text-warning">{planned}</span>
+                      <span className={cn("self-start px-1 text-xs", WARNING_FILL)}>{planned}</span>
                     )}
                   </span>
                   <AgendaAmount item={item} locale={locale} />

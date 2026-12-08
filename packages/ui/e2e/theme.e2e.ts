@@ -130,7 +130,7 @@ test("switching the scheme changes ui-sdk's parts and Bklit's charts together, w
   const light = await drawnColours(page);
 
   expect(light.picker).toBe(await resolveToken(page, "--muted"));
-  expect(light.chart).toContain(await resolveToken(page, "--chart-1"));
+  expect(light.chart).toContain(await resolveToken(page, "--chart-3"));
   await expect(page).toHaveScreenshot("scheme-light.png");
 
   await page.getByRole("radio", { name: "Dark" }).click();
@@ -146,7 +146,7 @@ test("switching the scheme changes ui-sdk's parts and Bklit's charts together, w
   expect(dark.picker).not.toBe(light.picker);
   expect(dark.picker).toBe(await resolveToken(page, "--muted"));
   expect(dark.chart).not.toEqual(light.chart);
-  expect(dark.chart).toContain(await resolveToken(page, "--chart-1"));
+  expect(dark.chart).toContain(await resolveToken(page, "--chart-3"));
   await expect(html).toHaveAttribute("data-same-document", "yes");
   await expect(page).toHaveScreenshot("scheme-dark.png");
 

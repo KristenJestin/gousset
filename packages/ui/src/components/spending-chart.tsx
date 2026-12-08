@@ -45,7 +45,7 @@ function LegendItem({ label, dashed }: { label: string; dashed: boolean }) {
           y2="1"
           strokeWidth="2"
           strokeDasharray={dashed ? "4 3" : undefined}
-          className={dashed ? "stroke-chart-5" : "stroke-chart-1"}
+          className={dashed ? "stroke-chart-2" : "stroke-chart-3"}
         />
       </svg>
       {label}
@@ -172,7 +172,7 @@ export function SpendingChart({
           <Line
             dataKey="previous"
             curve={curveMonotoneX}
-            stroke="var(--chart-5)"
+            stroke="var(--chart-2)"
             strokeWidth={1.5}
             dashFromIndex={0}
             dashArray="5,4"
@@ -182,7 +182,7 @@ export function SpendingChart({
           <Line
             dataKey="current"
             curve={curveMonotoneX}
-            stroke="var(--chart-1)"
+            stroke="var(--chart-3)"
             strokeWidth={2}
             fadeEdges={false}
             showMarkers={rows.length === 1}
