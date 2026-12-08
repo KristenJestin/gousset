@@ -1,0 +1,733 @@
+/* The 1.0 wireframes' own pieces, over proto.css. Greys only: text in the three text levels, bars
+   and lines in --foreground, --muted-foreground and --muted, money apart hatched; --primary marks
+   the one main action of a screen and nothing else. No money colour, no palette, no state colour:
+   the look (#459's third phase) chooses them once the layout is validated. */
+
+/* ── The frame: shots grow to their content. ── */
+[data-shot="on"] .proto {
+  height: auto;
+}
+[data-shot="on"] .device .screen,
+[data-shot="on"] .app,
+[data-shot="on"] .main {
+  height: auto;
+  overflow: visible;
+}
+[data-shot="on"] .canvas {
+  overflow: visible;
+}
+.app.phone .main {
+  flex: 1;
+}
+
+/* ── The decisions, numbered on the screen and in the side panel. ── */
+.n {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+[data-notes="hidden"] .n {
+  display: none;
+}
+.notes ol.decisions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.notes ol.decisions > li {
+  padding-left: 28px;
+}
+.notes ol.decisions > li::before {
+  display: none;
+}
+.notes ol.decisions > li > .n {
+  position: absolute;
+  left: 0;
+  top: 1px;
+}
+.notes .answers {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.notes h3 {
+  margin: var(--s-4) 0 var(--s-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.notes .later li::before {
+  border-radius: 0;
+  width: 5px;
+  height: 5px;
+  background: transparent;
+  border: 1px solid var(--muted-foreground);
+}
+
+/* ── States: `data-state` (full or empty) and `data-kind` (an account's kind) on the root. ── */
+[data-state="empty"] .if-full,
+[data-state="full"] .if-empty {
+  display: none !important;
+}
+/* An account's kind: whatever is marked `.k` for another kind is hidden. */
+[data-kind="current"] .k:not(.current),
+[data-kind="card"] .k:not(.card),
+[data-kind="savings"] .k:not(.savings),
+[data-kind="loan"] .k:not(.loan),
+[data-kind="benefit"] .k:not(.benefit),
+[data-kind="investment"] .k:not(.investment),
+[data-kind="closed"] .k:not(.closed),
+[data-kind="new"] .k:not(.new) {
+  display: none !important;
+}
+.state-switch .seg {
+  flex-wrap: wrap;
+}
+
+/* ── Page ── */
+.page.wide {
+  max-width: 1200px;
+}
+.page-head h1 {
+  flex: 1;
+}
+.page-head .actions-head {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  color: var(--soft-foreground);
+}
+.status-line .i {
+  color: var(--muted-foreground);
+}
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.month-nav b {
+  min-width: 120px;
+  text-align: center;
+  font-weight: 500;
+}
+.cols {
+  display: grid;
+  gap: var(--s-6);
+  align-items: start;
+}
+.cols.c-2-1 {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.cols.c-1-1 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.cols > .stack {
+  gap: var(--s-6);
+}
+.app.phone .cols {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+}
+.app.phone .cols > .stack {
+  gap: var(--s-4);
+}
+.app.phone .desk-only,
+.app:not(.phone) .phone-only {
+  display: none !important;
+}
+.block-head .aside {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.block-head .count {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.block-head .sub {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.block-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-5);
+  border-top: 1px solid var(--border);
+}
+.app.phone .block-foot {
+  padding: var(--s-3) var(--s-4);
+}
+.link {
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--input);
+}
+
+/* ── Figures: the headline and what explains it. ── */
+.headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2) var(--s-8);
+}
+.headline .lead dt {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.headline .lead dd {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.headline .lead .why {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--soft-foreground);
+  white-space: normal;
+}
+.app.phone .headline .lead dd {
+  font-size: 28px;
+  line-height: 36px;
+}
+.app.phone .headline .lead dd.why {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.app.phone .fold .aside {
+  display: none;
+}
+.figs {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  gap: var(--s-4) var(--s-6);
+}
+.app.phone .figs {
+  grid-template-columns: repeat(var(--phone-cols, 2), minmax(0, 1fr));
+  gap: var(--s-3) var(--s-4);
+}
+.fig dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.fig dd {
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fig dd.small {
+  font-size: var(--text-base);
+  line-height: 24px;
+}
+.fig .why {
+  display: block;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  white-space: normal;
+}
+.key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+/* Grey roles for parts of one whole (the month, a debt): darkest first. */
+.g1 {
+  background: var(--foreground);
+}
+.g2 {
+  background: color-mix(in oklab, var(--foreground) 55%, var(--card));
+}
+.g3 {
+  background: color-mix(in oklab, var(--foreground) 22%, var(--card));
+}
+.g4 {
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+.hatch {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--foreground) 35%, var(--card)) 0 1.5px,
+    transparent 1.5px 5px
+  );
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+
+/* A bar made of parts, and the day's mark over it. */
+.meter {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 14px;
+}
+.meter > span {
+  border-radius: 3px;
+}
+.meter .today {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 0;
+  border-left: 1.5px dashed var(--foreground);
+}
+.track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--muted);
+}
+.track > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--foreground) 60%, var(--card));
+}
+.track > i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--foreground);
+}
+
+/* ── Rows ── */
+.rows > * {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-5);
+  border-top: 1px solid var(--border);
+}
+.rows.tight > * {
+  min-height: 44px;
+}
+.app.phone .rows > * {
+  padding: var(--s-2) var(--s-4);
+}
+.rows > .sep {
+  min-height: 0;
+  padding-top: var(--s-2);
+  padding-bottom: var(--s-1);
+  border-top: 1px solid var(--border);
+  background: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.rows > .sep b {
+  margin-left: auto;
+  font-weight: 500;
+}
+.rows .main-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.rows .main-col .t-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows .end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  text-align: right;
+}
+.rows .day {
+  width: 52px;
+  flex-shrink: 0;
+  color: var(--soft-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.rows .day {
+  white-space: nowrap;
+}
+.rows .done {
+  opacity: 0.62;
+}
+.av {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--soft-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.av.sq {
+  border-radius: var(--radius-md);
+}
+.av .i {
+  width: 16px;
+  height: 16px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.chip.grey {
+  background: var(--muted);
+  color: var(--soft-foreground);
+}
+.chip.line {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--input);
+  color: var(--soft-foreground);
+}
+.amt {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.amt.dim {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+/* ── Tables ── */
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.tbl th {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-align: right;
+  white-space: nowrap;
+}
+.tbl td {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+.tbl th:first-child,
+.tbl td:first-child {
+  padding-left: var(--s-5);
+  text-align: left;
+}
+.tbl th:last-child,
+.tbl td:last-child {
+  padding-right: var(--s-5);
+}
+.tbl tr.today td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  background: var(--muted);
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.tbl tr.past td {
+  color: var(--soft-foreground);
+}
+.tbl tfoot td {
+  border-bottom: 0;
+  font-weight: 500;
+}
+.app.phone .tbl th:first-child,
+.app.phone .tbl td:first-child {
+  padding-left: var(--s-4);
+}
+.app.phone .tbl th:last-child,
+.app.phone .tbl td:last-child {
+  padding-right: var(--s-4);
+}
+.app.phone .tbl .desk-col {
+  display: none;
+}
+
+/* ── Charts: lines in the text's colour, the reference dotted, figures on the axis. ── */
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart .axis {
+  fill: var(--muted-foreground);
+  font-size: 11px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.chart .axis.year {
+  fill: var(--soft-foreground);
+  font-weight: 600;
+}
+.chart .year-line {
+  stroke: var(--input);
+  stroke-width: 1;
+}
+.chart .line {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.chart .ref {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+}
+.chart .area {
+  fill: color-mix(in oklab, var(--foreground) 6%, transparent);
+  stroke: none;
+}
+.chart .gap {
+  fill: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.chart .dot {
+  fill: var(--card);
+  stroke: var(--foreground);
+  stroke-width: 1.75;
+}
+.chart .today-line {
+  stroke: var(--foreground);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.chart .label {
+  fill: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--soft-foreground);
+}
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend .solid,
+.legend .dashed {
+  width: 16px;
+  height: 0;
+  border-top: 2px solid var(--foreground);
+}
+.legend .dashed {
+  border-top: 1.5px dashed var(--muted-foreground);
+}
+
+/* ── A fold: what is kept but not shown first. ── */
+.fold {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-5);
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--soft-foreground);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.app.phone .fold {
+  padding: var(--s-2) var(--s-4);
+}
+.fold .aside {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Facts: a definition list on two columns. ── */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s-2) var(--s-6);
+}
+.facts dt {
+  color: var(--muted-foreground);
+}
+.facts dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── The empty state of a screen ── */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-4);
+  padding: var(--s-8);
+}
+.app.phone .empty {
+  padding: var(--s-5) var(--s-4);
+}
+.empty .tile {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--soft-foreground);
+}
+.empty p {
+  max-width: 560px;
+  color: var(--soft-foreground);
+}
+.empty .steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-4);
+  width: 100%;
+}
+.app.phone .empty .steps {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+}
+.empty .steps > div {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.empty .steps .n {
+  background: var(--soft-foreground);
+}
+.empty .row {
+  flex-wrap: wrap;
+}
+
+/* ── Callout inside a block: something the user decides. ── */
+.ask {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.ask .i {
+  margin-top: 2px;
+  color: var(--soft-foreground);
+}
+.ask .stack {
+  flex: 1;
+  gap: 2px;
+}
+.app.phone .ask {
+  flex-wrap: wrap;
+}
+
+/* ── Index ── */
+.index .screens {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.index .screens a {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 16px;
+  gap: var(--s-1) var(--s-4);
+  align-items: start;
+  padding: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--border);
+}
+.index .screens a:first-child {
+  border-top: 0;
+}
+.index .screens a:hover {
+  background: var(--muted);
+}
+.index .screens ul {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--soft-foreground);
+}
+.index .screens li::before {
+  content: "· ";
+  color: var(--muted-foreground);
+}
+.index .screens img {
+  grid-column: 2;
+  width: 100%;
+  max-width: 560px;
+  margin-top: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.tbl td:first-child {
+  white-space: normal;
+}
+.app.phone .tbl th,
+.app.phone .tbl td {
+  padding-left: var(--s-2);
+  padding-right: var(--s-2);
+}

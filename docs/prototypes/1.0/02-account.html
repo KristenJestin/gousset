@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2 · An account, per kind · Wireframes 1.0 · Gousset</title>
+<link rel="stylesheet" href="assets/proto.css">
+<link rel="stylesheet" href="assets/icons.css">
+<link rel="stylesheet" href="assets/wire.css">
+<style>
+  .acct-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3); }
+  .acct-head .stack { flex: 1; min-width: 0; gap: 2px; }
+  .acct-head .t-caption { font-size: var(--text-sm); line-height: 20px; color: var(--soft-foreground); }
+  .app.phone .acct-head .actions-head { width: 100%; }
+  .first { display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-5); }
+  .app.phone .first { padding: var(--s-4); gap: var(--s-4); }
+  .first .figs { --cols: 3; }
+  .app.phone .first .figs { --phone-cols: 1; }
+  .chart-box { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-4); border-top: 1px solid var(--border); }
+  .chart-box .row { justify-content: space-between; flex-wrap: wrap; }
+  .envelope { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-4); border-top: 1px solid var(--border); }
+  .envelope .row { justify-content: space-between; flex-wrap: wrap; }
+  .paid-by { display: inline-flex; align-items: center; gap: 4px; }
+  .details-fold { border-top: 0; border-radius: var(--radius-lg); }
+  .tbl td .t-caption { display: block; }
+</style>
+</head>
+<body>
+<div class="proto">
+<header class="bar" data-title="2 · An account's page, per kind"></header>
+<main class="canvas">
+<div class="state-switch">
+  <span class="seg" role="group" aria-label="Kind of account">
+    <button type="button" data-show="kind:current" data-default>Current</button>
+    <button type="button" data-show="kind:card">Card, deferred</button>
+    <button type="button" data-show="kind:savings">Savings (Livret A)</button>
+    <button type="button" data-show="kind:loan">Loan</button>
+    <button type="button" data-show="kind:benefit">Benefit (MealCard)</button>
+    <button type="button" data-show="kind:investment">Investment (PEA)</button>
+    <button type="button" data-show="kind:closed">Closed</button>
+    <button type="button" data-show="kind:new">Empty: just added</button>
+  </span>
+</div>
+<div class="devices">
+<section class="device desktop">
+<div class="caption">Desktop · 1440 px</div>
+<div class="screen"><div class="app"><aside class="sidebar" data-current="accounts"></aside><div class="main" data-stamp="page"></div></div></div>
+</section>
+<section class="device phone">
+<div class="caption">Phone · 390 px</div>
+<div class="screen"><div class="app phone"><div class="statusbar"></div><div class="main" data-stamp="page"></div><nav class="tabbar" data-current="accounts"></nav></div></div>
+</section>
+</div>
+</main>
+
+<aside class="notes">
+  <h2>The question</h2>
+  <p>Arriving from Accounts, “what is this account at, and is it right?”. The answer depends on the kind: what a current account has, what a card will take, what a loan still owes, what a PEA is worth. So the <b>first block is the kind's own</b>; what follows (lines, details) is shared.</p>
+
+  <h2>Decisions</h2>
+  <ol class="decisions">
+    <li><span class="n">1</span><b>A first block per kind, its headline first</b>: current “Balance today”; card “To be debited on Dec 31”; savings “Balance” with its cap; loan “Capital owed”; benefit “Usable”, said restricted; investment “Value”, positions and cash together; closed “Closed on”. Never a cash “Balance” for what is no cash.
+      <span class="answers">Answers: Screens to rethink · “one template for seven kinds”; “Balance on Dec 7” investment (wrong, #491); The order of figures (“a PEA from Accounts lands on its cash”); Vocabulary “a balance”.</span></li>
+    <li><span class="n">2</span><b>In and out of the month only where money moves through the account</b> (current, card's purchases, benefit). A loan and a PEA have none: their instalments and deposits are said where they mean something (the schedule, the contributions).
+      <span class="answers">Answers: In / Out, December (noise on loan and investment).</span></li>
+    <li><span class="n">3</span><b>Charts step, with figures and a year</b>: a balance changes on a day and stays, so the line is a staircase (no curve between points); the vertical axis has its euros; the horizontal axis its months and the year where it turns. Drawn in the text's colour; a cap or a reference is dotted. A card has no chart: its balance resets each month and says nothing a list does not.
+      <span class="answers">Answers: Balance chart (all: overshoot #490, no figure, no year, drawn in spent's orange); The issue's example “A chart axis without years”.</span></li>
+    <li><span class="n">4</span><b>The loan is its debt and its schedule</b>: capital owed and repaid, the next instalment split in capital, interest, insurance, the curve to 2044, then the schedule around today. “Paid by” names the account that paid, linked to its line. No “Balance check”, no “Lines” saying nothing is noted.
+      <span class="answers">Answers: Balance check (loan, noise); Schedule “Paid by ECH PRET IMMO…” (raw label); Lines “Nothing noted yet: note this account's balance below” (loan, wrong).</span></li>
+    <li><span class="n">5</span><b>Lines read as the Operations list reads them</b>: the merchant, the bank's label under it, the category, the amount with its sign; months separated only when a month has several lines (a savings account groups by year).
+      <span class="answers">Answers: Lines card, benefit, savings (raw labels, 24 separators for 24 lines, no “+”); How a line is drawn (one way everywhere); Links (names lead to the Operations' filters).</span></li>
+    <li><span class="n">6</span><b>A benefit account says when its money expires, once</b>: “€965.00, all of it by Feb 28, 2027”, then its credits as dates and what is left of each, oldest used first. No label repeated on each row, no button per row: setting an expiry is in the account's details.
+      <span class="answers">Answers: Credits (five identical rows and five buttons).</span></li>
+    <li><span class="n">7</span><b>A tax envelope from its opening date</b>: the cap and what is left, and its key date computed from the day it opened (“free from Jan 12, 2030”); with no opening date, the block asks for it instead of stating a rule from nowhere. The bar is grey: data, not the accent.
+      <span class="answers">Answers: Tax envelope (“Opened on: Not set” beside a five-year rule; the bar in the primary violet).</span></li>
+    <li><span class="n">8</span><b>The details fold to one row at the bottom</b>: bank, currency, opening date and how it is kept, with Edit; never a block of “Not set” above the lines.
+      <span class="answers">Answers: Settings block (misplaced); “Lines / Balance” technical words (said once here, in plain words).</span></li>
+    <li><span class="n">9</span><b>A closed account says where its money went</b>: what was on it at closing, and, when no transfer out was found, a question with its two answers. This is the one primary action of the page.
+      <span class="answers">Answers: Closed (missing: €1,200 left, nothing said).</span></li>
+    <li><span class="n">10</span><b>Short pages</b>: the investment page shows positions, and sends its chart and its operations to Investments; a benefit's and a card's lines show the month, older months folded.
+      <span class="answers">Answers: Page length (4,800 and 5,000 px).</span></li>
+  </ol>
+
+  <h2>Rejected</h2>
+  <ul class="rejected">
+    <li><b>The investment account redirected to Investments</b>: Accounts would lead somewhere else for one kind; its page keeps the account's facts (envelope, details) and links there.</li>
+    <li><b>A smoothed curve</b>, even monotone: a balance does not move between two lines; the staircase is the truth and cannot overshoot.</li>
+    <li><b>One chart for every kind</b>: a card's chart is a saw that says nothing, a loan's balance chart had to read as a debt going down.</li>
+    <li><b>Keeping In / Out for every kind, at €0.00</b>: a figure that is always zero is noise.</li>
+  </ul>
+
+  <h2>Left for later</h2>
+  <ul class="later">
+    <li><b>The Accounts list</b> (its tiles, #491's “Savings and investments”, the envelope's cap and the closed account's money on the list): not one of this issue's four screens; it follows these headlines once they are chosen.</li>
+    <li><b>How a balance-kept account notes its balance</b> (the dialog): unchanged, drawn in 0.2.</li>
+    <li><b>Several investment accounts</b>: one per made-up user; the page holds one.</li>
+  </ul>
+
+  <h2>Empty</h2>
+  <p>“Empty: just added” is an account with no statement yet (Sam's first): what it will show, Import a statement in the primary, or note today's balance.</p>
+
+  <h2>Motion</h2>
+  <p>None of its own: folds open in place (as the review's rows, 250 ms, cut under reduced motion).</p>
+</aside>
+</div>
+
+<template id="page">
+<div class="page wide">
+  <header class="acct-head">
+    <div class="stack">
+      <h1 class="t-title">
+        <span class="k current">Current account</span><span class="k card">Deferred card</span><span class="k savings">Livret A</span><span class="k loan">Mortgage</span><span class="k benefit">MealCard</span><span class="k investment">Northbank PEA</span><span class="k closed">Old savings</span><span class="k new">Everyday account</span>
+      </h1>
+      <span class="t-caption">
+        <span class="k current">Riverside Bank · current account · statement to Dec 7</span>
+        <span class="k card">Riverside Bank · card debited monthly from Current account · statement to Dec 6</span>
+        <span class="k savings">Riverside Bank · savings, Livret A · statement to Nov 30</span>
+        <span class="k loan">Riverside Bank · home loan · kept by its schedule</span>
+        <span class="k benefit">MealCard · meal vouchers, restricted · statement to Dec 7</span>
+        <span class="k investment">Northbank · PEA · statement to Nov 30, prices of Dec 4</span>
+        <span class="k closed">Hillcrest Bank · savings · closed</span>
+        <span class="k new">Hillcrest Bank · current account · no statement yet</span>
+      </span>
+    </div>
+    <div class="actions-head">
+      <a class="btn secondary k current" href="#"><span class="i i-file-import"></span>Import</a>
+      <a class="btn secondary k card" href="#"><span class="i i-file-import"></span>Import</a>
+      <a class="btn secondary k savings" href="#"><span class="i i-file-import"></span>Import</a>
+      <a class="btn secondary k benefit" href="#"><span class="i i-file-import"></span>Import</a>
+      <a class="btn secondary k loan" href="#"><span class="i i-refresh"></span>Replace the schedule</a>
+      <a class="btn secondary k investment" href="#"><span class="i i-plus"></span>Add an operation</a>
+      <a class="btn secondary k investment" href="#"><span class="i i-chart-line"></span>On Investments</a>
+      <button class="icon-btn" type="button" aria-label="More: close, delete"><span class="i i-dots"></span></button>
+    </div>
+  </header>
+
+  <!-- ═══ The first block, per kind ═══ -->
+
+  <section class="block k current">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>Balance today</dt><dd>€5,352.26</dd></div></dl>
+      <dl class="figs">
+        <div class="fig"><dt><span class="n">2</span>In, December so far</dt><dd class="small">+€2,911.00</dd><span class="why">Salary, Dec 2</span></div>
+        <div class="fig"><dt>Out, December so far</dt><dd class="small">−€735.09</dd><span class="why">3 lines</span></div>
+        <div class="fig"><dt>On Dec 31, after what is planned</dt><dd class="small">≈ €3,429.58</dd><span class="why">5 payments and the card's debit to come</span></div>
+      </dl>
+      <div class="chart-box">
+        <div class="row"><span class="row"><span class="n">3</span><span class="t-strong">Balance, the last 12 months</span></span><span class="t-caption">from €5,386.88 on Dec 8, 2025</span></div>
+        <div class="desk-only"><svg class="chart" viewBox="0 0 1090 220" role="img" aria-label="Balance of the current account, Dec 8, 2025 to Dec 7, 2026, from about €2,000 to €6,000"><line class="grid" x1="46" x2="1062" y1="186.0" y2="186.0"/><text class="axis" x="40" y="190.0" text-anchor="end">€0</text><line class="grid" x1="46" x2="1062" y1="142.0" y2="142.0"/><text class="axis" x="40" y="146.0" text-anchor="end">€2k</text><line class="grid" x1="46" x2="1062" y1="98.0" y2="98.0"/><text class="axis" x="40" y="102.0" text-anchor="end">€4k</text><line class="grid" x1="46" x2="1062" y1="54.0" y2="54.0"/><text class="axis" x="40" y="58.0" text-anchor="end">€6k</text><line class="grid" x1="46" x2="1062" y1="10.0" y2="10.0"/><text class="axis" x="40" y="14.0" text-anchor="end">€8k</text><text class="axis" x="113.0" y="202" text-anchor="middle">Jan</text><text class="axis" x="199.5" y="202" text-anchor="middle">Feb</text><text class="axis" x="277.7" y="202" text-anchor="middle">Mar</text><text class="axis" x="364.2" y="202" text-anchor="middle">Apr</text><text class="axis" x="447.9" y="202" text-anchor="middle">May</text><text class="axis" x="534.5" y="202" text-anchor="middle">Jun</text><text class="axis" x="618.2" y="202" text-anchor="middle">Jul</text><text class="axis" x="704.7" y="202" text-anchor="middle">Aug</text><text class="axis" x="791.3" y="202" text-anchor="middle">Sep</text><text class="axis" x="875.0" y="202" text-anchor="middle">Oct</text><text class="axis" x="961.5" y="202" text-anchor="middle">Nov</text><text class="axis" x="1045.3" y="202" text-anchor="middle">Dec</text><line class="year-line" x1="46.0" x2="46.0" y1="10" y2="190"/><text class="axis year" x="50.0" y="217">2025</text><line class="year-line" x1="113.0" x2="113.0" y1="10" y2="190"/><text class="axis year" x="117.0" y="217">2026</text><path class="area" d="M46.0,67.5H46.0V68.4H51.6V90.9H57.2V98.6H65.5V99.3H79.5V104.8H87.9V105.8H110.2V114.7H115.8V50.6H124.2V65.8H132.5V66.5H138.1V89.0H143.7V96.7H152.1V97.7H166.0V103.2H174.4V104.7H196.7V115.5H202.3V51.5H210.7V66.7H219.1V68.0H224.6V90.5H230.2V98.2H238.6V99.1H252.5V104.6H260.9V105.7H274.9V114.9H280.5V50.9H288.8V66.1H297.2V66.9H302.8V89.4H308.4V97.1H316.7V97.8H330.7V103.3H339.1V104.2H361.4V115.4H367.0V51.4H375.4V66.5H383.7V67.9H389.3V90.4H394.9V98.1H403.3V99.5H417.2V105.0H425.6V106.4H445.1V115.3H450.7V51.3H459.1V66.5H467.5V67.4H473.1V89.9H478.6V97.6H487.0V98.8H501.0V104.3H509.3V105.6H531.7V116.6H537.3V52.6H545.6V67.8H554.0V69.2H559.6V91.7H565.2V99.4H573.5V100.1H587.5V105.6H595.9V106.8H615.4V117.3H621.0V53.2H629.4V68.4H637.7V69.5H643.3V92.0H648.9V99.7H657.3V100.5H671.2V106.0H679.6V107.1H701.9V115.8H707.5V51.7H715.9V66.9H724.3V68.4H729.8V90.9H735.4V98.6H743.8V100.0H757.8V105.5H766.1V106.6H788.5V115.9H794.0V51.9H802.4V67.1H810.8V68.5H816.4V91.0H822.0V98.7H830.3V99.9H844.3V105.4H852.7V106.8H872.2V117.8H877.8V53.8H886.2V69.0H894.5V70.1H900.1V92.6H905.7V100.3H914.1V101.3H928.0V106.8H936.4V108.0H958.7V117.7H964.3V53.6H972.7V68.8H981.1V69.6H986.6V92.1H992.2V99.8H1000.6V100.8H1014.5V106.3H1022.9V107.6H1042.5V116.1H1048.0V52.1H1056.4V67.3H1059.2V68.3H1062.0V68.3V186.0H46.0Z"/><path class="line" d="M46.0,67.5H46.0V68.4H51.6V90.9H57.2V98.6H65.5V99.3H79.5V104.8H87.9V105.8H110.2V114.7H115.8V50.6H124.2V65.8H132.5V66.5H138.1V89.0H143.7V96.7H152.1V97.7H166.0V103.2H174.4V104.7H196.7V115.5H202.3V51.5H210.7V66.7H219.1V68.0H224.6V90.5H230.2V98.2H238.6V99.1H252.5V104.6H260.9V105.7H274.9V114.9H280.5V50.9H288.8V66.1H297.2V66.9H302.8V89.4H308.4V97.1H316.7V97.8H330.7V103.3H339.1V104.2H361.4V115.4H367.0V51.4H375.4V66.5H383.7V67.9H389.3V90.4H394.9V98.1H403.3V99.5H417.2V105.0H425.6V106.4H445.1V115.3H450.7V51.3H459.1V66.5H467.5V67.4H473.1V89.9H478.6V97.6H487.0V98.8H501.0V104.3H509.3V105.6H531.7V116.6H537.3V52.6H545.6V67.8H554.0V69.2H559.6V91.7H565.2V99.4H573.5V100.1H587.5V105.6H595.9V106.8H615.4V117.3H621.0V53.2H629.4V68.4H637.7V69.5H643.3V92.0H648.9V99.7H657.3V100.5H671.2V106.0H679.6V107.1H701.9V115.8H707.5V51.7H715.9V66.9H724.3V68.4H729.8V90.9H735.4V98.6H743.8V100.0H757.8V105.5H766.1V106.6H788.5V115.9H794.0V51.9H802.4V67.1H810.8V68.5H816.4V91.0H822.0V98.7H830.3V99.9H844.3V105.4H852.7V106.8H872.2V117.8H877.8V53.8H886.2V69.0H894.5V70.1H900.1V92.6H905.7V100.3H914.1V101.3H928.0V106.8H936.4V108.0H958.7V117.7H964.3V53.6H972.7V68.8H981.1V69.6H986.6V92.1H992.2V99.8H1000.6V100.8H1014.5V106.3H1022.9V107.6H1042.5V116.1H1048.0V52.1H1056.4V67.3H1059.2V68.3H1062.0V68.3"/><line class="today-line" x1="1062.0" x2="1062.0" y1="10" y2="186"/><circle class="dot" cx="1062.0" cy="68.3" r="3.5"/></svg></div>
+        <div class="phone-only"><svg class="chart" viewBox="0 0 356 170" role="img" aria-label="Balance of the current account over the last 12 months"><line class="grid" x1="40" x2="336" y1="136.0" y2="136.0"/><text class="axis" x="34" y="140.0" text-anchor="end">€0</text><line class="grid" x1="40" x2="336" y1="73.0" y2="73.0"/><text class="axis" x="34" y="77.0" text-anchor="end">€4k</text><line class="grid" x1="40" x2="336" y1="10.0" y2="10.0"/><text class="axis" x="34" y="14.0" text-anchor="end">€8k</text><text class="axis" x="107.5" y="152" text-anchor="middle">Mar</text><text class="axis" x="182.3" y="152" text-anchor="middle">Jun</text><text class="axis" x="257.1" y="152" text-anchor="middle">Sep</text><text class="axis" x="331.1" y="152" text-anchor="middle">Dec</text><line class="year-line" x1="59.5" x2="59.5" y1="10" y2="140"/><text class="axis year" x="63.5" y="167">2026</text><path class="area" d="M40.0,51.2H40.0V51.8H41.6V67.9H43.3V73.4H45.7V73.9H49.8V77.9H52.2V78.6H58.7V84.9H60.3V39.1H62.8V50.0H65.2V50.5H66.8V66.6H68.5V72.1H70.9V72.8H75.0V76.8H77.4V77.8H83.9V85.6H85.5V39.7H88.0V50.6H90.4V51.5H92.0V67.6H93.7V73.2H96.1V73.8H100.2V77.7H102.6V78.5H106.7V85.1H108.3V39.3H110.7V50.1H113.2V50.7H114.8V66.8H116.4V72.3H118.9V72.9H122.9V76.8H125.4V77.4H131.9V85.5H133.5V39.6H136.0V50.5H138.4V51.5H140.0V67.6H141.6V73.1H144.1V74.1H148.2V78.0H150.6V79.0H156.3V85.4H157.9V39.6H160.4V50.4H162.8V51.1H164.4V67.2H166.0V72.7H168.5V73.6H172.5V77.5H175.0V78.5H181.5V86.3H183.1V40.5H185.6V51.4H188.0V52.4H189.6V68.5H191.3V74.0H193.7V74.5H197.8V78.5H200.2V79.3H205.9V86.8H207.5V40.9H210.0V51.8H212.4V52.6H214.0V68.7H215.6V74.2H218.1V74.8H222.2V78.8H224.6V79.5H231.1V85.7H232.7V39.9H235.2V50.7H237.6V51.8H239.2V67.9H240.9V73.4H243.3V74.4H247.4V78.4H249.8V79.2H256.3V85.8H257.9V40.0H260.4V50.9H262.8V51.9H264.4V68.0H266.1V73.5H268.5V74.4H272.6V78.3H275.0V79.3H280.7V87.2H282.3V41.3H284.8V52.2H287.2V53.0H288.8V69.1H290.5V74.6H292.9V75.4H297.0V79.3H299.4V80.1H305.9V87.1H307.5V41.2H310.0V52.1H312.4V52.7H314.0V68.8H315.7V74.3H318.1V75.0H322.2V78.9H324.6V79.9H330.3V86.0H331.9V40.1H334.4V51.0H335.2V51.7H336.0V51.7V136.0H40.0Z"/><path class="line" d="M40.0,51.2H40.0V51.8H41.6V67.9H43.3V73.4H45.7V73.9H49.8V77.9H52.2V78.6H58.7V84.9H60.3V39.1H62.8V50.0H65.2V50.5H66.8V66.6H68.5V72.1H70.9V72.8H75.0V76.8H77.4V77.8H83.9V85.6H85.5V39.7H88.0V50.6H90.4V51.5H92.0V67.6H93.7V73.2H96.1V73.8H100.2V77.7H102.6V78.5H106.7V85.1H108.3V39.3H110.7V50.1H113.2V50.7H114.8V66.8H116.4V72.3H118.9V72.9H122.9V76.8H125.4V77.4H131.9V85.5H133.5V39.6H136.0V50.5H138.4V51.5H140.0V67.6H141.6V73.1H144.1V74.1H148.2V78.0H150.6V79.0H156.3V85.4H157.9V39.6H160.4V50.4H162.8V51.1H164.4V67.2H166.0V72.7H168.5V73.6H172.5V77.5H175.0V78.5H181.5V86.3H183.1V40.5H185.6V51.4H188.0V52.4H189.6V68.5H191.3V74.0H193.7V74.5H197.8V78.5H200.2V79.3H205.9V86.8H207.5V40.9H210.0V51.8H212.4V52.6H214.0V68.7H215.6V74.2H218.1V74.8H222.2V78.8H224.6V79.5H231.1V85.7H232.7V39.9H235.2V50.7H237.6V51.8H239.2V67.9H240.9V73.4H243.3V74.4H247.4V78.4H249.8V79.2H256.3V85.8H257.9V40.0H260.4V50.9H262.8V51.9H264.4V68.0H266.1V73.5H268.5V74.4H272.6V78.3H275.0V79.3H280.7V87.2H282.3V41.3H284.8V52.2H287.2V53.0H288.8V69.1H290.5V74.6H292.9V75.4H297.0V79.3H299.4V80.1H305.9V87.1H307.5V41.2H310.0V52.1H312.4V52.7H314.0V68.8H315.7V74.3H318.1V75.0H322.2V78.9H324.6V79.9H330.3V86.0H331.9V40.1H334.4V51.0H335.2V51.7H336.0V51.7"/><line class="today-line" x1="336.0" x2="336.0" y1="10" y2="136"/><circle class="dot" cx="336.0" cy="51.7" r="3.5"/></svg></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block k card">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>To be debited on Dec 31</dt><dd>€254.91</dd></div><div class="lead"><dd class="why">from Current account, for 5 purchases since Dec 1</dd></div></dl>
+      <dl class="figs">
+        <div class="fig"><dt><span class="n">2</span>Purchases, December so far</dt><dd class="small">−€254.91</dd><span class="why">5 lines</span></div>
+        <div class="fig"><dt>Last debit</dt><dd class="small">−€386.05</dd><span class="why">Nov 30, from Current account</span></div>
+        <div class="fig"><dt><span class="n">3</span>Before</dt><dd class="small">−€440.35 · −€498.73</dd><span class="why">Oct 31 · Sep 30</span></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="block k savings">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>Balance</dt><dd>€18,250.00</dd></div><div class="lead"><dd class="why">on Nov 30, its last statement · +€250.00 each month from Current account</dd></div></dl>
+      <div class="envelope">
+        <div class="row"><span class="row"><span class="n">7</span><span class="t-strong">Livret A</span></span><span class="num">€18,250.00 of €22,950.00</span></div>
+        <div class="track"><span style="width:79.5%"></span></div>
+        <div class="row"><span class="t-caption">€4,700.00 left under its cap · interest is paid each Dec 31: €275.00 last year</span><span class="t-caption">opened May 4, 2015</span></div>
+      </div>
+      <div class="chart-box">
+        <div class="row"><span class="row"><span class="n">3</span><span class="t-strong">Balance, the last 12 months</span></span><span class="legend"><span><span class="solid"></span>balance</span><span><span class="dashed"></span>cap, €22,950</span></span></div>
+        <div class="desk-only"><svg class="chart" viewBox="0 0 1090 200" role="img" aria-label="Livret A, €14,975 to €18,250 in 12 months, under its €22,950 cap"><line class="grid" x1="46" x2="1062" y1="166.0" y2="166.0"/><text class="axis" x="40" y="170.0" text-anchor="end">€14k</text><line class="grid" x1="46" x2="1062" y1="134.8" y2="134.8"/><text class="axis" x="40" y="138.8" text-anchor="end">€16k</text><line class="grid" x1="46" x2="1062" y1="103.6" y2="103.6"/><text class="axis" x="40" y="107.6" text-anchor="end">€18k</text><line class="grid" x1="46" x2="1062" y1="72.4" y2="72.4"/><text class="axis" x="40" y="76.4" text-anchor="end">€20k</text><line class="grid" x1="46" x2="1062" y1="41.2" y2="41.2"/><text class="axis" x="40" y="45.2" text-anchor="end">€22k</text><line class="grid" x1="46" x2="1062" y1="10.0" y2="10.0"/><text class="axis" x="40" y="14.0" text-anchor="end">€24k</text><text class="axis" x="113.0" y="182" text-anchor="middle">Jan</text><text class="axis" x="199.5" y="182" text-anchor="middle">Feb</text><text class="axis" x="277.7" y="182" text-anchor="middle">Mar</text><text class="axis" x="364.2" y="182" text-anchor="middle">Apr</text><text class="axis" x="447.9" y="182" text-anchor="middle">May</text><text class="axis" x="534.5" y="182" text-anchor="middle">Jun</text><text class="axis" x="618.2" y="182" text-anchor="middle">Jul</text><text class="axis" x="704.7" y="182" text-anchor="middle">Aug</text><text class="axis" x="791.3" y="182" text-anchor="middle">Sep</text><text class="axis" x="875.0" y="182" text-anchor="middle">Oct</text><text class="axis" x="961.5" y="182" text-anchor="middle">Nov</text><text class="axis" x="1045.3" y="182" text-anchor="middle">Dec</text><line class="year-line" x1="113.0" x2="113.0" y1="10" y2="170"/><text class="axis year" x="117.0" y="197">2026</text><path class="ref" d="M46.0,26.4H1062.0V26.4"/><path class="line" d="M46.0,150.8H79.5V146.9H110.2V142.6H166.0V138.7H252.5V134.8H330.7V130.9H417.2V127.0H501.0V123.1H587.5V119.2H671.2V115.3H757.8V111.4H844.3V107.5H928.0V103.6H1014.5V99.7H1062.0V99.7"/><line class="today-line" x1="1062.0" x2="1062.0" y1="10" y2="166"/><circle class="dot" cx="1062.0" cy="99.7" r="3.5"/></svg></div>
+        <div class="phone-only"><svg class="chart" viewBox="0 0 356 160" role="img" aria-label="Livret A over 12 months, under its cap"><line class="grid" x1="40" x2="336" y1="126.0" y2="126.0"/><text class="axis" x="34" y="130.0" text-anchor="end">€14k</text><line class="grid" x1="40" x2="336" y1="79.6" y2="79.6"/><text class="axis" x="34" y="83.6" text-anchor="end">€18k</text><line class="grid" x1="40" x2="336" y1="33.2" y2="33.2"/><text class="axis" x="34" y="37.2" text-anchor="end">€22k</text><text class="axis" x="107.5" y="142" text-anchor="middle">Mar</text><text class="axis" x="182.3" y="142" text-anchor="middle">Jun</text><text class="axis" x="257.1" y="142" text-anchor="middle">Sep</text><text class="axis" x="331.1" y="142" text-anchor="middle">Dec</text><line class="year-line" x1="59.5" x2="59.5" y1="10" y2="130"/><text class="axis year" x="63.5" y="157">2026</text><path class="ref" d="M40.0,22.2H336.0V22.2"/><path class="line" d="M40.0,114.7H49.8V111.8H58.7V108.6H75.0V105.7H100.2V102.8H122.9V99.9H148.2V97.0H172.5V94.1H197.8V91.2H222.2V88.3H247.4V85.4H272.6V82.5H297.0V79.6H322.2V76.7H336.0V76.7"/><line class="today-line" x1="336.0" x2="336.0" y1="10" y2="126"/><circle class="dot" cx="336.0" cy="76.7" r="3.5"/></svg></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block k loan">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>Capital owed</dt><dd>€160,568.62</dd></div><div class="lead"><dd class="why">of €180,000.00 borrowed · €19,431.38 repaid</dd></div></dl>
+      <div class="track" role="img" aria-label="10.8% repaid"><span style="width:10.8%"></span></div>
+      <dl class="figs">
+        <div class="fig"><dt><span class="n">4</span>Next instalment, Dec 10</dt><dd class="small">€1,023.28</dd><span class="why">€596.86 capital · €401.42 interest · €25.00 insurance, from Current account</span></div>
+        <div class="fig"><dt>Cost so far</dt><dd class="small">€15,360.14</dd><span class="why">€14,510.14 interest · €850.00 insurance, 34 instalments</span></div>
+        <div class="fig"><dt>Ends</dt><dd class="small">Jan 10, 2044</dd><span class="why">206 instalments left · 3.00% a year</span></div>
+      </dl>
+      <div class="chart-box">
+        <div class="row"><span class="row"><span class="n">3</span><span class="t-strong">Capital owed, 2024 to 2044</span></span><span class="t-caption">today marked</span></div>
+        <div class="desk-only"><svg class="chart" viewBox="0 0 1090 200" role="img" aria-label="Capital owed, €180,000 in January 2024 to €0 in January 2044"><line class="grid" x1="46" x2="1062" y1="166.0" y2="166.0"/><text class="axis" x="40" y="170.0" text-anchor="end">€0</text><line class="grid" x1="46" x2="1062" y1="114.0" y2="114.0"/><text class="axis" x="40" y="118.0" text-anchor="end">€60k</text><line class="grid" x1="46" x2="1062" y1="62.0" y2="62.0"/><text class="axis" x="40" y="66.0" text-anchor="end">€120k</text><line class="grid" x1="46" x2="1062" y1="10.0" y2="10.0"/><text class="axis" x="40" y="14.0" text-anchor="end">€180k</text><line class="year-line" x1="44.7" x2="44.7" y1="10" y2="170"/><text class="axis year" x="48.7" y="197">2024</text><line class="year-line" x1="247.9" x2="247.9" y1="10" y2="170"/><text class="axis year" x="251.9" y="197">2028</text><line class="year-line" x1="451.1" x2="451.1" y1="10" y2="170"/><text class="axis year" x="455.1" y="197">2032</text><line class="year-line" x1="654.3" x2="654.3" y1="10" y2="170"/><text class="axis year" x="658.3" y="197">2036</text><line class="year-line" x1="857.5" x2="857.5" y1="10" y2="170"/><text class="axis year" x="861.5" y="197">2040</text><line class="year-line" x1="1060.7" x2="1060.7" y1="10" y2="170"/><text class="axis year" x="1064.7" y="197">2044</text><path class="area" d="M46.0,10.0L50.3,10.5L54.3,11.0L58.7,11.4L62.8,11.9L67.1,12.4L71.3,12.9L75.6,13.4L79.9,13.8L84.1,14.3L88.4,14.8L92.6,15.3L96.9,15.8L101.2,16.3L105.1,16.8L109.4,17.3L113.6,17.7L117.9,18.2L122.1,18.7L126.4,19.2L130.7,19.7L134.9,20.2L139.2,20.7L143.4,21.2L147.7,21.7L152.0,22.2L155.9,22.7L160.2,23.3L164.4,23.8L168.7,24.3L172.8,24.8L177.2,25.3L181.5,25.8L185.6,26.3L190.0,26.8L194.1,27.4L198.4,27.9L202.7,28.4L206.6,28.9L211.0,29.4L215.1,30.0L219.4,30.5L223.6,31.0L227.9,31.5L232.2,32.1L236.4,32.6L240.7,33.1L244.9,33.7L249.2,34.2L253.5,34.7L257.5,35.3L261.9,35.8L266.0,36.4L270.3,36.9L274.5,37.4L278.8,38.0L283.1,38.5L287.3,39.1L291.6,39.6L295.8,40.2L300.1,40.7L304.4,41.3L308.3,41.8L312.6,42.4L316.8,42.9L321.1,43.5L325.3,44.1L329.6,44.6L333.9,45.2L338.1,45.7L342.4,46.3L346.6,46.9L350.9,47.4L355.2,48.0L359.1,48.6L363.4,49.1L367.6,49.7L371.9,50.3L376.0,50.9L380.4,51.4L384.7,52.0L388.8,52.6L393.2,53.2L397.3,53.8L401.6,54.4L405.9,54.9L409.8,55.5L414.2,56.1L418.3,56.7L422.6,57.3L426.8,57.9L431.1,58.5L435.4,59.1L439.6,59.7L443.9,60.3L448.1,60.9L452.4,61.5L456.7,62.1L460.7,62.7L465.1,63.3L469.2,63.9L473.5,64.5L477.7,65.1L482.0,65.7L486.3,66.4L490.5,67.0L494.8,67.6L499.0,68.2L503.3,68.8L507.6,69.5L511.5,70.1L515.8,70.7L520.0,71.3L524.3,72.0L528.5,72.6L532.8,73.2L537.1,73.9L541.3,74.5L545.6,75.1L549.8,75.8L554.1,76.4L558.4,77.0L562.3,77.7L566.6,78.3L570.8,79.0L575.1,79.6L579.2,80.3L583.6,80.9L587.9,81.6L592.0,82.2L596.4,82.9L600.5,83.5L604.8,84.2L609.1,84.9L613.0,85.5L617.4,86.2L621.5,86.9L625.8,87.5L630.0,88.2L634.3,88.9L638.6,89.5L642.8,90.2L647.1,90.9L651.3,91.6L655.6,92.2L659.9,92.9L663.9,93.6L668.3,94.3L672.4,95.0L676.7,95.7L680.9,96.4L685.2,97.0L689.5,97.7L693.7,98.4L698.0,99.1L702.2,99.8L706.5,100.5L710.8,101.2L714.7,101.9L719.0,102.6L723.2,103.3L727.5,104.0L731.7,104.8L736.0,105.5L740.3,106.2L744.5,106.9L748.8,107.6L753.0,108.3L757.3,109.1L761.6,109.8L765.5,110.5L769.8,111.2L774.0,112.0L778.3,112.7L782.4,113.4L786.8,114.2L791.1,114.9L795.2,115.6L799.6,116.4L803.7,117.1L808.0,117.9L812.3,118.6L816.2,119.3L820.6,120.1L824.7,120.8L829.0,121.6L833.2,122.3L837.5,123.1L841.8,123.9L846.0,124.6L850.3,125.4L854.5,126.1L858.8,126.9L863.1,127.7L867.1,128.5L871.5,129.2L875.6,130.0L879.9,130.8L884.1,131.5L888.4,132.3L892.7,133.1L896.9,133.9L901.2,134.7L905.4,135.5L909.7,136.3L914.0,137.0L917.9,137.8L922.2,138.6L926.4,139.4L930.7,140.2L934.9,141.0L939.2,141.8L943.5,142.6L947.7,143.4L952.0,144.2L956.2,145.1L960.5,145.9L964.8,146.7L968.7,147.5L973.0,148.3L977.2,149.1L981.5,150.0L985.6,150.8L990.0,151.6L994.3,152.4L998.4,153.3L1002.8,154.1L1006.9,154.9L1011.2,155.8L1015.5,156.6L1019.4,157.5L1023.8,158.3L1027.9,159.2L1032.2,160.0L1036.4,160.9L1040.7,161.7L1045.0,162.6L1049.2,163.4L1053.5,164.3L1057.7,165.1L1062.0,166.0V166.0H46.0Z"/><path class="line" d="M46.0,10.0L50.3,10.5L54.3,11.0L58.7,11.4L62.8,11.9L67.1,12.4L71.3,12.9L75.6,13.4L79.9,13.8L84.1,14.3L88.4,14.8L92.6,15.3L96.9,15.8L101.2,16.3L105.1,16.8L109.4,17.3L113.6,17.7L117.9,18.2L122.1,18.7L126.4,19.2L130.7,19.7L134.9,20.2L139.2,20.7L143.4,21.2L147.7,21.7L152.0,22.2L155.9,22.7L160.2,23.3L164.4,23.8L168.7,24.3L172.8,24.8L177.2,25.3L181.5,25.8L185.6,26.3L190.0,26.8L194.1,27.4L198.4,27.9L202.7,28.4L206.6,28.9L211.0,29.4L215.1,30.0L219.4,30.5L223.6,31.0L227.9,31.5L232.2,32.1L236.4,32.6L240.7,33.1L244.9,33.7L249.2,34.2L253.5,34.7L257.5,35.3L261.9,35.8L266.0,36.4L270.3,36.9L274.5,37.4L278.8,38.0L283.1,38.5L287.3,39.1L291.6,39.6L295.8,40.2L300.1,40.7L304.4,41.3L308.3,41.8L312.6,42.4L316.8,42.9L321.1,43.5L325.3,44.1L329.6,44.6L333.9,45.2L338.1,45.7L342.4,46.3L346.6,46.9L350.9,47.4L355.2,48.0L359.1,48.6L363.4,49.1L367.6,49.7L371.9,50.3L376.0,50.9L380.4,51.4L384.7,52.0L388.8,52.6L393.2,53.2L397.3,53.8L401.6,54.4L405.9,54.9L409.8,55.5L414.2,56.1L418.3,56.7L422.6,57.3L426.8,57.9L431.1,58.5L435.4,59.1L439.6,59.7L443.9,60.3L448.1,60.9L452.4,61.5L456.7,62.1L460.7,62.7L465.1,63.3L469.2,63.9L473.5,64.5L477.7,65.1L482.0,65.7L486.3,66.4L490.5,67.0L494.8,67.6L499.0,68.2L503.3,68.8L507.6,69.5L511.5,70.1L515.8,70.7L520.0,71.3L524.3,72.0L528.5,72.6L532.8,73.2L537.1,73.9L541.3,74.5L545.6,75.1L549.8,75.8L554.1,76.4L558.4,77.0L562.3,77.7L566.6,78.3L570.8,79.0L575.1,79.6L579.2,80.3L583.6,80.9L587.9,81.6L592.0,82.2L596.4,82.9L600.5,83.5L604.8,84.2L609.1,84.9L613.0,85.5L617.4,86.2L621.5,86.9L625.8,87.5L630.0,88.2L634.3,88.9L638.6,89.5L642.8,90.2L647.1,90.9L651.3,91.6L655.6,92.2L659.9,92.9L663.9,93.6L668.3,94.3L672.4,95.0L676.7,95.7L680.9,96.4L685.2,97.0L689.5,97.7L693.7,98.4L698.0,99.1L702.2,99.8L706.5,100.5L710.8,101.2L714.7,101.9L719.0,102.6L723.2,103.3L727.5,104.0L731.7,104.8L736.0,105.5L740.3,106.2L744.5,106.9L748.8,107.6L753.0,108.3L757.3,109.1L761.6,109.8L765.5,110.5L769.8,111.2L774.0,112.0L778.3,112.7L782.4,113.4L786.8,114.2L791.1,114.9L795.2,115.6L799.6,116.4L803.7,117.1L808.0,117.9L812.3,118.6L816.2,119.3L820.6,120.1L824.7,120.8L829.0,121.6L833.2,122.3L837.5,123.1L841.8,123.9L846.0,124.6L850.3,125.4L854.5,126.1L858.8,126.9L863.1,127.7L867.1,128.5L871.5,129.2L875.6,130.0L879.9,130.8L884.1,131.5L888.4,132.3L892.7,133.1L896.9,133.9L901.2,134.7L905.4,135.5L909.7,136.3L914.0,137.0L917.9,137.8L922.2,138.6L926.4,139.4L930.7,140.2L934.9,141.0L939.2,141.8L943.5,142.6L947.7,143.4L952.0,144.2L956.2,145.1L960.5,145.9L964.8,146.7L968.7,147.5L973.0,148.3L977.2,149.1L981.5,150.0L985.6,150.8L990.0,151.6L994.3,152.4L998.4,153.3L1002.8,154.1L1006.9,154.9L1011.2,155.8L1015.5,156.6L1019.4,157.5L1023.8,158.3L1027.9,159.2L1032.2,160.0L1036.4,160.9L1040.7,161.7L1045.0,162.6L1049.2,163.4L1053.5,164.3L1057.7,165.1L1062.0,166.0"/><line class="today-line" x1="193.7" x2="193.7" y1="10" y2="166"/><circle class="dot" cx="193.7" cy="26.8" r="3.5"/></svg></div>
+        <div class="phone-only"><svg class="chart" viewBox="0 0 356 150" role="img" aria-label="Capital owed until 2044"><line class="grid" x1="40" x2="336" y1="116.0" y2="116.0"/><text class="axis" x="34" y="120.0" text-anchor="end">€0</text><line class="grid" x1="40" x2="336" y1="63.0" y2="63.0"/><text class="axis" x="34" y="67.0" text-anchor="end">€90k</text><line class="grid" x1="40" x2="336" y1="10.0" y2="10.0"/><text class="axis" x="34" y="14.0" text-anchor="end">€180k</text><line class="year-line" x1="39.6" x2="39.6" y1="10" y2="120"/><text class="axis year" x="43.6" y="147">2024</text><line class="year-line" x1="187.7" x2="187.7" y1="10" y2="120"/><text class="axis year" x="191.7" y="147">2034</text><path class="area" d="M40.0,10.0L41.3,10.3L42.4,10.6L43.7,11.0L44.9,11.3L46.2,11.6L47.4,11.9L48.6,12.3L49.9,12.6L51.1,12.9L52.4,13.3L53.6,13.6L54.8,13.9L56.1,14.3L57.2,14.6L58.5,14.9L59.7,15.3L60.9,15.6L62.2,15.9L63.4,16.3L64.7,16.6L65.9,17.0L67.1,17.3L68.4,17.6L69.6,18.0L70.9,18.3L72.0,18.7L73.3,19.0L74.5,19.4L75.7,19.7L77.0,20.0L78.2,20.4L79.5,20.7L80.7,21.1L81.9,21.4L83.2,21.8L84.4,22.1L85.7,22.5L86.8,22.9L88.1,23.2L89.3,23.6L90.5,23.9L91.7,24.3L93.0,24.6L94.3,25.0L95.5,25.4L96.7,25.7L97.9,26.1L99.2,26.4L100.5,26.8L101.6,27.2L102.9,27.5L104.1,27.9L105.4,28.3L106.6,28.6L107.8,29.0L109.1,29.4L110.3,29.8L111.6,30.1L112.8,30.5L114.0,30.9L115.3,31.2L116.4,31.6L117.7,32.0L118.9,32.4L120.1,32.8L121.4,33.1L122.6,33.5L123.9,33.9L125.1,34.3L126.3,34.7L127.6,35.1L128.8,35.4L130.1,35.8L131.2,36.2L132.5,36.6L133.7,37.0L134.9,37.4L136.2,37.8L137.4,38.2L138.7,38.6L139.9,38.9L141.1,39.3L142.4,39.7L143.6,40.1L144.9,40.5L146.0,40.9L147.3,41.3L148.5,41.7L149.7,42.1L150.9,42.5L152.2,42.9L153.5,43.4L154.7,43.8L155.9,44.2L157.1,44.6L158.4,45.0L159.7,45.4L160.8,45.8L162.1,46.2L163.3,46.6L164.6,47.0L165.8,47.5L167.0,47.9L168.3,48.3L169.5,48.7L170.8,49.1L172.0,49.6L173.2,50.0L174.5,50.4L175.6,50.8L176.9,51.2L178.1,51.7L179.3,52.1L180.6,52.5L181.8,53.0L183.1,53.4L184.3,53.8L185.5,54.3L186.8,54.7L188.0,55.1L189.3,55.6L190.4,56.0L191.7,56.4L192.9,56.9L194.1,57.3L195.4,57.7L196.6,58.2L197.9,58.6L199.1,59.1L200.3,59.5L201.6,60.0L202.8,60.4L204.1,60.9L205.2,61.3L206.5,61.8L207.7,62.2L208.9,62.7L210.1,63.1L211.4,63.6L212.7,64.0L213.9,64.5L215.1,65.0L216.3,65.4L217.6,65.9L218.9,66.3L220.0,66.8L221.3,67.3L222.5,67.7L223.8,68.2L225.0,68.7L226.2,69.1L227.5,69.6L228.7,70.1L230.0,70.6L231.2,71.0L232.4,71.5L233.7,72.0L234.8,72.5L236.1,72.9L237.3,73.4L238.5,73.9L239.8,74.4L241.0,74.9L242.3,75.4L243.5,75.8L244.7,76.3L246.0,76.8L247.2,77.3L248.5,77.8L249.6,78.3L250.9,78.8L252.1,79.3L253.3,79.8L254.6,80.3L255.8,80.8L257.1,81.3L258.3,81.8L259.5,82.3L260.8,82.8L262.0,83.3L263.3,83.8L264.4,84.3L265.7,84.8L266.9,85.3L268.1,85.8L269.3,86.3L270.6,86.9L271.9,87.4L273.1,87.9L274.3,88.4L275.5,88.9L276.8,89.4L278.1,90.0L279.2,90.5L280.5,91.0L281.7,91.5L283.0,92.1L284.2,92.6L285.4,93.1L286.7,93.6L287.9,94.2L289.2,94.7L290.4,95.2L291.6,95.8L292.9,96.3L294.0,96.9L295.3,97.4L296.5,97.9L297.7,98.5L299.0,99.0L300.2,99.6L301.5,100.1L302.7,100.7L303.9,101.2L305.2,101.8L306.4,102.3L307.7,102.9L308.8,103.4L310.1,104.0L311.3,104.5L312.5,105.1L313.8,105.7L315.0,106.2L316.3,106.8L317.5,107.4L318.7,107.9L320.0,108.5L321.2,109.1L322.5,109.6L323.6,110.2L324.9,110.8L326.1,111.4L327.3,111.9L328.5,112.5L329.8,113.1L331.1,113.7L332.3,114.2L333.5,114.8L334.7,115.4L336.0,116.0V116.0H40.0Z"/><path class="line" d="M40.0,10.0L41.3,10.3L42.4,10.6L43.7,11.0L44.9,11.3L46.2,11.6L47.4,11.9L48.6,12.3L49.9,12.6L51.1,12.9L52.4,13.3L53.6,13.6L54.8,13.9L56.1,14.3L57.2,14.6L58.5,14.9L59.7,15.3L60.9,15.6L62.2,15.9L63.4,16.3L64.7,16.6L65.9,17.0L67.1,17.3L68.4,17.6L69.6,18.0L70.9,18.3L72.0,18.7L73.3,19.0L74.5,19.4L75.7,19.7L77.0,20.0L78.2,20.4L79.5,20.7L80.7,21.1L81.9,21.4L83.2,21.8L84.4,22.1L85.7,22.5L86.8,22.9L88.1,23.2L89.3,23.6L90.5,23.9L91.7,24.3L93.0,24.6L94.3,25.0L95.5,25.4L96.7,25.7L97.9,26.1L99.2,26.4L100.5,26.8L101.6,27.2L102.9,27.5L104.1,27.9L105.4,28.3L106.6,28.6L107.8,29.0L109.1,29.4L110.3,29.8L111.6,30.1L112.8,30.5L114.0,30.9L115.3,31.2L116.4,31.6L117.7,32.0L118.9,32.4L120.1,32.8L121.4,33.1L122.6,33.5L123.9,33.9L125.1,34.3L126.3,34.7L127.6,35.1L128.8,35.4L130.1,35.8L131.2,36.2L132.5,36.6L133.7,37.0L134.9,37.4L136.2,37.8L137.4,38.2L138.7,38.6L139.9,38.9L141.1,39.3L142.4,39.7L143.6,40.1L144.9,40.5L146.0,40.9L147.3,41.3L148.5,41.7L149.7,42.1L150.9,42.5L152.2,42.9L153.5,43.4L154.7,43.8L155.9,44.2L157.1,44.6L158.4,45.0L159.7,45.4L160.8,45.8L162.1,46.2L163.3,46.6L164.6,47.0L165.8,47.5L167.0,47.9L168.3,48.3L169.5,48.7L170.8,49.1L172.0,49.6L173.2,50.0L174.5,50.4L175.6,50.8L176.9,51.2L178.1,51.7L179.3,52.1L180.6,52.5L181.8,53.0L183.1,53.4L184.3,53.8L185.5,54.3L186.8,54.7L188.0,55.1L189.3,55.6L190.4,56.0L191.7,56.4L192.9,56.9L194.1,57.3L195.4,57.7L196.6,58.2L197.9,58.6L199.1,59.1L200.3,59.5L201.6,60.0L202.8,60.4L204.1,60.9L205.2,61.3L206.5,61.8L207.7,62.2L208.9,62.7L210.1,63.1L211.4,63.6L212.7,64.0L213.9,64.5L215.1,65.0L216.3,65.4L217.6,65.9L218.9,66.3L220.0,66.8L221.3,67.3L222.5,67.7L223.8,68.2L225.0,68.7L226.2,69.1L227.5,69.6L228.7,70.1L230.0,70.6L231.2,71.0L232.4,71.5L233.7,72.0L234.8,72.5L236.1,72.9L237.3,73.4L238.5,73.9L239.8,74.4L241.0,74.9L242.3,75.4L243.5,75.8L244.7,76.3L246.0,76.8L247.2,77.3L248.5,77.8L249.6,78.3L250.9,78.8L252.1,79.3L253.3,79.8L254.6,80.3L255.8,80.8L257.1,81.3L258.3,81.8L259.5,82.3L260.8,82.8L262.0,83.3L263.3,83.8L264.4,84.3L265.7,84.8L266.9,85.3L268.1,85.8L269.3,86.3L270.6,86.9L271.9,87.4L273.1,87.9L274.3,88.4L275.5,88.9L276.8,89.4L278.1,90.0L279.2,90.5L280.5,91.0L281.7,91.5L283.0,92.1L284.2,92.6L285.4,93.1L286.7,93.6L287.9,94.2L289.2,94.7L290.4,95.2L291.6,95.8L292.9,96.3L294.0,96.9L295.3,97.4L296.5,97.9L297.7,98.5L299.0,99.0L300.2,99.6L301.5,100.1L302.7,100.7L303.9,101.2L305.2,101.8L306.4,102.3L307.7,102.9L308.8,103.4L310.1,104.0L311.3,104.5L312.5,105.1L313.8,105.7L315.0,106.2L316.3,106.8L317.5,107.4L318.7,107.9L320.0,108.5L321.2,109.1L322.5,109.6L323.6,110.2L324.9,110.8L326.1,111.4L327.3,111.9L328.5,112.5L329.8,113.1L331.1,113.7L332.3,114.2L333.5,114.8L334.7,115.4L336.0,116.0"/><line class="today-line" x1="83.0" x2="83.0" y1="10" y2="116"/><circle class="dot" cx="83.0" cy="21.4" r="3.5"/></svg></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block k benefit">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt class="row" style="gap:6px"><span class="i i-lock sm"></span>Usable, for meals</dt><dd>€965.00</dd></div><div class="lead"><dd class="why">restricted: not in your available money</dd></div></dl>
+      <dl class="figs">
+        <div class="fig"><dt><span class="n">6</span>Expires</dt><dd class="small">€965.00 by Feb 28, 2027</dd><span class="why">all of it: the 2026 credits</span></div>
+        <div class="fig"><dt><span class="n">2</span>Credited, December</dt><dd class="small">+€220.00</dd><span class="why">Dec 1, your employer</span></div>
+        <div class="fig"><dt>Spent, December so far</dt><dd class="small">−€22.34</dd><span class="why">1 line</span></div>
+      </dl>
+    </div>
+    <div class="block-head" style="border-top:1px solid var(--border)"><h2>Credits</h2><span class="aside">used oldest first</span></div>
+    <table class="tbl">
+      <thead><tr><th>Credited</th><th>Amount</th><th>Left</th><th class="desk-col">Expires</th></tr></thead>
+      <tbody>
+        <tr><td>Aug 1, 2026</td><td>€220.00</td><td>€85.00</td><td class="desk-col">Feb 28, 2027</td></tr>
+        <tr><td>Sep 1, 2026</td><td>€220.00</td><td>€220.00</td><td class="desk-col">Feb 28, 2027</td></tr>
+        <tr><td>Oct 1, 2026</td><td>€220.00</td><td>€220.00</td><td class="desk-col">Feb 28, 2027</td></tr>
+        <tr><td>Nov 1, 2026</td><td>€220.00</td><td>€220.00</td><td class="desk-col">Feb 28, 2027</td></tr>
+        <tr><td>Dec 1, 2026</td><td>€220.00</td><td>€220.00</td><td class="desk-col">Feb 28, 2027</td></tr>
+      </tbody>
+    </table>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>7 credits used up in 2026<span class="aside">Jan 1 to Jul 1</span></button>
+  </section>
+
+  <section class="block k investment">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>Value</dt><dd>€9,148.81</dd></div><div class="lead"><dd class="why">€9,096.67 in 2 positions + €52.14 cash, at Dec 4 prices</dd></div></dl>
+      <dl class="figs">
+        <div class="fig"><dt><span class="n">2</span>Put in, net</dt><dd class="small">€8,050.00</dd><span class="why">€350.00 each month from Current account</span></div>
+        <div class="fig"><dt>Gain</dt><dd class="small">+€1,098.81</dd><span class="why">+13.6% a year since Jan 12, 2025</span></div>
+        <div class="fig"><dt><span class="n">10</span>Chart, return, operations</dt><dd class="small"><a class="link" href="#">On Investments</a></dd></div>
+      </dl>
+    </div>
+    <table class="tbl">
+      <thead><tr><th>Position</th><th class="desk-col">Units</th><th class="desk-col">Cost</th><th>Value</th><th>Gain</th></tr></thead>
+      <tbody>
+        <tr><td><span class="t-strong">World Index ETF</span></td><td class="desk-col">76.2400</td><td class="desk-col">€7,716.20</td><td>€8,792.00</td><td>+€1,075.80</td></tr>
+        <tr><td><span class="t-strong">Emerging Markets ETF</span></td><td class="desk-col">10.7315</td><td class="desk-col">€276.00</td><td>€304.67</td><td>+€28.67</td></tr>
+        <tr><td>Cash</td><td class="desk-col"></td><td class="desk-col"></td><td>€52.14</td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="first">
+      <div class="envelope">
+        <div class="row"><span class="row"><span class="n">7</span><span class="t-strong">PEA</span></span><span class="num">€8,050.00 of €150,000.00 paid in</span></div>
+        <div class="track"><span style="width:5.4%"></span></div>
+        <div class="row"><span class="t-caption">€141,950.00 left under its cap</span><span class="t-caption">opened Jan 12, 2025 · a withdrawal keeps the plan open from Jan 12, 2030</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block k closed">
+    <div class="first">
+      <dl class="headline"><span class="n">1</span><div class="lead"><dt>Closed on</dt><dd>Dec 7, 2026</dd></div><div class="lead"><dd class="why">out of every total since · opened Mar 2, 2021 · 64 lines</dd></div></dl>
+      <div class="ask"><span class="n">9</span><div class="stack"><span class="t-strong">€1,200.00 was on it when it closed</span><span class="t-soft">No transfer out of it was found. Did it go to one of your accounts?</span></div></div>
+      <div class="row" style="flex-wrap:wrap"><a class="btn primary" href="#"><span class="i i-arrows-exchange"></span>Pair with a transfer</a><a class="btn secondary" href="#">It ended at €0.00</a></div>
+    </div>
+  </section>
+
+  <section class="block k new">
+    <div class="empty">
+      <span class="tile"><span class="i i-file-import lg"></span></span>
+      <div class="stack" style="gap:4px">
+        <h2 class="t-heading">No statement yet</h2>
+        <p>Import this account's statement: its balance, its lines and its chart come from it. Or note today's balance and import later.</p>
+      </div>
+      <div class="row"><a class="btn primary" href="#"><span class="i i-file-import"></span>Import a statement</a><a class="btn secondary" href="#">Note today's balance</a></div>
+    </div>
+  </section>
+
+  <!-- ═══ The loan's schedule ═══ -->
+  <section class="block k loan">
+    <div class="block-head"><span class="n">4</span><h2>Schedule</h2><span class="aside">240 instalments, Feb 10, 2024 to Jan 10, 2044</span></div>
+    <button class="fold" type="button"><span class="i i-chevron-up"></span>The 31 earlier instalments</button>
+    <table class="tbl">
+      <thead><tr><th>Day</th><th>Instalment</th><th class="desk-col">Interest</th><th class="desk-col">Insurance</th><th>Capital</th><th class="desk-col">Capital owed</th><th class="desk-col">Paid by</th></tr></thead>
+      <tbody>
+        <tr class="past"><td>Sep 10, 2026</td><td>€1,023.28</td><td class="desk-col">€405.88</td><td class="desk-col">€25.00</td><td>€592.40</td><td class="desk-col">€161,757.88</td><td class="desk-col"><a class="link paid-by" href="#"><span class="i i-check sm"></span>Current account</a></td></tr>
+        <tr class="past"><td>Oct 10, 2026</td><td>€1,023.28</td><td class="desk-col">€404.39</td><td class="desk-col">€25.00</td><td>€593.89</td><td class="desk-col">€161,163.99</td><td class="desk-col"><a class="link paid-by" href="#"><span class="i i-check sm"></span>Current account</a></td></tr>
+        <tr class="past"><td>Nov 10, 2026</td><td>€1,023.28</td><td class="desk-col">€402.91</td><td class="desk-col">€25.00</td><td>€595.37</td><td class="desk-col">€160,568.62</td><td class="desk-col"><a class="link paid-by" href="#"><span class="i i-check sm"></span>Current account</a></td></tr>
+        <tr class="today"><td colspan="7">Today, Dec 7, 2026</td></tr>
+        <tr><td>Dec 10, 2026</td><td>€1,023.28</td><td class="desk-col">€401.42</td><td class="desk-col">€25.00</td><td>€596.86</td><td class="desk-col">€159,971.76</td><td class="t-muted desk-col">to come</td></tr>
+        <tr><td>Jan 10, 2027</td><td>€1,023.28</td><td class="desk-col">€399.93</td><td class="desk-col">€25.00</td><td>€598.35</td><td class="desk-col">€159,373.41</td><td class="t-muted desk-col">to come</td></tr>
+        <tr><td>Feb 10, 2027</td><td>€1,023.28</td><td class="desk-col">€398.43</td><td class="desk-col">€25.00</td><td>€599.85</td><td class="desk-col">€158,773.56</td><td class="t-muted desk-col">to come</td></tr>
+      </tbody>
+    </table>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>The 203 later instalments</button>
+    <div class="block-foot"><span class="t-caption">Each instalment's line is split: its interest and insurance count as spent, its capital as set aside.</span></div>
+  </section>
+
+  <!-- ═══ Lines ═══ -->
+  <section class="block k current">
+    <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
+    <div class="rows">
+      <div class="sep">December 2026<b>+€2,175.91</b></div>
+      <div><span class="day">Dec 6</span><span class="av">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption t-mono">CB FUELSTOP 0412 RIVERTON</span></div><span class="chip line desk-only">To review</span><span class="amt">−€45.09</span></div>
+      <div><span class="day">Dec 5</span><span class="av">GH</span><div class="main-col"><span class="t-strong">Glycine Homes</span><span class="t-caption">Housing › Rent</span></div><span class="amt">−€690.00</span></div>
+      <div><span class="day">Dec 2</span><span class="av">AC</span><div class="main-col"><span class="t-strong">Acme Consulting</span><span class="t-caption">Salary › Pay</span></div><span class="amt">+€2,911.00</span></div>
+    </div>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">9 lines · +€70.52</span></button>
+  </section>
+
+  <section class="block k card">
+    <div class="block-head"><span class="n">5</span><h2>Purchases</h2><span class="aside">December, to be debited Dec 31</span></div>
+    <div class="rows">
+      <div><span class="day">Dec 6</span><span class="av">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries · to review</span></div><span class="amt">−€48.00</span></div>
+      <div><span class="day">Dec 5</span><span class="av">RC</span><div class="main-col"><span class="t-strong">Riverside Cinema</span><span class="t-caption">Leisure · to review</span></div><span class="amt">−€35.00</span></div>
+      <div><span class="day">Dec 4</span><span class="av">F</span><div class="main-col"><span class="t-strong">Fuelstop</span><span class="t-caption">Transport › Fuel</span></div><span class="amt">−€42.91</span></div>
+      <div><span class="day">Dec 3</span><span class="av">CG</span><div class="main-col"><span class="t-strong">Corner Grocer</span><span class="t-caption">Groceries</span></div><span class="amt">−€42.80</span></div>
+      <div><span class="day">Dec 1</span><span class="av">G</span><div class="main-col"><span class="t-strong">Greenmarket</span><span class="t-caption">Groceries</span></div><span class="amt">−€86.20</span></div>
+    </div>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">debited Nov 30 · −€386.05</span></button>
+  </section>
+
+  <section class="block k savings">
+    <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
+    <div class="rows">
+      <div class="sep">2026<b>+€2,750.00</b></div>
+      <div><span class="day">Nov 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
+      <div><span class="day">Oct 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
+      <div><span class="day">Sep 20</span><span class="av"><span class="i i-arrows-exchange"></span></span><div class="main-col"><span class="t-strong">From Current account</span><span class="t-caption">Transfer</span></div><span class="amt">+€250.00</span></div>
+    </div>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>8 more in 2026, then 2025<span class="aside">Jan 20 to Aug 20</span></button>
+  </section>
+
+  <section class="block k benefit">
+    <div class="block-head"><span class="n">5</span><h2>Lines</h2><a class="link aside" href="#">All in Operations</a></div>
+    <div class="rows">
+      <div><span class="day">Dec 3</span><span class="av">LB</span><div class="main-col"><span class="t-strong">Little Bistro</span><span class="t-caption">Eating out · to review</span></div><span class="amt">−€22.34</span></div>
+      <div><span class="day">Dec 1</span><span class="av"><span class="i i-coins"></span></span><div class="main-col"><span class="t-strong">Credit from your employer</span><span class="t-caption">Restricted income · expires Feb 28, 2027</span></div><span class="amt">+€220.00</span></div>
+    </div>
+    <button class="fold" type="button"><span class="i i-chevron-down"></span>November 2026<span class="aside">14 lines</span></button>
+  </section>
+
+  <section class="block k closed">
+    <button class="fold details-fold" type="button"><span class="i i-chevron-down"></span>Its 64 lines<span class="aside">Mar 2, 2021 to Nov 20, 2026</span></button>
+  </section>
+
+  <!-- ═══ Details, folded ═══ -->
+  <section class="block k current"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Riverside Bank · EUR · opened Mar 3, 2019 · kept by its lines</span></button></section>
+  <section class="block k card"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Riverside Bank · EUR · debited the last day from Current account</span></button></section>
+  <section class="block k savings"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Riverside Bank · EUR · Livret A · kept by its lines</span></button></section>
+  <section class="block k loan"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Riverside Bank · EUR · opened Jan 10, 2024 · subject Home</span></button></section>
+  <section class="block k benefit"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">MealCard · EUR · credits expire the last day of February</span></button></section>
+  <section class="block k investment"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Northbank · EUR · PEA · opened Jan 12, 2025</span></button></section>
+  <section class="block k closed"><button class="fold details-fold" type="button"><span class="n">8</span><span class="i i-chevron-down"></span>Details<span class="aside">Hillcrest Bank · EUR · closed Dec 7, 2026</span></button></section>
+</div>
+</template>
+<script src="assets/proto.js"></script>
+</body>
+</html>

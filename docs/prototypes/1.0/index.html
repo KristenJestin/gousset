@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframes 1.0 · Gousset</title>
+<link rel="stylesheet" href="assets/proto.css">
+<link rel="stylesheet" href="assets/icons.css">
+<link rel="stylesheet" href="assets/wire.css">
+<style>
+  html, body { height: auto; }
+  .index { max-width: 960px; margin: 0 auto; padding: 48px 24px; display: flex; flex-direction: column; gap: 24px; }
+  .index .icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--muted); }
+  .index .shots { grid-column: 2; display: flex; gap: 12px; align-items: flex-start; }
+  .index .shots img { margin: 0; }
+  .index .shots img.desk { width: 72%; max-width: none; }
+  .index .shots img.phone { width: 24%; max-width: none; }
+  .cover { width: 100%; border-collapse: collapse; font-size: var(--text-xs); line-height: 16px; }
+  .cover th { text-align: left; padding: 8px 12px; color: var(--muted-foreground); font-weight: 500; border-bottom: 1px solid var(--border); }
+  .cover td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--soft-foreground); }
+  .cover td:first-child { color: var(--foreground); font-weight: 500; white-space: nowrap; }
+  .cover tr.screen td { background: var(--muted); color: var(--foreground); font-weight: 600; }
+  .t-p { color: var(--soft-foreground); max-width: 720px; }
+</style>
+</head>
+<body>
+<main class="index">
+  <header class="stack" style="gap:8px">
+    <h1 class="t-title">Gousset 1.0: grey wireframes of the four screens to rethink</h1>
+    <p class="t-p">The second phase of the 1.0 redesign (#496), after the inventory (<code>docs/design/inventory.md</code>). Layout and words only: the theme's greys, Geist and Tabler, the violet on the one main action of a screen. No colour is chosen here. Every name and amount is invented, on the inventory's users (Morgan, Alex, Sam) and its day, Monday, December 7, 2026; the figures agree across the four pages.</p>
+    <p class="t-p">Each page has a toolbar (light or dark; desktop 1440, phone 390, or both side by side; notes shown or hidden), a switch of its states (full, empty, and the account's kinds), and a side panel: each decision numbered as on the screen, the inventory rows it answers, what was rejected, and what is left for later.</p>
+  </header>
+
+  <section class="block screens">
+    <a href="01-overview.html"><span class="icon"><span class="i i-chart-donut lg"></span></span><span class="stack"><span class="t-strong">1 · Overview, the monthly review</span>
+      <ul><li>A status line in place of the header list and “Flagged”</li><li>The four blocks, and what is left once the planned is paid</li><li>A week compared with the same week of other months, never with whole months</li><li>Planned payments in one place, “Still to come”, each said spent or set aside</li><li>To review first, with the screen's one primary action</li></ul></span><span class="i i-chevron-right"></span>
+      <span class="shots"><img class="desk" src="shots/overview-1440.png" alt="The Overview at 1440 px"><img class="phone" src="shots/overview-390.png" alt="The Overview at 390 px"></span></a>
+    <a href="02-account.html"><span class="icon"><span class="i i-building-bank lg"></span></span><span class="stack"><span class="t-strong">2 · An account's page, per kind</span>
+      <ul><li>A first block of its own for current, card, savings, loan, benefit, investment, closed, and a new account</li><li>A loan is its debt and its schedule; a PEA its value and positions; never a cash “Balance” for what is no cash</li><li>Charts that step, with euros and years</li><li>Lines read by merchant, as in Operations; details folded at the bottom</li></ul></span><span class="i i-chevron-right"></span>
+      <span class="shots"><img class="desk" src="shots/account-loan-1440.png" alt="The mortgage's page at 1440 px"><img class="phone" src="shots/account-loan-390.png" alt="The mortgage's page at 390 px"></span></a>
+    <a href="03-import.html"><span class="icon"><span class="i i-file-import lg"></span></span><span class="stack"><span class="t-strong">3 · Import</span>
+      <ul><li>The files waiting for an answer first</li><li>A finished file is one line; past months fold to one row each</li><li>Each account says up to which day it is imported</li></ul></span><span class="i i-chevron-right"></span>
+      <span class="shots"><img class="desk" src="shots/import-1440.png" alt="Import at 1440 px"><img class="phone" src="shots/import-390.png" alt="Import at 390 px"></span></a>
+    <a href="04-investments.html"><span class="icon"><span class="i i-chart-line lg"></span></span><span class="stack"><span class="t-strong">4 · Investments</span>
+      <ul><li>One headline, the value, explained in one line against what was put in</li><li>The chart with euros and years, value against contributions</li><li>“By security” joins the positions; operations by month, folded</li><li>Without a price, no value drawn</li></ul></span><span class="i i-chevron-right"></span>
+      <span class="shots"><img class="desk" src="shots/investments-1440.png" alt="Investments at 1440 px"><img class="phone" src="shots/investments-390.png" alt="Investments at 390 px"></span></a>
+  </section>
+
+  <section class="stack" style="gap:8px">
+    <h2 class="t-heading">Every “wrong” and “noise” row of the inventory, for these four screens</h2>
+    <p class="t-p">Where each is answered (page and decision number), or why it is left for later. “Cramped” and “missing” rows are answered too where a page touches them.</p>
+    <div class="block">
+      <table class="cover">
+        <thead><tr><th>Inventory row</th><th>Severity</th><th>Answered</th></tr></thead>
+        <tbody>
+          <tr class="screen"><td colspan="3">Overview</td></tr>
+          <tr><td>Header line</td><td>noise</td><td>1 · 1: one status line, the closed account and the loan not counted</td></tr>
+          <tr><td>“The month”: received</td><td>wrong</td><td>1 · 4: the employer's credit said apart, restricted</td></tr>
+          <tr><td>“The month”: vs. average</td><td>wrong</td><td>1 · 3: the same days of the last 12 months (#492)</td></tr>
+          <tr><td>“The month”: the bar</td><td>wrong</td><td>1 · 2 and 4: “left” as a figure, never “over” in red; “restricted” one meaning</td></tr>
+          <tr><td>Where the money goes</td><td>noise</td><td>1 · 6: the benchmark in words, no €0 rows</td></tr>
+          <tr><td>Still to come</td><td>wrong</td><td>1 · 7: spent and set aside apart; detected payments counted</td></tr>
+          <tr><td>Flagged</td><td>noise</td><td>1 · 1: gone, said once in the status line</td></tr>
+          <tr><td>Recurring payments</td><td>noise</td><td>1 · 7: one list; every amount signed. The due day moved to a business day: left for Planned (a fix)</td></tr>
+          <tr><td>Subscriptions and instalments</td><td>noise</td><td>1 · 7: one list, ended ones never (#493), detected ones marked</td></tr>
+          <tr><td>To review (cramped)</td><td>cramped</td><td>1 · 5: first in the columns and on a phone</td></tr>
+          <tr class="screen"><td colspan="3">An account</td></tr>
+          <tr><td>Balance chart</td><td>wrong</td><td>2 · 3: steps (#490), euros, years, greys</td></tr>
+          <tr><td>“Balance on Dec 7”, investment</td><td>wrong</td><td>2 · 1: “Value”, positions and cash together (#491)</td></tr>
+          <tr><td>In / Out, December</td><td>noise</td><td>2 · 2: only where money moves through the account</td></tr>
+          <tr><td>Balance check, loan</td><td>noise</td><td>2 · 4: gone; the schedule gives the balance</td></tr>
+          <tr><td>Schedule “Paid by”</td><td>noise</td><td>2 · 4: the account that paid, linked</td></tr>
+          <tr><td>Lines, loan</td><td>noise</td><td>2 · 4: no empty “Lines” on a loan</td></tr>
+          <tr><td>Lines, card, benefit, savings</td><td>noise</td><td>2 · 5: merchant, category, signed amount, months only where useful</td></tr>
+          <tr><td>Credits, benefit</td><td>noise</td><td>2 · 6: the expiry once, credits as dates</td></tr>
+          <tr><td>Tax envelope (missing)</td><td>missing</td><td>2 · 7: from its opening date; the bar grey</td></tr>
+          <tr><td>Settings block (misplaced)</td><td>cramped</td><td>2 · 8: one folded row at the bottom</td></tr>
+          <tr><td>Closed (missing)</td><td>missing</td><td>2 · 9: what was on it, and where it went</td></tr>
+          <tr><td>Page length</td><td>noise</td><td>2 · 10: investment page sends its chart and operations to Investments; older months folded</td></tr>
+          <tr class="screen"><td colspan="3">Import</td></tr>
+          <tr><td>Files</td><td>noise</td><td>3 · 1, 2, 3: waiting first, one line per file, months folded</td></tr>
+          <tr><td>“Already known”</td><td>noise</td><td>3 · 2: said once per file</td></tr>
+          <tr><td>The CSV's columns</td><td>cramped</td><td>Left for later: the sheet's own fix (the sign and the cut date format), noted in 3 · 5</td></tr>
+          <tr class="screen"><td colspan="3">Investments</td></tr>
+          <tr><td>Figures</td><td>noise</td><td>4 · 1 and 2: one headline, one line explaining it</td></tr>
+          <tr><td>Annualised return</td><td>noise</td><td>4 · 2: its period said in years and months</td></tr>
+          <tr><td>Chart</td><td>wrong</td><td>4 · 3 and 6: euros, years, greys; no value without a price</td></tr>
+          <tr><td>By security (cramped)</td><td>cramped</td><td>4 · 4: joined to the positions, names whole</td></tr>
+          <tr><td>Operations</td><td>noise</td><td>4 · 5: by month, folded; names whole on a phone</td></tr>
+          <tr class="screen"><td colspan="3">Left out of this issue</td></tr>
+          <tr><td>Accounts, the list</td><td>wrong, noise</td><td>Not one of the four screens: it follows the account headlines once chosen (#491 fixes its figure)</td></tr>
+          <tr><td>Operations, Planned, Subjects, Settings</td><td>–</td><td>Fixes only (the inventory's “Screens that need fixes only”), their own issues</td></tr>
+          <tr><td>Colour</td><td>noise</td><td>The look phase: here, greys only</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="t-caption">Static pages: no build, no server. Geist (SIL OFL 1.1) and Tabler Icons (MIT), see README.md. The script only switches theme, width and states, and stamps each page's content into both frames.</p>
+</main>
+</body>
+</html>
