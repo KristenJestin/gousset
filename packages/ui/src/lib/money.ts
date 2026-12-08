@@ -124,9 +124,14 @@ export function formatQuantity(quantity: string, locale: string): string {
 
 /**
  * What one unit cost (an average cost, a unit price), with its currency: as many decimals as the
- * currency has at least, four at most, rounded half away from zero: `€142.2712`.
+ * currency has at least, four at most, rounded half away from zero: `€142.2712`; `toTheCent`, as
+ * many as the currency has (#511, the positions' table): `€142.27`.
  */
-export function formatUnitAmount(unit: UnitAmount, locale: string): string {
+export function formatUnitAmount(
+  unit: UnitAmount,
+  locale: string,
+  precision: "unit" | "toTheCent" = "unit",
+): string {
   const digits = minorDigits(unit.currency);
 
   return trueMinus(
@@ -134,7 +139,8 @@ export function formatUnitAmount(unit: UnitAmount, locale: string): string {
       style: "currency",
       currency: safeCurrencyCode(unit.currency),
       minimumFractionDigits: digits,
-      maximumFractionDigits: Math.max(digits, UNIT_PRICE_DECIMALS),
+      maximumFractionDigits:
+        precision === "toTheCent" ? digits : Math.max(digits, UNIT_PRICE_DECIMALS),
       roundingMode: "halfExpand",
     }).formatToParts(asNumeric(unit.value)),
   )

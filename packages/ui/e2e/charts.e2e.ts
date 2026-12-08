@@ -359,11 +359,46 @@ test.describe("the value chart (#399)", () => {
     const figure = page.getByRole("figure", { name: VALUE });
     const legend = figure.getByRole("list");
 
-    await expect(legend.getByText("Value")).toBeVisible();
-    await expect(legend.getByText("Net contributions")).toBeVisible();
-    // Two lines: the value's in the ink, and the contributions' steps in set aside's colour.
+    // Each line named with its last figure (#511, decision 3).
+    await expect(legend.getByText("value, €812.30")).toBeVisible();
+    await expect(legend.getByText("put in, net, €750.00")).toBeVisible();
+    // Two lines: the value's in the ink, and what was put in, dashed, in set aside's colour.
     await expect(figure.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
     await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toBeVisible();
+    await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toHaveAttribute(
+      "stroke-dasharray",
+      "4 3",
+    );
+  });
+
+  test("its axis says its euros, its months and the year where it turns", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("two-years"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+
+    await expect(figure).toContainText("Since Mar 14, 2025");
+    await expect(figure.locator('[data-slot="money-axis"] text').first()).toHaveText("€0");
+    await expect(figure.locator('[data-slot="money-axis"] text').last()).toHaveText(
+      /^€\d+(\.\d)?K$/u,
+    );
+    await expect(figure.locator('[data-slot="axis-year"]')).toHaveText(["2025", "2026"]);
+  });
+
+  test("without a value, what was put in is drawn alone and the value said to come", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(values("without-value"));
+
+    const figure = page.getByRole("figure", { name: VALUE });
+    const legend = figure.getByRole("list");
+
+    await expect(legend.getByRole("listitem")).toHaveCount(1);
+    await expect(legend).toContainText("put in, net, €4,050.00");
+    await expect(figure.locator('path[stroke="var(--chart-4)"]').first()).toBeVisible();
+    await expect(figure.locator('path[stroke="var(--chart-1)"]')).toHaveCount(0);
+    await expect(figure).toContainText("The value line starts once each position has a price.");
   });
 
   test("hovering shows the day's value, net contributions and gain", async ({ page }) => {
@@ -413,7 +448,7 @@ test.describe("the value chart (#399)", () => {
     await figure.getByRole("button", { name: "Show the figures" }).focus();
     await page.keyboard.press("Enter");
     await expect(table).toBeVisible();
-    await expect(table.getByRole("columnheader")).toHaveText(["Day", "Value", "Net contributions"]);
+    await expect(table.getByRole("columnheader")).toHaveText(["Day", "Value", "Put in, net"]);
     await expect(table.getByRole("row").last()).toContainText("€812.30");
     await expect(table.getByRole("row").last()).toContainText("€750.00");
   });

@@ -145,9 +145,10 @@ for (const scheme of SCHEMES) {
       test(`at ${width} px, ${scheme}, ${what}, no security's name is cut`, async ({ page }) => {
         await show(page, id, width, scheme);
 
-        const names = page.locator('[data-slot="breakdown-name"]');
+        // "By security" joined the positions (#511): each name whole in its row.
+        const names = page.locator('[data-slot="position-name"]');
 
-        await expect(names).toHaveCount(3);
+        await expect(names).toHaveCount(2);
 
         for (const name of await names.all()) {
           await expectWhole(name);
@@ -158,20 +159,17 @@ for (const scheme of SCHEMES) {
   }
 
   for (const { id, what } of SPLITS) {
-    test(`at 390 px, ${scheme}, ${what}, a security's name wraps rather than be cut, beside its bar`, async ({
+    test(`at 390 px, ${scheme}, ${what}, a security's name wraps rather than be cut`, async ({
       page,
     }) => {
       await show(page, id, 390, scheme);
 
-      const rows = page.locator('[data-slot="breakdown-row"]');
+      const names = page.locator('[data-slot="position-name"]');
 
-      await expect(rows).toHaveCount(3);
+      await expect(names).toHaveCount(2);
 
-      for (const row of await rows.all()) {
-        await expectWhole(row.locator('[data-slot="breakdown-name"]'));
-        expect(
-          (await row.locator('[data-slot="breakdown-bar"]').boundingBox())?.width,
-        ).toBeGreaterThanOrEqual(48);
+      for (const name of await names.all()) {
+        await expectWhole(name);
       }
     });
   }
