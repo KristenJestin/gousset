@@ -381,7 +381,14 @@ function PositionNote({ children }: { children: string }) {
 const SHARE_WIDTH = 64;
 
 /**
- * A position's share of the account's value, as a small bar in the ink before its value (#511,
+ * An amount with its share's bar: before it, as the wireframe draws it, from 1280 px; under it on a
+ * narrower large screen, whose columns leave a security's name its room (#502).
+ */
+const shareAndAmount =
+  "inline-flex flex-col-reverse items-end gap-1 xl:flex-row xl:items-center xl:justify-end xl:gap-2";
+
+/**
+ * A position's share of the account's value, as a small bar in the ink by its value (#511,
  * decision 4), its figure for screen readers; from a large screen up. Both stop at all of the value
  * and at none: with cash below zero, the positions are worth more than the account.
  */
@@ -585,7 +592,8 @@ export function PositionsTable({
             return (
               <tr key={position.id}>
                 <th scope="row" className="py-3 pr-3 text-left align-top font-medium break-words">
-                  <span className="flex flex-col gap-0.5">
+                  {/* Room for a long name on two lines, whatever the other columns say. */}
+                  <span className="flex flex-col gap-0.5 lg:min-w-44">
                     <span data-slot="position-name">{position.name}</span>
                     {position.isin === null ? null : (
                       <span className="font-mono text-xs font-normal text-muted-foreground">
@@ -639,7 +647,7 @@ export function PositionsTable({
                   {price === undefined ? (
                     <Unknown />
                   ) : (
-                    <span className="inline-flex items-center justify-end gap-2">
+                    <span className={shareAndAmount}>
                       {position.share === undefined ? null : <ShareBar share={position.share} />}
                       <Amount value={price.value} size="sm" locale={locale} />
                     </span>
@@ -671,7 +679,7 @@ export function PositionsTable({
             <td className={wideOnly} />
             <td className={wideOnly} />
             <td className="py-3 pr-3 text-right">
-              <span className="inline-flex items-center justify-end gap-2">
+              <span className={shareAndAmount}>
                 {cashShare === undefined ? null : <ShareBar share={cashShare} />}
                 <Amount value={cash} size="sm" locale={locale} />
               </span>

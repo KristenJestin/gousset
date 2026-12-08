@@ -154,6 +154,13 @@ for (const scheme of SCHEMES) {
           await expectWhole(name);
           expect(await linesOf(name)).toBeLessThanOrEqual(2);
         }
+
+        expect(
+          await page
+            .locator('[data-slot="positions"]')
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+          "the names' room does not push the table past its block",
+        ).toBeLessThanOrEqual(0);
       });
     }
   }
