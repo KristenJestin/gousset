@@ -73,6 +73,7 @@ type Made = {
   readonly openedOn?: string;
   readonly closedOn?: string;
   readonly settlesIntoAccountId?: string;
+  readonly borrowedMinor?: number;
   readonly lines?: ReadonlyArray<Line & { readonly expiresOn?: string }>;
 };
 
@@ -95,6 +96,7 @@ async function made(owner: string, values: Made): Promise<string> {
         openedOn: values.openedOn ?? null,
         closedOn: values.closedOn ?? null,
         settlesIntoAccountId: values.settlesIntoAccountId ?? null,
+        borrowedMinor: values.borrowedMinor ?? null,
       })
       .returning({ id: account.id });
 
@@ -329,6 +331,39 @@ test("4 · the loan is its debt and its schedule", async ({ page, app, user }) =
   await expect(page.getByRole("region", { name: "Schedule", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Lines", exact: true })).toHaveCount(0);
   await expect(page.getByText("Balance check")).toHaveCount(0);
+});
+
+/** The same kind of loan, 150,000.00 borrowed, its table starting at its 38th instalment. */
+const MID_LOAN_SCHEDULE = [
+  "N°;date;instalment;interest;insurance;capital;capital left",
+  "38;2026-11-10;720.00;376.56;42.00;301.44;132418.70",
+  "39;2026-12-10;720.00;375.71;42.00;302.29;132116.41",
+].join("\n");
+
+test("4 · a loan whose table starts mid-loan repays what was borrowed less what is owed", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await signedIn(page, app, user, "account-509-mid-loan");
+
+  const loan = await made(owner, {
+    name: "Mortgage",
+    kind: "loan",
+    mode: "balance",
+    openingBalanceMinor: -13_272_014,
+    openedOn: "2023-09-10",
+    borrowedMinor: 15_000_000,
+  });
+
+  await run(setLoanSchedule(owner, loan, MID_LOAN_SCHEDULE, true));
+  await visit(page, `/accounts/${loan}`);
+
+  // Owed and repaid make what was borrowed, not the table's one row of capital (301.44).
+  await expect(headlineLabel(page)).toHaveText("Capital owed");
+  await expect(headline(page)).toContainText("€132,418.70");
+  await expect(headline(page)).toContainText("of €150,000.00 borrowed · €17,581.30 repaid");
+  await expect(headline(page).getByRole("img", { name: "11.7% repaid" })).toBeVisible();
 });
 
 test("5 · lines read as the Operations list reads them", async ({ page, app, user }) => {

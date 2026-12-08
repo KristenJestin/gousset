@@ -470,6 +470,7 @@
   "accountHeadCapitalOwed": "Capital owed",
   "accountHeadBorrowedRepaid": "of {borrowed} borrowed · {repaid} repaid",
   "accountHeadRepaid": "{repaid} repaid",
+  "accountHeadRepaidSinceTable": "{repaid} repaid since the table's start",
   "accountRepaidShare": "{percent} repaid",
   "accountFigNextInstalment": "Next instalment, {day}",
   "accountFigNextParts": "{capital} capital · {interest} interest · {insurance} insurance",

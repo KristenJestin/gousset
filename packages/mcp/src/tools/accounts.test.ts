@@ -1016,6 +1016,7 @@ const SCHEDULE: LoanSchedule = {
   writtenOff: null,
   capitalLeft: EUR(11_796_000),
   paid: { count: 5, interest: EUR(103_500), insurance: EUR(12_500), capital: EUR(204_000) },
+  repaid: { amount: EUR(204_000), sinceTableStart: false },
   matched: 3,
   next: INSTALMENTS[5] ?? null,
   instalments: INSTALMENTS,

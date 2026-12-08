@@ -1081,11 +1081,11 @@ function LoanHeadline({
 }) {
   const money = (amount: Money) => formatMoney(amount, { locale });
   const { borrowed, capitalLeft, paid, next } = schedule;
-  const repaid = paid.capital;
+  const repaid = schedule.repaid.amount;
   const last = schedule.instalments.at(-1);
   const left = schedule.instalments.filter((each) => each.dueOn > schedule.day).length;
-  const whole = borrowed ?? { ...repaid, minor: repaid.minor + capitalLeft.minor };
-  const share = whole.minor <= 0 ? 0 : repaid.minor / whole.minor;
+  // What was borrowed unknown, no share of it is known: the bar is left out.
+  const share = borrowed === null || borrowed.minor <= 0 ? null : repaid.minor / borrowed.minor;
   const payer = schedule.instalments.findLast((each) => each.line !== null)?.line?.account.name;
 
   const figures: Array<AccountFigure> = [];
@@ -1153,14 +1153,21 @@ function LoanHeadline({
       value={capitalLeft}
       why={
         borrowed === null
-          ? m.accountHeadRepaid({ repaid: money(repaid) })
+          ? schedule.repaid.sinceTableStart
+            ? m.accountHeadRepaidSinceTable({ repaid: money(repaid) })
+            : m.accountHeadRepaid({ repaid: money(repaid) })
           : m.accountHeadBorrowedRepaid({ borrowed: money(borrowed), repaid: money(repaid) })
       }
       figures={figures}
     >
-      <AccountPart>
-        <ShareBar share={share} label={m.accountRepaidShare({ percent: percent.format(share) })} />
-      </AccountPart>
+      {share === null ? null : (
+        <AccountPart>
+          <ShareBar
+            share={share}
+            label={m.accountRepaidShare({ percent: percent.format(share) })}
+          />
+        </AccountPart>
+      )}
       {days.length === 0 ? null : (
         <AccountPart>
           <BalanceChart

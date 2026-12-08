@@ -470,6 +470,7 @@
   "accountHeadCapitalOwed": "Capital restant dû",
   "accountHeadBorrowedRepaid": "sur {borrowed} empruntés · {repaid} remboursés",
   "accountHeadRepaid": "{repaid} remboursés",
+  "accountHeadRepaidSinceTable": "{repaid} remboursés depuis le début du tableau",
   "accountRepaidShare": "{percent} remboursé",
   "accountFigNextInstalment": "Prochaine échéance, {day}",
   "accountFigNextParts": "{capital} de capital · {interest} d'intérêts · {insurance} d'assurance",
