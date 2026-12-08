@@ -36,9 +36,25 @@ export type CardDebits = {
   readonly debits: ReadonlyArray<CardDebit>;
 };
 
-/** A closed account's first block: what was on it when it closed, and how far its lines go. */
+/** The transfer that took a closed account's money out: its day, how much, and where it went. */
+export type ClosingTransfer = {
+  readonly day: string;
+  /** What left, positive. */
+  readonly amount: Money;
+  /** The account it went to; null when that account is no longer the user's to name. */
+  readonly to: { readonly id: string; readonly name: string } | null;
+};
+
+/** A closed account's first block: what is left on it, where its money went, its lines' span. */
 export type AccountClosing = {
-  readonly balance: Money;
+  /**
+   * What is on it today, every line counted, one booked after its closing day included: positive
+   * left on it, negative owed; an investment account's positions at their value with its cash
+   * (#500) when known.
+   */
+  readonly left: Money;
+  /** The transfer that took its money out, booked from a week before its closing on; null for none. */
+  readonly out: ClosingTransfer | null;
   readonly lines: number;
   /** The first and last days of its lines; null with none. */
   readonly first: string | null;
@@ -159,14 +175,42 @@ export function cardDebitsOf(
   };
 }
 
-/** A closed account's closing figures, from its lines (oldest first) and its balance that day. */
+/**
+ * How long before its closing day a transfer out is still its closing one: the user may give the
+ * day the bank closed it, after its money left. One booked after it (a day or two late) is too.
+ */
+const CLOSING_DAYS = 7;
+
+/**
+ * A closed account's closing figures, from its lines (oldest first, each with its transfer's other
+ * side), its closing day, what is on it today and the user's accounts, which name where its money
+ * went: the newest transfer out booked from `CLOSING_DAYS` before its closing day on.
+ */
 export function closingOf(
-  oldestFirst: ReadonlyArray<Counted>,
-  balanceMinor: number,
+  oldestFirst: ReadonlyArray<CardLine>,
+  closedOn: string,
+  leftMinor: number,
   currency: string,
+  accounts: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 ): AccountClosing {
+  const from = addDays(closedOn, -CLOSING_DAYS);
+
+  const out = oldestFirst.findLast(
+    (line) => line.amountMinor < 0 && line.otherSideAccountId !== null && line.bookedOn >= from,
+  );
+
+  const to = accounts.find((each) => each.id === out?.otherSideAccountId);
+
   return {
-    balance: { minor: balanceMinor, currency },
+    left: { minor: leftMinor, currency },
+    out:
+      out === undefined
+        ? null
+        : {
+            day: out.bookedOn,
+            amount: { minor: 0 - out.amountMinor, currency },
+            to: to === undefined ? null : { id: to.id, name: to.name },
+          },
     lines: oldestFirst.length,
     first: oldestFirst.at(0)?.bookedOn ?? null,
     last: oldestFirst.at(-1)?.bookedOn ?? null,

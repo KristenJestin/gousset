@@ -529,17 +529,6 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
 
     const closedOn = account.closedOn;
 
-    // What was on it when it closed: its lines up to that day, or the balance noted by then.
-    const closingMinor =
-      closedOn === null
-        ? 0
-        : byLines
-          ? account.openingBalanceMinor +
-            counted
-              .filter((each) => each.bookedOn <= closedOn)
-              .reduce((sum, each) => sum + each.amountMinor, 0)
-          : balanceAt(account, 0, found.noted, closedOn, found.schedule);
-
     const detail: AccountDetail = {
       account: {
         ...summaryOf(found, day),
@@ -607,7 +596,16 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
               monthFrom,
             )
           : null,
-      closing: closedOn === null ? null : closingOf(counted, closingMinor, account.currency),
+      closing:
+        closedOn === null
+          ? null
+          : closingOf(
+              yield* store.sidedLines(owner, accountId, day),
+              closedOn,
+              balanceMinor,
+              account.currency,
+              facts.map((each) => each.account),
+            ),
     };
 
     return detail;

@@ -624,7 +624,7 @@ function FirstOfKind({
     case "savings":
     case "benefit":
     case "closed": {
-      return <CashFirst detail={detail} kind={kind} onEdit={onEdit} />;
+      return <CashFirst detail={detail} kind={kind} onNote={onNote} onEdit={onEdit} />;
     }
   }
 }
@@ -806,10 +806,12 @@ function Envelope({
 function CashFirst({
   detail,
   kind,
+  onNote,
   onEdit,
 }: {
   detail: Detail;
   kind: "current" | "card" | "savings" | "benefit" | "closed";
+  onNote: () => void;
   onEdit: () => void;
 }) {
   const locale = usePageLanguage();
@@ -913,7 +915,7 @@ function CashFirst({
     }
 
     case "closed": {
-      return <ClosedFirst detail={detail} />;
+      return <ClosedFirst detail={detail} onNote={onNote} />;
     }
   }
 }
@@ -990,8 +992,8 @@ function CardFirst({ detail }: { detail: Detail }) {
   );
 }
 
-/** A closed account's first block (decision 9): its day, and where its money went. */
-function ClosedFirst({ detail }: { detail: Detail }) {
+/** A closed account's first block (decision 9): its day, where its money went, what is left. */
+function ClosedFirst({ detail, onNote }: { detail: Detail; onNote: () => void }) {
   const locale = usePageLanguage();
   const { account, closing } = detail;
 
@@ -1007,16 +1009,51 @@ function ClosedFirst({ detail }: { detail: Detail }) {
     linesWords(closing.lines, locale),
   ].filter((part) => part !== null);
 
+  const { left, out } = closing;
+  const figures: Array<AccountFigure> = [];
+
+  // The transfer that took its money out, one booked a day or two after it closed included.
+  if (out !== null) {
+    const day = shortDay(out.day, locale, detail.day);
+
+    figures.push({
+      label: m.accountFigMovedOut(),
+      value: negated(out.amount),
+      signed: true,
+      why: out.to === null ? day : m.accountDayTo({ day, account: out.to.name }),
+    });
+  }
+
+  const amount = formatMoney({ ...left, minor: Math.abs(left.minor) }, { locale });
+
   return (
     <AccountHeadline
       label={m.accountHeadClosedOn()}
       value={{ text: dayWithYear(account.closedOn, locale) }}
       why={why.join(" · ")}
+      figures={figures}
     >
-      {closing.balance.minor === 0 ? null : (
+      {left.minor === 0 ? null : account.mode === "balance" ? (
+        // Kept by its balance: what is on it is its last balance noted, put right by noting one.
         <AccountQuestion
-          title={m.accountClosedLeft({ amount: formatMoney(closing.balance, { locale }) })}
-          question={m.accountClosedQuestion()}
+          title={m.accountClosedNoted({ amount })}
+          question={m.accountClosedNotedQuestion()}
+          answers={
+            <Button variant="primary" onClick={onNote}>
+              {m.accountBlockNoteBalance()}
+            </Button>
+          }
+        />
+      ) : (
+        <AccountQuestion
+          title={left.minor < 0 ? m.accountClosedOwed({ amount }) : m.accountClosedLeft({ amount })}
+          question={
+            left.minor < 0
+              ? m.accountClosedOwedQuestion()
+              : out === null
+                ? m.accountClosedQuestion()
+                : m.accountClosedLeftQuestion()
+          }
           answers={
             <AppButtonLink to="/operations" search={{ account: account.id }} variant="primary">
               {m.accountClosedFind()}

@@ -345,6 +345,19 @@ describe("an investment account's value", () => {
     expect(text).not.toContain("Balance at the end of");
   });
 
+  test("a closed PEA leaves on it its positions' value with its cash (#509)", async () => {
+    const closedPea = { ...pea, closedOn: "2026-11-07" };
+
+    const { text, isError } = await accounts(
+      { action: "show", name: "Northbank PEA" },
+      { accounts: [savings, closedPea] },
+      [world, emerging],
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Left on it: 9,148.81 EUR, and no transfer out of it was found");
+  });
+
   test("show says the value is unknown, as list does, when a position has no price", async () => {
     const unpriced = holding("Emerging Markets ETF", "XX0000000010", { none: "noPriceYet" });
 
@@ -1342,12 +1355,18 @@ describe("accounts show, the kind's own first block (#509)", () => {
       openingBalanceMinor: -49_873,
     });
 
+    // Its debits are transfers in from the current account.
+    const debit = (bookedOn: string, amountMinor: number) => ({
+      ...line(card.id, bookedOn, amountMinor, "DEBIT CARD"),
+      otherSideAccountId: current.id,
+    });
+
     const rows: MemoryRows = {
       accounts: [current, card],
       lines: [
-        line(card.id, "2026-09-30", 49_873, "DEBIT CARD"),
+        debit("2026-09-30", 49_873),
         line(card.id, "2026-10-12", -44_035, "CB GREENMARKET"),
-        line(card.id, "2026-10-31", 44_035, "DEBIT CARD"),
+        debit("2026-10-31", 44_035),
         line(card.id, "2026-11-03", -4280, "CB CORNER GROCER"),
         line(card.id, "2026-11-20", -2491, "CB FUELSTOP"),
       ],
@@ -1361,12 +1380,62 @@ describe("accounts show, the kind's own first block (#509)", () => {
     );
   });
 
-  test("a closed account: what was on it when it closed, and that no line took it out", async () => {
+  test("a closed account: what is left on it, and that no transfer took it out", async () => {
     const { text, isError } = await accounts({ action: "show", name: "Old savings" });
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      "On it when it closed: 12.34 EUR, and no line took it out: if it went to another of the user's accounts, its transfer is missing.",
+      "Left on it: 12.34 EUR, and no transfer out of it was found from a week before it closed on: if it went to another of the user's accounts, its transfer is missing.",
+    );
+  });
+
+  test("a closed account: the transfer that took its money out, booked after it closed", async () => {
+    const old = account("Old livret", { kind: "savings", closedOn: "2026-11-07" });
+
+    const rows: MemoryRows = {
+      accounts: [current, old],
+      lines: [
+        line(old.id, "2026-10-20", 120_000, "VIR DEPUIS COMPTE COURANT"),
+        {
+          ...line(old.id, "2026-11-09", -120_000, "CLOTURE LIVRET"),
+          otherSideAccountId: current.id,
+        },
+      ],
+    };
+
+    const { text, isError } = await accounts({ action: "show", name: "Old livret" }, rows);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Its money went to Current account on 2026-11-09: 1,200.00 EUR. Nothing is left on it.",
+    );
+  });
+
+  test("a closed account left owing reads as owed, one kept by its balance by its balance", async () => {
+    const overdrawn = account("Old current", { kind: "current", closedOn: "2026-11-07" });
+
+    const kept = account("Old gift card", {
+      kind: "savings",
+      mode: "balance",
+      closedOn: "2026-11-07",
+    });
+
+    const rows: MemoryRows = {
+      accounts: [overdrawn, kept],
+      lines: [line(overdrawn.id, "2026-10-20", -3000, "F COTISATION CARTE")],
+      balances: [{ accountId: kept.id, day: "2026-11-01", minor: 4200, source: "noted" }],
+    };
+
+    const owing = await accounts({ action: "show", name: "Old current" }, rows);
+
+    expect(owing.text).toContain(
+      "Owed on it: 30.00 EUR: if one of the user's accounts paid it, its transfer is missing.",
+    );
+
+    const noted = await accounts({ action: "show", name: "Old gift card" }, rows);
+
+    expect(noted.text).toContain(
+      "Its last balance noted: 42.00 EUR. If its money went to another of the user's accounts, note its balance of 0 on the day it left.",
     );
   });
 });

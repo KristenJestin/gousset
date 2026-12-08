@@ -615,7 +615,9 @@ describe("showAccount: a first block per kind (#509)", () => {
     expect(detail.closing).toBeNull();
   });
 
-  test("a closed account says what was on it when it closed, and its lines' span", async () => {
+  test("a closed account says where its money went, a transfer booked after it closed included", async () => {
+    const current = accountOf("Current account", "current");
+
     const closed = accountOf("Old savings", "savings", {
       openingBalanceMinor: 20_000,
       closedOn: "2026-11-07",
@@ -623,21 +625,47 @@ describe("showAccount: a first block per kind (#509)", () => {
 
     const detail = await inOrder(
       {
-        accounts: [closed],
+        accounts: [current, closed],
         lines: [
           line(closed.id, "2021-03-02", 50_000, "TRANSFER IN"),
           line(closed.id, "2026-10-20", 50_000, "TRANSFER IN"),
+          {
+            ...line(closed.id, "2026-11-09", -120_000, "CLOTURE LIVRET"),
+            otherSideAccountId: current.id,
+          },
         ],
       },
       showAccount(ADA, closed.id),
     );
 
     expect(detail.closing).toEqual({
-      balance: { minor: 120_000, currency: "EUR" },
-      lines: 2,
+      left: { minor: 0, currency: "EUR" },
+      out: {
+        day: "2026-11-09",
+        amount: { minor: 120_000, currency: "EUR" },
+        to: { id: current.id, name: "Current account" },
+      },
+      lines: 3,
       first: "2021-03-02",
-      last: "2026-10-20",
+      last: "2026-11-09",
     });
+  });
+
+  test("a closed account kept by its balance leaves on it its last balance noted", async () => {
+    const closed = accountOf("Old savings", "savings", {
+      mode: "balance",
+      closedOn: "2026-11-07",
+    });
+
+    const detail = await inOrder(
+      {
+        accounts: [closed],
+        balances: [{ accountId: closed.id, day: "2026-11-01", minor: 42_000, source: "noted" }],
+      },
+      showAccount(ADA, closed.id),
+    );
+
+    expect(detail.closing).toMatchObject({ left: { minor: 42_000, currency: "EUR" }, out: null });
   });
 });
 

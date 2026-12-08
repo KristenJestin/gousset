@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AccountPart } from "./account-headline";
 
 export type AccountQuestionProps = {
-  /** What happened, already worded: "€1,200.00 was on it when it closed". */
+  /** What happened, already worded: "€1,200.00 is still on it". */
   title: string;
   /** The question, already worded: "No transfer out of it was found. Did it go to one of…". */
   question: string;

@@ -546,13 +546,94 @@ test("9 · a closed account says where its money went", async ({ page, app, user
 
   const question = page.locator('[data-slot="account-question"]');
 
-  await expect(question).toContainText("€1,200.00 was on it when it closed");
+  await expect(question).toContainText("€1,200.00 is still on it");
   await expect(question).toContainText("No transfer out of it was found.");
   // Its answer is the page's one primary action, to the account's lines in Operations.
   await expect(question.getByRole("link", { name: "Find its transfer" })).toHaveAttribute(
     "href",
     new RegExp(`/operations\\?account=${closed}`, "u"),
   );
+});
+
+test("9 · a closed account's transfer out booked after its closing day is found", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await signedIn(page, app, user, "account-509-closed-late");
+  const current = await currentOf(owner);
+
+  // Closed on December 3, its money moved to the current account on December 4.
+  const closed = await made(owner, {
+    name: "Old savings",
+    kind: "savings",
+    openingBalanceMinor: 70_000,
+    closedOn: "2026-12-03",
+    lines: [{ bookedOn: "2026-11-20", amountMinor: 50_000, label: "VIR DEPUIS COMPTE COURANT" }],
+  });
+
+  await data.asUser(owner, async (each) => {
+    const [out] = await each
+      .insert(statementLine)
+      .values({
+        userId: owner,
+        accountId: closed,
+        source: "manual",
+        bookedOn: "2026-12-04",
+        amountMinor: -120_000,
+        label: "CLOTURE LIVRET",
+      })
+      .returning({ id: statementLine.id });
+
+    const [into] = await each
+      .insert(statementLine)
+      .values({
+        userId: owner,
+        accountId: current,
+        source: "manual",
+        bookedOn: "2026-12-04",
+        amountMinor: 120_000,
+        label: "VIR CLOTURE LIVRET",
+      })
+      .returning({ id: statementLine.id });
+
+    if (out !== undefined && into !== undefined) {
+      await each
+        .insert(transfer)
+        .values({ userId: owner, outLineId: out.id, inLineId: into.id, pairedBy: "user" });
+    }
+  });
+
+  await visit(page, `/accounts/${closed}`);
+
+  const moved = page.locator('[data-slot="account-figure"]').filter({ hasText: "Moved out" });
+
+  await expect(moved).toContainText("−€1,200.00");
+  await expect(moved).toContainText("Dec 4, to Current account");
+  // Nothing is left on it: nothing to ask.
+  await expect(page.locator('[data-slot="account-question"]')).toHaveCount(0);
+});
+
+test("9 · a closed account left owing says what is owed, not what is on it", async ({
+  page,
+  app,
+  user,
+}) => {
+  const owner = await signedIn(page, app, user, "account-509-closed-owed");
+
+  const closed = await made(owner, {
+    name: "Old current",
+    kind: "current",
+    closedOn: "2026-12-03",
+    lines: [{ bookedOn: "2026-11-20", amountMinor: -3000, label: "F COTISATION CARTE" }],
+  });
+
+  await visit(page, `/accounts/${closed}`);
+
+  const question = page.locator('[data-slot="account-question"]');
+
+  await expect(question).toContainText("€30.00 is owed on it");
+  await expect(question).toContainText("No transfer paid it off.");
 });
 
 test("10 · short pages: older months folded, an investment's operations on Investments", async ({

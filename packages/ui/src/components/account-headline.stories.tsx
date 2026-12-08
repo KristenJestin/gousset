@@ -162,7 +162,7 @@ export const Closed: Story = {
     figures: [],
     children: (
       <AccountQuestion
-        title="€1,200.00 was on it when it closed"
+        title="€1,200.00 is still on it"
         question="No transfer out of it was found. Did it go to one of your accounts?"
         answers={<Button icon="transfer">Find its transfer</Button>}
       />

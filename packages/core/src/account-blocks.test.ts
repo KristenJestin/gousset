@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { cardDebitsOf } from "./account-blocks";
+import { cardDebitsOf, closingOf } from "./account-blocks";
 
 // #509: a deferred card's first block. Its monthly debit is a transfer in from the current account
 // it settles into (docs/data-model.md); any other line is the card's own, a refund included.
@@ -110,6 +110,47 @@ describe("a deferred card's debits (#509)", () => {
       since: null,
       month: EUR(-4380),
       debits: [],
+    });
+  });
+});
+
+// #509: a closed account's first block. The transfer that took its money out is looked for from a
+// week before its closing day on, one booked a day or two after it included.
+describe("a closed account's closing (#509)", () => {
+  const accounts = [{ id: CURRENT, name: "Current account" }];
+
+  test("finds the transfer out booked after its closing day, and nothing left", () => {
+    const lines = [
+      line("2021-03-02", 50_000),
+      line("2026-10-20", 50_000),
+      line("2026-11-09", -120_000, CURRENT),
+    ];
+
+    expect(closingOf(lines, "2026-11-07", 0, "EUR", accounts)).toEqual({
+      left: EUR(0),
+      out: {
+        day: "2026-11-09",
+        amount: EUR(120_000),
+        to: { id: CURRENT, name: "Current account" },
+      },
+      lines: 3,
+      first: "2021-03-02",
+      last: "2026-11-09",
+    });
+  });
+
+  test("a transfer out long before its closing is none of its closing", () => {
+    const lines = [line("2021-03-02", -5000, CURRENT), line("2026-10-20", 50_000)];
+
+    expect(closingOf(lines, "2026-11-07", 45_000, "EUR", accounts).out).toBeNull();
+  });
+
+  test("what is left may be owed: a negative amount", () => {
+    const lines = [line("2026-10-20", -3000)];
+
+    expect(closingOf(lines, "2026-11-07", -3000, "EUR", accounts)).toMatchObject({
+      left: EUR(-3000),
+      out: null,
     });
   });
 });

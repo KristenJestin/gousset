@@ -34,6 +34,7 @@ import {
   valuedAccounts,
 } from "@gousset/core";
 import type {
+  AccountClosing,
   AccountCredit,
   AccountCredits,
   AccountDeletion,
@@ -803,6 +804,38 @@ const signed = (money: Money) => `${money.minor > 0 ? "+" : ""}${amount(money)}`
 const MONTHS_SHOWN = 12;
 
 /**
+ * Where a closed account's money went (#509): the transfer out found from a week before it closed
+ * on, and what is left on it, owed when negative; an account kept by its balance by its last
+ * balance noted.
+ */
+function closingText(closing: AccountClosing, mode: AccountDetail["account"]["mode"]): string {
+  const { left, out } = closing;
+
+  const went =
+    out === null
+      ? ""
+      : `Its money went to ${out.to?.name ?? "an account no longer the user's"} on ${out.day}: ${amount(out.amount)}. `;
+
+  if (mode === "balance") {
+    return left.minor === 0
+      ? `${went}Its last balance noted: nothing.`
+      : `${went}Its last balance noted: ${amount(left)}. If its money went to another of the user's accounts, note its balance of 0 on the day it left.`;
+  }
+
+  if (left.minor === 0) {
+    return `${went}Nothing is left on it.`;
+  }
+
+  if (left.minor < 0) {
+    return `${went}Owed on it: ${amount({ ...left, minor: 0 - left.minor })}: if one of the user's accounts paid it, its transfer is missing.`;
+  }
+
+  return out === null
+    ? `Left on it: ${amount(left)}, and no transfer out of it was found from a week before it closed on: if it went to another of the user's accounts, its transfer is missing.`
+    : `${went}Left on it besides: ${amount(left)}.`;
+}
+
+/**
  * What the account's page heads with, by kind (#509; docs/prototypes/1.0/02-account.html): money
  * in and out of the month only where money moves through the account (a current account, a card,
  * a benefit account); a card's next debit and its last debits; what a closed account held when it
@@ -830,14 +863,7 @@ function firstBlockText(detail: AccountDetail): ReadonlyArray<string> {
           ].join(" "),
         ];
 
-  const closed =
-    closing === null
-      ? []
-      : [
-          closing.balance.minor === 0
-            ? "On it when it closed: nothing."
-            : `On it when it closed: ${amount(closing.balance)}, and no line took it out: if it went to another of the user's accounts, its transfer is missing.`,
-        ];
+  const closed = closing === null ? [] : [closingText(closing, account.mode)];
 
   const shown = months.slice(0, MONTHS_SHOWN);
   const more = months.length - shown.length;
