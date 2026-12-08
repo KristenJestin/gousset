@@ -57,7 +57,7 @@ The interface stays neutral and the data carries the colour. Text and surfaces a
 
 ### States
 
-- **A warning is a fill**: the amber `--warning` under `--warning-foreground`, with its words beside or on it (a changed amount in the planned payments' calendar, what write would allow an MCP client). Amber as text is brown at 4.5:1 on white; it is never used so, and never on an amount.
+- **A warning is a fill**: the amber `--warning` under `--warning-foreground`, with its words beside or on it (a changed amount, a late or stopped payment in the planned payments' calendar, the review's warnings beside their rows, what write would allow an MCP client). Amber as text is brown at 4.5:1 on white; it is never used so, and never on an amount.
 - **Done is quiet**: `--success` is the muted grey; a done import's mark, a balance check that agrees, a subject paid back.
 - **An error is red**, `--destructive`, with its icon and its words.
 

@@ -11,6 +11,7 @@ import { Dialog } from "@gousset/ui/components/dialog";
 import { RecurringList } from "@gousset/ui/components/recurring-list";
 import type { RecurringAction, RecurringRow } from "@gousset/ui/components/recurring-list";
 import { TextField } from "@gousset/ui/components/text-field";
+import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -165,6 +166,23 @@ export function RecurringAnswers({
   const [planning, setPlanning] = useState<Planning>();
   const [planOpen, setPlanOpen] = useState(false);
   const day = (value: string) => shortDay(value, locale, today);
+  // Those whose price rose in the month (#515), each by its series' first payment.
+  const risen = new Set(read.rises.map((each) => each.charges[0]?.id));
+
+  /** What there is to heed of a subscription (#515): it stopped, or its price rose. */
+  function warningOf(each: MonthSubscription): string | undefined {
+    if (each.stoppedOn !== null) {
+      return m.reviewRecurringStopped();
+    }
+
+    if (each.priceRise === null || !risen.has(each.charges[0]?.id)) {
+      return undefined;
+    }
+
+    const before = { minor: each.priceRise.fromMinor, currency: each.currency };
+
+    return m.reviewWarnRoseFrom({ from: formatMoney(before, { locale }) });
+  }
 
   /** Runs an answer, says it with its Undo, and reads the months again: false when refused. */
   async function answer(
@@ -286,11 +304,8 @@ export function RecurringAnswers({
         ? m.reviewRecurringDidNotCome({ day: day(each.stoppedOn ?? each.nextOn) })
         : m.reviewRecurringNext({ cadence: CADENCES[each.cadence](), day: day(each.nextOn) }),
       amount: { minor: each.usualMinor, currency: each.currency },
-      chip: isStopped
-        ? m.reviewRecurringStopped()
-        : each.refusedPlan
-          ? m.reviewRecurringRefused()
-          : undefined,
+      chip: !isStopped && each.refusedPlan ? m.reviewRecurringRefused() : undefined,
+      warning: warningOf(each),
       actions: isStopped ? actions : [makeIt, ...actions],
     };
   }
