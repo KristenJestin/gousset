@@ -396,8 +396,8 @@ export function Breakdown({
             data-slot="breakdown-row"
             data-depth={row.depth ?? 0}
             className={cn(
-              wholeNames ? "flex min-h-10 items-center py-1" : "h-10",
-              benchmarks && !wholeNames && "h-12",
+              wholeNames && "flex min-h-10 items-center py-1",
+              !wholeNames && (benchmarks ? "h-12" : "h-10"),
             )}
           >
             {onSelect === undefined ? (

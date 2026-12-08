@@ -209,12 +209,14 @@ function Figure({
         {role === undefined ? null : <Key role={role} />}
         {label}
       </dt>
-      <dd className="flex h-7 items-center text-lg font-semibold">
-        <Amount value={amount} locale={locale} />
+      <dd className="flex flex-col gap-0.5">
+        <span className="flex h-7 items-center text-lg font-semibold">
+          <Amount value={amount} locale={locale} />
+        </span>
+        {note === undefined ? null : (
+          <span className="text-xs text-muted-foreground tabular-nums">{note}</span>
+        )}
       </dd>
-      {note === undefined ? null : (
-        <span className="text-xs text-muted-foreground tabular-nums">{note}</span>
-      )}
     </div>
   );
 }
