@@ -9,9 +9,11 @@ import {
   subjectAccount,
   subjectLoan,
 } from "@gousset/db/schema/ledger";
+import { transfer } from "@gousset/db/schema/transfers";
 import { UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, count, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Layer, Result } from "effect";
 
 import { AccountStore } from "./account-store";
@@ -57,6 +59,9 @@ import { listIn as rulesIn } from "./rules/rules";
 // own rows. Sums are made by Postgres, cast to `bigint` (exact) and read as numbers.
 
 type AccountRow = typeof account.$inferSelect;
+
+/** A transfer's other side, beside the line read. */
+const otherSide = alias(statementLine, "other_side");
 
 /** Why a noted balance stays, besides what its caller decides. */
 type BalanceKept = AccountNotFound | BalanceNotNoted | MovementHoldsReceipts;
@@ -590,6 +595,33 @@ export const DatabaseAccountStore = Layer.effect(
               expiresOn: statementLine.expiresOn,
             })
             .from(statementLine)
+            .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
+            .orderBy(...OLDEST_FIRST);
+        }),
+
+      sidedLines: (owner, accountId, day) =>
+        userData.transaction(owner, async (transaction) => {
+          if (!isId(accountId)) {
+            return [];
+          }
+
+          // A line is the side of one transfer at most: the joins give each line once.
+          return transaction
+            .select({
+              id: statementLine.id,
+              bookedOn: statementLine.bookedOn,
+              amountMinor: statementLine.amountMinor,
+              otherSideAccountId: otherSide.accountId,
+            })
+            .from(statementLine)
+            .leftJoin(
+              transfer,
+              or(eq(transfer.inLineId, statementLine.id), eq(transfer.outLineId, statementLine.id)),
+            )
+            .leftJoin(
+              otherSide,
+              sql`${otherSide.id} = case when ${transfer.inLineId} = ${statementLine.id} then ${transfer.outLineId} else ${transfer.inLineId} end`,
+            )
             .where(and(counted(accountId), lte(statementLine.bookedOn, day)))
             .orderBy(...OLDEST_FIRST);
         }),

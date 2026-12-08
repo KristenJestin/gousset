@@ -15,6 +15,14 @@ import type { LineCashMove, LineTrade } from "./investments/line-trades";
 import type { LinePlanned } from "./planned/paying";
 import type { SubjectName } from "./subjects/counting";
 
+/** A counted line with the account of its transfer's other side, null for no transfer's side. */
+export type SidedLine = {
+  readonly id: string;
+  readonly bookedOn: string;
+  readonly amountMinor: number;
+  readonly otherSideAccountId: string | null;
+};
+
 /** An account's row, as the logic reads it. */
 export type AccountRecord = {
   readonly id: string;
@@ -294,6 +302,16 @@ export class AccountStore extends Context.Service<
       accountId: string,
       day: string,
     ) => Effect.Effect<ReadonlyArray<CountedLine>, QueryFailed>;
+    /**
+     * Every counted line of an account booked on or before `day`, oldest first, each with the
+     * account of its transfer's other side, if it is one (#509): what a card's debits and a closed
+     * account's money going out are read from.
+     */
+    readonly sidedLines: (
+      owner: string,
+      accountId: string,
+      day: string,
+    ) => Effect.Effect<ReadonlyArray<SidedLine>, QueryFailed>;
     /**
      * Every balance noted on an account, whatever its day, oldest first: what its page corrects or
      * removes (#274), a day after today included.

@@ -598,7 +598,15 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       credits,
       noted,
       months: monthsOf(counted, account.currency),
-      card: account.kind === "card" ? cardDebitsOf(counted, balanceMinor, account.currency) : null,
+      card:
+        account.kind === "card"
+          ? cardDebitsOf(
+              yield* store.sidedLines(owner, accountId, day),
+              account,
+              balanceMinor,
+              monthFrom,
+            )
+          : null,
       closing: closedOn === null ? null : closingOf(counted, closingMinor, account.currency),
     };
 

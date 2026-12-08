@@ -9,6 +9,7 @@ import {
 } from "@gousset/core";
 import type { AccountStore, CategoryStore, LineStore, Merchants } from "@gousset/core";
 import { account, statementLine } from "@gousset/db/schema/ledger";
+import { transfer } from "@gousset/db/schema/transfers";
 import type { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 
@@ -62,7 +63,13 @@ const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
     ),
   );
 
-type Line = { readonly bookedOn: string; readonly amountMinor: number; readonly label: string };
+type Line = {
+  readonly bookedOn: string;
+  readonly amountMinor: number;
+  readonly label: string;
+  /** A transfer in from this account: its side out is written there, and the two are paired. */
+  readonly from?: string;
+};
 
 type Made = {
   readonly name: string;
@@ -105,15 +112,38 @@ async function made(owner: string, values: Made): Promise<string> {
     }
 
     for (const line of values.lines ?? []) {
-      await each.insert(statementLine).values({
-        userId: owner,
-        accountId: created.id,
-        source: "manual",
-        bookedOn: line.bookedOn,
-        amountMinor: line.amountMinor,
-        label: line.label,
-        expiresOn: line.expiresOn ?? null,
-      });
+      const [written] = await each
+        .insert(statementLine)
+        .values({
+          userId: owner,
+          accountId: created.id,
+          source: "manual",
+          bookedOn: line.bookedOn,
+          amountMinor: line.amountMinor,
+          label: line.label,
+          expiresOn: line.expiresOn ?? null,
+        })
+        .returning({ id: statementLine.id });
+
+      if (line.from !== undefined && written !== undefined) {
+        const [out] = await each
+          .insert(statementLine)
+          .values({
+            userId: owner,
+            accountId: line.from,
+            source: "manual",
+            bookedOn: line.bookedOn,
+            amountMinor: 0 - line.amountMinor,
+            label: line.label,
+          })
+          .returning({ id: statementLine.id });
+
+        if (out !== undefined) {
+          await each
+            .insert(transfer)
+            .values({ userId: owner, outLineId: out.id, inLineId: written.id, pairedBy: "user" });
+        }
+      }
     }
 
     return created.id;
@@ -160,6 +190,7 @@ const currentOf = (owner: string) =>
 /**
  * A deferred card debited from the current account: October's purchase and its debit, November's
  * and its debit, then two purchases in December. 90.91 to be debited, for 2 purchases since Dec 1.
+ * Its debits are transfers from the current account, whose balance they bring to 1,409.51.
  */
 const cardOf = (owner: string, current: string) =>
   made(owner, {
@@ -168,9 +199,9 @@ const cardOf = (owner: string, current: string) =>
     settlesIntoAccountId: current,
     lines: [
       { bookedOn: "2026-10-12", amountMinor: -44_035, label: "CB GREENMARKET" },
-      { bookedOn: "2026-10-31", amountMinor: 44_035, label: "PRLV CARTE DIFFEREE" },
+      { bookedOn: "2026-10-31", amountMinor: 44_035, label: "PRLV CARTE DIFFEREE", from: current },
       { bookedOn: "2026-11-15", amountMinor: -38_605, label: "CB CORNER GROCER" },
-      { bookedOn: "2026-11-30", amountMinor: 38_605, label: "PRLV CARTE DIFFEREE" },
+      { bookedOn: "2026-11-30", amountMinor: 38_605, label: "PRLV CARTE DIFFEREE", from: current },
       { bookedOn: "2026-12-01", amountMinor: -4800, label: "CB GREENMARKET" },
       { bookedOn: "2026-12-04", amountMinor: -4291, label: "CB FUELSTOP 0412 RIVERTON" },
     ],
@@ -219,7 +250,7 @@ test("1 · a first block per kind, its headline first", async ({ page, app, user
   });
 
   const expected = [
-    [current, "Balance today", "€2,235.91"],
+    [current, "Balance today", "€1,409.51"],
     [card, "To be debited", "€90.91"],
     [livret, "Balance", "€18,250.00"],
     [benefit, "Usable", "€220.00"],

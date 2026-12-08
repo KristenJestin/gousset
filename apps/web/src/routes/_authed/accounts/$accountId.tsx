@@ -953,7 +953,8 @@ function CardFirst({ detail }: { detail: Detail }) {
   const figures: Array<AccountFigure> = [
     {
       label: m.accountFigPurchasesMonth({ month }),
-      value: negated(detail.monthOut),
+      // Net of the month's refunds, which are the card's own lines, as its purchases are.
+      value: card.month,
       signed: true,
     },
   ];

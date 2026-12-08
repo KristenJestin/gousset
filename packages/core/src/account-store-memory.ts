@@ -27,11 +27,14 @@ export type MemoryLine = Omit<StoredLine, "expiresOn" | "source" | "subjects"> &
   readonly expiresOn?: string | null;
   readonly source?: StoredLine["source"];
   readonly subjects?: StoredLine["subjects"];
+  /** The account of the transfer's other side when the line is one's side; the store holds none. */
+  readonly otherSideAccountId?: string | null;
 };
 
 type HeldLine = StoredLine & {
   readonly accountId: string;
   readonly state: "counted" | "held" | "discarded";
+  readonly otherSideAccountId?: string | null;
 };
 
 /** A balance of the memory store, given by a statement or noted by the user. */
@@ -329,6 +332,18 @@ export function memoryAccountStore(rows: ReadonlyMap<string, MemoryRows> = new M
               amountMinor,
               label,
               expiresOn,
+            })),
+        ),
+
+      sidedLines: (owner, accountId, day) =>
+        Effect.sync(() =>
+          counted(owner, accountId)
+            .filter((line) => line.bookedOn <= day)
+            .map(({ id, bookedOn, amountMinor, otherSideAccountId }) => ({
+              id,
+              bookedOn,
+              amountMinor,
+              otherSideAccountId: otherSideAccountId ?? null,
             })),
         ),
 

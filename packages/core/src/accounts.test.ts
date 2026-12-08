@@ -566,16 +566,28 @@ describe("showAccount: a first block per kind (#509)", () => {
   });
 
   test("a card says what will be debited, the purchases since its last debit and its debits", async () => {
-    const card = accountOf("Deferred card", "card", { openingBalanceMinor: -49_873 });
+    const current = accountOf("Current account", "current");
+
+    const card = accountOf("Deferred card", "card", {
+      openingBalanceMinor: -49_873,
+      settlesIntoAccountId: current.id,
+    });
+
+    // Its debits are transfers in from the current account; a refund is a line of its own.
+    const debit = (bookedOn: string, amountMinor: number) => ({
+      ...line(card.id, bookedOn, amountMinor, "DEBIT CARD"),
+      otherSideAccountId: current.id,
+    });
 
     const detail = await inOrder(
       {
-        accounts: [card],
+        accounts: [current, card],
         lines: [
-          line(card.id, "2026-09-30", 49_873, "DEBIT CARD"),
+          debit("2026-09-30", 49_873),
           line(card.id, "2026-10-12", -44_035),
-          line(card.id, "2026-10-31", 44_035, "DEBIT CARD"),
+          debit("2026-10-31", 44_035),
           line(card.id, "2026-11-03", -4280),
+          line(card.id, "2026-11-05", 1000, "REFUND CORNER CAFE"),
           line(card.id, "2026-11-20", -2491),
         ],
       },
@@ -583,9 +595,10 @@ describe("showAccount: a first block per kind (#509)", () => {
     );
 
     expect(detail.card).toEqual({
-      toBeDebited: { minor: 6771, currency: "EUR" },
+      toBeDebited: { minor: 5771, currency: "EUR" },
       purchases: 2,
       since: "2026-11-01",
+      month: { minor: -5771, currency: "EUR" },
       debits: [
         { day: "2026-10-31", amount: { minor: 44_035, currency: "EUR" } },
         { day: "2026-09-30", amount: { minor: 49_873, currency: "EUR" } },
