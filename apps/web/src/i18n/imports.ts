@@ -1,5 +1,5 @@
 import { MAX_PROFILE_NAME, MAX_PROFILES } from "@gousset/core/imports";
-import type { ImportFormat, ImportStep, ImportSummary } from "@gousset/core/imports";
+import type { ImportFormat, ImportStep } from "@gousset/core/imports";
 import { m } from "@gousset/i18n/messages";
 
 /** A format's name, as the screen writes it. */
@@ -26,39 +26,6 @@ export const IMPORT_STEP_LABELS = {
   deduplicate: () => m.importStepDeduplicate(),
   save: () => m.importStepSave(),
 } satisfies { readonly [Step in ImportStep]: () => string };
-
-/** What a waiting import waits for, in a word or two. */
-function waitingName(waitingFor: ImportSummary["waitingFor"]): string {
-  switch (waitingFor) {
-    case "profile":
-      return m.importStateWaitingProfile();
-    case "securities":
-      return m.importStateWaitingSecurities();
-    case "account":
-    case null:
-      return m.importStateWaitingAccount();
-  }
-}
-
-/** Where an import stands, in a word or two. */
-export function stateName(summary: ImportSummary): string {
-  switch (summary.status) {
-    case "queued":
-      return m.importStateQueued();
-    case "reading":
-      return m.importStateReading();
-    case "saving":
-      return m.importStateSaving();
-    case "waiting":
-      return waitingName(summary.waitingFor);
-    case "done":
-      return m.importStateDone();
-    case "failed":
-      return m.importStateFailed();
-    case "undone":
-      return m.importStateUndone();
-  }
-}
 
 /**
  * Why an import failed or was refused, by its code (a reader's error, the core's, the upload's):

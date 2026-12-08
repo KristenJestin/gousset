@@ -1,5 +1,5 @@
 import type { CsvDefinition } from "@gousset/import";
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import {
   getImportProfilesFor,
@@ -12,7 +12,8 @@ import {
   getCsvQuestions,
   getImport,
   getImportAccounts,
-  listImports,
+  getImportHistory,
+  listImportMonth,
 } from "@/functions/imports";
 
 /**
@@ -23,6 +24,8 @@ import {
 export const importKeys = {
   all: ["import"] as const,
   list: () => [...importKeys.all, "list"] as const,
+  history: () => [...importKeys.list(), "history"] as const,
+  month: (month: string) => [...importKeys.list(), "month", month] as const,
   one: (id: string) => [...importKeys.all, "one", id] as const,
   accounts: () => [...importKeys.all, "accounts"] as const,
   csv: (id: string) => [...importKeys.all, "csv", id] as const,
@@ -36,11 +39,21 @@ export const importKeys = {
 };
 
 export const importQueries = {
-  /** The latest imports, newest first: the screen's rows, kept across a reload. */
-  list: () =>
+  /** What the screen shows first (#510): the files waiting, the months, the accounts' reach. */
+  history: () =>
     queryOptions({
-      queryKey: importKeys.list(),
-      queryFn: () => listImports({ data: { before: null } }),
+      queryKey: importKeys.history(),
+      queryFn: () => getImportHistory(),
+    }),
+  /** A month's imported files, newest first, a page at a time. */
+  month: (month: string) =>
+    infiniteQueryOptions({
+      queryKey: importKeys.month(month),
+      // The first page is read from the newest: "" names none.
+      queryFn: ({ pageParam }) =>
+        listImportMonth({ data: { month, before: pageParam === "" ? null : pageParam } }),
+      initialPageParam: "",
+      getNextPageParam: (page) => page.next ?? undefined,
     }),
   one: (id: string) =>
     queryOptions({

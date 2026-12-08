@@ -6,7 +6,6 @@ import { Button } from "@gousset/ui/components/button";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { ImportIsins } from "@gousset/ui/components/import-isins";
 import { ImportPrompt } from "@gousset/ui/components/import-prompt";
-import { ImportSummary } from "@gousset/ui/components/import-summary";
 import { JobProgress } from "@gousset/ui/components/job-progress";
 import { Form } from "@gousset/ui/components/screen";
 import { Select } from "@gousset/ui/components/select";
@@ -15,7 +14,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
-import { AppButtonLink } from "@/components/app-link";
 import { ConfirmColumns } from "@/components/confirm-columns";
 import { useRefreshImports, useResume } from "@/components/import-resume";
 import { nameImportSecurities, undoImport } from "@/functions/imports";
@@ -29,8 +27,8 @@ import { invalidateTouched } from "@/queries/invalidate";
 import { investmentKeys } from "@/queries/investment-keys";
 import { useJob } from "@/queries/jobs";
 
-// What shows under an import's row on the import screen (#20): its job's steps while it runs, the
-// question it waits on, its summary once done, why it failed.
+// What shows under a waiting file on the import screen (#20, #510): its job's steps while it runs,
+// the question it waits on, why it failed.
 
 const STEPS = IMPORT_STEPS.map((id) => ({ id, label: IMPORT_STEP_LABELS[id]() }));
 
@@ -208,7 +206,7 @@ function GiveIsins({ summary }: { summary: Import }) {
 }
 
 /** Undoes the import, saying what it removed, or why it could not. */
-function useUndo(summary: Import) {
+export function useUndo(summary: Import) {
   const queryClient = useQueryClient();
   const refresh = useRefreshImports();
 
@@ -257,50 +255,20 @@ function statementNote(summary: Import): string | undefined {
   return said.length === 0 ? undefined : said.join(" ");
 }
 
-/** The import's summary, before moving on to the review; it can be undone from here. */
-function Done({ summary }: { summary: Import }) {
-  const undo = useUndo(summary);
-  const [busy, setBusy] = useState(false);
-  const month = (summary.periodTo ?? summary.createdAt).slice(0, 7);
-  const operations = summary.reads === "operations";
+/**
+ * What a finished import says beyond its counts, under its line (#510): the profile that read a
+ * broker's operations and their account, a balance ignored, an IBAN another account has.
+ */
+export function doneNote(summary: Import): string | undefined {
+  if (summary.reads !== "operations") {
+    return statementNote(summary);
+  }
+
   const account = summary.account?.name ?? "";
 
-  // A broker's operations say which profile read them, and the investment account they went to.
-  const operationsNote =
-    summary.profile === null
-      ? m.importOperationsNoteByHand({ account })
-      : m.importOperationsNote({ profile: summary.profile, account });
-
-  return (
-    <ImportSummary
-      label={m.importSummaryTitle({ file: summary.fileName })}
-      read={{
-        label: operations ? m.importOperationsRead() : m.importLinesRead(),
-        count: summary.linesRead,
-      }}
-      added={{ label: m.importLinesAdded(), count: summary.linesAdded }}
-      known={{ label: m.importLinesKnown(), count: summary.linesDuplicate }}
-      review={{ label: m.importLinesReview(), count: summary.linesHeld }}
-      note={operations ? operationsNote : statementNote(summary)}
-      locale={getLocale()}
-      actions={
-        <>
-          <Button
-            variant="quiet"
-            size="sm"
-            icon="undo"
-            loading={busy}
-            onClick={() => void whileBusy(setBusy, undo)}
-          >
-            {m.importUndo()}
-          </Button>
-          <AppButtonLink to="/" search={{ month }} size="sm" trailingIcon="next">
-            {m.importContinue()}
-          </AppButtonLink>
-        </>
-      }
-    />
-  );
+  return summary.profile === null
+    ? m.importOperationsNoteByHand({ account })
+    : m.importOperationsNote({ profile: summary.profile, account });
 }
 
 /** Why the import failed, and a second try; or undo, to take back what it saved. */
@@ -368,10 +336,10 @@ export function ImportContent({ summary, onAsk }: { summary: Import; onAsk: () =
       return <Running summary={summary} />;
     case "waiting":
       return <Waiting summary={summary} onAsk={onAsk} />;
-    case "done":
-      return <Done summary={summary} />;
     case "failed":
       return <Failed summary={summary} />;
+    // A finished file is one line of its own (`ImportDone`), with no content under it.
+    case "done":
     case "undone":
       return null;
   }
