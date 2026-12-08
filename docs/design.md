@@ -33,7 +33,33 @@ The rest of the stack is in [`architecture.md`](architecture.md).
 
 ### Neutral interface, coloured data
 
-The interface stays neutral and the data carries the colour. Text and surfaces are warm greys. Colour is used only for chart series, for states (drifting, to review), and for the colours the user gives their own data.
+The interface stays neutral and the data carries the colour. Text and surfaces are **cool greys**: the same lightness steps as before, the violet's hue (285) at a trace of chroma (#505: warm greys read as beige and taupe beside blue and teal). Colour is used only for the money roles, for a few states, and for the colours the user gives their own data: **one colour, one meaning**, and no orange or brown in a role.
+
+| Token | Light | Dark | Means, and only that |
+|---|---|---|---|
+| `--primary` | `#6a44c8` | `#b49af7` | what to do next: the one main action, a link, the import's progress, the focus ring (the brand) |
+| `--money-spent` | `#0d448e` | `#498bdc` | spent, money out for good: a deep blue |
+| `--money-saved` | `#107c73` | `#69d3c6` | set aside (to savings, to investments, a loan's capital repaid): a teal, lighter than spent |
+| `--money-left` | `#919199` | `#717178` | left, what remains of the month: a grey, no hue; a mark only, never text |
+| `--amount-in` | `#0d7435` | `#67d283` | money in, on an amount with its + |
+| `--money-income` | `#1d7d3e` | `#67d283` | income as a role (incomes to come) |
+| `--warning` | `#fdce4e` | `#f0c551` | something waits for a look: an amber **fill** under `--warning-foreground` (the ink), never amber text |
+| `--destructive` | `#c22826` | `#f2716a` | an error, what failed |
+| `--success` | `#5f5f68` | `#a3a4ac` | done: quiet, the muted grey (`var(--muted-foreground)`), so that a done mark is never read as money in |
+| `--chart-1` | `#18181e` | `#e7e7ed` | a chart's series: the ink |
+| `--chart-2` | `#5f5f68` | `#a3a4ac` | a reference, dotted: a cap, an average, the month before |
+| `--money-restricted` | `#62626a` | `#9d9ea5` | money apart: the hatching's stroke |
+| `--palette-*` | twelve keys | | a category's or a name's own colour |
+| `--background` · `--card` · `--muted` | `#f6f6f9` · `#ffffff` · `#ececf0` | `#0f0f12` · `#19191c` · `#242427` | the page, a block, a band (a track, a hovered row) |
+| `--foreground` · `--soft-foreground` · `--muted-foreground` | `#18181e` · `#41414a` · `#5f5f68` | `#e7e7ed` · `#c6c6ce` · `#a3a4ac` | text: what a row is, its facts, what labels or explains |
+
+**Contrast**, measured from `globals.css` by `src/lib/contrast.test.ts`, in both schemes, and listed by the "Theme/Tokens" story: every **text** pair 4.5:1 or more on what it is set on, a block, the page or a muted band (the text levels, the primary, money in, income, spent and set aside as an amount, an error, the primary's and the warning's ink on their fill: 11.91:1 light, 11.66:1 dark); every **mark** (a bar, a key, a chart's line, the hatching's stroke) 3:1 or more on what it is drawn on (the lowest, `--money-left` on a block, 3.12:1 light); the colours that meet (the three money roles, a series and what was put in, a series and its reference, spent and the primary, money in and the ink or an error) 0.1 or more apart in OKLab. With deuteranopia (the scale page, `docs/prototypes/1.0/05-scale.html`, measures it in the browser) money in and an error are one colour: they never meet, and an error has its icon and its words.
+
+### States
+
+- **A warning is a fill**: the amber `--warning` under `--warning-foreground`, with its words beside or on it (a changed amount in the planned payments' calendar, what write would allow an MCP client). Amber as text is brown at 4.5:1 on white; it is never used so, and never on an amount.
+- **Done is quiet**: `--success` is the muted grey; a done import's mark, a balance check that agrees, a subject paid back.
+- **An error is red**, `--destructive`, with its icon and its words.
 
 ### The user's colours
 
@@ -50,7 +76,7 @@ One colour per role, the same across the whole app:
 | left | `--money-left` |
 | income | `--money-income` |
 
-These roles hold for the month bar, the breakdowns and the accounts.
+These roles hold for the month bar, the breakdowns and the accounts. Spent, set aside and money in are kept apart by lightness too, so that they read apart without hue; left is what remains, so it has none. As a figure (`Amount`'s `left` tone) left is the ink: its grey is a mark.
 
 A list of amounts by direction (the operations) colours money in with `--amount-in`, the income hue a shade darker in light so that it keeps 4.5:1 on a hovered or open row, and leaves money out in the text's colour. Its sign is always written (a plus, a true minus), so the direction reads without the colour. A **change in value** (#411, a noted balance's movement on an investment account or a loan) is money neither in nor out, so it takes neither: its amount is in the muted text's colour (`Amount`'s `value` tone), its sign written, with a "Change in value" chip beside its label and no category. No motion is added.
 
@@ -101,6 +127,7 @@ The **name comes first** (#485): after the merchant's avatar, it is never cut (i
 
 - Charts have **Bklit's rendering**, as in Pug: thin strokes, a crosshair on hover, sober tooltips, flat fills and hatching. Their layout stays the one of the validated wireframes.
 - **The previous month and the average are dotted** on line charts.
+- **A series is the ink** (`--chart-1`), a reference dotted in the muted grey (`--chart-2`). A money role's colour only for a series that is that role: a spending chart's month in `--chart-3` (spent), what was put in in `--chart-4` (set aside), income in `--chart-5`. A balance, a capital owed or a value is no role: the ink.
 
 ## Numbers
 
@@ -224,6 +251,7 @@ The role logic shared by shadcn, ui-sdk and Bklit:
 | Interface | shadcn's names, no prefix (`--background`, `--muted-foreground`…) |
 | Charts | Bklit's `--chart-*`, as they are |
 | Money, Gousset's own | `--money-spent`, `--money-saved`, `--money-left`, `--money-income`, `--money-restricted` |
+| A state's fill and its ink | `--warning`, `--warning-foreground` |
 | Amounts by direction | `--amount-in` |
 | A name's or a category's colour, the palette | `--palette-<key>` |
 
