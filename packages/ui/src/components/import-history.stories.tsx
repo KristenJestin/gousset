@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { ACCOUNTS } from "../stories/made-up";
@@ -234,3 +235,79 @@ export const NothingWaiting: Story = {
     </Screen>
   ),
 };
+
+const LONG_NAME = "northbank_current-account_statement_full-history_2016-01-01_to_2026-10-31.ofx";
+
+/** A long name keeps its end (dates, extension) and gives way at its start. */
+export const LongName: Story = {
+  render: () => (
+    <Screen>
+      <ImportColumns aside={<Accounts />}>
+        <Block title="Imported">
+          <ImportDone
+            label="December 2026"
+            rows={[
+              done({
+                id: "history",
+                file: LONG_NAME,
+                facts: "Current account · Jan 1, 2016 to Oct 31",
+                added: "4,790 new",
+                known: "22 already known",
+                day: "today",
+              }),
+            ]}
+          />
+        </Block>
+      </ImportColumns>
+    </Screen>
+  ),
+};
+
+/** A press shows or hides the file's question, which unfolds under it. */
+function OpeningAQuestion() {
+  const [asked, setAsked] = useState(false);
+  const file = "northbank-export-2026-12-07.ofx";
+
+  return (
+    <div className="flex w-full max-w-3xl flex-col items-start gap-4">
+      <Block title="Waiting for you">
+        <ImportWaiting
+          label="Waiting for you"
+          rows={[
+            {
+              id: "northbank",
+              file,
+              facts: "OFX · Dec 1 to Dec 7 · 9 lines",
+              content: asked ? <ChooseAccount file={file} /> : undefined,
+            },
+          ]}
+        />
+      </Block>
+      <Button variant="secondary" onClick={() => setAsked(!asked)}>
+        {asked ? "Hide the question" : "Ask for the account"}
+      </Button>
+    </div>
+  );
+}
+
+/** A waiting file's question appears at the press of the button: it unfolds. */
+export const OpeningRow: Story = { render: () => <OpeningAQuestion /> };
+
+/** A press finishes a file's import: its line arrives above the others. */
+function FinishingAnImport() {
+  const [finished, setFinished] = useState(false);
+
+  return (
+    <div className="flex w-full max-w-3xl flex-col items-start gap-4">
+      <Block title="Imported">
+        <ImportDone label="December 2026" rows={DECEMBER.slice(finished ? 0 : 1, 2)} />
+      </Block>
+      <Button variant="secondary" onClick={() => setFinished(true)}>
+        Finish the import
+      </Button>
+    </div>
+  );
+}
+
+/** A finished file arrives at the top of its month's rows: it unfolds. */
+export const Arriving: Story = { render: () => <FinishingAnImport /> };
