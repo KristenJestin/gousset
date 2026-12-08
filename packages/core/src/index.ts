@@ -780,6 +780,7 @@ export type {
   InvestmentAccount,
   InvestmentHistories,
   InvestmentsOverview,
+  OperationMonth,
   OperationPage,
   OperationPaging,
   PositionDetail,
@@ -887,6 +888,10 @@ export type {
 } from "./investments/gain";
 
 export { MIN_ANNUALISED_DAYS, annualisedReturn } from "./investments/returns";
+
+export { periodBetween } from "./investments/period";
+
+export type { Period } from "./investments/period";
 
 export type { Annualised, Flow, NoRate } from "./investments/returns";
 

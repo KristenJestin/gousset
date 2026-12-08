@@ -457,11 +457,22 @@ function investmentsOf(state: Fake) {
       const start = after === null ? 0 : all.findIndex((each) => each.id === after) + 1;
       const limit = paging.limit ?? 50;
       const operations = all.slice(start, start + limit);
+      const months = new Map<string, { operations: number; dividends: number }>();
+
+      for (const each of all) {
+        const month = each.bookedOn.slice(0, 7);
+        const counted = months.get(month) ?? { operations: 0, dividends: 0 };
+
+        counted.operations += 1;
+        counted.dividends += each.kind === "dividend" ? 1 : 0;
+        months.set(month, counted);
+      }
 
       return Effect.succeed({
         operations,
         next: all.length > start + limit ? (operations.at(-1)?.id ?? null) : null,
         total: all.length,
+        months: [...months].map(([month, counted]) => ({ month, ...counted })),
       });
     },
     operationOn: (_owner, accountId, operationId) => {
