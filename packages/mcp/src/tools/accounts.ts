@@ -30,25 +30,25 @@ import {
   setLoanSchedule,
   showAccount,
   today,
+  valuedAccounts,
 } from "@gousset/core";
 import type {
   AccountCredit,
   AccountCredits,
   AccountDeletion,
   AccountDetail,
-  AccountGroupList,
   AccountList,
   AccountNameAmbiguous,
   AccountNameUnknown,
   AccountRecord,
   AccountStore,
-  AccountSummary,
   BalanceCategory,
   CategoryStore,
   EnvelopeFigures,
   FreedLine,
   InstitutionSummary,
   Institutions,
+  Investments,
   LineRow,
   LineStore,
   LoanSchedule,
@@ -65,6 +65,8 @@ import type {
   StatementCheck,
   StatementsUntil,
   TimeLeft,
+  ValuedAccount,
+  ValuedAccountList,
 } from "@gousset/core";
 import {
   ACCOUNT_CHOICES,
@@ -471,7 +473,26 @@ function keyDateText(figures: EnvelopeFigures): string {
   return `key date ${figures.keyDate}${until}${share}`;
 }
 
-function summaryLine(account: AccountSummary): string {
+/** What an account is worth (#491): an investment account's value with its cash, or why unknown. */
+function worthText(account: ValuedAccount): string {
+  const { worth } = account;
+
+  if ("unvalued" in worth) {
+    const why = worth.unvalued.map((each) =>
+      each.currency === null
+        ? `no price for ${each.security}`
+        : `${each.security} valued in ${each.currency}`,
+    );
+
+    return `value unknown (${why.join("; ")}), its cash ${amount(account.balance)}`;
+  }
+
+  return account.kind === "investment" && account.mode === "lines"
+    ? `${amount(worth.value)}, its positions at their latest prices with its cash of ${amount(account.balance)}`
+    : amount(worth.value);
+}
+
+function summaryLine(account: ValuedAccount): string {
   const kept = account.mode === "balance" ? ", kept by a noted balance" : "";
 
   const envelope =
@@ -479,21 +500,38 @@ function summaryLine(account: AccountSummary): string {
       ? ""
       : ` ${envelopeText(account.envelopeFigures, account.currency)}`;
 
-  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${amount(account.balance)}; ${statementsText(account.statementsUntil)}.${envelope}`;
+  return `- ${named(account)}, ${CHOICE_NAMES[account.choice]}${kept}: ${worthText(account)}; ${statementsText(account.statementsUntil)}.${envelope}`;
 }
 
-function groupText(group: AccountGroupList): string {
+/** The accounts of unknown value a group's total counts at their cash alone, said; "" for none. */
+function cashAloneText(accounts: ReadonlyArray<ValuedAccount>): string {
+  const names = accounts.flatMap((account) => ("unvalued" in account.worth ? [account.name] : []));
+
+  if (names.length === 0) {
+    return "";
+  }
+
+  return names.length === 1
+    ? `, counting ${names.join("")} at its cash alone: its value is unknown.`
+    : `, counting ${names.join(", ")} at their cash alone: their values are unknown.`;
+}
+
+function groupText(group: ValuedAccountList["groups"][number]): string {
   const title = GROUP_TITLES[group.group];
 
   if (group.accounts.length === 0) {
     return `${title}: no account.`;
   }
 
-  return [`${title}:`, ...group.accounts.map(summaryLine), totalsText(group.totals)].join("\n");
+  return [
+    `${title}:`,
+    ...group.accounts.map(summaryLine),
+    `${totalsText(group.totals)}${cashAloneText(group.accounts)}`,
+  ].join("\n");
 }
 
 /** The accounts page, in Gousset's words: the groups in order, then the closed accounts. */
-function listText(list: AccountList): string {
+function listText(list: ValuedAccountList): string {
   const opened = list.groups.flatMap((group) => group.accounts).length;
 
   if (opened === 0 && list.closed.length === 0) {
@@ -508,7 +546,7 @@ function listText(list: AccountList): string {
             "Closed accounts, out of the totals:",
             ...list.closed.map(
               (account) =>
-                `- ${named(account)}, ${CHOICE_NAMES[account.choice]}, closed on ${account.closedOn ?? ""}: ${amount(account.balance)}.`,
+                `- ${named(account)}, ${CHOICE_NAMES[account.choice]}, closed on ${account.closedOn ?? ""}: ${worthText(account)}.`,
             ),
           ].join("\n"),
         ];
@@ -2698,7 +2736,7 @@ const deleteBank = (owner: string, input: AccountsInput) =>
 export const accountsTool = defineTool<
   AccountsInput,
   Encoded,
-  AccountStore | LineStore | CategoryStore | UserData | Institutions
+  AccountStore | LineStore | CategoryStore | UserData | Institutions | Investments
 >({
   name: "accounts",
   title: "Accounts",
@@ -2815,7 +2853,7 @@ export const accountsTool = defineTool<
     switch (input.action) {
       case "list": {
         // A failure of the database is Gousset's, not the caller's: the door says so.
-        return listAccounts(caller.userId).pipe(
+        return valuedAccounts(caller.userId).pipe(
           Effect.map(listText),
           Effect.catchTag("QueryFailed", Effect.die),
         );

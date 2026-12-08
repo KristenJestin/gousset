@@ -319,6 +319,47 @@ export const AddingAccount: Story = { render: () => <AddingAnAccount /> };
 
 export const Loading: Story = { render: () => <AccountsOverviewSkeleton /> };
 
+/**
+ * An investment account whose value is unknown (#491): one of its positions has no price, so its row
+ * says "Value unknown" rather than its cash as if it were the whole, and a note under the totals
+ * says they count it at its cash alone.
+ */
+function ValueUnknownOverview() {
+  return (
+    <div className="flex max-w-4xl flex-col gap-6">
+      <AccountsTotals
+        totals={[{ id: "invested", label: "Savings and investments", amounts: [eur(1_830_214)] }]}
+        notes={[
+          "Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR.",
+        ]}
+      />
+      <AccountGroup id="invested" title="Savings and investments" totals={[eur(1_830_214)]}>
+        <AccountRow
+          href="#livret"
+          name="Livret A"
+          envelope="Livret A"
+          bank={RIVERSIDE}
+          tracking="lines"
+          through={null}
+          balance={eur(1_825_000)}
+        />
+        <AccountRow
+          href="#pea"
+          name="Northbank PEA"
+          envelope="PEA"
+          bank={NORTHBANK}
+          tracking="lines"
+          through={null}
+          balance={null}
+          index={1}
+        />
+      </AccountGroup>
+    </div>
+  );
+}
+
+export const ValueUnknown: Story = { render: () => <ValueUnknownOverview /> };
+
 /** On a French page (`<html lang="fr">`): amounts and words in French. */
 export const French: Story = {
   render: () => (

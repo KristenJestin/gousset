@@ -21,7 +21,13 @@ export function FigureBox({ label, children }: { label: string; children: ReactN
 export type AccountFiguresProps = {
   /** The day the balance is as of, already worded ("31 Oct."). */
   balanceDay: string;
-  balance: Money;
+  /**
+   * Its balance; with `valued`, an investment account's value, its positions with its cash (#491),
+   * or why that value is unknown, already worded ("1 position has no price in EUR").
+   */
+  balance: Money | { readonly unknown: string };
+  /** An investment account: its figure is its value ("Value on 7 Dec."), not its balance. */
+  valued?: boolean;
   /** The period `in` and `out` cover, already worded ("October"). */
   period: string;
   in: Money;
@@ -36,11 +42,13 @@ export type AccountFiguresProps = {
 /**
  * An account page's header figures (docs/wireframes, screen 7): its institution and group as
  * chips, then its balance on a day, what came in and what went out over a period. With
- * `restricted` (a benefit account), the balance sits on a hatched chip.
+ * `restricted` (a benefit account), the balance sits on a hatched chip; with `valued` (an investment
+ * account), it is its value, or "Value unknown" and why. No motion of its own.
  */
 export function AccountFigures({
   balanceDay,
   balance,
+  valued = false,
   period,
   in: amountIn,
   out,
@@ -61,8 +69,17 @@ export function AccountFigures({
         </div>
       ) : null}
       <div className="flex flex-wrap gap-3">
-        <FigureBox label={messages.balanceOnDay(balanceDay)}>
-          {restricted ? (
+        <FigureBox
+          label={valued ? messages.valueOnDay(balanceDay) : messages.balanceOnDay(balanceDay)}
+        >
+          {"unknown" in balance ? (
+            <>
+              <span className="text-3xl font-semibold tracking-tight text-muted-foreground">
+                {messages.valueUnknown}
+              </span>
+              <span className="text-xs text-muted-foreground">{balance.unknown}</span>
+            </>
+          ) : restricted ? (
             <span className="flex">
               <RestrictedAmount value={balance} size="lg" whole={false} locale={locale} roll />
             </span>

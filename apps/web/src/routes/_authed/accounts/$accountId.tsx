@@ -50,6 +50,7 @@ import { longDay, monthLabel, separatorMonth, shortDay } from "@/lib/account-day
 import { accountChoiceLabel, accountGroupLabel } from "@/lib/account-labels";
 import { shownPath } from "@/lib/categories";
 import { amountWords, markOfPlanned, stateWords } from "@/lib/planned-words";
+import { missingPricesText } from "@/lib/position-prices";
 import {
   OPENING_CREDIT_ID,
   benefitCreditsOf,
@@ -467,7 +468,14 @@ function Figures({ accountId }: { accountId: string }) {
   return (
     <AccountFigures
       balanceDay={shortDay(detail.day, locale, detail.day)}
-      balance={detail.balance}
+      balance={
+        "value" in detail.worth
+          ? detail.worth.value
+          : {
+              unknown: missingPricesText(detail.worth.unvalued.length, account.currency, locale),
+            }
+      }
+      valued={account.kind === "investment"}
       period={monthLabel(detail.day, locale)}
       in={detail.monthIn}
       out={detail.monthOut}

@@ -5,12 +5,12 @@ import {
   deleteAccount as deleteCoreAccount,
   editAccount as editCoreAccount,
   forgetIdentifier,
-  listAccounts,
   noteBalance,
   removeBalance,
   reopenAccount as reopenCoreAccount,
   setCreditExpiry as setCoreCreditExpiry,
-  showAccount,
+  showAccountAtValue,
+  valuedAccounts,
 } from "@gousset/core";
 import type { AccountDeletion, MovementHoldsReceipts, NamingRule } from "@gousset/core";
 import type { AccountHolding } from "@gousset/core/account-values";
@@ -89,10 +89,13 @@ const ENVELOPE_CODES = {
 /** A bank's name refused when the bank is made with the account (#209), by its reason. */
 const BANK_NAME_CODES = { blank: "BANK_NAME_BLANK", too_long: "BANK_NAME_TOO_LONG" } as const;
 
-/** The accounts page: the four groups with their totals per currency, then the closed accounts. */
+/**
+ * The accounts page: the four groups with their totals per currency, then the closed accounts, each
+ * at its worth (#491): an investment account at its positions' value with its cash.
+ */
 export const getAccounts = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
-  .handler(({ context }) => runCore(listAccounts(context.owner)));
+  .handler(({ context }) => runCore(valuedAccounts(context.owner)));
 
 const AccountPage = Schema.Struct({
   accountId: AccountId,
@@ -104,9 +107,9 @@ const AccountPage = Schema.Struct({
 });
 
 /**
- * An account's page: its settings, balance today, lines newest first with the balance after each,
- * its balance day by day, and the check against its latest statement balance. An account the user
- * does not have, or days a chart cannot cover, come back as a code.
+ * An account's page: its settings, balance today and what it is worth (#491), lines newest first
+ * with the balance after each, its balance day by day, and the check against its latest statement
+ * balance. An account the user does not have, or days a chart cannot cover, come back as a code.
  */
 export const getAccount = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -115,7 +118,7 @@ export const getAccount = createServerFn({ method: "GET" })
     const { accountId, ...view } = data;
 
     return runCore(
-      showAccount(context.owner, accountId, view).pipe(
+      showAccountAtValue(context.owner, accountId, view).pipe(
         Effect.map((account) => ({ ok: true as const, account })),
         Effect.catchTags({
           AccountNotFound: () => refused("ACCOUNT_NOT_FOUND"),

@@ -17,6 +17,8 @@ import {
   memoryCategoryStore,
   memoryId,
   memoryLineStore,
+  positionOf,
+  positionReturns,
 } from "@gousset/core";
 import type {
   AccountRecord,
@@ -25,6 +27,8 @@ import type {
   MemoryLineDetail,
   MemoryLineRows,
   MemoryRows,
+  PositionRead,
+  PositionValue,
   ScheduledInstalment,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
@@ -146,8 +150,18 @@ const ROWS: MemoryRows = {
   imports: [{ accountId: current.id, status: "done", periodTo: "2026-10-31" }],
 };
 
-/** `lineRows`: the lines a search finds, where a noted balance's movement is looked for. */
-function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<GoussetServices> {
+/** An investment account's open position, as the core reads it: what `Investments` gives. */
+type Held = { readonly accountId: string; readonly position: PositionRead };
+
+/**
+ * `lineRows`: the lines a search finds, where a noted balance's movement is looked for; `held`: the
+ * investment accounts' positions (#491).
+ */
+function onToday(
+  rows: MemoryRows,
+  lineRows: MemoryLineRows = {},
+  held: ReadonlyArray<Held> = [],
+): Runner<GoussetServices> {
   const layer = Layer.mergeAll(
     memoryAccountStore(new Map([[reader.userId, rows]])),
     // accounts never reaches the imports nor the export.
@@ -164,7 +178,7 @@ function onToday(rows: MemoryRows, lineRows: MemoryLineRows = {}): Runner<Gousse
     Layer.mock(Subscriptions, {}),
     Layer.mock(MonthFacts, {}),
     Layer.mock(PlannedFacts, {}),
-    Layer.mock(Investments, {}),
+    Layer.mock(Investments, { positions: () => Effect.succeed(held) }),
     Layer.mock(HandPrices, {}),
     Layer.mock(ReceiptStorage, {}),
     // The banks' own actions are tried in accounts-writes.test.ts.
@@ -194,12 +208,16 @@ function busyLines(accountId: string, label: string): ReadonlyArray<MemoryLine> 
   );
 }
 
-async function client(rows: MemoryRows = ROWS): Promise<Client> {
-  return connectInProcess(goussetServer, { run: onToday(rows) }, reader, "2025-11-25");
+async function client(rows: MemoryRows = ROWS, held: ReadonlyArray<Held> = []): Promise<Client> {
+  return connectInProcess(goussetServer, { run: onToday(rows, {}, held) }, reader, "2025-11-25");
 }
 
-async function accounts(args: { [key: string]: string | number }, rows: MemoryRows = ROWS) {
-  const result = await (await client(rows)).callTool({ name: "accounts", arguments: args });
+async function accounts(
+  args: { [key: string]: string | number },
+  rows: MemoryRows = ROWS,
+  held: ReadonlyArray<Held> = [],
+) {
+  const result = await (await client(rows, held)).callTool({ name: "accounts", arguments: args });
   const [first] = result.content ?? [];
 
   return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
@@ -248,6 +266,83 @@ describe("accounts list", () => {
 
     expect(isError).toBe(false);
     expect(text).toBe("The user has no account in Gousset yet.");
+  });
+});
+
+/** A position's value at a price entered by hand today, in euros. */
+const priced = (minor: number): PositionValue => ({
+  value: { minor, currency: "EUR" },
+  price: { value: "1", currency: "EUR" },
+  day: TODAY,
+  origin: "entered",
+  stale: false,
+});
+
+// Issue #491: an investment account counts at its value, its open positions at their latest
+// prices with its cash, as the investments page reads it (`accountTotal`), not at its cash alone.
+// The issue's invented example: Northbank PEA, cash 52.14 EUR, World Index ETF 8,791.92 EUR and
+// Emerging Markets ETF 304.75 EUR, beside a Livret A of 18,250.00 EUR.
+describe("accounts list, an investment account's value", () => {
+  const savings = account("Livret A", {
+    kind: "savings",
+    envelope: "livret_a",
+    openingBalanceMinor: 1_825_000,
+  });
+
+  const pea = account("Northbank PEA", {
+    kind: "investment",
+    envelope: "pea",
+    institution: "Northbank",
+    openingBalanceMinor: 5214,
+  });
+
+  const rows: MemoryRows = { accounts: [savings, pea] };
+
+  /** A position of the PEA's, held at `value`. */
+  const holding = (name: string, isin: string, value: PositionValue): Held => ({
+    accountId: pea.id,
+    position: {
+      security: { id: memoryId(), isin, name, currency: "EUR" },
+      quantity: "10",
+      averageCost: { value: "80", currency: "EUR" },
+      cost: { minor: 80_000, currency: "EUR" },
+      incomplete: false,
+      open: true,
+      value,
+      returns: positionReturns({
+        operations: [],
+        position: positionOf([]),
+        value,
+        currency: "EUR",
+        day: TODAY,
+      }),
+    },
+  });
+
+  const world = holding("World Index ETF", "XX0000000002", priced(879_192));
+  const emerging = holding("Emerging Markets ETF", "XX0000000010", priced(30_475));
+
+  test("counts its positions' value with its cash, in its row and its group's total", async () => {
+    const { text, isError } = await accounts({ action: "list" }, rows, [world, emerging]);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "- Northbank PEA (Northbank), PEA: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR; no statement yet.",
+    );
+    expect(text).toContain("Total: 27,398.81 EUR");
+  });
+
+  test("says the value is unknown when a position has no price, not its cash as the whole", async () => {
+    const unpriced = holding("Emerging Markets ETF", "XX0000000010", { none: "noPriceYet" });
+    const { text, isError } = await accounts({ action: "list" }, rows, [world, unpriced]);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "- Northbank PEA (Northbank), PEA: value unknown (no price for Emerging Markets ETF), its cash 52.14 EUR; no statement yet.",
+    );
+    expect(text).toContain(
+      "Total: 18,302.14 EUR, counting Northbank PEA at its cash alone: its value is unknown.",
+    );
   });
 });
 

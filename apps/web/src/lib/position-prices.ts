@@ -95,12 +95,17 @@ export function accountValueOf(
     return { withCash: total.withCash };
   }
 
-  const count = total.missing.length;
+  return { missing: missingPricesText(total.missing.length, currency, locale) };
+}
+
+/**
+ * Why an account has no value: how many of its positions have no price in its currency, "1
+ * position has no price in EUR"; the accounts page says it too (#491).
+ */
+export function missingPricesText(count: number, currency: string, locale: string): string {
   const written = formatCount(count, locale);
 
-  return {
-    missing: isOne(count, locale)
-      ? m.investmentsValueMissingOne({ count: written, currency })
-      : m.investmentsValueMissingOther({ count: written, currency }),
-  };
+  return isOne(count, locale)
+    ? m.investmentsValueMissingOne({ count: written, currency })
+    : m.investmentsValueMissingOther({ count: written, currency });
 }

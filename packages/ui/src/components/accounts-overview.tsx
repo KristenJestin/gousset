@@ -65,7 +65,11 @@ export type AccountRowProps = AnchorProps & {
   through?: string | null;
   /** The import lags behind the month: a warning beside `through`. */
   behind?: boolean;
-  balance: Money;
+  /**
+   * Its balance; an investment account's value, its positions with its cash (#491). `null` while
+   * that value is unknown (a position has no price): "Value unknown", muted, in its place.
+   */
+  balance: Money | null;
   /** In the restricted-use group: its balance is hatched, not a plain figure. */
   restricted?: boolean;
   /** Shown apart, muted, inside `ClosedAccounts`. */
@@ -148,7 +152,11 @@ export function AccountRow({
           {behind ? <Icon name="warning" size="sm" label={messages.accounts.importBehind} /> : null}
         </span>
         <span className="flex w-24 shrink-0 justify-end">
-          {restricted ? (
+          {balance === null ? (
+            <span className="text-right text-sm text-muted-foreground">
+              {messages.accounts.valueUnknown}
+            </span>
+          ) : restricted ? (
             <RestrictedAmount value={balance} size="sm" locale={locale} />
           ) : (
             <Amount value={balance} size="sm" locale={locale} />
@@ -447,44 +455,65 @@ export type AccountsOverviewTotal = {
   amounts: ReadonlyArray<Money>;
 };
 
+export type AccountsTotalsProps = {
+  totals: ReadonlyArray<AccountsOverviewTotal>;
+  /**
+   * What the totals leave out, already worded, one sentence each (#491: an investment account
+   * whose value is unknown, counted at its cash alone); small and muted under the tiles.
+   */
+  notes?: ReadonlyArray<string>;
+};
+
 /**
  * The four totals at the top of the accounts page: available, savings and investments, restricted
- * use (hatched) and loans, each as one figure per currency.
+ * use (hatched) and loans, each as one figure per currency; under them, what they leave out.
  *
  * Motion: each total fades and slides up on first paint (200 ms, staggered). Cut under reduced
- * motion.
+ * motion. The notes do not move.
  */
-export function AccountsTotals({ totals }: { totals: ReadonlyArray<AccountsOverviewTotal> }) {
+export function AccountsTotals({ totals, notes = [] }: AccountsTotalsProps) {
   const locale = usePageLanguage();
 
   return (
-    <div data-slot="accounts-totals" className="flex flex-wrap gap-3">
-      {totals.map((total, index) => (
-        <div
-          key={total.id}
-          className={cn(
-            "flex flex-col gap-1 rounded-lg border p-3 animate-in fade-in slide-in-from-bottom-1 fill-mode-both duration-200",
-            staggerDelay(index),
-          )}
-        >
-          <span className="text-xs text-muted-foreground">{total.label}</span>
-          <span className="flex flex-wrap items-baseline gap-2">
-            {total.amounts.map((amount) =>
-              total.id === "restricted" ? (
-                <RestrictedAmount key={amount.currency} value={amount} size="lg" locale={locale} />
-              ) : (
-                <Amount
-                  key={amount.currency}
-                  value={amount}
-                  whole
-                  size="lg"
-                  locale={locale}
-                  roll={false}
-                />
-              ),
+    <div data-slot="accounts-totals" className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-3">
+        {totals.map((total, index) => (
+          <div
+            key={total.id}
+            className={cn(
+              "flex flex-col gap-1 rounded-lg border p-3 animate-in fade-in slide-in-from-bottom-1 fill-mode-both duration-200",
+              staggerDelay(index),
             )}
-          </span>
-        </div>
+          >
+            <span className="text-xs text-muted-foreground">{total.label}</span>
+            <span className="flex flex-wrap items-baseline gap-2">
+              {total.amounts.map((amount) =>
+                total.id === "restricted" ? (
+                  <RestrictedAmount
+                    key={amount.currency}
+                    value={amount}
+                    size="lg"
+                    locale={locale}
+                  />
+                ) : (
+                  <Amount
+                    key={amount.currency}
+                    value={amount}
+                    whole
+                    size="lg"
+                    locale={locale}
+                    roll={false}
+                  />
+                ),
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+      {notes.map((note) => (
+        <p key={note} className="text-xs text-muted-foreground">
+          {note}
+        </p>
       ))}
     </div>
   );
