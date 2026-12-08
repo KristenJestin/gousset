@@ -41,6 +41,7 @@ import type {
   FileUploadRequest,
   FileUploadStatus,
   ImportAccount,
+  ImportHistory,
   ImportProfileEntry,
   ImportSummary,
   LibraryEntry,
@@ -183,6 +184,8 @@ type Fake = {
   securityNames: Array<SecurityNameAnswer>;
   /** The operations saved under an ISIN that a change counts, by that ISIN (#472). */
   repeatable: { [isin: string]: number };
+  /** What `history` answers beside the waiting files, which are the list's (#510). */
+  history: Omit<ImportHistory, "waiting">;
 };
 
 function fake(changes: Partial<Fake> = {}): Fake {
@@ -221,6 +224,7 @@ function fake(changes: Partial<Fake> = {}): Fake {
     named: [],
     securityNames: [],
     repeatable: {},
+    history: { today: "2026-12-07", months: [], accounts: [], closed: [] },
     ...changes,
   };
 }
@@ -382,6 +386,16 @@ function importsOf(state: Fake) {
 
       return Effect.succeed({ imports: page, next: more ? (page.at(-1)?.id ?? null) : null });
     },
+    history: () =>
+      Effect.succeed({
+        ...state.history,
+        waiting: state.imports.filter((each) => each.status !== "done" && each.status !== "undone"),
+      }),
+    month: (_owner, month) =>
+      Effect.succeed({
+        imports: state.imports.filter((each) => each.createdAt.startsWith(month)),
+        next: null,
+      }),
     undo: (_owner, importId) =>
       Effect.flatMap(find(importId), (found) =>
         found.status === "done" || found.status === "waiting" || found.status === "failed"
@@ -1390,6 +1404,66 @@ describe("imports status", () => {
 });
 
 describe("imports list", () => {
+  test("starts with how far each account is imported, the files waiting and the months imported", async () => {
+    const state = fake({
+      imports: [
+        summary({ id: idOf(3), fileName: "card.qif", status: "waiting", waitingFor: "account" }),
+        summary({ id: idOf(2), fileName: "december.xml", linesAdded: 3, linesDuplicate: 41 }),
+        summary(),
+      ],
+      history: {
+        today: "2026-12-07",
+        months: [
+          { month: "2026-12", files: 1, linesAdded: 3 },
+          { month: "2026-11", files: 6, linesAdded: 58 },
+        ],
+        accounts: [
+          {
+            id: SAVINGS.id,
+            name: SAVINGS.name,
+            kind: "savings",
+            asks: "statements",
+            importedTo: "2026-11-30",
+            behind: true,
+          },
+          {
+            id: CURRENT.id,
+            name: CURRENT.name,
+            kind: "current",
+            asks: "statements",
+            importedTo: "2026-12-07",
+            behind: false,
+          },
+          {
+            id: idOf(90),
+            name: "Mortgage",
+            kind: "loan",
+            asks: "schedule",
+            importedTo: null,
+            behind: false,
+          },
+        ],
+        closed: [{ name: "Old savings", closedOn: "2026-12-05" }],
+      },
+    });
+
+    const first = await imports(state, { action: "list" });
+
+    expect(first.isError).toBe(false);
+    expect(first.text).toContain(
+      `Accounts, how far each is imported, those behind first:\n- ${SAVINGS.name}: imported to 2026-11-30, behind.\n- ${CURRENT.name}: imported to 2026-12-07.\n- Mortgage: kept by its schedule, asks for no statement.\nOld savings, closed 2026-12-05, asks for nothing more.`,
+    );
+    expect(first.text).toContain("Waiting for the user: 1 file: card.qif.");
+    expect(first.text).toContain(
+      "Imported by month: 2026-12: 1 file, 3 new lines; 2026-11: 6 files, 58 new lines.",
+    );
+    expect(first.text).toContain("Imports, newest first:");
+
+    const older = await imports(state, { action: "list", before: idOf(2) });
+
+    expect(older.text).not.toContain("Accounts, how far");
+  });
+
   test("fifty long imports stay under the limit and write the call for the older ones", async () => {
     const many = Array.from({ length: IMPORTS_LISTED + 1 }, (_, n) =>
       summary({

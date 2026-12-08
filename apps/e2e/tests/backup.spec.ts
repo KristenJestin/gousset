@@ -71,7 +71,9 @@ test("a dump restored into an empty installation serves the same data", async ({
     // And the restored installation's screens serve the user's imports.
     await page.context().addCookies([...again.cookies]);
     await visit(page, `${second.baseURL}/import`);
-    await expect(page.getByRole("cell", { name: "Current account" }).first()).toBeVisible();
+    await expect(
+      page.locator('[data-slot="import-done"]').filter({ hasText: "Current account" }).first(),
+    ).toBeVisible();
     // Checked with axe on arrival; the restored app stops below.
     await page.goto("about:blank");
   } finally {

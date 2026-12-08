@@ -25,6 +25,7 @@ import {
   visit,
 } from "../src/test";
 import { openUserData } from "../src/user-data";
+import { importedFigure, importedFile, question } from "../src/import-screen";
 
 // Issue #201, "How to verify": a bank statement whose PayPal lines name nobody, then PayPal's own
 // activity imported as an account of its own, through the import job and through the MCP door.
@@ -303,12 +304,12 @@ test("choose PayPal activity on the import screen for an export saved with semic
   await page
     .locator('[data-slot="file-drop-input"]')
     .setInputFiles(await semicolonExport(testInfo, file));
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
+  await expect(question(page, "account")).toBeVisible({
     timeout: 30_000,
   });
   await choose(page, `Account of ${file}`, "PayPal");
   await page.getByRole("button", { name: "Import into this account" }).click();
-  await expect(page.getByRole("cell", { name: "Columns to confirm" })).toBeVisible({
+  await expect(question(page, "columns")).toBeVisible({
     timeout: 30_000,
   });
 
@@ -368,10 +369,8 @@ test("choose PayPal activity on the import screen for an export saved with semic
   await sheet.getByRole("button", { name: "Read the file this way" }).click();
   await expect(sheet).toBeHidden();
 
-  const summary = page.getByRole("region", { name: `What ${file} brought` }).first();
-
-  await expect(summary).toBeVisible({ timeout: 30_000 });
-  await expect(summary.locator('[data-figure="added"] dd .sr-only')).toHaveText("6");
+  await expect(importedFile(page, file)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("6 new");
 
   // The profile saved reads by PayPal's layout, and the lines are keyed by their transaction id.
   const [saved] = await data.asUser(owner, (transaction) =>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { cn } from "../lib/utils";
 import { Icon } from "./icon";
 
 export type ImportPromptProps = {
@@ -22,7 +23,8 @@ export type ImportPromptProps = {
  * What an import asks before it goes on, or why it failed, under its file's row on the import
  * screen: the message, the control that answers and the buttons on one inset line on a wide
  * screen, aligned and with no gap left under them; stacked on a phone, the main button first. It
- * draws its own inset; the page puts it under the row (`ImportFiles`' content), inside its form,
+ * draws its own inset, a question's in the primary's tint (what waits for an answer, #510), a
+ * failure's in the muted band; the page puts it under the file (`ImportWaiting`), inside its form,
  * or above the files for what the screen says of the user's profiles (#258: a library profile's
  * newer version, and the choice it asks).
  *
@@ -43,7 +45,10 @@ export function ImportPrompt({
     <div
       data-slot="import-prompt"
       data-tone={tone}
-      className="flex flex-col rounded-md bg-muted/70 p-3 md:py-2 md:pr-2 md:pl-3"
+      className={cn(
+        "flex flex-col rounded-md border p-3 md:py-2 md:pr-2 md:pl-3",
+        tone === "question" ? "border-primary/22 bg-primary/7" : "border-transparent bg-muted/70",
+      )}
     >
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <p className="flex min-w-0 grow items-start gap-2 text-sm text-foreground">

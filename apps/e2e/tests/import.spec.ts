@@ -7,6 +7,7 @@ import { exampleStatement } from "@gousset/fixture";
 
 import { addUser } from "../src/auth";
 import type { TestUser } from "../src/auth";
+import { importedFigure, importedFile, question, undoImport } from "../src/import-screen";
 import { animationsDone, expect, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -53,16 +54,8 @@ async function importer(
 const drop = (page: Page, path: string) =>
   page.locator('[data-slot="file-drop-input"]').setInputFiles(path);
 
-/** A file's summary, by its name. */
-const summaryOf = (page: Page, file: string) =>
-  page.getByRole("region", { name: `What ${file} brought` });
-
 /** The toasts' landmark: ui-sdk's announcer repeats a toast's text for screen readers, outside it. */
 const notifications = (page: Page) => page.getByRole("region", { name: "Notifications" });
-
-/** A figure of a summary, as screen readers hear it. */
-const figure = (page: Page, file: string, which: "read" | "added" | "known" | "review") =>
-  summaryOf(page, file).first().locator(`[data-figure="${which}"] dd .sr-only`);
 
 test("the same file twice adds nothing, and an import can be undone", async ({
   app,
@@ -78,31 +71,31 @@ test("the same file twice adds nothing, and an import can be undone", async ({
   await page.context().addCookies([...person.cookies]);
   await visit(page, "/import");
 
-  // The file names its account by its IBAN: it goes there, read, deduplicated and saved.
+  // The file names its account by its IBAN: it goes there, read, deduplicated and saved. Its line
+  // says its six lines new, none known, and links to no review of nothing (#510).
   await drop(page, statements.camt053);
-  await expect(summaryOf(page, file)).toBeVisible({ timeout: 30_000 });
-  await expect(figure(page, file, "read")).toHaveText("6");
-  await expect(figure(page, file, "added")).toHaveText("6");
-  await expect(figure(page, file, "known")).toHaveText("0");
-  await expect(figure(page, file, "review")).toHaveText("0");
-  await expect(page.getByRole("cell", { name: ACCOUNT }).first()).toBeVisible();
+  await expect(importedFile(page, file)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("6 new");
+  await expect(importedFigure(page, file, "known")).toHaveText("0 already known");
+  await expect(importedFigure(page, file, "review")).toHaveCount(0);
+  await expect(importedFile(page, file).first()).toContainText(ACCOUNT);
 
   // Again: said at once, and nothing added. The newest import comes first.
   await drop(page, statements.camt053);
   await expect(page.getByRole("status").filter({ hasText: "was already imported" })).toBeVisible();
-  await expect(summaryOf(page, file)).toHaveCount(2, { timeout: 30_000 });
-  await expect(figure(page, file, "added")).toHaveText("0");
-  await expect(figure(page, file, "known")).toHaveText("6");
+  await expect(importedFile(page, file)).toHaveCount(2, { timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("0 new");
+  await expect(importedFigure(page, file, "known")).toHaveText("6 already known");
 
   await visit(page, "/import");
 
   // Undoing the first import removes its six lines; the later one overlaps it.
-  await summaryOf(page, file).last().getByRole("button", { name: "Undo this import" }).click();
+  await undoImport(page, file, "last");
   await expect(notifications(page).getByText("Lines removed: 6.", { exact: false })).toBeVisible();
   await expect(
     notifications(page).getByText("Later imports of this account overlap it", { exact: false }),
   ).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Undone" })).toBeVisible();
+  await expect(importedFile(page, file).last()).toContainText("Undone");
   // The toast still fading in would fail axe's contrast check at the end.
   await animationsDone(page);
 });
@@ -115,7 +108,7 @@ test("a file that names no account asks for one, then imports into it", async ({
 }) => {
   test.setTimeout(90_000);
 
-  // Under reduced motion the summary appears at once, its counts already there.
+  // Under reduced motion the file's line appears at once, its counts already there.
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   const person = await importer(app, user, "asked", false);
@@ -125,17 +118,15 @@ test("a file that names no account asks for one, then imports into it", async ({
   await visit(page, "/import");
 
   await drop(page, statements.qif);
-  await expect(page.getByRole("cell", { name: "Account to choose" })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(question(page, "account")).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("combobox", { name: `Account of ${file}` }).click();
   await page.getByRole("option", { name: ACCOUNT }).click();
   await page.getByRole("button", { name: "Import into this account" }).click();
 
-  await expect(summaryOf(page, file)).toBeVisible({ timeout: 30_000 });
-  await expect(figure(page, file, "added")).toHaveText("6");
-  await expect(summaryOf(page, file)).toHaveCSS("opacity", "1");
+  await expect(importedFile(page, file)).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, file, "added")).toHaveText("6 new");
+  await expect(importedFile(page, file).locator('[data-slot="unfold"]')).toHaveCSS("opacity", "1");
   await animationsDone(page);
 });
 
@@ -149,8 +140,8 @@ test("a file of no known format is refused, saying why", async ({ userPage }, te
   await expect(
     userPage.getByText("photo.png: Gousset cannot tell this file's format"),
   ).toBeVisible();
-  // Its row gone, the empty list's state comes back, fading in: axe reads it once settled.
-  await expect(userPage.getByRole("cell", { name: "Uploading" })).toHaveCount(0);
+  // Its row gone, the first import's zone comes back: axe reads it once settled.
+  await expect(userPage.locator('[data-slot="import-waiting-file"]')).toHaveCount(0);
   await animationsDone(userPage);
 });
 

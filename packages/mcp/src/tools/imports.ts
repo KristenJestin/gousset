@@ -7,12 +7,14 @@ import {
   UPLOAD_MINUTES,
 } from "@gousset/core";
 import type {
+  AccountImportedTo,
   CreatedUpload,
   CsvPreview,
   CsvReadRefusal,
   FileUploadStatus,
   ImportAccount,
   ImportFormat,
+  ImportHistory,
   ImportPage,
   ImportProfileEntry,
   ImportSummary,
@@ -925,6 +927,75 @@ function listText(page: ImportPage): string {
       : `Older imports: ${call({ action: "list", before: page.next })}`;
 
   return [`Imports, newest first:`, ...lines, "", next].join("\n");
+}
+
+/** How many months the list's first page counts one by one; the earlier ones are summed. */
+const MONTHS_SAID = 24;
+
+const plural = (count: number, one: string, other: string) =>
+  `${count} ${count === 1 ? one : other}`;
+
+/** One account's line: how far it is imported, as the import screen's column says it (#510). */
+function importedToText(each: AccountImportedTo): string {
+  switch (each.asks) {
+    case "schedule":
+      return `- ${clip(each.name, 60)}: kept by its schedule, asks for no statement.`;
+    case "hand":
+      return `- ${clip(each.name, 60)}: kept by hand, asks for no statement.`;
+    case "statements": {
+      const reach =
+        each.importedTo === null ? "nothing imported yet" : `imported to ${each.importedTo}`;
+
+      return `- ${clip(each.name, 60)}: ${reach}${each.behind ? ", behind" : ""}.`;
+    }
+  }
+}
+
+/**
+ * What the import screen shows first (#510), before the list's first page: how far each account is
+ * imported, those behind first; the files waiting for the user; the files and new lines by month.
+ */
+function historyText(history: ImportHistory): string {
+  const accounts =
+    history.accounts.length === 0
+      ? []
+      : [
+          "Accounts, how far each is imported, those behind first:",
+          ...history.accounts.map(importedToText),
+        ];
+
+  const closed = history.closed.map(
+    (each) => `${clip(each.name, 60)}, closed ${each.closedOn}, asks for nothing more.`,
+  );
+
+  const waiting =
+    history.waiting.length === 0
+      ? []
+      : [
+          `Waiting for the user: ${plural(history.waiting.length, "file", "files")}: ${history.waiting
+            .map((each) => clip(each.fileName, 100))
+            .join(", ")}.`,
+        ];
+
+  const said = history.months.slice(0, MONTHS_SAID);
+  const earlier = history.months.slice(MONTHS_SAID);
+
+  const months = said.map(
+    (each) =>
+      `${each.month}: ${plural(each.files, "file", "files")}, ${plural(each.linesAdded, "new line", "new lines")}`,
+  );
+
+  const first = earlier.at(-1);
+
+  if (first !== undefined) {
+    const files = earlier.reduce((sum, each) => sum + each.files, 0);
+
+    months.push(`earlier, from ${first.month}: ${plural(files, "file", "files")}`);
+  }
+
+  const byMonth = months.length === 0 ? [] : [`Imported by month: ${months.join("; ")}.`];
+
+  return [...accounts, ...closed, ...waiting, ...byMonth].join("\n");
 }
 
 /** An ISIN given, as a result writes it: `"A FUND": XX0000000002`. */
@@ -1886,6 +1957,8 @@ export const importsTool = defineTool<
       },
       list: {
         line: "the imports, newest first, 50 a page (reads).",
+        detail:
+          "The first page starts with what Gousset's import screen shows first: how far each account is imported (an account kept by its lines asks for its statements up to today, and is behind before that; a loan kept by its schedule and an account kept by hand ask for none), the files waiting for the user, and the files imported and their new lines by month, the day imported.",
         example: { action: "list" },
       },
       undo: {
@@ -2030,8 +2103,15 @@ export const importsTool = defineTool<
       case "list": {
         return Effect.gen(function* () {
           const imports = yield* Imports;
+          const listed = listText(yield* imports.list(owner, input.before ?? null));
 
-          return listText(yield* imports.list(owner, input.before ?? null));
+          if (input.before !== undefined) {
+            return listed;
+          }
+
+          const history = historyText(yield* imports.history(owner));
+
+          return history === "" ? listed : `${history}\n\n${listed}`;
         }).pipe(Effect.catchTag("QueryFailed", failure));
       }
 
