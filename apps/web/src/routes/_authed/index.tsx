@@ -1,17 +1,15 @@
 import type {
   CategorySpending,
+  ComingPayment,
   DaysBy,
+  ImportState,
   MerchantSpending,
   Money,
-  MonthFlag,
-  MonthOccurrence,
-  PlannedInMonth,
   MonthReview,
   Movement,
+  StillToCome,
   SubjectSpending,
-  SubscriptionCalendar,
 } from "@gousset/core";
-import { withPlannedFlags } from "@gousset/core/planned-flags";
 import { addMonths } from "@gousset/core/values";
 import { m } from "@gousset/i18n/messages";
 import { getLocale } from "@gousset/i18n/runtime";
@@ -20,30 +18,24 @@ import { Count } from "@gousset/ui/components/amount";
 import { Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Breakdown, BreakdownFigures, BreakdownSkeleton } from "@gousset/ui/components/breakdown";
 import type { BreakdownComparison, BreakdownRow } from "@gousset/ui/components/breakdown";
-import { DeltaList } from "@gousset/ui/components/delta";
-import type { DeltaListItem } from "@gousset/ui/components/delta";
 import { EmptyState } from "@gousset/ui/components/empty-state";
-import { FlagList, FlagListSkeleton } from "@gousset/ui/components/flag-list";
 import { Folded } from "@gousset/ui/components/folded";
-import type { IconName } from "@gousset/ui/components/icons";
 import { MonthBar, MonthBarSkeleton } from "@gousset/ui/components/month-bar";
+import type { MonthPace } from "@gousset/ui/components/month-bar";
 import { MovementList, MovementListSkeleton } from "@gousset/ui/components/movement-list";
-import { RecurringCalendar } from "@gousset/ui/components/recurring-calendar";
-import type { RecurringItem } from "@gousset/ui/components/recurring-calendar";
-import { RecurringListSkeleton } from "@gousset/ui/components/recurring-list";
 import {
   CountChip,
   CountChipSkeleton,
-  JumpLink,
   ReviewCell,
+  ReviewColumn,
   ReviewGrid,
   ReviewStatus,
-  StatusPiece,
 } from "@gousset/ui/components/review-layout";
 import { ReviewLines, ReviewLinesSkeleton } from "@gousset/ui/components/review-lines";
 import { SpendingChart, SpendingChartSkeleton } from "@gousset/ui/components/spending-chart";
 import { Tab, Tabs, TabsList, TabsPanel } from "@gousset/ui/components/tabs";
 import { ToCome, ToComeSkeleton } from "@gousset/ui/components/to-come";
+import type { ToComeRole, ToComeRow } from "@gousset/ui/components/to-come";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { noop, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -52,7 +44,6 @@ import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { AppButtonLink, AppLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { MonthSwitch } from "@/components/month-switch";
-import { RecurringAnswers } from "@/components/recurring-block";
 import { shortDay } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { loadBlocks } from "@/lib/load-blocks";
@@ -64,26 +55,17 @@ import { monthQueries } from "@/queries/month";
 import { reviewQueries } from "@/queries/review";
 import { subjectQueries } from "@/queries/subjects";
 
-/** Rows shown before "+ N more": the skeletons have exactly as many. */
+/** Merchants' and subjects' rows shown before "+ N more": the skeletons have exactly as many. */
 const SPENDING_ROWS = 5;
 
 /** The lines to review the month lists at most (`LINES_TO_REVIEW_SHOWN` in @gousset/core). */
 const LINES_TO_REVIEW = 3;
 
-const TO_REVIEW = "to-review";
+/** How many payments paid this month the folded line names. */
+const PAID_NAMED = 3;
 
 /** The id of the merchants' row of none, which has no merchant's id. */
 const NO_MERCHANT = "no-merchant";
-
-const FLAG_ICONS = {
-  drift: "warning",
-  "price-rise": "up",
-  stopped: "error",
-  late: "late",
-  changed: "warning",
-  expiring: "expiring",
-  "not-imported": "import",
-} satisfies { [Kind in MonthFlag["kind"]]: IconName };
 
 const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
 
@@ -92,6 +74,11 @@ const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const plurals = {
   en: new Intl.PluralRules("en"),
   fr: new Intl.PluralRules("fr"),
+} satisfies { [Language in Locale]: Intl.PluralRules };
+
+const ordinals = {
+  en: new Intl.PluralRules("en", { type: "ordinal" }),
+  fr: new Intl.PluralRules("fr", { type: "ordinal" }),
 } satisfies { [Language in Locale]: Intl.PluralRules };
 
 const numbers = {
@@ -109,15 +96,39 @@ const monthNames = {
   fr: new Intl.DateTimeFormat("fr", { month: "long", timeZone: "UTC" }),
 } satisfies { [Language in Locale]: Intl.DateTimeFormat };
 
+/** English ordinals' endings, by the ordinal rule's category. */
+const ENGLISH_ENDINGS = { one: "st", two: "nd", few: "rd", other: "th", zero: "th", many: "th" };
+
 const isOne = (count: number, locale: Locale) => plurals[locale].select(count) === "one";
 
 /** "October", "octobre": a month `YYYY-MM` by its name, in the page's language. */
 const monthName = (month: string, locale: Locale) =>
   monthNames[locale].format(dateOf(`${month}-01`));
 
+/** A month's name at a title's start: "Octobre" in French too. */
+const capitalised = (text: string, locale: Locale) =>
+  text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+
+/** A day of the month as the pace says it: "7th" in English, "7" in French ("1er" for the first). */
+function ordinalDay(day: number, locale: Locale): string {
+  if (locale === "fr") {
+    return ordinals.fr.select(day) === "one" ? `${String(day)}er` : String(day);
+  }
+
+  return `${String(day)}${ENGLISH_ENDINGS[ordinals.en.select(day)]}`;
+}
+
+/** The last day of `month` (`YYYY-MM`). */
+function lastDayOf(month: string): string {
+  const [year = 0, number = 1] = month.split("-").map(Number);
+  const day = new Date(Date.UTC(year, number, 0)).getUTCDate();
+
+  return `${month}-${String(day).padStart(2, "0")}`;
+}
+
 /**
- * What a month under way is held against (#492): its words say as many days of the others, the
- * headline's and each spending row's (#499). A month over is held against whole months.
+ * What a row's detail holds a month under way against (#492): its words say as many days of the
+ * others (#499). A month over is held against whole months.
  */
 function comparedWords(partial: MonthReview["summary"]["partial"], locale: Locale) {
   if (partial === null) {
@@ -166,8 +177,14 @@ export const Route = createFileRoute("/_authed/")({
 });
 
 /**
- * The monthly review, the home (docs/wireframes, screens 1 and 11, #32): the user's own month, in
- * their currency; a user with no line at all is led to the first import instead.
+ * The monthly review, the home (#508, docs/prototypes/1.0/01-overview.html): one status line,
+ * the month across the page, then two columns of matching weight: to review and where the money
+ * went; still to come (today's month only) and money in. On a phone one column: the month, to
+ * review, still to come, where the money went, money in, only the last folded. A user with no line
+ * at all is led to the first import instead.
+ *
+ * Motion: as before, nothing new: a month change rolls the figures and moves the bars (200 ms,
+ * ease-out); each cut under reduced motion.
  */
 function Review() {
   const navigate = Route.useNavigate();
@@ -181,6 +198,8 @@ function Review() {
   // Unknown while it loads: the block is there, with its skeleton, until the month has no line.
   const linesToReview = useQuery(monthQueries.review(shown)).data?.review.linesToReview.count;
   const locale = getLocale();
+  const current = shown === currentMonth;
+  const name = monthName(shown, locale);
 
   // The months a press away are loaded before the press.
   useEffect(() => {
@@ -206,95 +225,88 @@ function Review() {
         />
       }
     >
-      <ReviewStatus
-        status={
+      <Suspense fallback={<ReviewStatus />}>
+        <StatusLine month={shown} />
+      </Suspense>
+      <DataBlock
+        title={
+          current
+            ? m.reviewMonthSoFar({ month: capitalised(name, locale) })
+            : capitalised(name, locale)
+        }
+        aside={
           <Suspense fallback={null}>
-            <ImportStatus month={shown} />
+            <DaysGone month={shown} />
           </Suspense>
         }
-      />
-      <DataBlock title={m.reviewSummaryTitle()} skeleton={<MonthBarSkeleton />} resetKey={shown}>
+        skeleton={<MonthBarSkeleton />}
+        resetKey={shown}
+      >
         <Summary month={shown} />
       </DataBlock>
       <ReviewGrid>
-        <ReviewCell column="main">
-          <DataBlock
-            title={m.reviewSpendingTitle()}
-            skeleton={<BreakdownSkeleton rows={SPENDING_ROWS} more />}
-            resetKey={shown}
-          >
-            <Spending month={shown} />
-          </DataBlock>
-        </ReviewCell>
-        <ReviewCell column="side">
-          <DataBlock
-            title={m.reviewMovementsTitle()}
-            aside={m.reviewMovementsAside()}
-            foldOnPhone
-            skeleton={<MovementListSkeleton />}
-            resetKey={shown}
-          >
-            <Movements month={shown} />
-          </DataBlock>
-        </ReviewCell>
-        {linesToReview === 0 ? null : (
-          <ReviewCell column="main" lastOnPhone>
+        <ReviewColumn column="main">
+          {linesToReview === 0 ? null : (
+            <ReviewCell order={1}>
+              <DataBlock
+                title={m.reviewToReviewTitle()}
+                badge={
+                  linesToReview === undefined ? (
+                    <CountChipSkeleton />
+                  ) : (
+                    <CountChip>
+                      <Count value={linesToReview} locale={locale} />
+                    </CountChip>
+                  )
+                }
+                aside={m.reviewToReviewAside({ month: name })}
+                skeleton={<ReviewLinesSkeleton rows={LINES_TO_REVIEW} more readOnly />}
+                resetKey={shown}
+              >
+                <ToReview month={shown} />
+              </DataBlock>
+            </ReviewCell>
+          )}
+          <ReviewCell order={3}>
             <DataBlock
-              title={m.reviewToReviewTitle()}
-              anchor={TO_REVIEW}
-              badge={
-                linesToReview === undefined ? (
-                  <CountChipSkeleton />
-                ) : (
-                  <CountChip>
-                    <Count value={linesToReview} locale={locale} />
-                  </CountChip>
-                )
-              }
-              foldOnPhone
-              skeleton={<ReviewLinesSkeleton rows={LINES_TO_REVIEW} more readOnly />}
+              title={m.reviewSpendingTitle()}
+              skeleton={<BreakdownSkeleton rows={SPENDING_ROWS} benchmarks />}
               resetKey={shown}
             >
-              <ToReview month={shown} />
+              <Spending month={shown} />
             </DataBlock>
           </ReviewCell>
-        )}
-        <ReviewCell column="side">
-          <DataBlock
-            title={m.reviewToComeTitle()}
-            foldOnPhone
-            skeleton={<ToComeSkeleton />}
-            resetKey={shown}
-          >
-            <StillToCome month={shown} />
-          </DataBlock>
-          <DataBlock
-            title={m.reviewFlagsTitle()}
-            foldOnPhone
-            skeleton={<FlagListSkeleton />}
-            resetKey={shown}
-          >
-            <Flags month={shown} />
-          </DataBlock>
-          <DataBlock
-            title={m.reviewCalendarTitle()}
-            foldOnPhone
-            skeleton={<FlagListSkeleton rows={3} />}
-            resetKey={shown}
-          >
-            {/* Another month starts on its own month again. */}
-            <Calendar key={shown} month={shown} currentMonth={currentMonth} />
-          </DataBlock>
-          <DataBlock
-            title={m.reviewRecurringTitle()}
-            foldOnPhone
-            skeleton={<RecurringListSkeleton />}
-            resetKey={shown}
-          >
-            {/* Another month's rows are its own: none folds away from the month before. */}
-            <Recurring key={shown} month={shown} />
-          </DataBlock>
-        </ReviewCell>
+        </ReviewColumn>
+        <ReviewColumn column="side">
+          {/* A month over has nothing still to come. */}
+          {current ? (
+            <ReviewCell order={2}>
+              <DataBlock
+                title={m.reviewToComeTitle()}
+                aside={
+                  <Suspense fallback={null}>
+                    <ToComeUntil month={shown} />
+                  </Suspense>
+                }
+                skeleton={<ToComeSkeleton />}
+                resetKey={shown}
+              >
+                <StillToComeBlock month={shown} />
+              </DataBlock>
+            </ReviewCell>
+          ) : null}
+          <ReviewCell order={4}>
+            <DataBlock
+              title={m.reviewMoneyInTitle()}
+              aside={m.reviewMoneyInAside()}
+              foldOnPhone
+              skeleton={<MovementListSkeleton rows={2} />}
+              resetKey={shown}
+            >
+              <MoneyIn month={shown} />
+            </DataBlock>
+          </ReviewCell>
+        </ReviewColumn>
       </ReviewGrid>
     </Page>
   );
@@ -306,14 +318,21 @@ function FirstImport() {
     <Page title={m.reviewTitle()}>
       <ScreenBlock>
         <EmptyState
-          icon="import"
+          icon="review"
           title={m.reviewEmptyTitle()}
           description={m.reviewEmptyDescription()}
+          steps={[
+            { title: m.reviewEmptyStepAccounts(), description: m.reviewEmptyStepAccountsHint() },
+            { title: m.reviewEmptyStepImport(), description: m.reviewEmptyStepImportHint() },
+            { title: m.reviewEmptyStepReview(), description: m.reviewEmptyStepReviewHint() },
+          ]}
           links={
             <>
-              <AppButtonLink to="/import">{m.reviewEmptyImport()}</AppButtonLink>
+              <AppButtonLink to="/import" icon="import">
+                {m.reviewEmptyImport()}
+              </AppButtonLink>
               <AppButtonLink to="/accounts" variant="secondary">
-                {m.navAccounts()}
+                {m.reviewEmptyAddAccount()}
               </AppButtonLink>
             </>
           }
@@ -328,87 +347,183 @@ function useMonthReview(month: string): MonthReview {
   return useSuspenseQuery(monthQueries.review(month)).data.review;
 }
 
-function useCalendar(month: string): SubscriptionCalendar {
-  return useSuspenseQuery(monthQueries.review(month)).data.calendar;
+/** What is still to come in the month (#508), and what is left after it. */
+function useToCome(month: string): StillToCome {
+  return useSuspenseQuery(monthQueries.review(month)).data.toCome;
 }
 
-/** The month's planned payments (#281): their occurrences, what is still to come, their flags. */
-function usePlanned(month: string): PlannedInMonth {
-  return useSuspenseQuery(monthQueries.review(month)).data.plannedMonth;
+/**
+ * Which statements are behind, by the day they reach, the latest first: "Deferred card to Dec 6,
+ * Livret A and Northbank PEA to Nov 30"; those with none imported last.
+ */
+function behindWords(state: ImportState, locale: Locale, today: string): string | undefined {
+  const byDay = new Map<string | null, Array<string>>();
+
+  for (const each of state.partial) {
+    byDay.set(each.reached, [...(byDay.get(each.reached) ?? []), each.account]);
+  }
+
+  const groups = [...byDay].toSorted(([a], [b]) => {
+    if (a === null || b === null) {
+      return a === null ? 1 : -1;
+    }
+
+    return b.localeCompare(a);
+  });
+
+  const words = groups.map(([day, accounts]) => {
+    const names = lists[locale].format(accounts);
+
+    return day === null
+      ? m.reviewImportedNone({ accounts: names })
+      : m.reviewImportedGroupTo({ accounts: names, day: shortDay(day, locale, today) });
+  });
+
+  return words.length === 0 ? undefined : words.join(", ");
 }
 
-/** The state line: how far the statements go, and the link down to the lines to review. */
-function ImportStatus({ month }: { month: string }) {
+/**
+ * The status line (#508, decision 1): the day, and how far the statements go, said once; a closed
+ * account and a loan kept by its schedule expect none, so are not counted.
+ */
+function StatusLine({ month }: { month: string }) {
   const locale = getLocale();
-  const { importState, linesToReview, today } = useMonthReview(month);
+  const { importState, summary, today } = useMonthReview(month);
   const number = numbers[locale];
 
   const counts = {
     imported: number.format(importState.imported),
     accounts: number.format(importState.accounts),
+    day: shortDay(importState.expected, locale, today),
   };
 
-  const count = { count: number.format(linesToReview.count) };
+  return (
+    <ReviewStatus
+      day={
+        summary.partial === null
+          ? undefined
+          : m.reviewDayOf({
+              day: number.format(summary.partial.day),
+              days: number.format(summary.partial.days),
+            })
+      }
+      imports={
+        importState.accounts === 0
+          ? undefined
+          : {
+              text: isOne(importState.accounts, locale)
+                ? m.reviewImportedToOne(counts)
+                : m.reviewImportedToOther(counts),
+              behind: importState.imported < importState.accounts,
+              rest: behindWords(importState, locale, today),
+            }
+      }
+      action={<AppLink to="/import">{m.reviewImportLink()}</AppLink>}
+    />
+  );
+}
+
+/** The month block's aside in a month under way: "7 of 31 days". */
+function DaysGone({ month }: { month: string }) {
+  const locale = getLocale();
+  const { partial } = useMonthReview(month).summary;
+
+  return partial === null
+    ? null
+    : m.reviewDaysGone({
+        day: numbers[locale].format(partial.day),
+        days: numbers[locale].format(partial.days),
+      });
+}
+
+/** Still to come's aside: "until Dec 31". */
+function ToComeUntil({ month }: { month: string }) {
+  const locale = getLocale();
+  const { today } = useMonthReview(month);
+
+  return m.reviewToComeUntil({ day: shortDay(lastDayOf(month), locale, today) });
+}
+
+/**
+ * The pace (#508, decision 3): a month under way against the same days of the others, in words;
+ * a month over against the whole months' average. No percentage, no colour.
+ */
+function paceOf(summary: MonthReview["summary"], locale: Locale): ReadonlyArray<MonthPace> {
+  const months = { months: numbers[locale].format(summary.monthsAveraged) };
+
+  const note = isOne(summary.monthsAveraged, locale)
+    ? m.reviewPaceMonthsOne()
+    : m.reviewPaceMonthsOther(months);
+
+  if (summary.partial === null) {
+    return summary.averageSpent === null
+      ? []
+      : [
+          { id: "spent", label: m.reviewPaceSpent(), amount: summary.spent },
+          { id: "usually", label: m.reviewPaceAverage(), amount: summary.averageSpent, note },
+        ];
+  }
+
+  const day = { day: ordinalDay(summary.partial.day, locale) };
+  const spent: MonthPace = { id: "spent", label: m.reviewPaceSpentBy(day), amount: summary.spent };
+
+  return summary.averageSpent === null
+    ? [spent]
+    : [
+        spent,
+        {
+          id: "usually",
+          label: m.reviewPaceUsuallyBy(day),
+          amount: summary.averageSpent,
+          note,
+        },
+      ];
+}
+
+/** "left once €470.91 is spent and €1,196.86 set aside", "and €500.00 received" when some is. */
+function afterPlannedNote(toCome: StillToCome, locale: Locale): string {
+  const exact = (value: Money) => formatMoney(value, { locale });
+  const amounts = { spent: exact(toCome.toSpend), saved: exact(toCome.toSetAside) };
+
+  return toCome.toReceive.minor === 0
+    ? m.reviewAfterPlannedNote(amounts)
+    : m.reviewAfterPlannedNoteReceived({ ...amounts, received: exact(toCome.toReceive) });
+}
+
+/** The restricted credits, said apart (#508, decision 4), each account a link to its page. */
+function RestrictedWords({
+  restrictedIn,
+}: {
+  restrictedIn: MonthReview["summary"]["restrictedIn"];
+}) {
+  const locale = getLocale();
 
   return (
     <>
-      {importState.accounts === 0 ? null : (
-        <StatusPiece>
-          {isOne(importState.accounts, locale)
-            ? m.reviewImportedOne(counts)
-            : m.reviewImportedOther(counts)}
-        </StatusPiece>
-      )}
-      {importState.partial.map((partial) =>
-        partial.reached === null ? null : (
-          <StatusPiece key={partial.accountId}>
-            {m.reviewImportedUpTo({
-              account: partial.account,
-              day: shortDay(partial.reached, locale, today),
-            })}
-          </StatusPiece>
-        ),
-      )}
-      {linesToReview.count === 0 ? null : (
-        <StatusPiece>
-          <JumpLink to={TO_REVIEW}>
-            {isOne(linesToReview.count, locale)
-              ? m.reviewLinesToReviewOne(count)
-              : m.reviewLinesToReviewOther(count)}
-          </JumpLink>
-        </StatusPiece>
-      )}
+      {m.reviewRestrictedLead()}
+      {restrictedIn.map((each, index) => (
+        <span key={each.accountId}>
+          {index === 0 ? null : ", "}
+          {m.reviewRestrictedAmount({
+            amount: formatMoney(each.amount, { locale, sign: "always" }),
+          })}
+          <AppLink to="/accounts/$accountId" params={{ accountId: each.accountId }}>
+            {each.account}
+          </AppLink>
+        </span>
+      ))}
+      {m.reviewRestrictedTail()}
     </>
   );
 }
 
 function Summary({ month }: { month: string }) {
   const locale = getLocale();
-  const { summary } = useMonthReview(month);
-  const comparisons: Array<DeltaListItem> = [];
-  const previous = monthName(summary.previousMonth, locale);
-  // A month under way is held against as many days of the others (#492), and says so.
-  const words = comparedWords(summary.partial, locale);
-
-  if (summary.averageSpent !== null) {
-    comparisons.push({
-      id: "average",
-      label: m.reviewAverageShort(),
-      value: summary.spent,
-      reference: summary.averageSpent,
-      referenceLabel: words.average,
-    });
-  }
-
-  if (summary.previousSpent !== null) {
-    comparisons.push({
-      id: "previous",
-      label: m.reviewMonthShort({ month: previous }),
-      value: summary.spent,
-      reference: summary.previousSpent,
-      referenceLabel: words.month(previous),
-    });
-  }
+  const { summary, today } = useMonthReview(month);
+  const toCome = useToCome(month);
+  const exact = (value: Money) => formatMoney(value, { locale });
+  const planned = { ...toCome.toSpend, minor: toCome.toSpend.minor + toCome.toSetAside.minor };
+  const pace = paceOf(summary, locale);
 
   return (
     <MonthBar
@@ -421,10 +536,23 @@ function Summary({ month }: { month: string }) {
           ? undefined
           : lists[locale].format(summary.receivedFrom.map((from) => from.name))
       }
+      savedNote={
+        toCome.toSetAside.minor === 0
+          ? undefined
+          : m.reviewSavedPlanned({ amount: exact(toCome.toSetAside) })
+      }
+      afterPlanned={
+        toCome.afterPlanned === null
+          ? undefined
+          : { amount: toCome.afterPlanned, note: afterPlannedNote(toCome, locale) }
+      }
+      planned={toCome.afterPlanned === null ? undefined : planned}
+      plannedLabel={m.reviewPlannedKey({ day: shortDay(lastDayOf(month), locale, today) })}
       maybeRefunds={summary.maybeRefunds}
-      comparison={
-        comparisons.length === 0 ? undefined : (
-          <DeltaList lead={words.lead ?? m.reviewSpendingWord()} items={comparisons} />
+      pace={pace.length === 0 ? undefined : pace}
+      restricted={
+        summary.restrictedIn.length === 0 ? undefined : (
+          <RestrictedWords restrictedIn={summary.restrictedIn} />
         )
       }
       notes={[
@@ -460,7 +588,7 @@ function Spending({ month }: { month: string }) {
       </TabsList>
       {/* The tabs are there at once; each panel's rows wait in their own skeleton. */}
       <TabsPanel value="category">
-        <Suspense fallback={<BreakdownSkeleton rows={SPENDING_ROWS} more />}>
+        <Suspense fallback={<BreakdownSkeleton rows={SPENDING_ROWS} benchmarks />}>
           <CategoryRows month={month} />
         </Suspense>
       </TabsPanel>
@@ -530,14 +658,29 @@ function subjectRow(subject: SubjectSpending): BreakdownRow {
   };
 }
 
+/**
+ * The categories the money went to (#508, decision 6): only those with spending, all of them,
+ * each with its benchmark in words; a line under them says what the bars run to.
+ */
 function CategoryRows({ month }: { month: string }) {
-  const { categories } = useMonthReview(month);
+  const locale = getLocale();
+  const { categories, summary } = useMonthReview(month);
+
+  const rows = categories.rows.flatMap((category) =>
+    category.spent.minor > 0 ? [{ row: categoryRow(category), figures: category }] : [],
+  );
 
   return (
     <SpendingRows
       month={month}
       by="category"
-      rows={categories.rows.map((category) => ({ row: categoryRow(category), figures: category }))}
+      rows={rows}
+      all
+      footnote={
+        rows.length === 0
+          ? undefined
+          : m.reviewSpendingFootnote({ amount: formatMoney(summary.spent, { locale }) })
+      }
     />
   );
 }
@@ -591,7 +734,7 @@ function SubjectRows({ month }: { month: string }) {
   );
 }
 
-/** A row of "where the money goes", with what its detail holds it against. */
+/** A row of "where the money went", with what its detail holds it against. */
 type SpendingEntry = {
   row: BreakdownRow;
   figures: { readonly average: Money | null; readonly previous: Money | null };
@@ -601,16 +744,19 @@ function SpendingRows({
   month,
   by,
   rows,
+  all = false,
   footnote,
 }: {
   month: string;
   by: DaysBy;
   rows: ReadonlyArray<SpendingEntry>;
+  /** Every row at once, never "+ N more": the categories with spending (#508). */
+  all?: boolean;
   /** A last grey line under the rows. */
   footnote?: string;
 }) {
   const locale = getLocale();
-  const [all, setAll] = useState(false);
+  const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const entry = rows.find((candidate) => candidate.row.id === open);
   const previous = monthName(addMonths(month, -1), locale);
@@ -631,7 +777,7 @@ function SpendingRows({
     if (figures.previous !== null) {
       against.push({
         id: "previous",
-        label: previous.charAt(0).toLocaleUpperCase(locale) + previous.slice(1),
+        label: capitalised(previous, locale),
         reference: figures.previous,
         referenceLabel: words.month(previous),
       });
@@ -645,8 +791,8 @@ function SpendingRows({
   return (
     <Breakdown
       rows={rows.map((each) => each.row)}
-      limit={all ? undefined : SPENDING_ROWS}
-      onMore={() => setAll(true)}
+      limit={all || more ? undefined : SPENDING_ROWS}
+      onMore={() => setMore(true)}
       onSelect={setOpen}
       selectedId={entry === undefined ? null : entry.row.id}
       onClose={() => setOpen(null)}
@@ -709,25 +855,130 @@ function RowChart({
   );
 }
 
-function Movements({ month }: { month: string }) {
+/** What a payment to come will be, as its key's colour says it. */
+function comingRole(payment: ComingPayment): ToComeRole {
+  if (payment.kind === "income") {
+    return "income";
+  }
+
+  if (payment.setAside.minor === 0) {
+    return "spent";
+  }
+
+  return payment.spent.minor === 0 ? "saved" : "both";
+}
+
+/** Where a payment to be spent comes from, in words. */
+function spentFrom(source: ComingPayment["source"]): string {
+  switch (source) {
+    case "planned":
+      return m.reviewComingSpentPlanned();
+    case "loan":
+      return m.reviewComingSpentLoan();
+    case "detected":
+      return m.reviewComingSpentDetected();
+  }
+}
+
+/** Under a payment's name: what it will be, and where it comes from. */
+function comingSplit(payment: ComingPayment, locale: Locale): string {
+  const exact = (value: Money) => formatMoney(value, { locale });
+
+  switch (comingRole(payment)) {
+    case "income":
+      return m.reviewComingReceived();
+    case "both":
+      return m.reviewComingBoth({ spent: exact(payment.spent), saved: exact(payment.setAside) });
+    case "saved":
+      return m.reviewComingSavedLoan();
+    case "spent":
+      return spentFrom(payment.source);
+  }
+}
+
+/**
+ * Still to come (#508, decision 7): one list by day, planned, detected and a loan's instalment,
+ * each spent or set aside; its two sums; what was paid, folded; the planned payments, and each
+ * account's expected end of month.
+ */
+function StillToComeBlock({ month }: { month: string }) {
+  const locale = getLocale();
+  const toCome = useToCome(month);
+  const { today } = useMonthReview(month);
+  const day = (value: string) => shortDay(value, locale, today);
+  const last = lastDayOf(month);
+
+  const rows = toCome.payments.map((payment): ToComeRow => ({
+    id: payment.id,
+    day: day(payment.dueOn),
+    name: payment.name,
+    role: comingRole(payment),
+    split: comingSplit(payment, locale),
+    amount: payment.amount,
+  }));
+
+  const paid = toCome.paid.map((each, index) => ({
+    id: `${each.day}-${String(index)}`,
+    name: each.name,
+    day: day(each.day),
+  }));
+
+  return (
+    <ToCome
+      rows={rows}
+      toSpend={toCome.toSpend}
+      toSetAside={toCome.toSetAside}
+      toReceive={toCome.toReceive}
+      paid={{
+        summary: paid
+          .slice(0, PAID_NAMED)
+          .map((each) => `${each.name} ${each.day}`)
+          .join(" · "),
+        rows: paid,
+      }}
+      footer={
+        <>
+          <AppLink to="/planned">{m.reviewComingPlannedLink()}</AppLink>
+          {toCome.accounts.map((each) => (
+            <span key={each.accountId}>
+              {m.reviewComingExpected({
+                account: each.account,
+                day: day(last),
+                amount: formatMoney(each.expected, { locale }),
+              })}
+            </span>
+          ))}
+        </>
+      }
+      emptyText={m.reviewToComeEmpty()}
+      locale={locale}
+    />
+  );
+}
+
+/** Money in, and between the user's own accounts (#508, decision 8): a phone folds it to a row. */
+function MoneyIn({ month }: { month: string }) {
   const locale = getLocale();
   const { movements, today } = useMonthReview(month);
 
   return (
     <Folded
-      title={m.reviewMovementsTitle()}
+      title={m.reviewMoneyInTitle()}
       summary={<Count value={movements.movements.length} locale={locale} />}
     >
       <MovementList
         movements={movements.movements.map((movement, index) => ({
           id: `${movement.day}-${String(index)}`,
+          day: shortDay(movement.day, locale, today),
           from: movementFrom(movement, locale, today),
           to: movement.to,
           note: movementNote(movement),
           amount: movement.amount,
           maybeRefund: movement.kind === "maybe-refund",
+          income: movement.kind === "income",
+          restricted: movement.kind === "restricted",
         }))}
-        label={m.reviewMovementsTitle()}
+        label={m.reviewMoneyInTitle()}
         emptyText={m.reviewMovementsEmpty()}
         locale={locale}
       />
@@ -756,330 +1007,54 @@ function movementFrom(movement: Movement, locale: Locale, today: string): string
 
 /**
  * What a movement is, after its accounts: an income's category, the subject a payback pays back
- * (#217: "pays back Lyon trip", never income), nothing for a transfer, a maybe refund (#208) nor a
- * change in value or in debt (#270, #285).
+ * (#217: "pays back Lyon trip", never income), nothing for a transfer, a maybe refund (#208), a
+ * restricted credit (#508: its lock says it) nor a change in value or in debt (#270, #285).
  */
 function movementNote(movement: Movement): string | undefined {
   switch (movement.kind) {
     case "income":
-    case "restricted":
     case "maybe-refund":
     case "transfer":
     case "value":
     case "debt":
       return movement.note ?? undefined;
+    case "restricted":
+      return undefined;
     case "payback":
       return m.reviewMovementPaysBack({ subject: movement.subject?.name ?? movement.note ?? "" });
   }
 }
 
-/** A flag as the page says it: its key, its icon and its sentence. */
-function flagRow(flag: MonthFlag, locale: Locale, today: string) {
-  const exact = (value: Money) => formatMoney(value, { locale });
-  const whole = (value: Money) => formatMoney(value, { locale, whole: true });
-  const day = (value: string) => shortDay(value, locale, today);
-
-  switch (flag.kind) {
-    case "drift": {
-      return {
-        id: `${flag.kind}-${flag.categoryId}`,
-        icon: FLAG_ICONS[flag.kind],
-        text: m.reviewFlagDrift({
-          name: flag.name,
-          spent: whole(flag.spent),
-          benchmark: whole(flag.benchmark),
-        }),
-      };
-    }
-
-    case "price-rise": {
-      return {
-        id: `${flag.kind}-${flag.subscriptionId}`,
-        icon: FLAG_ICONS[flag.kind],
-        avatar: merchantAvatar({ id: flag.merchantId, name: flag.merchant, look: flag.look }),
-        text: m.reviewFlagPriceRise({
-          merchant: flag.merchant,
-          from: exact(flag.from),
-          to: exact(flag.to),
-        }),
-      };
-    }
-
-    case "stopped": {
-      return {
-        id: `${flag.kind}-${flag.subscriptionId}`,
-        icon: FLAG_ICONS[flag.kind],
-        avatar: merchantAvatar({ id: flag.merchantId, name: flag.merchant, look: flag.look }),
-        text: m.reviewFlagStopped({
-          merchant: flag.merchant,
-          day: day(flag.expectedOn),
-          amount: exact(flag.last),
-          last: day(flag.lastOn),
-        }),
-      };
-    }
-
-    case "late": {
-      return {
-        id: `${flag.kind}-${flag.occurrenceId}`,
-        icon: FLAG_ICONS[flag.kind],
-        text: m.reviewFlagLate({
-          name: flag.name,
-          amount: exact(flag.amount),
-          day: day(flag.dueOn),
-        }),
-      };
-    }
-
-    case "changed": {
-      return {
-        id: `${flag.kind}-${flag.occurrenceId}`,
-        icon: FLAG_ICONS[flag.kind],
-        text: m.reviewFlagChanged({
-          name: flag.name,
-          paid: exact(flag.paid),
-          day: day(flag.paidOn),
-          planned: exact(flag.planned),
-          difference: formatMoney(flag.difference, { locale, sign: "always" }),
-        }),
-      };
-    }
-
-    case "expiring": {
-      return {
-        id: `${flag.kind}-${flag.accountId}-${flag.day}`,
-        icon: FLAG_ICONS[flag.kind],
-        text: m.reviewFlagExpiring({
-          amount: exact(flag.amount),
-          account: flag.account,
-          day: day(flag.day),
-        }),
-      };
-    }
-
-    case "not-imported": {
-      return {
-        id: `${flag.kind}-${flag.accountId}`,
-        icon: FLAG_ICONS[flag.kind],
-        text:
-          flag.reached === null
-            ? m.reviewFlagImportedNone({ account: flag.account })
-            : m.reviewFlagImportedUpTo({ account: flag.account, day: day(flag.reached) }),
-      };
-    }
-  }
-}
-
-/**
- * What the planned payments still bring or take this month (#281), and each account's expected end
- * of month in today's month; the other currencies apart, never converted.
- */
-function StillToCome({ month }: { month: string }) {
-  const locale = getLocale();
-  const { toCome, occurrences } = usePlanned(month);
-  const exact = (value: Money) => formatMoney(value, { locale });
-
-  const coming = occurrences.filter(
-    (each) => each.state === "to_come" && each.dueOn.startsWith(`${month}-`),
-  );
-
-  return (
-    <Folded title={m.reviewToComeTitle()} summary={<Count value={coming.length} locale={locale} />}>
-      <ToCome
-        incomes={toCome.incomes}
-        expenses={toCome.expenses}
-        accounts={toCome.accounts.map((each) => ({
-          id: each.accountId,
-          name: each.account,
-          balance: each.balance,
-          expected: each.expected,
-        }))}
-        notes={toCome.elsewhere.map((each) =>
-          m.reviewToComeElsewhere({
-            currency: each.currency,
-            incomes: exact(each.incomes),
-            expenses: exact(each.expenses),
-          }),
-        )}
-        emptyText={m.reviewToComeEmpty()}
-        locale={locale}
-      />
-    </Folded>
-  );
-}
-
-function Flags({ month }: { month: string }) {
-  const locale = getLocale();
-  const review = useMonthReview(month);
-  const { today } = review;
-  // The late planned payments and the amounts changed, after the subscriptions' (#281).
-  const flags = withPlannedFlags(review.flags, usePlanned(month).flags);
-
-  return (
-    <Folded
-      title={m.reviewFlagsTitle()}
-      summary={<Count value={flags.flags.length} locale={locale} />}
-    >
-      <FlagList
-        flags={flags.flags.map((flag) => flagRow(flag, locale, today))}
-        label={m.reviewFlagsTitle()}
-        emptyText={m.reviewFlagsEmpty()}
-      />
-    </Folded>
-  );
-}
-
-/** A day of the calendar as the component draws it: a subscription with its merchant's face. */
-function calendarItem(item: SubscriptionCalendar["items"][number]): RecurringItem {
-  return {
-    id: item.id,
-    day: item.day,
-    kind: item.kind,
-    name: item.name,
-    amount: item.amount,
-    priceRise: item.kind === "expiring" ? null : item.priceRise,
-    avatar:
-      item.kind === "expiring"
-        ? undefined
-        : merchantAvatar({ id: item.merchantId, name: item.name, look: item.look }),
-  };
-}
-
-/** The calendar's kind of a planned occurrence; a skipped or paused one is not drawn. */
-function plannedKind(occurrence: MonthOccurrence): RecurringItem["kind"] | null {
-  switch (occurrence.state) {
-    case "to_come":
-      return "planned";
-    case "late":
-      return "late";
-    case "paid":
-      return "paid";
-    case "changed":
-      return "changed";
-    case "skipped":
-    case "paused":
-      return null;
-  }
-}
-
-/**
- * A planned occurrence as the calendar draws it (#281): on its due day, at what paid it once paid,
- * else at what is planned. A subscription made planned is no detected one any more (its lines pay
- * the planned occurrences, #280), so it is drawn once.
- */
-function plannedItem(occurrence: MonthOccurrence): ReadonlyArray<RecurringItem> {
-  const kind = plannedKind(occurrence);
-
-  if (kind === null) {
-    return [];
-  }
-
-  return [
-    {
-      id: occurrence.id,
-      day: occurrence.dueOn,
-      kind,
-      name: occurrence.name,
-      amount: occurrence.paidBy?.amount ?? occurrence.amount,
-      priceRise: null,
-      planned: kind === "changed" ? { minor: occurrence.amount.minor } : undefined,
-      income: occurrence.kind === "income",
-    },
-  ];
-}
-
-/**
- * The recurring payments of the month and the next (#34), read only, with the planned payments'
- * occurrences (#281). In today's month it moves to the next one; a past month's is only named.
- */
-function Calendar({ month, currentMonth }: { month: string; currentMonth: string }) {
-  const locale = getLocale();
-  const calendar = useCalendar(month);
-  const { today } = useMonthReview(month);
-  // Today's month may move on to the next one, which the calendar holds too.
-  const [next, setNext] = useState(false);
-  const shownMonth = next ? addMonths(month, 1) : month;
-  const planned = usePlanned(month);
-
-  const items = [
-    ...calendar.items.map(calendarItem),
-    ...planned.occurrences.flatMap(plannedItem),
-  ].toSorted((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
-
-  const inMonth = items.filter((item) => item.day.startsWith(`${shownMonth}-`));
-
-  return (
-    <Folded
-      title={m.reviewCalendarTitle()}
-      summary={<Count value={inMonth.length} locale={locale} />}
-    >
-      <RecurringCalendar
-        month={shownMonth}
-        today={today}
-        items={items}
-        defaultView="agenda"
-        onMonthChange={month === currentMonth ? (chosen) => setNext(chosen !== month) : undefined}
-      />
-    </Folded>
-  );
-}
-
-/**
- * The month's subscriptions and instalment plans (#324), each answered from its menu: no
- * subscription, paid in instalments, no plan, the answer taken back, made planned (#280); and the
- * planned expenses beside them.
- */
-function Recurring({ month }: { month: string }) {
-  const locale = getLocale();
-  const read = useSuspenseQuery(monthQueries.review(month)).data;
-  const { subscriptions, planned, mostInstalments: most } = read;
-  const { today } = useMonthReview(month);
-  const { recurring, stopped, instalments } = subscriptions;
-  const count = recurring.length + stopped.length + planned.length + instalments.length;
-
-  return (
-    <Folded title={m.reviewRecurringTitle()} summary={<Count value={count} locale={locale} />}>
-      <RecurringAnswers
-        read={subscriptions}
-        planned={planned}
-        today={today}
-        locale={locale}
-        most={most}
-      />
-    </Folded>
-  );
-}
-
+/** To review (#508, decision 5): the month's first lines, and the screen's one main action. */
 function ToReview({ month }: { month: string }) {
   const locale = getLocale();
   const { linesToReview, today } = useMonthReview(month);
+  const count = { count: numbers[locale].format(linesToReview.count) };
 
   return (
-    <Folded
-      title={m.reviewToReviewTitle()}
-      summary={<Count value={linesToReview.count} locale={locale} />}
-    >
-      <ReviewLines
-        lines={linesToReview.lines.map((line) => ({
-          id: line.id,
-          label: line.label,
-          merchant: line.merchant?.name,
-          // Maybe a refund (#208) is no income of its category until answered.
-          title:
-            line.category === null || line.maybeRefund ? line.label : categoryPath(line.category),
-          tags: [line.account.name, shortDay(line.day, locale, today)],
-          amount: line.amount,
-          maybeRefund: line.maybeRefund,
-          refundsWith: line.refundsWith,
-        }))}
-        footer={
-          <AppLink to="/operations" search={{ review: true, month }}>
-            {m.reviewToReviewLink()}
-          </AppLink>
-        }
-        label={m.reviewToReviewTitle()}
-        locale={locale}
-      />
-    </Folded>
+    <ReviewLines
+      lines={linesToReview.lines.map((line) => ({
+        id: line.id,
+        label: line.label,
+        merchant: line.merchant?.name,
+        // Maybe a refund (#208) is no income of its category until answered.
+        title:
+          line.category === null || line.maybeRefund ? line.label : categoryPath(line.category),
+        tags: [line.account.name, shortDay(line.day, locale, today)],
+        amount: line.amount,
+        maybeRefund: line.maybeRefund,
+        refundsWith: line.refundsWith,
+      }))}
+      footer={
+        <AppButtonLink to="/operations" search={{ review: true, month }} icon="reviewLines">
+          {isOne(linesToReview.count, locale)
+            ? m.reviewToReviewActionOne(count)
+            : m.reviewToReviewActionOther(count)}
+        </AppButtonLink>
+      }
+      footerNote={m.reviewToReviewNote()}
+      label={m.reviewToReviewTitle()}
+      locale={locale}
+    />
   );
 }
