@@ -12,6 +12,9 @@ import type { LineFilters } from "./line-keys";
  */
 const PAGE_LINES = 200;
 
+/** The lines a fold of an account's page reads at once: the most a page of the core gives. */
+const FOLD_LINES = 500;
+
 /** The lines the link dialog offers at once: a short list, the search narrowing it. */
 const LINK_CANDIDATES = 20;
 
@@ -40,6 +43,16 @@ export const lineQueries = {
       initialPageParam: "",
       getNextPageParam: (last) => (last.ok ? (last.page.next ?? undefined) : undefined),
       placeholderData: keepPreviousData,
+    }),
+  /**
+   * One account's lines from `from` to `to`, both included, newest first, as its page folds them
+   * by month (#509): a month's lines, a page the most the core gives. A refusal comes back as
+   * `{ ok: false, code }`.
+   */
+  ofAccount: (accountId: string, from: string, to: string) =>
+    queryOptions({
+      queryKey: lineKeys.ofAccount(accountId, from, to),
+      queryFn: () => getLines({ data: { accountId, from, to, limit: FOLD_LINES } }),
     }),
   /**
    * The lines a line may be linked to (#27): those whose text holds `text`, booked within
