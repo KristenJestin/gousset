@@ -222,9 +222,11 @@ test("an assurance-vie with a euro fund entered by hand and one ISIN", async ({
     "Noted: the cash alone of Euro fund contract (Harbour Life), its euro fund, was worth 612.00 EUR at the end of 2026-11-15; its movement is the interest since the value before.",
   );
   expect(valued.text).toContain("Its movement, the line Gousset made of it: 12.00 EUR");
-  // The account's cash is the euro fund's value; the fund is held beside it.
-  expect(valued.text).toContain("Balance at the end of");
-  expect(valued.text).toContain(": 612.00 EUR;");
+  // The account's value is unknown while its fund has no price; its cash is the euro fund's 612.
+  expect(valued.text).toContain("Value at the end of");
+  expect(valued.text).toContain(
+    "value unknown (no price for Harbour World Fund), its cash 612.00 EUR;",
+  );
 
   const held = await call("investments", { action: "show", account: "Euro fund contract" });
 
@@ -311,7 +313,7 @@ test("a balance noted while kept by its balance is not read as its cash's value"
   });
 
   expect(switched.isError, switched.text).toBe(false);
-  expect(switched.text).toContain(": 0.00 EUR;");
+  expect(switched.text).toContain("its cash of 0.00 EUR;");
 
   // Its cash's value, the same day as that balance, and another one: each of its own sort.
   for (const [day, balance] of [
@@ -393,7 +395,7 @@ test("a euro fund's interest follows an operation entered after its value", asyn
 
   const shown = await call("accounts", { action: "show", name: "Later contract" });
 
-  expect(shown.text).toContain(": 10,150.00 EUR;");
+  expect(shown.text).toContain("its cash of 10,150.00 EUR;");
 });
 
 test("a PEA made before envelopes had values reads its rule's", async ({
