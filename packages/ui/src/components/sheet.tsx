@@ -67,13 +67,12 @@ export type SheetProps = {
    */
   sending?: boolean;
   /**
-   * Where focus goes once it closes, for a form whose answer may take its opener away. A selector,
-   * tried before what opened it (an empty state's button, replaced by what the form made): nothing
-   * found, focus goes back to what opened it, as without it. Or the element that stands for what
-   * goes on, instead of what opened it (a file's columns confirmed, its card's button gone with the
-   * question: the file's row).
+   * Where focus goes once it closes, for a form whose answer may take its opener away: a selector,
+   * tried before what opened it (an empty state's button, replaced by what the form made; a file's
+   * columns confirmed, its card's button gone with the question). Nothing found, focus goes back to
+   * what opened it, as without it.
    */
-  finalFocus?: string | (() => HTMLElement | null);
+  finalFocus?: string;
   /** The element that opens it, forwarding its props and ref (a `Button`); or control `open`. */
   trigger?: ReactElement;
   open?: boolean;

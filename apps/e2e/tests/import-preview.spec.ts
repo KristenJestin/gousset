@@ -9,7 +9,7 @@ import { addUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
-import { importedFigure, importedFile, question } from "../src/import-screen";
+import { importedFigure, importedFile, question, waitingFile } from "../src/import-screen";
 
 // Issue #19, the import screen's CSV preview: a CSV file detection could not read whole waits, its
 // card saying so with an action that opens its first lines in a side sheet (#210); there the user
@@ -411,18 +411,22 @@ test("a CSV of unknown columns: the card shows its state and action, the sheet h
   await expect(question(page, "columns")).toBeVisible();
 
   // Mapped, named and confirmed: the profile is saved, the sheet closes, the lines are imported.
-  // The card's action is gone with the question: focus goes to the file's row.
+  // The card's action is gone with the question, and the file's waiting row goes as soon as it is
+  // imported (#524): focus goes to the drop zone's button, which stays.
   await confirmColumns(page).click();
   await choose(page, "Date format", "DD/MM/YYYY, as in 03/10/2026");
   await expect(testRead(page)).toContainText("CB MARCHÉ DES HALLES");
   await sheet.getByRole("textbox", { name: "Name of the profile" }).fill("Halles bank");
   await sheet.getByRole("button", { name: "Read the file this way" }).click();
   await expect(sheet).toBeHidden();
-  await expect(
-    page.locator('[data-slot="import-waiting-file"] [data-file]').filter({ hasText: "sheet.csv" }),
-  ).toBeFocused();
+
+  const chooseFiles = page.getByRole("button", { name: "Choose files" });
+
+  await expect(chooseFiles).toBeFocused();
   await expect(importedFile(page, "sheet.csv")).toBeVisible({ timeout: 30_000 });
   await expect(importedFigure(page, "sheet.csv", "added")).toHaveText("2 new");
+  await expect(waitingFile(page, "sheet.csv")).toHaveCount(0);
+  await expect(chooseFiles).toBeFocused();
 
   expect(await profileOfImport(app.database, owner, "sheet.csv")).toEqual({
     profile: "Halles bank",

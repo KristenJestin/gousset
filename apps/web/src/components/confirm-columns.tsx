@@ -18,6 +18,7 @@ import { CsvSettings } from "@gousset/ui/components/csv-settings";
 import { CsvTestRead } from "@gousset/ui/components/csv-test-read";
 import type { CsvTestResult } from "@gousset/ui/components/csv-test-read";
 import { FileButton } from "@gousset/ui/components/file-button";
+import { FILE_DROP_ACTION } from "@gousset/ui/components/file-drop";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { ImportPrompt } from "@gousset/ui/components/import-prompt";
 import { Select } from "@gousset/ui/components/select";
@@ -26,7 +27,6 @@ import { StatusMessage } from "@gousset/ui/components/status-message";
 import { TextField } from "@gousset/ui/components/text-field";
 import { CSV_FIELDS, OPERATION_FIELDS } from "@gousset/ui/lib/csv-fields";
 import type { CsvField } from "@gousset/ui/lib/csv-fields";
-import { fileCellOf } from "@gousset/ui/lib/file-cell";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -736,9 +736,9 @@ export type ColumnsSheetProps = {
  * A CSV file's columns in the shared side sheet (docs/design.md, "Actions and forms"; along the
  * bottom edge on a phone), wide enough for the file's columns side by side: its preview, from what
  * detection proposed, whose form is the sheet's. Confirming saves the profile when it is named,
- * closes the sheet and runs the import on, focus going to the file's row; Cancel, Escape or the
- * backdrop close it, the file still waiting, focus back on the card's action. It opens once the
- * file's questions are read, so that it opens filled; closed, it reads nothing more, the import
+ * closes the sheet and runs the import on, focus going to the drop zone's button; Cancel, Escape
+ * or the backdrop close it, the file still waiting, focus back on the card's action. It opens once
+ * the file's questions are read, so that it opens filled; closed, it reads nothing more, the import
  * having moved on.
  *
  * Motion: the shared `Sheet`'s: it slides in from the right edge (from the bottom on a phone) in
@@ -790,7 +790,8 @@ function ColumnsForm({
   const { resume, refused } = useResume(summary);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Confirmed, the card's action is gone with the question: focus goes to the file's row.
+  // Confirmed, the card's action is gone with the question, and the file's waiting row goes as
+  // soon as it is imported (#524): focus goes to the drop zone, which stays.
   const [confirmed, setConfirmed] = useState(false);
   const result = "profile" in draft ? testResult(preview) : null;
   const readable = result !== null && result.kind === "lines";
@@ -838,7 +839,7 @@ function ColumnsForm({
       onOpenChange={onOpenChange}
       // While it is sent it stays open: its answer lands on the form that sent it.
       sending={busy || saving}
-      finalFocus={confirmed ? () => fileCellOf(summary.id) : undefined}
+      finalFocus={confirmed ? FILE_DROP_ACTION : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         void whileBusy(setBusy, confirm);
