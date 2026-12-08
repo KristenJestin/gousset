@@ -66,8 +66,11 @@ const ALL_SUBJECTS = "*";
  * page puts on the count's line.
  *
  * Where the bar has 1,024 px (a container query: the screen less the sidebar), every filter sits on
- * one 32 px row, none with a label above it: each says what it is by its placeholder or its value,
+ * a row of 32 px, none with a label above it: each says what it is by its placeholder or its value,
  * and keeps its name for screen readers; "To review only" is a toggle button, violet once pressed.
+ * Nothing is cut to fit (#494): the search is at least as wide as its placeholder, the account's and
+ * the subject's fields as wide as their choice (up to 240 px), and the last filters go to a second
+ * row when one cannot hold them (French words, a long name).
  * Narrower (a phone, a tablet, a laptop's half screen), the search stays and the other filters fold
  * behind a Filters button, which says how many are set and opens them in a sheet, labelled one
  * under the other ("To review only" a checkbox there); they apply as they change, and the sheet's
@@ -117,8 +120,8 @@ export function OperationsFilters({
       data-slot="operations-filters"
       className="@container flex flex-col gap-1.5"
     >
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-2 @5xl:flex-wrap">
+        <div className="min-w-0 flex-1 @5xl:min-w-max">
           <SearchField
             label={words.search}
             placeholder={words.searchPlaceholder}
@@ -128,8 +131,13 @@ export function OperationsFilters({
         </div>
         {/* The row's own filters: laid out from 1,024 px of bar, gone from the page below. */}
         <div className="hidden @5xl:contents">
-          {/* With the subject's beside it, both narrower: the search keeps its room. */}
-          <div className={cn("shrink-0", subjectChoice === undefined ? "w-44" : "w-36")}>
+          {/* With the subject's beside it, both narrower at least: the search keeps its room. */}
+          <div
+            className={cn(
+              "max-w-60 shrink-0",
+              subjectChoice === undefined ? "min-w-44" : "min-w-36",
+            )}
+          >
             <Select
               label={words.account}
               hideLabel
@@ -140,7 +148,7 @@ export function OperationsFilters({
             />
           </div>
           {subjectChoice === undefined ? null : (
-            <div className="w-36 shrink-0">
+            <div className="max-w-60 min-w-36 shrink-0">
               <Select
                 label={words.subject}
                 hideLabel
@@ -547,15 +555,28 @@ function SearchField({
         <span className="flex shrink-0 text-muted-foreground">
           <Icon name="search" size="sm" />
         </span>
-        <Input
-          type="search"
-          autoComplete="off"
-          maxLength={MAX_FILTER_TEXT}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => onValueChange(event.target.value)}
-          className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-        />
+        <span className="grid h-full min-w-0 flex-auto">
+          {/* The placeholder's own width, undrawn: the field is never narrower where there is room,
+              in any language (an input's width does not follow its placeholder). Its end padding is
+              the room of a search field's clear button. */}
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1 h-0 overflow-hidden pe-4 whitespace-nowrap"
+          >
+            {placeholder}
+          </span>
+          <Input
+            type="search"
+            autoComplete="off"
+            maxLength={MAX_FILTER_TEXT}
+            // Its own width counts for nothing: the column's is the placeholder's or what is left.
+            size={1}
+            placeholder={placeholder}
+            value={value}
+            onChange={(event) => onValueChange(event.target.value)}
+            className="col-start-1 row-start-1 h-full w-full min-w-0 bg-transparent outline-none placeholder:text-muted-foreground"
+          />
+        </span>
       </div>
     </FormField>
   );

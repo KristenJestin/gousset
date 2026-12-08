@@ -85,6 +85,10 @@ A line that names no one by its operation (#418: a loan's instalment, a bank fee
 
 A palette colour is a name's, never a money role nor a state, and never on an amount.
 
+### Nothing cut where there is room
+
+At 1440 and 1024 px, in either language, a text of these is never cut (#494). The operations' **filter bar** keeps its search at least as wide as its placeholder and its account and subject fields as wide as their choice (up to 240 px); what one row cannot hold goes to a second. A **category** in the operations list wraps onto a second line, its column 192 px on a list of 1,024 px or more, the row keeping its height. A **security's name** in an account's "By security" wraps, on a phone too, its row growing. Motion: none, all of it is static.
+
 ### The list of planned payments
 
 The **name comes first** (#485): after the merchant's avatar, it is never cut (it wraps), with an income's chip whole beside it. Under it, small and muted, its account (only while every account is shown) and its rhythm. Then the next occurrence, the amount on one line ("≈ €640.00 ±5%", the word "about" kept for screen readers) and the latest occurrence's state as its chip alone, whose detail a tooltip shows on hover and when the row has the keyboard's focus, and which the payment's page shows too; the chip keeps the card behind it, so that a hovered row does not lower its contrast. While the list is narrower than 672 px (a phone), a row is its name, its next date and its amount. Motion: none of its own.

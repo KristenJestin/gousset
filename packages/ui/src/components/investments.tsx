@@ -327,7 +327,8 @@ export type SplitRow = { id: string; name: string; value: Money };
 /**
  * An account's positions split by security (#399): each one's value at its latest price, a bar
  * of it against the largest, largest first; the cash apart, under them. Drawn only when every
- * position is valued in the account's currency, as its value is.
+ * position is valued in the account's currency, as its value is. A security's name is never cut
+ * (#494): it wraps where its column ends.
  *
  * Motion: drawn at once when it appears; when a price changes, each bar moves to its new length in
  * 200 ms (ease-out) and the amounts roll (`Breakdown`); cut under reduced motion.
@@ -353,6 +354,7 @@ export function PositionSplit({
           .toSorted((a, b) => b.value.minor - a.value.minor)
           .map((each) => ({ id: each.id, name: each.name, amount: each.value }))}
         footnote={messages.cashApart(formatMoney(cash, { locale }))}
+        wholeNames
       />
     </section>
   );

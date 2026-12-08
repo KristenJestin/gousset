@@ -6,6 +6,7 @@ import { InFrench } from "../stories/in-french";
 import { FilterLinks } from "../lib/filter-links";
 import type { RenderFilterLink } from "../lib/filter-links";
 import { MADE_UP_LOGO, MERCHANTS, madeUpOperations } from "../stories/made-up";
+import { AppShell, NavLink, Page, TabLink } from "./app-shell";
 import { Button } from "./button";
 import { FilterAnchor } from "./filter-link";
 import { OperationsList, OperationsListSkeleton } from "./operations-list";
@@ -219,6 +220,78 @@ export const WithSubjects: Story = {
   },
 };
 
+/** What a page gives: a link to the same list with the filter added; here, dead ones. */
+const renderFilter: RenderFilterLink = (_target, children, title) => (
+  <FilterAnchor href="#lines" title={title}>
+    {children}
+  </FilterAnchor>
+);
+
+/** The longest category names of the default set, in each language (#494). */
+const LONG_CATEGORIES = {
+  en: [
+    "Groceries › Supermarket",
+    "Eating out › Restaurants",
+    "Transport › Public transport",
+    "Subscriptions › Phone and internet",
+  ],
+  fr: [
+    "Courses › Supermarché",
+    "Sorties au restaurant › Restaurants",
+    "Transports › Transports en commun",
+    "Abonnements › Téléphone et internet",
+  ],
+};
+
+/** The list on its screen, in the app's frame: a window here is as wide as the app's (#494). */
+function Screen({ title, categories }: { title: string; categories: ReadonlyArray<string> }) {
+  return (
+    <AppShell
+      brandLabel="Gousset"
+      navigationLabel="Main"
+      navigation={<NavLink icon="operations" label={title} href="#operations" />}
+      footer={null}
+      tabBar={<TabLink icon="operations" label={title} href="#operations" />}
+    >
+      <Page title={title}>
+        <FilterLinks value={renderFilter}>
+          <Frame>
+            <OperationsList
+              rows={ROWS.slice(0, 7).map((row, index) => ({
+                ...row,
+                categoryId: `category-${index % categories.length}`,
+                category: categories[index % categories.length],
+                subjects: SUBJECTS[index % SUBJECTS.length],
+              }))}
+              total={7}
+              onOpen={() => undefined}
+              label="Operations"
+              withAvatars
+              withCategory
+              withSubjects
+            />
+          </Frame>
+        </FilterLinks>
+      </Page>
+    </AppShell>
+  );
+}
+
+/** On the screen (#494): a long category wraps onto a second line, never cut. */
+export const OnTheScreen: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <Screen title="Operations" categories={LONG_CATEGORIES.en} />,
+};
+
+export const OnTheScreenFrench: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <InFrench>
+      <Screen title="Opérations" categories={LONG_CATEGORIES.fr} />
+    </InFrench>
+  ),
+};
+
 /**
  * Who each line paid (#204), before its label: a logo, or initials on a colour; a line with no
  * merchant keeps the room empty, so that the labels line up.
@@ -314,13 +387,6 @@ export const WithMerchantsOnPhone: Story = {
   ...WithMerchants,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
-
-/** What a page gives: a link to the same list with the filter added; here, dead ones. */
-const renderFilter: RenderFilterLink = (_target, children, title) => (
-  <FilterAnchor href="#lines" title={title}>
-    {children}
-  </FilterAnchor>
-);
 
 /**
  * What a line shows can be clicked (#415): its merchant's name, its category, its account and its
