@@ -599,7 +599,7 @@ function FirstOfKind({
 }) {
   switch (kind) {
     case "new": {
-      return <NewAccount detail={detail} onNote={onNote} />;
+      return <NewAccount detail={detail} onNote={onNote} onEdit={onEdit} />;
     }
 
     // Their figures come from another read: the block holds its place meanwhile.
@@ -1086,28 +1086,48 @@ function ClosedFirst({ detail, onNote }: { detail: Detail; onNote: () => void })
   );
 }
 
-/** An account just added (Empty): what it will show, and how to fill it. */
-function NewAccount({ detail, onNote }: { detail: Detail; onNote: () => void }) {
+/**
+ * An account just added (Empty): what it will show, and how to fill it. Its tax envelope is known
+ * before any statement: it follows, with its cap and its key date.
+ */
+function NewAccount({
+  detail,
+  onNote,
+  onEdit,
+}: {
+  detail: Detail;
+  onNote: () => void;
+  onEdit: () => void;
+}) {
   const { account } = detail;
+  const envelope = account.envelopeFigures;
 
-  return account.mode === "balance" ? (
-    <EmptyState
-      icon="import"
-      title={m.accountEmptyTitle()}
-      description={m.accountEmptyBalance()}
-      action={{ label: m.accountBlockNoteBalance(), onClick: onNote }}
-    />
-  ) : (
-    <EmptyState
-      icon="import"
-      title={m.accountEmptyTitle()}
-      description={m.accountEmptyLines()}
-      links={
-        <AppButtonLink to="/import" variant="primary">
-          {m.accountEmptyImport()}
-        </AppButtonLink>
-      }
-    />
+  const empty =
+    account.mode === "balance" ? (
+      <EmptyState
+        icon="import"
+        title={m.accountEmptyTitle()}
+        description={m.accountEmptyBalance()}
+        action={{ label: m.accountBlockNoteBalance(), onClick: onNote }}
+      />
+    ) : (
+      <EmptyState
+        icon="import"
+        title={m.accountEmptyTitle()}
+        description={m.accountEmptyLines()}
+        links={
+          <AppButtonLink to="/import" variant="primary">
+            {m.accountEmptyImport()}
+          </AppButtonLink>
+        }
+      />
+    );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {empty}
+      {envelope === null ? null : <Envelope detail={detail} figures={envelope} onEdit={onEdit} />}
+    </div>
   );
 }
 
