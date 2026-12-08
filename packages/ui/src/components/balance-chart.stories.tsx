@@ -20,6 +20,14 @@ const LOAN_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 12 }, (_, mont
   balanceMinor: -7_500_000 + month * 55_000,
 }));
 
+/** An investment account's cash: a deposit spent two days later, another on the last day. */
+const CASH_DAYS: ReadonlyArray<BalanceDay> = Array.from({ length: 20 }, (_, index) => {
+  const day = index + 1;
+  const balanceMinor = day < 12 ? 5100 : day < 14 ? 40_100 : day < 20 ? 5400 : 40_400;
+
+  return { date: new Date(Date.UTC(2026, 9, day)), balanceMinor };
+});
+
 /**
  * An account's balance day by day (docs/wireframes, screen 7, block 3): Bklit's line chart. A
  * loan's negative balance draws below zero.
@@ -46,6 +54,11 @@ export const Default: Story = {};
 /** A loan: the line sits below zero throughout. */
 export const Loan: Story = {
   args: { days: LOAN_DAYS, label: "The home loan's balance over 2026", valueLabel: "Balance" },
+};
+
+/** A balance that jumps and comes back: flat from one day to the next, each change a step. */
+export const Steps: Story = {
+  args: { days: CASH_DAYS, label: "The PEA's cash in October" },
 };
 
 export const Empty: Story = { args: { days: [] } };
