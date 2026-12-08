@@ -247,7 +247,8 @@ function Imported({ history }: { history: ImportHistory }) {
   const months = history.months;
   const files = months.reduce((sum, each) => sum + each.files, 0);
   const first = months.at(-1);
-  const thisMonth = months.find((each) => each.month >= current);
+  // This month's files are rows; a later month is only a harness's day fixed before the import's.
+  const recent = months.filter((each) => each.month >= current);
   const before = months.filter((each) => each.month < current);
   const apart = before.slice(0, MONTHS_FOLDED_APART);
   const earlier = before.slice(MONTHS_FOLDED_APART);
@@ -267,13 +268,14 @@ function Imported({ history }: { history: ImportHistory }) {
       }
     >
       <div className="flex flex-col">
-        {thisMonth === undefined ? null : (
+        {recent.map((month) => (
           <MonthFiles
-            month={current}
+            key={month.month}
+            month={month.month}
             today={history.today}
-            separator={monthText(current, locale, "long")}
+            separator={monthText(month.month, locale, "long")}
           />
-        )}
+        ))}
         {apart.map((month) => (
           <MonthFold key={month.month} month={month} today={history.today} />
         ))}
