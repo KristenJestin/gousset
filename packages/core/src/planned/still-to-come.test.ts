@@ -169,6 +169,24 @@ describe("stillToComeOf", () => {
     expect(coming.afterPlanned).toEqual(eur(10_000));
   });
 
+  // Issue #508, the maintainer's decision: what a benefit card pays is no free money's spending.
+  test("an expense planned on a benefit account is listed, never to spend from free money", () => {
+    const coming = stillToComeOf(
+      planned([
+        occurrence("Canteen pass", "2026-12-20", 6000, {
+          account: { id: "meals", name: "Meal card", kind: "benefit" },
+        }),
+      ]),
+      calendar([]),
+      eur(10_000),
+      "EUR",
+    );
+
+    expect(coming.payments.map((each) => each.name)).toEqual(["Canteen pass"]);
+    expect(coming.toSpend).toEqual(eur(0));
+    expect(coming.afterPlanned).toEqual(eur(10_000));
+  });
+
   test("what was paid this month folds under it, by day: planned, a loan's and detected alike", () => {
     const coming = stillToComeOf(MORGAN, MORGAN_CALENDAR, eur(189_866), "EUR");
 

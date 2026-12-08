@@ -113,23 +113,22 @@ export function stillToComeOf(
       ].toSorted(byDay((each) => each.dueOn))
     : [];
 
+  // What a benefit account receives or pays is restricted money, neither received nor spent
+  // (decision 4, and the maintainer's of 2026-12-08): listed, in no sum.
+  const onBenefit = new Set(
+    planned.occurrences.flatMap((each) => (each.account?.kind === "benefit" ? [each.id] : [])),
+  );
+
   const sum = (part: (each: ComingPayment) => number) =>
     coming.reduce(
-      (total, each) => (each.amount.currency === currency ? total + part(each) : total),
+      (total, each) =>
+        each.amount.currency === currency && !onBenefit.has(each.id) ? total + part(each) : total,
       0,
     );
 
   const toSpend = sum((each) => each.spent.minor);
   const toSetAside = sum((each) => each.setAside.minor);
-
-  // An income to a benefit account is restricted money, never received (decision 4): listed only.
-  const restricted = new Set(
-    planned.occurrences.flatMap((each) => (each.account?.kind === "benefit" ? [each.id] : [])),
-  );
-
-  const toReceive = sum((each) =>
-    each.kind === "income" && !restricted.has(each.id) ? each.amount.minor : 0,
-  );
+  const toReceive = sum((each) => (each.kind === "income" ? each.amount.minor : 0));
 
   const paid = [
     ...planned.occurrences.flatMap((each) =>
