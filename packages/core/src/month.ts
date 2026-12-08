@@ -243,6 +243,12 @@ type Against = {
   readonly averageTo: string;
   /** How many months the average counts (#33): 0, and no average, with none. */
   readonly monthsAveraged: number;
+  /**
+   * The current month's days gone by, today's included, out of its days (#492): the average and the
+   * month before then count their first `day` days alone, never a whole month against a week. Null
+   * for a month over, held against whole months.
+   */
+  readonly partial: { readonly day: number; readonly days: number } | null;
 };
 
 /**
@@ -286,12 +292,6 @@ export type MonthSummary = Against & {
   }>;
   /** The expense entries, each at its net cost (a works council's funding does not lower it). */
   readonly spent: Money;
-  /**
-   * The current month's days gone by, today's included, out of its days (#492): the average and the
-   * month before then count their first `day` days alone, never a whole month against a week. Null
-   * for a month over, held against whole months.
-   */
-  readonly partial: { readonly day: number; readonly days: number } | null;
   /** The monthly mean of the months averaged (their first `partial.day` days); null when none counts. */
   readonly averageSpent: Money | null;
   /** The month before's (its first `partial.day` days); null before the user's first entry. */
@@ -334,9 +334,9 @@ type SpendingFigures = {
   readonly spent: Money;
   /** In other currencies, never converted nor compared. */
   readonly elsewhere: ReadonlyArray<Money>;
-  /** The month before's; null before the user's first entry. */
+  /** The month before's (its first `partial.day` days); null before the user's first entry. */
   readonly previous: Money | null;
-  /** The monthly mean of the months averaged; null when none counts. */
+  /** The monthly mean of the months averaged (their first `partial.day` days); null when none counts. */
   readonly average: Money | null;
 };
 
@@ -791,6 +791,10 @@ function readingOf(rows: MonthRows, month: string, currency: string, today: stri
     averageFrom,
     averageTo,
     monthsAveraged: monthsCounted(rows.firstDay, averageFrom, averageTo),
+    partial:
+      month === currentMonth
+        ? { day: Number(today.slice(8, 10)), days: Number(lastDayOf(month).slice(8, 10)) }
+        : null,
     rows,
     accounts,
     merchants,
@@ -804,6 +808,7 @@ const againstOf = (reading: Reading): Against => ({
   averageFrom: reading.averageFrom,
   averageTo: reading.averageTo,
   monthsAveraged: reading.monthsAveraged,
+  partial: reading.partial,
 });
 
 /** Adds `minor` to `currency`'s sum. */
@@ -1011,26 +1016,7 @@ function summaryOf(reading: Reading): MonthSummary {
     })
     .toSorted((a, b) => b.amount.minor - a.amount.minor || a.name.localeCompare(b.name));
 
-  const partial =
-    month === reading.currentMonth
-      ? { day: Number(reading.today.slice(8, 10)), days: Number(lastDayOf(month).slice(8, 10)) }
-      : null;
-
-  // In a month under way, the months it is held against count as many days as it has had (#492).
-  const thatFar = partial?.day ?? 31;
-
-  const spentIn = (from: string, to: string) =>
-    reading.entries.reduce(
-      (sum, entry) =>
-        entry.kind === "expense" &&
-        entry.currency === currency &&
-        entry.month >= from &&
-        entry.month <= to &&
-        Number(entry.happenedOn.slice(8, 10)) <= thatFar
-          ? sum + entry.minor
-          : sum,
-      0,
-    );
+  const against = againstFigures(reading, () => true);
 
   const others = [
     ...new Set([...received.keys(), ...maybeRefunds.keys(), ...spent.keys(), ...setAside.keys()]),
@@ -1050,17 +1036,8 @@ function summaryOf(reading: Reading): MonthSummary {
     maybeRefunds: { count: waiting.length, amount: money(own(maybeRefunds), currency) },
     receivedFrom,
     spent: money(own(spent), currency),
-    partial,
-    averageSpent:
-      reading.monthsAveraged === 0
-        ? null
-        : money(
-            Math.round(spentIn(reading.averageFrom, reading.averageTo) / reading.monthsAveraged),
-            currency,
-          ),
-    previousSpent: reading.previousCounted
-      ? money(spentIn(reading.previousMonth, reading.previousMonth), currency)
-      : null,
+    averageSpent: against.average,
+    previousSpent: against.previous,
     setAside: money(own(setAside), currency),
     capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
@@ -1112,9 +1089,16 @@ function historyOf(reading: Reading): ReadonlyArray<MonthlySpending> {
 function againstFigures(reading: Reading, counts: (entry: EntryNet) => boolean) {
   let window = 0;
   let before = 0;
+  // In a month under way, the months it is held against count as many days as it has had (#492).
+  const thatFar = reading.partial?.day ?? 31;
 
   for (const entry of reading.entries) {
-    if (entry.kind === "expense" && entry.currency === reading.currency && counts(entry)) {
+    if (
+      entry.kind === "expense" &&
+      entry.currency === reading.currency &&
+      Number(entry.happenedOn.slice(8, 10)) <= thatFar &&
+      counts(entry)
+    ) {
       if (entry.month >= reading.averageFrom && entry.month <= reading.averageTo) {
         window += entry.minor;
       }
