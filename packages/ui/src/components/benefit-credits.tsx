@@ -125,7 +125,10 @@ export function BenefitCredits({ credits, uncovered }: BenefitCreditsProps) {
   );
 }
 
-/** `BenefitCredits` on its way: the head and `credits` rows, at the same heights. */
+/**
+ * `BenefitCredits` on its way: the head and `credits` rows, at the same heights, two lines a row on
+ * a phone (the day, its expiry under it).
+ */
 export function BenefitCreditsSkeleton({ credits = 2 }: { credits?: number }) {
   return (
     <SkeletonFrame>
@@ -134,8 +137,11 @@ export function BenefitCreditsSkeleton({ credits = 2 }: { credits?: number }) {
           <Skeleton className="h-3 w-16" />
         </div>
         {Array.from({ length: credits }, (_, row) => (
-          <div key={row} className="flex h-9 items-center gap-3">
-            <Skeleton className="h-3.5 w-24 shrink-0" />
+          <div key={row} className="flex h-13 items-center gap-3 sm:h-9">
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3 w-28 sm:hidden" />
+            </div>
             <Skeleton className="h-3.5 min-w-0 flex-1" />
             <Skeleton className="h-3.5 w-16 shrink-0" />
           </div>
