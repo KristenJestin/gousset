@@ -33,6 +33,30 @@ const fromOklab = (L, a, b) => {
   ];
 };
 
+// OKLab from linear RGB, for the distance between two colours (scale page, "Seen without hue").
+const toOklab = ([r, g, b]) => {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+};
+
+// sRGB's gamma, from linear light (a colour in hex).
+const gamma = (value) => (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
+
+// Deuteranopia (Machado, Oliveira and Fernandes 2009, severity 1), on linear RGB: the toolbar's
+// "Vision" filter and the scale page's distances use the same matrix.
+const DEUTAN = [
+  [0.367322, 0.860646, -0.227968],
+  [0.280085, 0.672501, 0.047413],
+  [-0.01182, 0.04294, 0.968881],
+];
+
 // A block, not a function: what is declared here stays out of the pages' own scripts.
 {
   const root = document.documentElement;
@@ -59,6 +83,8 @@ const fromOklab = (L, a, b) => {
     root.dataset.view = store.get("view", "desktop");
     root.dataset.notes = store.get("notes", "shown");
     root.dataset.reducedMotion = store.get("motion", "off");
+    root.dataset.look = store.get("look", "look");
+    root.dataset.vision = store.get("vision", "typical");
     document.querySelectorAll("[data-set]").forEach((button) => {
       const [key, value] = button.dataset.set.split(":");
       button.setAttribute("aria-pressed", String(store.get(key, defaults[key]) === value));
@@ -66,7 +92,7 @@ const fromOklab = (L, a, b) => {
     fit();
   };
 
-  const defaults = { scheme: "light", view: "desktop", notes: "shown", motion: "off" };
+  const defaults = { scheme: "light", view: "desktop", notes: "shown", motion: "off", look: "look", vision: "typical" };
 
   // The desktop frame is 1440 px wide: shrink it to the canvas, never grow it.
   const fit = () => {
@@ -135,8 +161,10 @@ const fromOklab = (L, a, b) => {
     bar.innerHTML =
       '<span class="crumb"><a href="index.html">Wireframes 1.0</a>' + icon("chevron-right", "sm") + "<b>" + bar.dataset.title + "</b></span>" +
       '<span class="tools">' +
+      '<span class="seg" role="group" aria-label="Look (#505)"><button type="button" data-set="look:grey">Grey</button><button type="button" data-set="look:look">' + icon("palette", "sm") + "Look</button></span>" +
       '<span class="seg" role="group" aria-label="Colour scheme"><button type="button" data-set="scheme:light">' + icon("sun", "sm") + 'Light</button><button type="button" data-set="scheme:dark">' + icon("moon", "sm") + "Dark</button></span>" +
       '<span class="seg" role="group" aria-label="Width"><button type="button" data-set="view:desktop">' + icon("device-desktop", "sm") + 'Desktop 1440</button><button type="button" data-set="view:phone">' + icon("device-mobile", "sm") + 'Phone 390</button><button type="button" data-set="view:both">' + icon("layout-columns", "sm") + "Side by side</button></span>" +
+      '<span class="seg" role="group" aria-label="Vision"><button type="button" data-set="vision:typical">' + icon("eye", "sm") + 'Typical</button><button type="button" data-set="vision:deutan">Deuteranopia</button></span>' +
       '<span class="seg" role="group" aria-label="Notes"><button type="button" data-set="notes:shown">Notes</button><button type="button" data-set="notes:hidden">Hide</button></span>' +
       "</span>";
   };
@@ -247,7 +275,7 @@ const fromOklab = (L, a, b) => {
     }
   });
 
-  const luminance = (css) => {
+  const linearOf = (css) => {
     const numbers = (css.match(/-?[\d.]+(e-?\d+)?%?/g) ?? []).map((part) => (part.endsWith("%") ? Number.parseFloat(part) / 100 : Number.parseFloat(part)));
     let linear;
 
@@ -265,10 +293,22 @@ const fromOklab = (L, a, b) => {
       return null;
     }
 
-    const [r, g, b] = linear.map((value) => Math.min(1, Math.max(0, value)));
-
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return linear.map((value) => Math.min(1, Math.max(0, value)));
   };
+
+  const luminance = (css) => {
+    const linear = linearOf(css);
+
+    return linear === null ? null : 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  };
+
+  const distance = (a, b) => {
+    const [x, y] = [toOklab(a), toOklab(b)];
+
+    return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+  };
+
+  const deutan = (linear) => DEUTAN.map((row) => Math.min(1, Math.max(0, row[0] * linear[0] + row[1] * linear[1] + row[2] * linear[2])));
 
   const measure = () => {
     document.querySelectorAll("[data-contrast]").forEach((out) => {
@@ -291,7 +331,37 @@ const fromOklab = (L, a, b) => {
 
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       out.textContent = ratio.toFixed(2) + ":1";
-      out.dataset.pass = String(ratio >= 4.5);
+
+      // 4.5:1 for text; a mark or large text asks 3:1, an edge what its rule says (`data-min`); a
+      // surface that carries its own ink asks nothing of its edge ("none").
+      if (out.dataset.min !== "none") {
+        out.dataset.pass = String(ratio >= Number(out.dataset.min ?? 4.5));
+      }
+    });
+  };
+
+  // `data-delta="#a|#b"`: how far apart two colours are (OKLab), as seen and with deuteranopia;
+  // it passes at `data-min` (0.1 by default) with deuteranopia.
+  const separate = () => {
+    document.querySelectorAll("[data-delta]").forEach((out) => {
+      const [a, b] = out.dataset.delta.split("|").map((selector) => document.querySelector(selector));
+
+      if (!a || !b) {
+        return;
+      }
+
+      const [x, y] = [linearOf(getComputedStyle(a).color), linearOf(getComputedStyle(b).color)];
+
+      if (x === null || y === null) {
+        out.textContent = "n/a";
+
+        return;
+      }
+
+      const seen = distance(x, y);
+      const without = distance(deutan(x), deutan(y));
+      out.textContent = seen.toFixed(2) + " · " + without.toFixed(2);
+      out.dataset.pass = String(without >= Number(out.dataset.min ?? 0.1));
     });
   };
 
@@ -312,12 +382,20 @@ const fromOklab = (L, a, b) => {
   }
 
   // `?view=phone&scheme=dark`: a choice of the toolbar, from the address (the screenshots).
-  ["view", "scheme", "notes"].forEach((key) => {
+  ["view", "scheme", "notes", "look", "vision"].forEach((key) => {
     if (params.has(key)) {
       store.set(key, params.get(key));
     }
   });
 
+  // Deuteranopia, for the toolbar's "Vision" (look.css): Machado, Oliveira and Fernandes (2009),
+  // severity 1, applied to linear RGB as the filter's colour space is.
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="deutan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="' +
+      DEUTAN.map((row) => row.join(" ") + " 0 0").join(" ") +
+      ' 0 0 0 1 0"/></filter></svg>',
+  );
   document.querySelectorAll(".bar[data-title]").forEach(toolbar);
   document.querySelectorAll("aside.sidebar[data-current]").forEach(sidebar);
   document.querySelectorAll("nav.tabbar[data-current]").forEach(tabbar);
@@ -334,7 +412,27 @@ const fromOklab = (L, a, b) => {
   });
   apply();
   window.addEventListener("resize", fit);
-  new MutationObserver(() => window.requestAnimationFrame(measure)).observe(root, { attributes: true, attributeFilter: ["data-color-scheme"] });
-  window.requestAnimationFrame(measure);
-  window.gousset = { detail };
+  new MutationObserver(() =>
+    window.requestAnimationFrame(() => {
+      measure();
+      separate();
+    }),
+  ).observe(root, { attributes: true, attributeFilter: ["data-color-scheme", "data-look"] });
+  window.requestAnimationFrame(() => {
+    measure();
+    separate();
+  });
+
+  // A colour as it resolves, in hex (the scale page's palette table).
+  const hexOf = (element) => {
+    const linear = linearOf(getComputedStyle(element).color);
+
+    if (linear === null) {
+      return "n/a";
+    }
+
+    return "#" + linear.map((value) => Math.round(gamma(value) * 255).toString(16).padStart(2, "0")).join("");
+  };
+
+  window.gousset = { detail, hexOf };
 }

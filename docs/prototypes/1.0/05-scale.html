@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 · The scale of the look · Wireframes 1.0 · Gousset</title>
+<link rel="stylesheet" href="assets/proto.css">
+<link rel="stylesheet" href="assets/icons.css">
+<link rel="stylesheet" href="assets/wire.css">
+<link rel="stylesheet" href="assets/look.css">
+<style>
+  .device.desktop .screen.doc { height: auto; overflow: visible; }
+  .doc .page { gap: 24px; }
+  .probes { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ref-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .ref-head p { color: var(--soft-foreground); }
+  .ref-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 16px; }
+  .table { display: grid; column-gap: 16px; }
+  .table > .h { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .table > .c { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .table > .g { grid-column: 1 / -1; padding: 16px 0 6px; font-weight: 600; border-bottom: 1px solid var(--border); }
+  .tokens { grid-template-columns: 210px 132px minmax(0, 1fr) 170px 170px; }
+  .meanings { grid-template-columns: 210px 100px 100px minmax(0, 1fr); }
+  .pairs { grid-template-columns: 250px 120px minmax(0, 1fr) 120px 120px; }
+  .tok { font-family: var(--font-mono); font-size: 12px; color: var(--foreground); }
+  .where { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 16px; }
+  .m { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-xs); line-height: 16px; color: var(--muted-foreground); }
+  .ratio, .delta { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--soft-foreground); }
+  .ratio[data-pass="true"]::after, .delta[data-pass="true"]::after { content: " ✓"; color: var(--foreground); }
+  .ratio[data-pass="false"]::after, .delta[data-pass="false"]::after { content: " ✗"; color: var(--destructive); font-weight: 700; }
+  .ratio:not([data-pass])::after { content: " –"; }
+  .sample { display: inline-flex; align-items: center; gap: 8px; }
+  .chipsw { display: inline-block; width: 28px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); }
+  .line-sw { display: inline-block; width: 28px; height: 0; border-top: 2px solid; }
+  .line-sw.dash { border-top-style: dashed; }
+  .twin { display: inline-flex; gap: 2px; }
+  .twin span { display: inline-block; width: 22px; height: 18px; border-radius: 3px; }
+  .twin.deut { filter: url("#deutan"); }
+  .hex { font-family: var(--font-mono); font-size: 12px; color: var(--soft-foreground); }
+  pre.diff { margin: 0; padding: 12px 16px; overflow-x: auto; border-radius: var(--radius-md); background: var(--muted); font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
+  pre.diff span { display: block; white-space: pre; }
+  pre.diff .a { background: color-mix(in oklab, var(--amount-in) 14%, transparent); }
+  pre.diff .d { background: color-mix(in oklab, var(--destructive) 12%, transparent); }
+  pre.diff .h { color: var(--muted-foreground); }
+  pre.diff .f { font-weight: 600; }
+  .proposed { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in oklab, var(--primary) 12%, transparent); color: var(--primary); font-family: var(--font-sans); font-size: 11px; line-height: 18px; font-weight: 500; }
+  .rule-list { display: flex; flex-direction: column; gap: 6px; color: var(--soft-foreground); }
+  .rule-list b { color: var(--foreground); font-weight: 500; }
+  .notice { padding: 12px 16px; border-radius: var(--radius-md); background: var(--muted); }
+</style>
+</head>
+<body>
+<div class="proto">
+<header class="bar" data-title="5 · The scale of the look"></header>
+<main class="canvas">
+<div id="probes" class="probes" aria-hidden="true"></div>
+<div class="devices">
+<section class="device desktop">
+<div class="caption">Every colour of the look, measured live in the browser, in light and in dark at once</div>
+<div class="screen doc">
+<div class="page">
+
+  <p class="notice grey-only">This page is the look's: switch the toolbar to <b>Look</b>. In Grey, the tokens it measures are the theme's of today.</p>
+
+  <section class="block">
+    <header class="block-head ref-head"><h2>One colour, one meaning</h2><p>The palette proposed for globals.css (<span class="proposed">proposed</span>), as it resolves here in hex.</p></header>
+    <div class="ref-body"><div class="table meanings" id="meanings"><span class="h t-label">Token</span><span class="h t-label">Light</span><span class="h t-label">Dark</span><span class="h t-label">Means, and only that</span></div></div>
+  </section>
+
+  <section class="block">
+    <header class="block-head ref-head"><h2>Every pair, its contrast</h2><p>Text 4.5:1, a mark (a bar, a key, a chart's line) 3:1, a floating surface's edge 1.7:1 (<code>docs/design.md</code>, “Floating surfaces”). Measured from the colours as the browser resolves them, both schemes side by side.</p></header>
+    <div class="ref-body"><div class="table tokens" id="tokens"><span class="h t-label">Token</span><span class="h t-label">Sample</span><span class="h t-label">For, and where on the four screens</span><span class="h t-label">Light</span><span class="h t-label">Dark</span></div></div>
+  </section>
+
+  <section class="block">
+    <header class="block-head ref-head"><h2>Seen without hue: deuteranopia</h2><p>The colours that meet on a screen, their distance in OKLab as seen and with deuteranopia (Machado 2009, severity 1); 0.10 or more reads apart. Each pair also differs by more than its colour: its words, a dash, a sign.</p></header>
+    <div class="ref-body"><div class="table pairs" id="pairs"><span class="h t-label">Pair</span><span class="h t-label">Seen · deuteranopia</span><span class="h t-label">Where they meet, and what else tells them apart</span><span class="h t-label">Light</span><span class="h t-label">Dark</span></div></div>
+  </section>
+
+  <section class="block">
+    <header class="block-head ref-head"><h2>The diff of globals.css <span class="proposed">proposed</span></h2><p>The tokens above, as a change to <code>packages/ui/src/styles/globals.css</code>. Not applied: the build follows once the look is validated.</p></header>
+    <div class="ref-body"><pre class="diff"><span class="f">--- a/packages/ui/src/styles/globals.css</span>
+<span class="f">+++ b/packages/ui/src/styles/globals.css</span>
+<span class="h">@@ -40,7 +40,8 @@</span>
+<span class="c">   }</span>
+<span class="c"> }</span>
+<span class="c"> </span>
+<span class="d">-/* The palette. Each token is `light-dark(light, dark)`. Text and surfaces are warm greys; colour</span>
+<span class="a">+/* The palette. Each token is `light-dark(light, dark)`. Text and surfaces are cool greys, the</span>
+<span class="a">+   violet&#x27;s hue at a trace of chroma (#505: warm greys read as beige and taupe beside the data); colour</span>
+<span class="c">    is for data (docs/design.md, &quot;Colour&quot;). Every text pair is 4.5:1 or more in both schemes:</span>
+<span class="c">    `src/lib/contrast.test.ts` measures them from this file, and the &quot;Theme/Tokens&quot; story lists</span>
+<span class="c">    the figures. */</span>
+<span class="h">@@ -50,45 +51,45 @@</span>
+<span class="c">   --brand-dark: #b49af7;</span>
+<span class="c"> </span>
+<span class="c">   /* Interface: shadcn&#x27;s names. Blocks sit one step above the background. */</span>
+<span class="d">-  --background: light-dark(oklch(0.975 0.003 85), oklch(0.17 0.006 75));</span>
+<span class="d">-  --foreground: light-dark(oklch(0.21 0.01 75), oklch(0.93 0.012 85));</span>
+<span class="d">-  --card: light-dark(oklch(1 0 0), oklch(0.215 0.006 75));</span>
+<span class="a">+  --background: light-dark(oklch(0.975 0.003 285), oklch(0.17 0.006 285));</span>
+<span class="a">+  --foreground: light-dark(oklch(0.21 0.012 285), oklch(0.93 0.008 285));</span>
+<span class="a">+  --card: light-dark(oklch(1 0 0), oklch(0.215 0.006 285));</span>
+<span class="c">   --card-foreground: var(--foreground);</span>
+<span class="d">-  --popover: light-dark(oklch(1 0 0), oklch(0.24 0.006 75));</span>
+<span class="a">+  --popover: light-dark(oklch(1 0 0), oklch(0.24 0.006 285));</span>
+<span class="c">   --popover-foreground: var(--foreground);</span>
+<span class="c">   /* Floating surfaces (menus, popovers, lists, tooltips, toasts, dialogs) stand out from the page</span>
+<span class="c">      (docs/design.md, &quot;Floating surfaces&quot;): an edge darker than the blocks&#x27; border in light and</span>
+<span class="c">      lighter in dark, 1.7:1 or more on the page, the blocks, the sidebar and their own inside</span>
+<span class="c">      (`src/lib/contrast.test.ts`); and a shadow that is deeper in dark, where a soft one is lost</span>
+<span class="c">      on the near-black page. */</span>
+<span class="d">-  --popover-border: light-dark(oklch(0.8 0.008 85), oklch(0.4 0.008 75));</span>
+<span class="a">+  --popover-border: light-dark(oklch(0.8 0.008 285), oklch(0.4 0.008 285));</span>
+<span class="c">   --popover-shadow:</span>
+<span class="d">-    0 1px 2px light-dark(oklch(0.21 0.01 75 / 0.08), oklch(0 0 0 / 0.4)),</span>
+<span class="d">-    0 10px 28px -6px light-dark(oklch(0.21 0.01 75 / 0.18), oklch(0 0 0 / 0.7));</span>
+<span class="a">+    0 1px 2px light-dark(oklch(0.21 0.012 285 / 0.08), oklch(0 0 0 / 0.4)),</span>
+<span class="a">+    0 10px 28px -6px light-dark(oklch(0.21 0.012 285 / 0.18), oklch(0 0 0 / 0.7));</span>
+<span class="c">   /* The scrim behind a sheet or a dialog: it dims the page, darker in both schemes, so the page</span>
+<span class="c">      behind never reads as disabled; a white sheet stands out on it by its fill (#121). */</span>
+<span class="d">-  --overlay: light-dark(oklch(0.21 0.01 75 / 0.3), oklch(0.05 0 0 / 0.62));</span>
+<span class="a">+  --overlay: light-dark(oklch(0.21 0.012 285 / 0.3), oklch(0.05 0 0 / 0.62));</span>
+<span class="c">   --primary: light-dark(var(--brand-light), var(--brand-dark));</span>
+<span class="d">-  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.17 0.006 75));</span>
+<span class="d">-  --secondary: light-dark(oklch(0.945 0.005 85), oklch(0.26 0.006 75));</span>
+<span class="a">+  --primary-foreground: light-dark(oklch(1 0 0), oklch(0.17 0.006 285));</span>
+<span class="a">+  --secondary: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));</span>
+<span class="c">   --secondary-foreground: var(--foreground);</span>
+<span class="d">-  --muted: light-dark(oklch(0.945 0.005 85), oklch(0.26 0.006 75));</span>
+<span class="d">-  --muted-foreground: light-dark(oklch(0.49 0.012 75), oklch(0.72 0.012 80));</span>
+<span class="a">+  --muted: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));</span>
+<span class="a">+  --muted-foreground: light-dark(oklch(0.49 0.014 285), oklch(0.72 0.012 285));</span>
+<span class="c">   /* Three text levels: `--foreground` for what a row is (a file&#x27;s name), `--soft-foreground` for</span>
+<span class="c">      its facts (format, account, period), `--muted-foreground` for what labels or explains. */</span>
+<span class="d">-  --soft-foreground: light-dark(oklch(0.38 0.011 75), oklch(0.83 0.012 85));</span>
+<span class="d">-  /* A state that went well (an import done). A state, not a money role: never on an amount, and</span>
+<span class="d">-     its hue kept 45° or more from every money colour (`contrast.test.ts`), between spent and</span>
+<span class="d">-     income, so that it is never read as income. */</span>
+<span class="d">-  --success: light-dark(oklch(0.5 0.1 100), oklch(0.78 0.12 100));</span>
+<span class="d">-  --accent: light-dark(oklch(0.945 0.005 85), oklch(0.26 0.006 75));</span>
+<span class="a">+  --soft-foreground: light-dark(oklch(0.38 0.014 285), oklch(0.83 0.01 285));</span>
+<span class="a">+  /* A state that went well (an import done). Quiet: no hue of its own, the muted grey, so that a</span>
+<span class="a">+     done check is never read as money in (#505). */</span>
+<span class="a">+  --success: var(--muted-foreground);</span>
+<span class="a">+  --accent: light-dark(oklch(0.945 0.005 285), oklch(0.26 0.006 285));</span>
+<span class="c">   --accent-foreground: var(--foreground);</span>
+<span class="c">   --destructive: light-dark(oklch(0.53 0.19 27), oklch(0.7 0.16 25));</span>
+<span class="d">-  /* A state to heed (what write would allow an MCP client). A state, not a money role: never on</span>
+<span class="d">-     an amount, so that it is never read as spent. */</span>
+<span class="d">-  --warning: light-dark(oklch(0.52 0.11 70), oklch(0.82 0.12 80));</span>
+<span class="d">-  --border: light-dark(oklch(0.905 0.006 85), oklch(0.29 0.006 75));</span>
+<span class="d">-  --input: light-dark(oklch(0.87 0.008 85), oklch(0.34 0.008 75));</span>
+<span class="a">+  /* A state to heed (what write would allow an MCP client, a statement behind). A fill under the</span>
+<span class="a">+     ink, never a text colour: amber at 4.5:1 on white is brown (#505). Never on an amount. */</span>
+<span class="a">+  --warning: light-dark(oklch(0.87 0.15 88), oklch(0.84 0.14 88));</span>
+<span class="a">+  --warning-foreground: light-dark(oklch(0.21 0.012 285), oklch(0.17 0.006 285));</span>
+<span class="a">+  --border: light-dark(oklch(0.905 0.006 285), oklch(0.29 0.006 285));</span>
+<span class="a">+  --input: light-dark(oklch(0.87 0.008 285), oklch(0.34 0.008 285));</span>
+<span class="c">   --ring: var(--primary);</span>
+<span class="c">   /* 12 px corners on blocks: `rounded-lg`. */</span>
+<span class="c">   --radius: 0.75rem;</span>
+<span class="h">@@ -101,18 +102,19 @@</span>
+<span class="c">   --sidebar-border: var(--border);</span>
+<span class="c">   --sidebar-ring: var(--ring);</span>
+<span class="c"> </span>
+<span class="d">-  /* Money, Gousset&#x27;s own: one colour per role, everywhere. Hues kept apart from each other, from</span>
+<span class="d">-     the destructive red and from the violet accent, so none reads as another. */</span>
+<span class="d">-  --money-spent: light-dark(oklch(0.545 0.14 50), oklch(0.75 0.13 55));</span>
+<span class="d">-  --money-saved: light-dark(oklch(0.52 0.11 235), oklch(0.75 0.1 235));</span>
+<span class="d">-  --money-left: light-dark(oklch(0.52 0.08 195), oklch(0.77 0.09 195));</span>
+<span class="d">-  --money-income: light-dark(oklch(0.52 0.12 150), oklch(0.77 0.14 150));</span>
+<span class="a">+  /* Money, Gousset&#x27;s own: one colour per role, everywhere. Spent a deep blue, set aside a teal,</span>
+<span class="a">+     money in the green, kept apart by lightness too so that they read apart without hue</span>
+<span class="a">+     (deuteranopia); left is what remains, a grey (#505). */</span>
+<span class="a">+  --money-spent: light-dark(oklch(0.4 0.135 258), oklch(0.63 0.14 255));</span>
+<span class="a">+  --money-saved: light-dark(oklch(0.53 0.09 185), oklch(0.8 0.1 185));</span>
+<span class="a">+  --money-left: light-dark(oklch(0.66 0.012 285), oklch(0.55 0.012 285));</span>
+<span class="a">+  --money-income: light-dark(oklch(0.52 0.13 150), oklch(0.78 0.15 150));</span>
+<span class="c">   /* Amounts by direction (the operations, #127): money in is the income hue, a shade darker in</span>
+<span class="c">      light, so that it keeps 4.5:1 on the muted band of a hovered or open row too; money out stays</span>
+<span class="c">      in the text&#x27;s colour. */</span>
+<span class="d">-  --amount-in: light-dark(oklch(0.5 0.12 150), oklch(0.77 0.14 150));</span>
+<span class="a">+  --amount-in: light-dark(oklch(0.49 0.13 150), oklch(0.78 0.15 150));</span>
+<span class="c">   /* Money apart (restricted, expiring, refunded) is hatched, not coloured: a neutral stroke. */</span>
+<span class="d">-  --money-restricted: light-dark(oklch(0.5 0.01 75), oklch(0.7 0.01 80));</span>
+<span class="a">+  --money-restricted: light-dark(oklch(0.5 0.012 285), oklch(0.7 0.01 285));</span>
+<span class="c"> </span>
+<span class="c">   /* The palette a user tints their own data with (a category&#x27;s colour, #205): data, not a state</span>
+<span class="c">      nor a money role. Its keys are packages/core&#x27;s (`category-looks.ts`), never renamed. Hues</span>
+<span class="h">@@ -121,9 +123,9 @@</span>
+<span class="c">      row), in both schemes (`src/lib/contrast.test.ts`; the &quot;Theme/Tokens&quot; story lists the</span>
+<span class="c">      figures). */</span>
+<span class="c">   --palette-red: light-dark(oklch(0.49 0.17 25), oklch(0.76 0.13 25));</span>
+<span class="d">-  --palette-orange: light-dark(oklch(0.485 0.13 50), oklch(0.76 0.13 50));</span>
+<span class="d">-  --palette-amber: light-dark(oklch(0.48 0.1 75), oklch(0.76 0.12 75));</span>
+<span class="d">-  --palette-olive: light-dark(oklch(0.475 0.095 105), oklch(0.76 0.11 105));</span>
+<span class="a">+  --palette-orange: light-dark(oklch(0.485 0.15 42), oklch(0.76 0.14 48));</span>
+<span class="a">+  --palette-amber: light-dark(oklch(0.48 0.1 85), oklch(0.82 0.13 85));</span>
+<span class="a">+  --palette-olive: light-dark(oklch(0.465 0.1 118), oklch(0.8 0.13 118));</span>
+<span class="c">   --palette-green: light-dark(oklch(0.46 0.13 145), oklch(0.76 0.14 145));</span>
+<span class="c">   --palette-teal: light-dark(oklch(0.465 0.085 180), oklch(0.76 0.1 180));</span>
+<span class="c">   --palette-cyan: light-dark(oklch(0.465 0.085 215), oklch(0.76 0.1 215));</span>
+<span class="h">@@ -131,16 +133,18 @@</span>
+<span class="c">   --palette-indigo: light-dark(oklch(0.485 0.15 275), oklch(0.76 0.12 275));</span>
+<span class="c">   --palette-violet: light-dark(oklch(0.49 0.15 305), oklch(0.76 0.13 305));</span>
+<span class="c">   --palette-pink: light-dark(oklch(0.495 0.16 350), oklch(0.76 0.13 350));</span>
+<span class="d">-  --palette-grey: light-dark(oklch(0.48 0.01 75), oklch(0.76 0.01 75));</span>
+<span class="a">+  --palette-grey: light-dark(oklch(0.47 0.012 285), oklch(0.76 0.01 285));</span>
+<span class="c"> </span>
+<span class="d">-  /* Charts: Bklit&#x27;s names. Series follow the money roles, the rest follows the interface. */</span>
+<span class="d">-  --chart-1: var(--money-spent);</span>
+<span class="d">-  --chart-2: var(--money-saved);</span>
+<span class="d">-  --chart-3: var(--money-left);</span>
+<span class="d">-  --chart-4: var(--money-income);</span>
+<span class="d">-  --chart-5: var(--muted-foreground);</span>
+<span class="d">-  --chart-positive: var(--money-income);</span>
+<span class="d">-  --chart-negative: var(--destructive);</span>
+<span class="a">+  /* Charts: Bklit&#x27;s names. A series is drawn in the ink, a second one dotted in the muted grey;</span>
+<span class="a">+     a money role&#x27;s colour only for a series that is that role (#505: `--chart-1` was spent, so</span>
+<span class="a">+     every balance and value read as spending). */</span>
+<span class="a">+  --chart-1: var(--foreground);</span>
+<span class="a">+  --chart-2: var(--muted-foreground);</span>
+<span class="a">+  --chart-3: var(--money-spent);</span>
+<span class="a">+  --chart-4: var(--money-saved);</span>
+<span class="a">+  --chart-5: var(--money-income);</span>
+<span class="a">+  --chart-positive: var(--amount-in);</span>
+<span class="a">+  --chart-negative: var(--foreground);</span>
+<span class="c">   --chart-background: var(--card);</span>
+<span class="c">   --chart-foreground: var(--foreground);</span>
+<span class="c">   --chart-foreground-muted: var(--muted-foreground);</span>
+<span class="h">@@ -160,8 +164,8 @@</span>
+<span class="c">   --chart-marker-badge-foreground: var(--background);</span>
+<span class="c">   --chart-indicator-color: var(--foreground);</span>
+<span class="c">   --chart-indicator-secondary-color: var(--muted);</span>
+<span class="d">-  --chart-segment-background: light-dark(oklch(0.5 0.01 75 / 0.06), oklch(0.7 0.01 80 / 0.12));</span>
+<span class="d">-  --chart-segment-line: light-dark(oklch(0.5 0.01 75 / 0.25), oklch(0.93 0.012 85 / 0.25));</span>
+<span class="a">+  --chart-segment-background: light-dark(oklch(0.5 0.012 285 / 0.06), oklch(0.7 0.01 285 / 0.12));</span>
+<span class="a">+  --chart-segment-line: light-dark(oklch(0.5 0.012 285 / 0.25), oklch(0.93 0.008 285 / 0.25));</span>
+<span class="c">   --chart-scale-mix: var(--card);</span>
+<span class="c">   --chart-scale-01: var(--muted);</span>
+<span class="c">   --chart-scale-02: color-mix(in oklab, var(--chart-1) 35%, var(--chart-scale-mix));</span>
+<span class="h">@@ -198,6 +202,7 @@</span>
+<span class="c">   --color-accent-foreground: var(--accent-foreground);</span>
+<span class="c">   --color-destructive: var(--destructive);</span>
+<span class="c">   --color-warning: var(--warning);</span>
+<span class="a">+  --color-warning-foreground: var(--warning-foreground);</span>
+<span class="c">   --color-border: var(--border);</span>
+<span class="c">   --color-input: var(--input);</span>
+<span class="c">   --color-ring: var(--ring);</span></pre></div>
+  </section>
+
+</div>
+</div>
+</section>
+</div>
+</main>
+
+<aside class="notes">
+  <h2>What this page is</h2>
+  <p>The look's scale, as 0.2's page 7 was for type and spacing: every token, what it means, and its contrast in light and in dark, measured in the browser. The Vision switch shows the whole page with deuteranopia.</p>
+
+  <h2>What changes</h2>
+  <ul>
+    <li><b>No brown, no orange in a role</b>: spent turns blue; the warning is an amber fill under the ink, never amber text; done is quiet; <code>--chart-1</code> is the ink, no longer spent.</li>
+    <li><b>Left has no hue</b>: it is what remains of the month, a grey, the bar's quiet part; the planned part of it hatched.</li>
+    <li><b>Set aside a teal, lighter than spent</b>: the two read apart by lightness even without hue.</li>
+    <li><b>Cool greys</b>: the same lightness steps, the violet's hue at a trace of chroma; the warm greys read as beige beside blue and teal.</li>
+    <li><b>The palette keeps its twelve keys</b> (core never renames them): orange vivid instead of rust; amber and olive at the most chroma their lightness allows.</li>
+    <li><b>One new token</b>: <code>--warning-foreground</code>, the ink on the amber.</li>
+  </ul>
+
+  <h2>Rejected</h2>
+  <ul class="rejected">
+    <li><b>Amber text for a warning</b>: at 4.5:1 on white it is <code>#815d00</code>, the brown the inventory calls dirty.</li>
+    <li><b>Spent in red or pink</b>: red is an error; spending is not one.</li>
+    <li><b>Spent in the violet's neighbour, indigo</b>: with deuteranopia it is the primary.</li>
+    <li><b>A green check for “done”</b>: green is money in.</li>
+    <li><b>Charts in a hue of their own</b>: the wheel is full (primary, error, three money roles, the warning); the ink is the one colour that means nothing else in data.</li>
+    <li><b>Left in a fourth hue</b>: the bar would be three colours for one month; what remains reads as the rest.</li>
+  </ul>
+
+  <h2>Left for later</h2>
+  <ul class="later">
+    <li><b>Amber and olive in light stay dark gold and khaki</b>: no clean amber holds 4.5:1 on white. Making them bright needs the palette's tile to change form (a bright fill with the ink on it): a change to <code>Avatar</code> and the category tiles, not a token.</li>
+    <li><b>A red category beside an error</b> (<code>--palette-red</code> and <code>--destructive</code>): unchanged; an error always has its icon and its words.</li>
+    <li><b><code>contrast.test.ts</code></b>: the build adds each new pair, as for every token.</li>
+  </ul>
+</aside>
+</div>
+
+<script>
+// The rows of this page, written once: each makes its probes (in a light and a dark frame) and
+// its cells; proto.js measures them.
+{
+  const probes = document.getElementById("probes");
+  const frames = Object.fromEntries(
+    ["light", "dark"].map((scheme) => {
+      const frame = document.createElement("div");
+      frame.dataset.colorScheme = scheme;
+      probes.append(frame);
+
+      return [scheme, frame];
+    }),
+  );
+  let next = 0;
+
+  const probe = (scheme, property, value) => {
+    const id = "p" + next++;
+    const element = document.createElement("span");
+    element.id = id;
+    element.style.setProperty(property, value);
+    frames[scheme].append(element);
+
+    return "#" + id;
+  };
+
+  const cell = (html, extra) => {
+    const element = document.createElement("span");
+    element.className = "c" + (extra ? " " + extra : "");
+    element.innerHTML = html;
+
+    return element;
+  };
+
+  const BLOCK = ["block", "var(--card)"];
+  const PAGE = ["page", "var(--background)"];
+  const BAND = ["band", "var(--muted)"];
+
+  const measures = (fg, bgs, min) =>
+    ["light", "dark"].map((scheme) =>
+      cell(
+        bgs
+          .map(([label, bg]) => {
+            const f = probe(scheme, "color", fg);
+            const b = probe(scheme, "background-color", bg);
+
+            return '<span class="m"><span>on ' + label + '</span><span class="ratio" data-contrast="' + f + "|" + b + '" data-min="' + min + '"></span></span>';
+          })
+          .join(""),
+      ),
+    );
+
+  const SAMPLE = {
+    text: (fg) => '<span class="sample" style="color:' + fg + '"><b class="t-strong">Text</b> €1,012.34</span>',
+    fill: (fg, bg) => '<span class="chip" style="background:' + bg + ";color:" + fg + '">Nov 30</span>',
+    mark: (fg) => '<span class="sample"><span class="chipsw" style="background:' + fg + '"></span></span>',
+    line: (fg) => '<span class="sample"><span class="line-sw" style="border-top-color:' + fg + '"></span></span>',
+    dash: (fg) => '<span class="sample"><span class="line-sw dash" style="border-top-color:' + fg + '"></span></span>',
+    edge: (fg) => '<span class="sample"><span class="chipsw" style="background:var(--popover);box-shadow:inset 0 0 0 1px ' + fg + '"></span></span>',
+  };
+
+  // [token, fg, sample, meaning, where, backgrounds, minimum]
+  const GROUPS = [
+    ["Text, 4.5:1", [
+      ["--foreground", "var(--foreground)", "text", "What a row is: a name, an amount, money out with its −.", "Everywhere.", [BLOCK, PAGE, BAND], 4.5],
+      ["--soft-foreground", "var(--soft-foreground)", "text", "Its facts: an account, a period, a day.", "A row's second line; Still to come's days.", [BLOCK, PAGE, BAND], 4.5],
+      ["--muted-foreground", "var(--muted-foreground)", "text", "What labels or explains; also --success, a done state, quiet.", "Figures' labels, blocks' asides, a done file's icon.", [BLOCK, PAGE, BAND], 4.5],
+      ["--primary", "var(--primary)", "text", "What to do next: the one main action, a link, the import's progress, the focus ring.", "Review the 4 lines; Import into this account; Enter prices.", [BLOCK, PAGE, BAND], 4.5],
+      ["--amount-in", "var(--amount-in)", "text", "Money in, with its +.", "Money in (Overview 8); an account's lines; a deposit.", [BLOCK, PAGE, BAND], 4.5],
+      ["--money-income", "var(--money-income)", "text", "Income as a role: incomes to come.", "Not on these four screens (Planned).", [BLOCK, PAGE], 4.5],
+      ["--destructive", "var(--destructive)", "text", "What failed. Never “over”, never a fall.", "Not on these four screens: only errors.", [BLOCK, PAGE, BAND], 4.5],
+    ]],
+    ["A fill and its ink, 4.5:1", [
+      ["--primary-foreground", "var(--primary-foreground)", "fill", "The primary button's text.", "Every primary action.", [["primary", "var(--primary)"]], 4.5, "var(--primary)"],
+      ["--warning-foreground", "var(--warning-foreground)", "fill", "Something waits for a look, on --warning.", "A statement behind (Overview 1, Import 4); “To review”; “no price”.", [["warning", "var(--warning)"]], 4.5, "var(--warning)"],
+      ["--warning", "var(--warning)", "mark", "The amber fill itself: a surface under its ink, never alone, never text.", "As above.", [BLOCK, PAGE], "none"],
+    ]],
+    ["Marks: a bar, a key, a chart's line, 3:1", [
+      ["--money-spent", "var(--money-spent)", "mark", "Spent: money out for good.", "The month's bar and keys; Still to come's keys. A spending chart's series (--chart-3).", [BLOCK, PAGE], 3],
+      ["--money-saved", "var(--money-saved)", "mark", "Set aside: to savings, to investments, a loan's capital repaid.", "Month key; envelopes' bars; the loan's repaid part; put in, net, dashed.", [BLOCK, PAGE, ["track", "var(--muted)"]], 3],
+      ["--money-left", "var(--money-left)", "mark", "Left: what remains of the month. A grey: no hue.", "The month's bar; its planned part hatched in it.", [BLOCK], 3],
+      ["--chart-1", "var(--chart-1)", "line", "A chart's series: the ink.", "Balance, capital owed, value; a position's share.", [BLOCK, ["band", "var(--muted)"]], 3],
+      ["--chart-2", "var(--chart-2)", "dash", "A reference, dotted: a cap, an average.", "The Livret A's cap.", [BLOCK], 3],
+      ["--money-restricted", "var(--money-restricted)", "mark", "The hatching's stroke: money apart, yours but not the same.", "Restricted credits (Accounts, the review's bar).", [BLOCK], 3],
+    ]],
+    ["The user's palette: a name's and a category's own, 4.5:1", [
+      ...["red", "orange", "amber", "olive", "green", "teal", "cyan", "blue", "indigo", "violet", "pink", "grey"].map((key) => [
+        "--palette-" + key,
+        "var(--palette-" + key + ")",
+        "text",
+        "A category's or a name's colour, chosen by the user.",
+        "Its tile, its icon, its bar in the breakdown.",
+        [BLOCK, PAGE, BAND, ["its tile", "color-mix(in oklab, var(--palette-" + key + ") 15%, var(--card))"], ["tile in a band", "color-mix(in oklab, var(--palette-" + key + ") 15%, var(--muted))"]],
+        4.5,
+      ]),
+    ]],
+    ["Edges, 1.7:1", [
+      ["--popover-border", "var(--popover-border)", "edge", "What floats: a menu, a sheet, a tooltip.", "Not drawn on these pages; kept from #379.", [BLOCK, PAGE], 1.7],
+    ]],
+  ];
+
+  const tokens = document.getElementById("tokens");
+
+  GROUPS.forEach(([title, rows]) => {
+    tokens.append(cell(title, "g"));
+    rows.forEach(([token, fg, kind, meaning, where, bgs, min, fill]) => {
+      tokens.append(
+        cell('<span class="tok">' + token + "</span>"),
+        cell(SAMPLE[kind](fg, fill)),
+        cell("<span>" + meaning + '</span><span class="where">' + where + "</span>"),
+        ...measures(fg, bgs, min),
+      );
+    });
+  });
+
+  // [token, meaning]: the palette in one table, its hex as it resolves.
+  const MEANINGS = [
+    ["--primary", "What to do next (the brand violet, unchanged)."],
+    ["--money-spent", "Spent: money out for good."],
+    ["--money-saved", "Set aside."],
+    ["--money-left", "Left: what remains, no hue."],
+    ["--amount-in", "Money in, on an amount with its +."],
+    ["--money-income", "Income as a role (incomes to come)."],
+    ["--warning", "Something waits for a look: a fill, with --warning-foreground on it."],
+    ["--destructive", "An error (unchanged)."],
+    ["--success", "Done: quiet, the muted grey."],
+    ["--chart-1", "A chart's series: the ink."],
+    ["--chart-2", "A reference, dotted."],
+    ["--money-restricted", "Money apart: the hatching's stroke."],
+    ["--foreground", "Text: what a row is."],
+    ["--muted-foreground", "Text: what labels or explains."],
+    ["--background", "The page."],
+    ["--card", "A block."],
+    ["--muted", "A band, a track, a hovered row."],
+  ];
+  const meanings = document.getElementById("meanings");
+
+  MEANINGS.forEach(([token, meaning]) => {
+    const [light, dark] = ["light", "dark"].map((scheme) => probe(scheme, "color", "var(" + token + ")"));
+    meanings.append(
+      cell('<span class="tok">' + token + "</span>"),
+      cell('<span class="sample"><span class="chipsw" style="background:' + "var(" + token + ')"></span><span class="hex" data-hex="' + light + '"></span></span>'),
+      cell('<span class="hex" data-hex="' + dark + '"></span>'),
+      cell("<span>" + meaning + "</span>"),
+    );
+  });
+
+  // [a, b, where they meet and what else tells them apart, min]
+  const PAIRS = [
+    ["--money-spent", "--money-saved", "The month's keys; Still to come. Their words, and set aside is lighter.", 0.1],
+    ["--money-spent", "--money-left", "The month's bar, side by side. Their keys' words; left is a grey.", 0.1],
+    ["--money-saved", "--money-left", "The month's keys. Their words.", 0.1],
+    ["--chart-1", "--money-saved", "Value against what was put in. Solid against dashed, and the legend's words.", 0.1],
+    ["--chart-1", "--chart-2", "A balance against its cap. Solid against dotted.", 0.1],
+    ["--money-spent", "--primary", "Never in one place: the primary is an action, spent a bar. Different forms.", 0.1],
+    ["--amount-in", "--foreground", "Money in and out in one list. The + and the − are written.", 0.1],
+    ["--amount-in", "--destructive", "Never side by side: an error has its icon and its words. With deuteranopia they are one colour.", 0.1],
+  ];
+  const pairs = document.getElementById("pairs");
+
+  PAIRS.forEach(([a, b, where, min]) => {
+    pairs.append(
+      cell('<span class="tok">' + a + "</span><span class=\"tok\">" + b + "</span>"),
+      cell('<span class="row" style="gap:8px"><span class="twin"><span style="background:var(' + a + ')"></span><span style="background:var(' + b + ')"></span></span><span class="twin deut"><span style="background:var(' + a + ')"></span><span style="background:var(' + b + ')"></span></span></span>'),
+      cell("<span>" + where + "</span>"),
+      ...["light", "dark"].map((scheme) =>
+        cell('<span class="m"><span>ΔE</span><span class="delta" data-delta="' + probe(scheme, "color", "var(" + a + ")") + "|" + probe(scheme, "color", "var(" + b + ")") + '" data-min="' + min + '"></span></span>'),
+      ),
+    );
+  });
+}
+</script>
+<script src="assets/proto.js"></script>
+<script>
+{
+  const fill = () =>
+    document.querySelectorAll("[data-hex]").forEach((out) => {
+      out.textContent = window.gousset.hexOf(document.querySelector(out.dataset.hex));
+    });
+
+  fill();
+  new MutationObserver(fill).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
+}
+</script>
+</body>
+</html>
