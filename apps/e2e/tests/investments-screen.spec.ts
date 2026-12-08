@@ -199,9 +199,11 @@ test("3. The chart has figures and years", async ({ page, app, user }) => {
   await expect(chart.getByRole("list")).toContainText("value, €1,210.00");
   await expect(chart.getByRole("list")).toContainText("put in, net, €1,000.00");
   await expect(chart.locator('path[stroke="var(--chart-1)"]').first()).toBeVisible();
-  await expect(
-    chart.locator('path[stroke="var(--chart-4)"][stroke-dasharray="4 3"]'),
-  ).toBeVisible();
+  // Counted, not "visible": all put in on one day draws a flat line, a box of no height that
+  // Playwright reads as hidden.
+  await expect(chart.locator('path[stroke="var(--chart-4)"][stroke-dasharray="4 3"]')).toHaveCount(
+    1,
+  );
   await expect(chart.locator('path[stroke="var(--chart-4)"]:not([stroke-dasharray])')).toHaveCount(
     0,
   );
