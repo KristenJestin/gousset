@@ -410,8 +410,10 @@ test("noting a balance on a balance-mode account shows it as the account's balan
   await expect(createDialog).toBeHidden();
 
   await page.getByRole("link", { name: /E2E PerksHub/ }).click();
-  // #509: an account just added says what will fill it.
-  await expect(page.getByText("No statement yet")).toBeVisible();
+  // #509: an account just added says what will fill it. The list's rows say "No statement yet" too:
+  // its page is waited for first.
+  await expect(page.getByRole("heading", { level: 1, name: "E2E PerksHub" })).toBeVisible();
+  await expect(page.getByText("No statement yet", { exact: true })).toBeVisible();
 
   // An action that asks for input opens a dialog, never a form inline in the page (#103).
   await expect(page.getByRole("textbox", { name: "Amount" })).toHaveCount(0);

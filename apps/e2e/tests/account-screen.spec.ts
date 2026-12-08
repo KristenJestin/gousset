@@ -773,7 +773,8 @@ test("an account just added says what will fill it", async ({ page, app, user })
   const added = await made(owner, { name: "Everyday account", kind: "current" });
 
   await visit(page, `/accounts/${added}`);
-  await expect(page.getByText("No statement yet")).toBeVisible();
+  // The empty block's title, and the line under the account's name.
+  await expect(page.getByText("No statement yet", { exact: true })).toBeVisible();
   await expect(page.getByText(/no statement yet$/u)).toBeVisible();
   await expect(page.getByRole("link", { name: "Import a statement" })).toHaveAttribute(
     "href",
