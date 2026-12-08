@@ -312,6 +312,10 @@ test("E2E: through MCP, the summary of the current month says the salary is stil
   expect(summary.text).toContain(
     "to spend 0.00 EUR, to set aside 0.00 EUR, to receive 2,150.00 EUR.",
   );
+  // The Overview's fifth figure, in its words (#508): nothing left yet, the salary to come.
+  expect(summary.text).toContain(
+    "After what is planned: about 2,150.00 EUR left, once 2,150.00 EUR received.",
+  );
   expect(summary.text).toContain(
     `- ${CURRENT}: 0.00 EUR today, 2,150.00 EUR expected at the month's end`,
   );
