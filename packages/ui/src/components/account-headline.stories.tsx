@@ -86,6 +86,7 @@ export const Savings: Story = {
         share={18_250 / 22_950}
         left="€4,700.00 left under its cap"
         right="opened May 4, 2015"
+        note="No deposit once the balance reaches the cap; interest may take it past."
       />
     ),
   },

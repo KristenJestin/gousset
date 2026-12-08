@@ -12,6 +12,8 @@ export type AccountEnvelopeProps = {
   left?: string;
   /** Under the bar on the right, already worded: "opened May 4, 2015". */
   right?: string;
+  /** What the envelope implies, under the rest: "Before 5 years, a withdrawal closes the plan." */
+  note?: string;
   /**
    * Without an opening date, no rule is stated from nowhere: the part asks for the date instead
    * ("Its key date counts from the day it opened."), with the button that sets it.
@@ -22,8 +24,8 @@ export type AccountEnvelopeProps = {
 /**
  * An account's tax envelope in its first block (#509; docs/prototypes/1.0/02-account.html,
  * decision 7): its name and what counts of its cap, a bar in the set-aside teal (data, not the
- * accent), what is left under the cap, and its key date counted from the day it opened. With no
- * opening date, it asks for it instead of stating a rule. No motion.
+ * accent), what is left under the cap, and its key date counted from the day it opened, then what
+ * the envelope implies. With no opening date, it asks for it instead of stating a rule. No motion.
  */
 export function AccountEnvelope({
   name,
@@ -31,6 +33,7 @@ export function AccountEnvelope({
   share,
   left,
   right,
+  note,
   missingOpening,
 }: AccountEnvelopeProps) {
   return (
@@ -49,6 +52,7 @@ export function AccountEnvelope({
             {right === undefined ? null : <span data-slot="account-envelope-key">{right}</span>}
           </div>
         )}
+        {note === undefined ? null : <p className="text-xs text-muted-foreground">{note}</p>}
         {missingOpening === undefined ? null : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-sm text-soft-foreground">{missingOpening.text}</span>

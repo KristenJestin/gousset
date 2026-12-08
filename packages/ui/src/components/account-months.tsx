@@ -11,7 +11,11 @@ import { Button } from "./button";
 import { FormMessage } from "./form-message";
 import { Icon } from "./icon";
 import type { IconName } from "./icons";
+import { PlannedMark } from "./planned-mark";
+import type { PlannedMarkProps } from "./planned-mark";
 import { Skeleton, SkeletonFrame } from "./skeleton";
+import { SubjectChips } from "./subject-chips";
+import type { SubjectChipView } from "./subject-chips";
 
 /** One line of an account, read as the operations list reads it (#413). */
 export type AccountMonthLine = {
@@ -20,9 +24,9 @@ export type AccountMonthLine = {
   day: string;
   /** The merchant's name when the line has one, else the bank's label as imported. */
   label: string;
-  /** The bank's label, under `label` in the mono face, when `label` is a merchant's name. */
+  /** The bank's label, under `label` in the mono face, when `label` is a name of its own. */
   bankLabel?: string;
-  /** Its category ("Housing › Rent"), under `label` when there is no bank's label to show. */
+  /** Its category ("Housing › Rent"), under `label`, after the bank's label. */
   category?: string;
   /** Waiting for a look: "To review" on the warning's fill, beside the amount from a tablet up. */
   toReview?: boolean;
@@ -30,6 +34,10 @@ export type AccountMonthLine = {
   /** Who it paid, by logo or initials; left out, `icon` on a grey tile (a transfer, a credit). */
   avatar?: AvatarFace;
   icon?: IconName;
+  /** The planned payment's occurrence it paid (#454): a `PlannedMark` after its label. */
+  planned?: PlannedMarkProps;
+  /** What its expense is for (#37), by name: chips beside its words from a tablet up. */
+  subjects?: ReadonlyArray<SubjectChipView>;
 };
 
 /** One fold of the lines: a month, or a year (a savings account's). */
@@ -63,14 +71,21 @@ export type AccountMonthsProps = {
 };
 
 /** One line: its day, who it paid, its words and its amount with its sign. */
-function LineItem({ line }: { line: AccountMonthLine }) {
+function LineItem({ line, wide }: { line: AccountMonthLine; wide: boolean }) {
   const locale = usePageLanguage();
   const messages = useUiMessages().operations;
-  const under = line.bankLabel ?? line.category;
 
   return (
     <li data-slot="account-month-line" className="flex min-h-14 items-center gap-3 py-2 text-sm">
-      <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{line.day}</span>
+      <span
+        data-slot="account-month-day"
+        className={cn(
+          "shrink-0 whitespace-nowrap text-muted-foreground tabular-nums",
+          wide ? "w-24" : "w-14",
+        )}
+      >
+        {line.day}
+      </span>
       {line.avatar === undefined ? (
         <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <Icon name={line.icon ?? "operations"} size="sm" />
@@ -79,21 +94,34 @@ function LineItem({ line }: { line: AccountMonthLine }) {
         <Avatar name={line.avatar.name} src={line.avatar.src} color={line.avatar.color} size="sm" />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span data-slot="account-month-label" className="truncate font-medium">
-          {line.label}
+        <span className="flex min-w-0 items-center gap-2">
+          <span data-slot="account-month-label" className="truncate font-medium">
+            {line.label}
+          </span>
+          {line.planned === undefined ? null : <PlannedMark {...line.planned} />}
         </span>
-        {under === undefined ? null : (
+        {line.bankLabel === undefined && line.category === undefined ? null : (
           <span
             data-slot="account-month-under"
-            className={cn(
-              "truncate text-xs text-muted-foreground",
-              line.bankLabel !== undefined && "font-mono",
-            )}
+            className="flex min-w-0 gap-1.5 text-xs text-muted-foreground"
           >
-            {under}
+            {line.bankLabel === undefined ? null : (
+              <span className="min-w-0 truncate font-mono">{line.bankLabel}</span>
+            )}
+            {line.bankLabel === undefined || line.category === undefined ? null : (
+              <span aria-hidden="true">·</span>
+            )}
+            {line.category === undefined ? null : (
+              <span className="shrink-0 truncate">{line.category}</span>
+            )}
           </span>
         )}
       </span>
+      {line.subjects === undefined || line.subjects.length === 0 ? null : (
+        <span className="hidden max-w-40 shrink-0 sm:flex">
+          <SubjectChips subjects={line.subjects} limit={2} />
+        </span>
+      )}
       {line.toReview === true ? (
         <span className="hidden h-5 shrink-0 items-center rounded-full bg-warning px-2 text-xs font-medium text-warning-foreground sm:inline-flex">
           {messages.toReview}
@@ -192,7 +220,12 @@ export function AccountMonths({
                 {fold.rows === undefined || fold.rows.length === 0 ? null : (
                   <ul className="flex flex-col divide-y">
                     {fold.rows.map((line) => (
-                      <LineItem key={line.id} line={line} />
+                      <LineItem
+                        key={line.id}
+                        line={line}
+                        // A day of another year says it: its column widens for the fold.
+                        wide={(fold.rows ?? []).some((each) => each.day.length > 6)}
+                      />
                     ))}
                   </ul>
                 )}

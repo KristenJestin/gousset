@@ -513,6 +513,7 @@
   "accountEnvelopePaidInOfCap": "{counted} versés sur {cap}",
   "accountEnvelopeLeft": "{amount} sous son plafond",
   "accountEnvelopeKeyDay": "date clé le {day}",
+  "accountEnvelopeUntil": "dans {time}",
   "accountEnvelopeNoOpening": "Sa date clé compte à partir de son ouverture.",
   "accountEnvelopeSetOpening": "Indiquer sa date d'ouverture",
   "accountCreditExpirySet": "Fixer l'expiration d'un crédit",
