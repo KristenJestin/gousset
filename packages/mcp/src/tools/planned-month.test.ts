@@ -270,8 +270,13 @@ describe("month summary with planned payments", () => {
     });
 
     expect(isError, text).toBe(false);
-    expect(text).toContain("Still to come in 2026-03");
-    expect(text).toContain("- 2026-03-31: Salary - Example Corp, +2,150.00 EUR (Everyday account)");
+    expect(text).toContain("Still to come until 2026-03-31");
+    expect(text).toContain(
+      "- 2026-03-31: Salary - Example Corp, +2,150.00 EUR: received (planned, Everyday account)",
+    );
+    expect(text).toContain(
+      "After what is planned: about 2,150.00 EUR left, once 2,150.00 EUR received.",
+    );
 
     expect(text).toContain(
       "Everyday account: -656.30 EUR today, 1,493.70 EUR expected at the month's end",

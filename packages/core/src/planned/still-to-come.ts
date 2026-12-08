@@ -18,6 +18,8 @@ export type ComingPayment = {
   readonly name: string;
   readonly dueOn: string;
   readonly kind: EntryKind;
+  /** The account it is paid from or into; null for an instalment or a detected subscription. */
+  readonly account: string | null;
   /** The whole amount, positive, in its own currency. */
   readonly amount: Money;
   /** Of it, what will be spent: an expense less what it sets aside; nothing for an income. */
@@ -62,6 +64,7 @@ function plannedPayment(each: MonthOccurrence): ComingPayment {
     name: each.name,
     dueOn: each.dueOn,
     kind: each.kind,
+    account: each.account?.name ?? null,
     amount: each.amount,
     spent: income
       ? zero(each.amount.currency)
@@ -99,6 +102,7 @@ export function stillToComeOf(
                   name: item.name,
                   dueOn: item.day,
                   kind: "expense",
+                  account: null,
                   amount: item.amount,
                   spent: item.amount,
                   setAside: zero(item.amount.currency),

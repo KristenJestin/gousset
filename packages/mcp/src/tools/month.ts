@@ -11,6 +11,8 @@ import {
   monthSubscriptions,
   pathOf as subjectPathOf,
   spendingDays,
+  stillToComeOf,
+  subscriptionCalendar,
   withPlannedFlags,
 } from "@gousset/core";
 import type {
@@ -36,6 +38,7 @@ import type {
   Movement,
   PlannedFacts,
   SpendingDays,
+  StillToCome,
   SubjectSpending,
   SubjectSpendingRead,
   Subscriptions,
@@ -47,7 +50,6 @@ import { ToolRefusal, defineTool } from "../tool";
 import { amount } from "./accounts";
 import { benchmarkCurrency } from "./categories";
 import { MAYBE_REFUND } from "./lines";
-import { toComeText } from "./planned-month";
 
 const MonthInput = Schema.Struct({
   action: Schema.Literals(["summary", "spending", "days", "subscriptions", "benchmarks"]).annotate({
@@ -563,7 +565,95 @@ function importedOf(review: MonthReview): string {
   ].join("\n");
 }
 
-function summaryText(review: MonthReview, planned: PlannedInMonth): string {
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** What a payment to come will be: spent, set aside, or both for a loan's instalment (#508). */
+function comingSplit(each: StillToCome["payments"][number]): string {
+  if (each.kind === "income") {
+    return "received";
+  }
+
+  return each.setAside.minor === 0
+    ? "spent"
+    : `${amount(each.spent)} spent, ${amount(each.setAside)} set aside`;
+}
+
+/** Where a payment to come comes from: its account, a loan's schedule, or a detection. */
+function comingSource(each: StillToCome["payments"][number]): string {
+  switch (each.source) {
+    case "planned":
+      return `planned, ${each.account ?? "no account"}`;
+    case "loan":
+      return "a loan's instalment";
+    case "detected":
+      return "detected, not planned";
+  }
+}
+
+/**
+ * What is still to come, as the review's block says it (#508): one list by day, each spent or set
+ * aside, its sums; what was paid; each account's expected end of month.
+ */
+function stillToComeText(coming: StillToCome): string {
+  if (coming.afterPlanned === null) {
+    return `Nothing is still to come in ${coming.month}: the month is over.`;
+  }
+
+  const paid =
+    coming.paid.length === 0
+      ? []
+      : [`Paid this month: ${coming.paid.map((each) => `${each.name} ${each.day}`).join(", ")}.`];
+
+  const accounts =
+    coming.accounts.length === 0
+      ? []
+      : [
+          "Expected at the month's end, today's balance plus what is planned on it:",
+          ...coming.accounts.map(
+            (each) =>
+              `- ${each.account}: ${amount(each.balance)} today, ${amount(each.expected)} expected at the month's end`,
+          ),
+        ];
+
+  if (coming.payments.length === 0) {
+    return [
+      `Nothing planned nor detected is still to come in ${coming.month}.`,
+      ...paid,
+      ...accounts,
+    ].join("\n");
+  }
+
+  const receive = coming.toReceive.minor === 0 ? "" : `, to receive ${amount(coming.toReceive)}`;
+
+  return [
+    `Still to come until ${lastDayOf(coming.month)} (planned payments, loans' instalments and subscriptions detected, not planned; a late one is flagged, not counted): to spend ${amount(coming.toSpend)}, to set aside ${amount(coming.toSetAside)}${receive}.`,
+    ...coming.payments.map(
+      (each) =>
+        `- ${each.dueOn}: ${each.name}, ${each.kind === "income" ? "+" : "-"}${amount(each.amount)}: ${comingSplit(each)} (${comingSource(each)})`,
+    ),
+    ...paid,
+    ...accounts,
+  ].join("\n");
+}
+
+/** The fifth figure of the month (#508): what is left once the planned is paid. */
+function afterPlannedText(coming: StillToCome): string {
+  if (coming.afterPlanned === null) {
+    return "";
+  }
+
+  const parts = nonEmpty([
+    coming.toSpend.minor === 0 ? "" : `${amount(coming.toSpend)} is spent`,
+    coming.toSetAside.minor === 0 ? "" : `${amount(coming.toSetAside)} set aside`,
+    coming.toReceive.minor === 0 ? "" : `${amount(coming.toReceive)} received`,
+  ]);
+
+  const once = parts.length === 0 ? "nothing planned is to come" : `once ${LIST.format(parts)}`;
+
+  return `After what is planned: about ${amount(coming.afterPlanned)} left, ${once}.`;
+}
+
+function summaryText(review: MonthReview, planned: PlannedInMonth, coming: StillToCome): string {
   // The late planned payments and the amounts changed after the subscriptions' (#281).
   const { flags } = withPlannedFlags(review.flags, planned.flags);
 
@@ -574,8 +664,8 @@ function summaryText(review: MonthReview, planned: PlannedInMonth): string {
 
   return [
     `The month ${review.month}, in ${review.currency}, read on ${review.today}: ${againstText(review.summary)}.`,
-    figuresOf(review.summary),
-    toComeText(planned),
+    nonEmpty([figuresOf(review.summary), afterPlannedText(coming)]).join("\n"),
+    stillToComeText(coming),
     movementsOf(review),
     toReviewOf(review),
     importedOf(review),
@@ -747,9 +837,14 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
   Effect.gen(function* () {
     const month = input.month ?? (yield* currentMonth);
 
+    const review = yield* monthReview(owner, month, currency);
+    const planned = yield* plannedInMonth(owner, month, currency);
+    const calendar = yield* subscriptionCalendar(owner, month);
+
     return summaryText(
-      yield* monthReview(owner, month, currency),
-      yield* plannedInMonth(owner, month, currency),
+      review,
+      planned,
+      stillToComeOf(planned, calendar, review.summary.left, currency),
     );
   }).pipe(Effect.catchTags({ FutureMonthRefused: toCome(input), QueryFailed: Effect.die }));
 
@@ -830,6 +925,8 @@ export const monthTool = defineTool<
     actions: {
       summary: {
         line: "how the month went: received, spent, set aside, left, still to come, lines to review, imports, flags.",
+        detail:
+          "As the review's screen says it. Received leaves out a credit on a benefit account (an employer's to a meal card): it is said apart as restricted, in neither received nor left. In the month under way, still to come lists by day the planned payments, the loans' instalments and the subscriptions detected and not planned, each spent or set aside (an instalment's capital is set aside, its interest and insurance spent), with the sums to spend and to set aside; 'after what is planned' is left, plus what is to receive, less those sums. A month over has nothing still to come. Imports count the accounts that still expect a statement: not one closed, nor a loan kept by its schedule.",
         example: { action: "summary" },
       },
       spending: {

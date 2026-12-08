@@ -31,6 +31,7 @@ import type {
   MonthPart,
   MonthRows,
   MonthValueLine,
+  PlannedRows,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -122,6 +123,8 @@ type Connection = {
   readonly asked?: Array<Range>;
   readonly month?: Month;
   readonly lines?: MemoryLineRows;
+  /** The planned rows: none unless given. */
+  readonly planned?: PlannedRows;
 };
 
 /** A client of the server on the charges and the month's rows given. */
@@ -180,16 +183,18 @@ function connect(given: Connection = {}) {
                           ),
                   }),
               }),
-              // No planned payment: the summary says nothing is still to come (#281).
+              // No planned payment unless given: the summary says nothing is still to come (#281).
               Layer.succeed(PlannedFacts, {
                 read: () =>
-                  Effect.succeed({
-                    country: "FR",
-                    payments: [],
-                    skips: [],
-                    matches: [],
-                    instalments: [],
-                  }),
+                  Effect.succeed(
+                    given.planned ?? {
+                      country: "FR",
+                      payments: [],
+                      skips: [],
+                      matches: [],
+                      instalments: [],
+                    },
+                  ),
               }),
               Layer.mock(Investments, {}),
               Layer.mock(HandPrices, {}),
@@ -496,7 +501,7 @@ describe("month summary", () => {
     expect(text).toContain("Spent 345.00 EUR; average 33.33 EUR; previous month 200.00 EUR.");
     expect(text).toContain("Set aside 500.00 EUR (net, onto savings and investment accounts).");
     expect(text).toContain("Left 1,655.00 EUR.");
-    expect(text).toContain("Nothing planned is still to come in 2026-10.");
+    expect(text).toContain("Nothing is still to come in 2026-10: the month is over.");
     expect(text).toContain(
       "- 2026-10-01, income: ACME PAYROLL → Current account, 2,500.00 EUR (Salary)",
     );
@@ -516,6 +521,49 @@ describe("month summary", () => {
     expect(text).toContain("- Savings book: its statements reach 2026-10-15 only.");
     expect(text).not.toMatch(/[\da-f]{8}-[\da-f]{4}-/);
     expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  // Issue #508, decisions 2 and 7: what the screen's "Still to come" and its fifth figure say.
+  test("still to come in the month under way: spent or set aside, its sums, and what is left after", async () => {
+    const { rows, current } = ada();
+    const pay = category(rows, "income", "Pay");
+
+    spend(rows, { category: pay, account: current }, "2026-11-02", 250_000, "ACME", "income");
+
+    const { text, isError } = await month(
+      { action: "summary" },
+      {
+        month: rows,
+        planned: {
+          country: "FR",
+          payments: [],
+          skips: [],
+          matches: [],
+          instalments: [
+            {
+              id: "december",
+              loanAccountId: memoryId(),
+              loan: "Mortgage",
+              dueOn: "2026-11-28",
+              amount: { minor: 102_328, currency: "EUR" },
+              capital: { minor: 59_686, currency: "EUR" },
+              paidBy: null,
+            },
+          ],
+        },
+      },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Still to come until 2026-11-30 (planned payments, loans' instalments and subscriptions detected, not planned; a late one is flagged, not counted): to spend 426.42 EUR, to set aside 596.86 EUR.",
+    );
+    expect(text).toContain(
+      "- 2026-11-28: Mortgage, -1,023.28 EUR: 426.42 EUR spent, 596.86 EUR set aside (a loan's instalment)",
+    );
+    expect(text).toContain(
+      "After what is planned: about 1,476.72 EUR left, once 426.42 EUR is spent and 596.86 EUR set aside.",
+    );
   });
 
   test("the capital a loan's instalment repaid is set aside, and said so", async () => {
