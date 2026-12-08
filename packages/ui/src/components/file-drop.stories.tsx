@@ -91,3 +91,32 @@ export const French: Story = {
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
+
+/**
+ * The first import (#510): the zone larger, its label a heading, the three things to know, and the
+ * picker as the page's main action.
+ */
+export const First: Story = {
+  args: {
+    label: "Drop your first statement here",
+    description:
+      "Download a statement from your bank's website, then drop it here. Several files at once is fine, and nothing is ever added twice.",
+    steps: [
+      {
+        icon: "file",
+        title: "The formats",
+        text: "OFX, QFX, QIF, CAMT.053, MT940, or CSV with a profile; up to 10 MB each.",
+      },
+      {
+        icon: "bank",
+        title: "Its account",
+        text: "A file that names its account creates it; otherwise you choose it.",
+      },
+      {
+        icon: "password",
+        title: "It stays here",
+        text: "No bank login: the file is read on this server.",
+      },
+    ],
+  },
+};

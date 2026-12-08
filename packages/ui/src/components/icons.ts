@@ -49,6 +49,8 @@ import {
   IconEye,
   IconFileImport,
   IconFileInvoice,
+  IconFileCheck,
+  IconFileText,
   IconFolder,
   IconGasStation,
   IconGift,
@@ -183,6 +185,9 @@ export const interfaceIcons = {
   toReview: IconEye,
   maybeRefund: IconReceiptRefund,
   valueChange: IconArrowsUpDown,
+  // The import screen's files (#510): one waiting for its answer, one imported.
+  file: IconFileText,
+  fileDone: IconFileCheck,
 } as const;
 
 /**
