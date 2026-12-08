@@ -31,8 +31,8 @@ import { accountReturns, overallReturns } from "./gain";
 import type { AccountReturns, OverallReturns } from "./gain";
 import { checkOperation } from "./operation-input";
 import type { CheckedOperation, OperationInput } from "./operation-input";
-import { accountHistory, overallHistory } from "./history";
-import type { ValueHistory } from "./history";
+import { accountHistory, contributionSteps, overallHistory } from "./history";
+import type { ContributionStep, ValueHistory } from "./history";
 import {
   flowsIn,
   historyIn,
@@ -917,8 +917,15 @@ export const investmentsOverview = (owner: string) =>
 export type InvestmentHistories = {
   /** Today, the last day read. */
   readonly day: string;
-  /** Each investment account's, open or closed, by its id. */
-  readonly accounts: ReadonlyArray<{ readonly accountId: string; readonly history: ValueHistory }>;
+  /**
+   * Each investment account's, open or closed, by its id, with what was put in over time, which is
+   * known without a price (#511).
+   */
+  readonly accounts: ReadonlyArray<{
+    readonly accountId: string;
+    readonly history: ValueHistory;
+    readonly contributions: ReadonlyArray<ContributionStep>;
+  }>;
   /** Over every account of a currency that has a point, one per currency, by code. */
   readonly overall: ReadonlyArray<ValueHistory>;
 };
@@ -950,7 +957,11 @@ export const investmentHistories = (owner: string) =>
       },
     );
 
-    const accounts = series.map(({ accountId, history }) => ({ accountId, history }));
+    const accounts = series.map((each) => ({
+      accountId: each.accountId,
+      history: each.history,
+      contributions: contributionSteps({ ...each, day }),
+    }));
 
     const currencies = [...new Set(accounts.map((each) => each.history.currency))].toSorted(
       (a, b) => a.localeCompare(b),

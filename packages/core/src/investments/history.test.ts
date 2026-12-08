@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { addDays } from "../balances";
 import { decimalOf } from "./decimal";
 import type { DayAmount } from "./gain";
-import { accountHistory, overallHistory } from "./history";
+import { accountHistory, contributionSteps, overallHistory } from "./history";
 import type { HistoryFacts } from "./history";
 import { isOpen, positionOf } from "./positions";
 import type { PositionOperation } from "./positions";
@@ -391,5 +391,22 @@ describe("an account kept by its lines, read in one pass", () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe("what was put in over time, with or without a value (#511)", () => {
+  test("steps on each day money came in or went back, from the first to today", () => {
+    const opened = { ...BALANCE, opening: { day: "2026-08-20", minor: 10_000 } };
+
+    expect(contributionSteps(opened)).toEqual([
+      { day: "2026-08-20", contributedMinor: 10_000 },
+      { day: "2026-09-01", contributedMinor: 60_000 },
+      { day: "2026-10-15", contributedMinor: 85_000 },
+      { day: "2026-11-30", contributedMinor: 85_000 },
+    ]);
+  });
+
+  test("an account nothing was put in has no step", () => {
+    expect(contributionSteps({ ...BALANCE, contributions: [] })).toEqual([]);
   });
 });

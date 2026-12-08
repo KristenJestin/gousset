@@ -170,6 +170,31 @@ function readValues(facts: HistoryFacts): ReadonlyMap<string, number> {
   );
 }
 
+/** What was put in, net, cumulated, from one day on. */
+export type ContributionStep = { readonly day: string; readonly contributedMinor: number };
+
+/**
+ * What was put in over time, with or without a value (#511): the net contributions cumulated on
+ * each day they move, an opening balance counted from its day, from the first to today, which
+ * carries the last. Without a price the investments page draws them alone; none put in, none.
+ */
+export function contributionSteps(
+  facts: Pick<HistoryFacts, "day" | "opening" | "contributions">,
+): ReadonlyArray<ContributionStep> {
+  const moves = [
+    ...(facts.opening.minor === 0 ? [] : [facts.opening]),
+    ...facts.contributions.filter((each) => each.minor !== 0 && each.day <= facts.day),
+  ].toSorted((a, b) => a.day.localeCompare(b.day));
+
+  if (moves.length === 0) {
+    return [];
+  }
+
+  const days = [...new Set([...moves.map((each) => each.day), facts.day])];
+
+  return days.map((day) => ({ day, contributedMinor: sumUntil(moves, day) }));
+}
+
 /** The value on `day` on the straight line from `before` to `after`, to the nearest minor unit. */
 function between(before: HistoryPoint, after: HistoryPoint, day: string): number {
   const span = daysBetween(before.day, after.day);

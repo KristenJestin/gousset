@@ -855,9 +855,15 @@ export type {
   ValueFacts,
 } from "./investments/value";
 
-export { accountHistory, overallHistory } from "./investments/history";
+export { accountHistory, contributionSteps, overallHistory } from "./investments/history";
 
-export type { HeldHistory, HistoryFacts, HistoryPoint, ValueHistory } from "./investments/history";
+export type {
+  ContributionStep,
+  HeldHistory,
+  HistoryFacts,
+  HistoryPoint,
+  ValueHistory,
+} from "./investments/history";
 
 export { accountTotal } from "./investments/total";
 
