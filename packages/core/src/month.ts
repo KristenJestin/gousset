@@ -295,11 +295,20 @@ export type MonthSummary = Against & {
     readonly name: string;
     readonly amount: Money;
   }>;
-  /** The expense entries, each at its net cost (a works council's funding does not lower it). */
+  /**
+   * The expense entries, each at its net cost (a works council's funding does not lower it), but
+   * those a benefit account paid (#508): they are said apart, in `paidWith`.
+   */
   readonly spent: Money;
-  /** The monthly mean of the months averaged (their first `partial.day` days); null when none counts. */
+  /**
+   * The monthly mean of the months averaged (their first `partial.day` days), as spent counts
+   * them, without what benefit accounts paid; null when none counts.
+   */
   readonly averageSpent: Money | null;
-  /** The month before's (its first `partial.day` days); null before the user's first entry. */
+  /**
+   * The month before's (its first `partial.day` days), as spent counts it; null before the user's
+   * first entry.
+   */
   readonly previousSpent: Money | null;
   /**
    * What moved, net, onto savings and investment accounts from accounts of any other kind, and the
@@ -315,12 +324,13 @@ export type MonthSummary = Against & {
    * restricted money, in neither received nor left, each in its account's currency, never summed.
    * The accounts' balances say what is restricted.
    */
-  readonly restrictedIn: ReadonlyArray<{
-    readonly accountId: string;
-    /** The name, the institution too when two share a name. */
-    readonly account: string;
-    readonly amount: Money;
-  }>;
+  readonly restrictedIn: ReadonlyArray<OnBenefitAccount>;
+  /**
+   * What benefit accounts paid in the month (a restaurant with a meal card), by account (#508): in
+   * neither spent nor left, each in its account's currency, never summed. Its categories still
+   * show it.
+   */
+  readonly paidWith: ReadonlyArray<OnBenefitAccount>;
   /**
    * The investment accounts kept by their balance whose value changed in the month, by name (#270):
    * apart, in no figure above.
@@ -340,6 +350,14 @@ export type MonthSummary = Against & {
     readonly setAside: Money;
     readonly left: Money;
   }>;
+};
+
+/** A sum on one benefit account (#508). */
+export type OnBenefitAccount = {
+  readonly accountId: string;
+  /** The name, the institution too when two share a name. */
+  readonly account: string;
+  readonly amount: Money;
 };
 
 /** A row of "where the money goes", against the average and the month before. */
@@ -870,14 +888,26 @@ function accountName(reading: Reading, id: string): string {
   return shared && found.institution !== null ? `${found.name} (${found.institution})` : found.name;
 }
 
+const onBenefit = (reading: Reading, entry: Pick<EntryNet, "accountId">) =>
+  reading.accounts.get(entry.accountId)?.kind === "benefit";
+
 /** An income on a benefit account: restricted money, never received (#508). */
 const restricted = (reading: Reading, entry: Pick<EntryNet, "kind" | "accountId">) =>
-  entry.kind === "income" && reading.accounts.get(entry.accountId)?.kind === "benefit";
+  entry.kind === "income" && onBenefit(reading, entry);
+
+/**
+ * An expense paid with a benefit account: out of spent as its credit is out of received (#508, the
+ * maintainer's decision of 2026-12-08), so that left counts free money only; its category still
+ * shows it.
+ */
+const paidWithBenefit = (reading: Reading, entry: Pick<EntryNet, "kind" | "accountId">) =>
+  entry.kind === "expense" && onBenefit(reading, entry);
 
 /**
  * What the month's figures need from what was read: spent and received by currency, a line that
- * may be a refund (#208) or a credit on a benefit account (#508) left out of received; or the
- * lines that may be refunds alone (`maybe-refund`).
+ * may be a refund (#208) or a credit on a benefit account (#508) left out of received, what a
+ * benefit account paid left out of spent (#508); or the lines that may be refunds alone
+ * (`maybe-refund`).
  */
 function sumsOf(
   reading: Reading,
@@ -891,7 +921,8 @@ function sumsOf(
       kind === "maybe-refund"
         ? entry.maybeRefund
         : entry.kind === kind &&
-          !(kind === "income" && (entry.maybeRefund || restricted(reading, entry)));
+          !(kind === "income" && (entry.maybeRefund || restricted(reading, entry))) &&
+          !paidWithBenefit(reading, entry);
 
     if (counted && entry.month === month) {
       add(sums, entry.currency, entry.minor);
@@ -1003,30 +1034,14 @@ function valueChangesOf(reading: Reading, kind: AccountKind): ReadonlyArray<Valu
     .toSorted((a, b) => a.account.localeCompare(b.account));
 }
 
-function summaryOf(reading: Reading): MonthSummary {
-  const { month, currency } = reading;
-  const received = sumsOf(reading, "income", month);
-  const maybeRefunds = sumsOf(reading, "maybe-refund", month);
-  const spent = sumsOf(reading, "expense", month);
-  const setAside = setAsideOf(reading);
-  const own = (sums: ReadonlyMap<string, number>) => sums.get(currency) ?? 0;
-  const left = own(received) - own(spent) - own(setAside);
-  const sources = new Map<string, number>();
-  const onBenefit = new Map<string, number>();
+/** Sums by benefit account, each in its currency: the user's first, then each the largest first. */
+function byBenefitAccount(
+  reading: Reading,
+  sums: ReadonlyMap<string, number>,
+): ReadonlyArray<OnBenefitAccount> {
+  const { currency } = reading;
 
-  for (const entry of reading.entries) {
-    if (entry.kind === "income" && !entry.maybeRefund && entry.month === month) {
-      // A restricted credit is said in its account's currency, whichever it is: never summed.
-      if (restricted(reading, entry)) {
-        add(onBenefit, entry.accountId, entry.minor);
-      } else if (entry.currency === currency) {
-        add(sources, entry.categoryId, entry.minor);
-      }
-    }
-  }
-
-  // The user's currency first, then the others, each the largest first.
-  const restrictedIn = [...onBenefit]
+  return [...sums]
     .flatMap(([accountId, minor]) =>
       minor === 0
         ? []
@@ -1045,6 +1060,36 @@ function summaryOf(reading: Reading): MonthSummary {
         b.amount.minor - a.amount.minor ||
         a.account.localeCompare(b.account),
     );
+}
+
+function summaryOf(reading: Reading): MonthSummary {
+  const { month, currency } = reading;
+  const received = sumsOf(reading, "income", month);
+  const maybeRefunds = sumsOf(reading, "maybe-refund", month);
+  const spent = sumsOf(reading, "expense", month);
+  const setAside = setAsideOf(reading);
+  const own = (sums: ReadonlyMap<string, number>) => sums.get(currency) ?? 0;
+  const left = own(received) - own(spent) - own(setAside);
+  const sources = new Map<string, number>();
+  const creditedTo = new Map<string, number>();
+  const paidFrom = new Map<string, number>();
+
+  for (const entry of reading.entries) {
+    if (entry.month !== month) {
+      continue;
+    }
+
+    // What a benefit account received or paid is said in its currency, whichever: never summed.
+    if (entry.kind === "income" && !entry.maybeRefund) {
+      if (restricted(reading, entry)) {
+        add(creditedTo, entry.accountId, entry.minor);
+      } else if (entry.currency === currency) {
+        add(sources, entry.categoryId, entry.minor);
+      }
+    } else if (paidWithBenefit(reading, entry)) {
+      add(paidFrom, entry.accountId, entry.minor);
+    }
+  }
 
   const receivedFrom = [...sources]
     .flatMap(([categoryId, minor]) => {
@@ -1056,7 +1101,8 @@ function summaryOf(reading: Reading): MonthSummary {
     })
     .toSorted((a, b) => b.amount.minor - a.amount.minor || a.name.localeCompare(b.name));
 
-  const against = againstFigures(reading, () => true);
+  // Spent is held against what the other months spent from free money: like with like.
+  const against = againstFigures(reading, (entry) => !paidWithBenefit(reading, entry));
 
   const others = [
     ...new Set([...received.keys(), ...maybeRefunds.keys(), ...spent.keys(), ...setAside.keys()]),
@@ -1081,7 +1127,8 @@ function summaryOf(reading: Reading): MonthSummary {
     setAside: money(own(setAside), currency),
     capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
-    restrictedIn,
+    restrictedIn: byBenefitAccount(reading, creditedTo),
+    paidWith: byBenefitAccount(reading, paidFrom),
     valueChanges: valueChangesOf(reading, "investment"),
     debtChanges: valueChangesOf(reading, "loan"),
     elsewhere: others.flatMap((other) => {

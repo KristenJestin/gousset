@@ -221,6 +221,7 @@ export type {
   MonthSpending,
   MonthSubject,
   MonthSummary,
+  OnBenefitAccount,
   MonthTransfer,
   MonthValueLine,
   Movement,

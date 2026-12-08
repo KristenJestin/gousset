@@ -511,7 +511,7 @@ describe("monthSummary", () => {
 
   // Issue #508, decision 4: an employer's credit to a meal card is restricted money, said apart.
   test("a credit on a benefit account is restricted, apart from received and left", async () => {
-    const { rows, current, salary, groceries } = household();
+    const { rows, current, salary } = household();
     const meals = account(rows, "Meal card", "benefit");
 
     entry(rows, {
@@ -530,15 +530,11 @@ describe("monthSummary", () => {
       minor: 22_000,
     });
 
-    entry(rows, { category: groceries, account: meals, day: "2026-10-05", minor: 2234 });
-
     const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
 
     expect(summary.received.minor).toBe(100_000);
     expect(summary.receivedFrom.map((from) => from.amount.minor)).toEqual([100_000]);
-    // What the card paid is spent all the same.
-    expect(summary.spent.minor).toBe(2234);
-    expect(summary.left.minor).toBe(97_766);
+    expect(summary.left.minor).toBe(100_000);
     expect(summary.restrictedIn).toEqual([
       { accountId: meals.id, account: "Meal card", amount: { minor: 22_000, currency: "EUR" } },
     ]);
@@ -549,6 +545,62 @@ describe("monthSummary", () => {
       ["income", "Current account", 100_000],
       ["restricted", "Meal card", 22_000],
     ]);
+  });
+
+  // Issue #508, the maintainer's decision (2026-12-08): what a benefit card pays leaves spent as its
+  // credit left received, said apart; left counts only free money.
+  test("spending paid with a benefit card is said apart, out of spent and left", async () => {
+    const { rows, current, salary, groceries } = household();
+    const meals = account(rows, "MealCard", "benefit");
+    const restaurants = category(rows, "expense", "Restaurants");
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: current,
+      day: "2026-10-01",
+      minor: 100_000,
+    });
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: meals,
+      day: "2026-10-02",
+      minor: 22_000,
+    });
+    entry(rows, { category: restaurants, account: meals, day: "2026-10-05", minor: 20_000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-06", minor: 5000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.spent.minor).toBe(5000);
+    expect(summary.left.minor).toBe(95_000);
+    expect(summary.paidWith).toEqual([
+      { accountId: meals.id, account: "MealCard", amount: { minor: 20_000, currency: "EUR" } },
+    ]);
+
+    // The restaurant category still shows what the card paid.
+    const read = await run(monthSpending("ada", "2026-10", "EUR", "category"), rows);
+    const shown = read.by === "category" ? read.rows : [];
+
+    expect(shown.map((row) => [row.name, row.spent.minor])).toEqual([
+      ["Restaurants", 20_000],
+      ["Groceries", 5000],
+    ]);
+  });
+
+  test("spent is held against months spent from free money too", async () => {
+    const { rows, current, groceries } = household();
+    const meals = account(rows, "MealCard", "benefit");
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-04", minor: 9000 });
+    entry(rows, { category: groceries, account: meals, day: "2026-09-05", minor: 4000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-04", minor: 3000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.previousSpent).toEqual({ minor: 9000, currency: "EUR" });
   });
 
   // Issue #508, review: a credit on a benefit account in another currency is not lost.
