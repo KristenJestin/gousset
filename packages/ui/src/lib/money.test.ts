@@ -330,7 +330,7 @@ describe("the bars", () => {
     expect(layout.receivedMark).toBe(80);
     expect(layout.parts[2]?.width).toBe(0);
     expect(layout.parts[0]?.width).toBe(92);
-    expect(layout.restricted).toBeNull();
+    expect(layout.planned).toBeNull();
   });
 
   it("leaves money when more was taken back from savings than the overspending", () => {
@@ -359,7 +359,8 @@ describe("the bars", () => {
     expect(layout.parts.map((part) => part.width)).toEqual([100, 0, 0]);
   });
 
-  it("hatches the restricted money at the end of the part left, never wider than it", () => {
+  // Issue #508: what is planned before the month's end is outlined inside "left".
+  it("hatches what is planned at the end of the part left, never wider than it", () => {
     const figures = {
       received: eur(200_000),
       spent: eur(100_000),
@@ -367,16 +368,16 @@ describe("the bars", () => {
       left: eur(50_000),
     };
 
-    expect(monthBarLayout({ ...figures, restricted: eur(20_000) }).restricted).toEqual({
+    expect(monthBarLayout({ ...figures, planned: eur(20_000) }).planned).toEqual({
       x: 90,
       width: 10,
     });
-    expect(monthBarLayout({ ...figures, restricted: eur(90_000) }).restricted).toEqual({
+    expect(monthBarLayout({ ...figures, planned: eur(90_000) }).planned).toEqual({
       x: 75,
       width: 25,
     });
-    expect(monthBarLayout({ ...figures, restricted: eur(0) }).restricted).toBeNull();
-    expect(monthBarLayout(figures).restricted).toBeNull();
+    expect(monthBarLayout({ ...figures, planned: eur(0) }).planned).toBeNull();
+    expect(monthBarLayout(figures).planned).toBeNull();
   });
 
   it("keeps every part within the bar, whatever the figures", () => {

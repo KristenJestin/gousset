@@ -1,43 +1,105 @@
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+
 import { usePageLanguage } from "../hooks/use-page-language";
 import { useUiMessages } from "../hooks/use-ui-messages";
 import type { Money } from "../lib/money";
-import { FigureBox } from "./account-figures";
-import { Amount } from "./amount";
+import { cn } from "../lib/utils";
+import { Amount, AmountSkeleton } from "./amount";
+import { Icon } from "./icon";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
-/** An account's end of month: its balance today, and what it is expected to hold. */
-export type ToComeAccount = {
+/** What a payment to come will be: spent, set aside, both (a loan's instalment), or received. */
+export type ToComeRole = "spent" | "saved" | "both" | "income";
+
+/** A payment still to come this month. */
+export type ToComeRow = {
   id: string;
+  /** Its day, in the page's words: "Dec 10". */
+  day: string;
   name: string;
-  balance: Money;
-  /** The balance plus what is still to come on it. */
-  expected: Money;
+  role: ToComeRole;
+  /** Under its name, what it will be: "€426.42 spent · €596.86 set aside", "spent · planned". */
+  split: string;
+  /** Positive: an expense is drawn with its minus, an income with its plus. */
+  amount: Money;
 };
 
 export type ToComeProps = {
-  /** The incomes still to come this month, in the user's currency. */
-  incomes: Money;
-  /** The expenses still to come, positive. */
-  expenses: Money;
-  /** Each account's expected end of month; none in a month gone by. */
-  accounts: ReadonlyArray<ToComeAccount>;
-  /** Quiet lines under it, one each: the other currencies, never converted. */
+  /** By day. */
+  rows: ReadonlyArray<ToComeRow>;
+  /** The sums, the only "to come" figures of the review; to receive only when something is. */
+  toSpend: Money;
+  toSetAside: Money;
+  toReceive?: Money;
+  /** What was paid this month, folded under the list: its summary and its rows. */
+  paid?: { summary: string; rows: ReadonlyArray<{ id: string; name: string; day: string }> };
+  /** At the end: a link to the planned payments, an account's expected end of month. */
+  footer?: ReactNode;
+  /** Quiet lines: another currency, never converted. */
   notes?: ReadonlyArray<string>;
-  /** What a month with nothing still to come, and no account to expect, says. */
+  /** What a month with nothing still to come says. */
   emptyText: string;
   /** The page's language (`<html lang>`) unless given. */
   locale?: string;
 };
 
+/** The key before a row's words and before a sum: the colour of what it will be. */
+function RoleKey({ role }: { role: ToComeRole }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block size-2 shrink-0 rounded-xs",
+        role === "spent" && "bg-money-spent",
+        role === "saved" && "bg-money-saved",
+        role === "both" && "bg-linear-to-r from-money-spent from-50% to-money-saved to-50%",
+        role === "income" && "bg-money-income",
+      )}
+    />
+  );
+}
+
+function Sum({
+  role,
+  label,
+  amount,
+  locale,
+}: {
+  role: ToComeRole;
+  label: string;
+  amount: Money;
+  locale: string;
+}) {
+  return (
+    <div data-slot="to-come-sum" data-role={role} className="flex flex-col gap-0.5">
+      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <RoleKey role={role} />
+        {label}
+      </dt>
+      <dd className="text-sm font-semibold">
+        <Amount value={amount} locale={locale} roll={false} />
+      </dd>
+    </div>
+  );
+}
+
 /**
- * What the planned payments still bring or take this month (#281), incomes and expenses apart,
- * and each account's expected end of month: its balance today, then that balance plus what is
- * still to come on it. Read only; the figures do not roll: no motion of its own.
+ * What is still to come this month (#508, the Overview's decision 7): one list by day, planned,
+ * detected and a loan's instalment together, each saying under its name what it will be (spent,
+ * set aside, or both, its key in that colour); then its two sums, the only "to come" figures of the
+ * review; then what was paid, folded under a line that names it; then `footer`. Every row has the
+ * same height.
+ *
+ * Motion: none; the figures do not roll, and the paid payments open and close at once.
  */
 export function ToCome({
-  incomes,
-  expenses,
-  accounts,
+  rows,
+  toSpend,
+  toSetAside,
+  toReceive,
+  paid,
+  footer,
   notes = [],
   emptyText,
   locale,
@@ -45,77 +107,131 @@ export function ToCome({
   const messages = useUiMessages().toCome;
   const pageLocale = usePageLanguage();
   const shownLocale = locale ?? pageLocale;
-
-  if (incomes.minor === 0 && expenses.minor === 0 && accounts.length === 0 && notes.length === 0) {
-    return <p className="flex h-10 items-center text-sm text-muted-foreground">{emptyText}</p>;
-  }
+  const [open, setOpen] = useState(false);
+  const paidId = useId();
 
   return (
-    <div data-slot="to-come" className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3">
-        <FigureBox label={messages.incomes}>
-          <Amount value={incomes} sign="always" tone="income" locale={shownLocale} roll={false} />
-        </FigureBox>
-        <FigureBox label={messages.expenses}>
-          <Amount value={expenses} tone="spent" locale={shownLocale} roll={false} />
-        </FigureBox>
-      </div>
-      {accounts.length === 0 ? null : (
-        <table data-slot="to-come-accounts" className="w-full table-fixed text-sm">
-          <caption className="sr-only">{messages.accounts}</caption>
-          <thead>
-            <tr className="text-xs text-muted-foreground">
-              <th scope="col" className="w-1/2 pb-1 text-left font-normal">
-                {messages.account}
-              </th>
-              <th scope="col" className="pb-1 text-right font-normal">
-                {messages.today}
-              </th>
-              <th scope="col" className="pb-1 text-right font-normal">
-                {messages.expected}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {accounts.map((account) => (
-              <tr key={account.id}>
-                <th scope="row" className="truncate py-2 text-left font-medium">
-                  {account.name}
-                </th>
-                <td className="py-2 text-right">
-                  <Amount value={account.balance} size="sm" locale={shownLocale} roll={false} />
-                </td>
-                <td className="py-2 text-right">
-                  <Amount value={account.expected} size="sm" locale={shownLocale} roll={false} />
-                </td>
-              </tr>
+    <div data-slot="to-come" className="flex flex-col">
+      {rows.length === 0 ? (
+        <p className="flex h-10 items-center text-sm text-muted-foreground">{emptyText}</p>
+      ) : (
+        <>
+          <ul aria-label={messages.list} className="flex flex-col divide-y">
+            {rows.map((row) => (
+              <li
+                key={row.id}
+                data-slot="to-come-row"
+                data-role={row.role}
+                className="flex h-14 items-center gap-3 text-sm"
+              >
+                <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {row.day}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{row.name}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    <RoleKey role={row.role} />
+                    <span className="truncate">{row.split}</span>
+                  </span>
+                </span>
+                <span className="shrink-0">
+                  <Amount
+                    value={
+                      row.role === "income"
+                        ? row.amount
+                        : { ...row.amount, minor: -row.amount.minor }
+                    }
+                    sign={row.role === "income" ? "always" : "auto"}
+                    tone={row.role === "income" ? "in" : "neutral"}
+                    locale={shownLocale}
+                    roll={false}
+                  />
+                </span>
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+          <dl className="mt-1 grid grid-cols-2 gap-3 border-t pt-3">
+            <Sum role="spent" label={messages.toSpend} amount={toSpend} locale={shownLocale} />
+            <Sum
+              role="saved"
+              label={messages.toSetAside}
+              amount={toSetAside}
+              locale={shownLocale}
+            />
+            {toReceive === undefined || toReceive.minor === 0 ? null : (
+              <Sum
+                role="income"
+                label={messages.toReceive}
+                amount={toReceive}
+                locale={shownLocale}
+              />
+            )}
+          </dl>
+        </>
+      )}
+      {paid === undefined || paid.rows.length === 0 ? null : (
+        <div className="mt-3 border-t pt-1">
+          <button
+            type="button"
+            data-slot="to-come-paid"
+            aria-expanded={open}
+            aria-controls={paidId}
+            className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm font-medium transition-colors duration-150 hover:bg-muted"
+            onClick={() => setOpen(!open)}
+          >
+            <span className={cn("flex text-muted-foreground", open && "rotate-180")}>
+              <Icon name="expand" size="sm" />
+            </span>
+            {messages.paid}
+            <span className="ml-auto min-w-0 truncate text-xs font-normal text-muted-foreground">
+              {paid.summary}
+            </span>
+          </button>
+          <ul id={paidId} hidden={!open} className="flex flex-col divide-y">
+            {paid.rows.map((row) => (
+              <li key={row.id} className="flex h-10 items-center gap-3 text-sm">
+                <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {row.day}
+                </span>
+                <span className="truncate">{row.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {notes.map((note) => (
-        <p key={note} className="text-xs text-muted-foreground">
+        <p key={note} className="mt-2 text-xs text-muted-foreground">
           {note}
         </p>
       ))}
+      {footer === undefined ? null : (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+          {footer}
+        </div>
+      )}
     </div>
   );
 }
 
-/** `ToCome` on its way: its two figures and an account's row. */
+/** `ToCome` on its way: three rows and the two sums, the same heights. */
 export function ToComeSkeleton() {
   return (
     <SkeletonFrame>
-      <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          {[0, 1].map((index) => (
-            <div key={index} className="flex flex-col gap-1 rounded-lg border p-3">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-6 w-20" />
-            </div>
-          ))}
-        </div>
-        <Skeleton className="h-9 w-full" />
+      <ul className="flex flex-col divide-y">
+        {[0, 1, 2].map((index) => (
+          <li key={index} className="flex h-14 items-center gap-3">
+            <Skeleton className="h-3 w-10" />
+            <span className="flex flex-1 flex-col gap-1.5">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-24" />
+            </span>
+            <AmountSkeleton size="sm" />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 grid grid-cols-2 gap-3 border-t pt-3">
+        <Skeleton className="h-9 w-24" />
+        <Skeleton className="h-9 w-24" />
       </div>
     </SkeletonFrame>
   );

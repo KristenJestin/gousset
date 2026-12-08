@@ -32,6 +32,7 @@ import {
   IconChartDonut,
   IconChartLine,
   IconCheck,
+  IconChecks,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
@@ -47,6 +48,7 @@ import {
   IconDeviceTv,
   IconDots,
   IconEye,
+  IconFileAlert,
   IconFileImport,
   IconFileInvoice,
   IconFolder,
@@ -64,6 +66,7 @@ import {
   IconKeyboard,
   IconLanguage,
   IconListDetails,
+  IconLock,
   IconLogout,
   IconMasksTheater,
   IconMinus,
@@ -179,6 +182,11 @@ export const interfaceIcons = {
   // A planned payment's occurrence still to come, and one whose window passed with no line (#281).
   planned: IconCalendarDue,
   late: IconClockExclamation,
+  // The Overview (#508): statements behind, money restricted to a benefit account, reviewing the
+  // month's lines.
+  importBehind: IconFileAlert,
+  restricted: IconLock,
+  reviewLines: IconChecks,
   // A line's badges on a row too narrow for their words (#474).
   toReview: IconEye,
   maybeRefund: IconReceiptRefund,

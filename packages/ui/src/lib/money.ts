@@ -277,8 +277,11 @@ export type MoneyRole = "spent" | "saved" | "left";
 export type MonthBarLayout = {
   /** Each part's start and width, in percent of the bar, in order. */
   parts: Array<{ role: MoneyRole; x: number; width: number }>;
-  /** The restricted end of the part left (benefit accounts), hatched; null when there is none. */
-  restricted: { x: number; width: number } | null;
+  /**
+   * The end of the part left already planned before the month's end (#508), hatched; null when
+   * there is none.
+   */
+  planned: { x: number; width: number } | null;
   /**
    * Where the money in ends (received, and what was taken back from savings), when the month is
    * overspent; null otherwise.
@@ -299,8 +302,8 @@ export function monthBarLayout(figures: {
   spent: Money;
   saved: Money;
   left: Money;
-  /** The part of `left` on benefit accounts: it ends the part left, never wider than it. */
-  restricted?: Money;
+  /** What is still to spend and set aside before the month's end: it ends the part left, never wider. */
+  planned?: Money;
 }): MonthBarLayout {
   const spent = Math.max(0, figures.spent.minor);
   const saved = Math.max(0, figures.saved.minor);
@@ -313,7 +316,7 @@ export function monthBarLayout(figures: {
   const spentWidth = share(spent, whole);
   const savedWidth = share(saved, whole);
   const leftWidth = share(left, whole);
-  const restrictedWidth = share(Math.min(left, Math.max(0, figures.restricted?.minor ?? 0)), whole);
+  const plannedWidth = share(Math.min(left, Math.max(0, figures.planned?.minor ?? 0)), whole);
 
   return {
     parts: [
@@ -321,9 +324,9 @@ export function monthBarLayout(figures: {
       { role: "saved", x: spentWidth, width: savedWidth },
       { role: "left", x: spentWidth + savedWidth, width: leftWidth },
     ],
-    restricted:
-      restrictedWidth > 0
-        ? { x: spentWidth + savedWidth + leftWidth - restrictedWidth, width: restrictedWidth }
+    planned:
+      plannedWidth > 0
+        ? { x: spentWidth + savedWidth + leftWidth - plannedWidth, width: plannedWidth }
         : null,
     receivedMark: overspent ? share(received + takenBack, whole) : null,
     overspent,

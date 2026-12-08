@@ -156,12 +156,15 @@ function RowContent({
   wide,
   locale,
   wholeNames,
+  benchmarks,
 }: {
   row: BreakdownRow;
   bar: BreakdownBar;
   wide: boolean;
   locale: string;
   wholeNames: boolean;
+  /** Some row of the list has a benchmark: each says it under its amount, in words (#508). */
+  benchmarks: boolean;
 }) {
   const messages = useUiMessages().money;
 
@@ -184,22 +187,34 @@ function RowContent({
           {row.name}
         </span>
         {bar.over ? (
-          <span className="flex shrink-0 text-destructive" data-slot="breakdown-over">
+          // Over its benchmark: a warning, the amber fill under the ink, never red (#508).
+          <span
+            className="flex shrink-0 rounded-xs bg-warning p-px text-warning-foreground"
+            data-slot="breakdown-over"
+          >
             <Icon name="warning" size="sm" label={messages.overBenchmark} />
           </span>
         ) : null}
       </span>
       <RowBar bar={bar} color={row.color ?? null} />
-      <span className="flex w-20 shrink-0 justify-end">
+      <span
+        className={cn(
+          "flex shrink-0 flex-col items-end justify-center",
+          benchmarks ? "w-32" : "w-20",
+        )}
+      >
         <Amount value={row.amount} whole size="sm" locale={locale} />
+        {row.benchmark === undefined ? null : (
+          <span
+            className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+            data-slot="breakdown-benchmark-text"
+          >
+            {(row.benchmarkSet === true ? messages.benchmarkSet : messages.benchmark)(
+              formatMoney(row.benchmark, { locale, whole: true }),
+            )}
+          </span>
+        )}
       </span>
-      {row.benchmark === undefined ? null : (
-        <span className="sr-only" data-slot="breakdown-benchmark-text">
-          {(row.benchmarkSet === true ? messages.benchmarkSet : messages.benchmark)(
-            formatMoney(row.benchmark, { locale, whole: true }),
-          )}
-        </span>
-      )}
     </>
   );
 }
@@ -300,8 +315,9 @@ function More({ count, onMore }: { count: number; onMore: (() => void) | undefin
  * shared by every row, and its amount; a row of a tree (`depth`, the subjects') has its name
  * indented under its parent's. A row with a colour (a category's, #205) draws its icon and its bar
  * in it; spent's colour else.
- * A dark mark on the bar is its benchmark (the 6-month average, or an amount the user set, read as
- * such); ⚠ once it is passed by any amount; no mark without one. Cut after
+ * A dark mark on the bar is its benchmark (the 6-month average, or an amount the user set), said
+ * in words under the row's amount ("about €280 a month", #508); ⚠ on the warning's fill once it is
+ * passed by any amount, never red; no mark without one. Cut after
  * `limit` rows with "+ N more"; a sentence when there is nothing.
  *
  * With `selectedId`, the chosen row becomes a panel in the list's place: its name, its amount
@@ -356,6 +372,7 @@ export function Breakdown({
 
   const bars = breakdownBars(rows);
   const wide = rows.some((row) => row.avatar !== undefined);
+  const benchmarks = rows.some((row) => row.benchmark !== undefined);
   // An open row stays in the list, even past the limit, so that it has a place to go back to.
   const selectedIndex = selected === undefined ? -1 : rows.indexOf(selected);
   const limited = limit === undefined ? rows.length : Math.max(0, limit);
@@ -378,7 +395,10 @@ export function Breakdown({
             key={row.id}
             data-slot="breakdown-row"
             data-depth={row.depth ?? 0}
-            className={wholeNames ? "flex min-h-10 items-center py-1" : "h-10"}
+            className={cn(
+              wholeNames ? "flex min-h-10 items-center py-1" : "h-10",
+              benchmarks && !wholeNames && "h-12",
+            )}
           >
             {onSelect === undefined ? (
               <div className={ROW_CLASSES}>
@@ -388,6 +408,7 @@ export function Breakdown({
                   wide={wide}
                   locale={writtenIn}
                   wholeNames={wholeNames}
+                  benchmarks={benchmarks}
                 />
               </div>
             ) : (
@@ -418,6 +439,7 @@ export function Breakdown({
                     wide={wide}
                     locale={writtenIn}
                     wholeNames={wholeNames}
+                    benchmarks={benchmarks}
                   />
                 </button>
               </motion.div>
@@ -527,16 +549,17 @@ export function BreakdownFigures({
   );
 }
 
-function RowSkeleton() {
+function RowSkeleton({ benchmarks }: { benchmarks: boolean }) {
   return (
-    <li className="flex h-10 items-center gap-3">
+    <li className={cn("flex items-center gap-3", benchmarks ? "h-12" : "h-10")}>
       <Skeleton className="size-4 shrink-0" />
       <span className="flex w-28 shrink-0">
         <Skeleton className="h-4 w-20" />
       </span>
       <Skeleton className="h-2 min-w-0 flex-1" />
-      <span className="flex w-20 shrink-0 justify-end">
+      <span className={cn("flex shrink-0 flex-col items-end gap-1", benchmarks ? "w-32" : "w-20")}>
         <Skeleton className="h-4 w-14" />
+        {benchmarks ? <Skeleton className="h-3 w-24" /> : null}
       </span>
     </li>
   );
@@ -550,16 +573,19 @@ export function BreakdownSkeleton({
   rows = 5,
   more = false,
   footnote = false,
+  benchmarks = false,
 }: {
   rows?: number;
   more?: boolean;
   footnote?: boolean;
+  /** Rows with their benchmark in words under the amount, a little taller (#508). */
+  benchmarks?: boolean;
 }) {
   return (
     <SkeletonFrame>
       <ul className="flex flex-col divide-y">
         {Array.from({ length: rows }, (_, index) => (
-          <RowSkeleton key={index} />
+          <RowSkeleton key={index} benchmarks={benchmarks} />
         ))}
         {more ? (
           <li className="flex h-10 items-center">

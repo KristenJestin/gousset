@@ -16,39 +16,57 @@ import { Skeleton, SkeletonFrame } from "./skeleton";
 
 export type { MoneyRole } from "../lib/money";
 
+/** A figure of the pace line: "Spent by the 7th: €1,012.34". */
+export type MonthPace = {
+  id: string;
+  label: string;
+  amount: Money;
+  /** Quiet words after the amount: "(the last 12 months)". */
+  note?: string;
+};
+
 export type MonthBarProps = {
-  /** All that came in this month. */
+  /** All that came in this month: the whole bar. */
   received: Money;
   spent: Money;
-  /** Set aside: moved to savings or investments. */
+  /** Set aside: moved to savings or investments, a loan's capital repaid. */
   saved: Money;
-  /** What remains: received − spent − set aside; negative when the month is overspent. */
+  /** What remains: received − spent − set aside; negative when more went out than came in. */
   left: Money;
-  /**
-   * The part of `left` on benefit accounts (meal vouchers): yours, but restricted. Hatched at the
-   * end of the part left (docs/design.md, "Hatching for money apart").
-   */
-  restricted?: Money;
-  /** Where the money came from, in the page's words: "salary and meal vouchers". */
+  /** Under received, where it came from: "Salary · Acme Consulting". */
   note?: string;
+  /** Under set aside: what is still planned to be set aside, "€1,196.86 planned". */
+  savedNote?: string;
+  /**
+   * The fifth figure, apart from the four: what is left once what is planned is paid, with its
+   * words under it ("left once €470.91 is spent and €1,196.86 set aside"). Left out in a month
+   * over.
+   */
+  afterPlanned?: { amount: Money; note: string };
+  /**
+   * What is still planned before the month's end (to spend and to set aside): the end of the part
+   * left, hatched in its grey, with `plannedLabel` as its key.
+   */
+  planned?: Money;
+  /** The planned part's key: "left, but planned before Dec 31". */
+  plannedLabel?: string;
   /**
    * The lines that may be refunds, not answered yet (#208): no income, left out of `received`, said
    * apart under it, how much and how many. Nothing is said with none.
    */
   maybeRefunds?: { count: number; amount: Money };
   /**
-   * At the end of the first line, on a line of its own on a phone: a `DeltaList` that says what it
-   * compares ("spending +5% vs. average"), never a bare change, which under the money received
-   * would read as more income.
+   * Under the bar, after a rule: the month's pace in words, never a percentage nor a colour
+   * ("Spent by the 7th: €1,012.34", "Usually by the 7th: €1,140.00 (the last 12 months)").
    */
-  comparison?: ReactNode;
+  pace?: ReadonlyArray<MonthPace>;
+  /** A line apart, after a lock: restricted money, in neither received nor left (#508). */
+  restricted?: ReactNode;
   /**
-   * Quiet lines under the legend, one each: the month in each other currency, never converted
-   * ("In USD: received $0, spent $25…").
+   * Quiet lines at the end, one each: the month in each other currency, never converted ("In USD:
+   * received $0, spent $25…"), a change in value.
    */
   notes?: ReadonlyArray<string>;
-  /** A part was chosen (click, or Enter / Space on its button): open what it is made of. */
-  onSelect?: (role: MoneyRole) => void;
   /** The page's language (`<html lang>`) unless given. */
   locale?: string;
 };
@@ -77,44 +95,56 @@ function BarPart({ part }: { part: MonthBarLayout["parts"][number] }) {
   );
 }
 
-/** The restricted end of the part left, hatched: it moves and grows like a part. */
-function Restricted({ hatch, x, width }: { hatch: string; x: number; width: number }) {
+/** The planned end of the part left: the block's surface, hatched in left's grey, outlined. */
+function Planned({ hatch, x, width }: { hatch: string; x: number; width: number }) {
   const animatedWidth = useAnimatedPercent(width);
 
   return (
-    <motion.rect
-      data-slot="month-bar-restricted"
-      y="0"
-      width={animatedWidth}
-      height="100%"
-      fill={`url(#${hatch})`}
-      initial={false}
-      animate={{ attrX: `${String(x)}%` }}
-      transition={transition.base}
-    />
+    <>
+      <motion.rect
+        y="0"
+        width={animatedWidth}
+        height="100%"
+        initial={false}
+        animate={{ attrX: `${String(x)}%` }}
+        transition={transition.base}
+        className="fill-card stroke-card stroke-2"
+      />
+      <motion.rect
+        data-slot="month-bar-planned"
+        y="0"
+        width={animatedWidth}
+        height="100%"
+        fill={`url(#${hatch})`}
+        initial={false}
+        animate={{ attrX: `${String(x)}%` }}
+        transition={transition.base}
+        className="stroke-money-left"
+      />
+    </>
   );
 }
 
-function Bar({ layout }: { layout: MonthBarLayout }) {
+function Bar({ layout, label }: { layout: MonthBarLayout; label: string }) {
   // An SVG id without React's punctuation, unique to this bar.
   const hatch = `month-bar-hatch-${useId().replaceAll(/[^a-zA-Z0-9]/g, "")}`;
 
   return (
-    <div className="h-6 overflow-hidden rounded-md bg-muted">
+    <div role="img" aria-label={label} className="h-4 overflow-hidden rounded-sm bg-muted">
       <svg className="block size-full" aria-hidden="true" data-slot="month-bar-drawing">
         <Lines
           id={hatch}
-          width={6}
-          height={6}
+          width={5}
+          height={5}
           strokeWidth={1.5}
           orientation={["diagonal"]}
-          className="stroke-money-restricted"
+          className="stroke-money-left"
         />
         {layout.parts.map((part) => (
           <BarPart key={part.role} part={part} />
         ))}
-        {layout.restricted === null ? null : (
-          <Restricted hatch={hatch} x={layout.restricted.x} width={layout.restricted.width} />
+        {layout.planned === null ? null : (
+          <Planned hatch={hatch} x={layout.planned.x} width={layout.planned.width} />
         )}
         {layout.receivedMark === null ? null : (
           <motion.rect
@@ -133,205 +163,198 @@ function Bar({ layout }: { layout: MonthBarLayout }) {
   );
 }
 
-function PartContent({
-  role,
-  amount,
-  overspent,
-  restricted,
-  locale,
-}: {
-  role: MoneyRole;
-  amount: Money;
-  overspent: boolean;
-  /** Said under the part left, when some of it is restricted. */
-  restricted: Money | null;
-  locale: string | undefined;
-}) {
-  const messages = useUiMessages().money;
-  const language = usePageLanguage();
-  const over = role === "left" && overspent;
-  // More came back from savings than went to them: said as such, the amount without its sign.
-  const takenBack = role === "saved" && amount.minor < 0;
-
-  const label = takenBack
-    ? messages.takenFromSavings
-    : restricted === null
-      ? messages.roles[role]
-      : messages.leftRestricted(
-          formatMoney(restricted, { locale: locale ?? language, whole: true }),
-        );
-
-  // Read in this order (the amount, then its name: "€2,030 spent"). On a phone the first line
-  // gives way (`contents`): its dot leads the row, its amount ends it.
+/** A figure's key: a small square in its role's colour, or the bar's track for received. */
+function Key({ role }: { role: MoneyRole | "received" | "planned" }) {
   return (
-    <>
-      <span
-        className={cn(
-          "max-md:contents md:flex md:h-5 md:items-center md:gap-1.5",
-          over && "text-destructive",
-        )}
-      >
-        <span className="flex h-5 shrink-0 items-center">
-          {over ? (
-            <Icon name="warning" size="sm" />
-          ) : (
-            <span
-              className={cn(
-                "size-2 rounded-full",
-                role === "spent" && "bg-money-spent",
-                role === "saved" && "bg-money-saved",
-                role === "left" && "bg-money-left",
-              )}
-            />
-          )}
-        </span>
-        <span className="flex h-5 shrink-0 items-center max-md:order-last">
-          <Amount
-            value={over || takenBack ? { ...amount, minor: Math.abs(amount.minor) } : amount}
-            whole
-            size="sm"
-            locale={locale}
-          />
-        </span>
-      </span>
-      <span
-        data-slot="month-bar-key-name"
-        className={cn(
-          "max-md:flex-1 max-md:text-sm md:h-4 md:max-w-full md:truncate md:text-xs",
-          over ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {over ? messages.overspent : label}
-      </span>
-    </>
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-2.5 shrink-0 rounded-xs",
+        role === "received" && "bg-muted ring-1 ring-input ring-inset",
+        role === "spent" && "bg-money-spent",
+        role === "saved" && "bg-money-saved",
+        role === "left" && "bg-money-left",
+        role === "planned" && "bg-hatched-planned ring-1 ring-money-left ring-inset",
+      )}
+    />
   );
 }
 
-// A wide screen: the keys side by side. A phone, where the width does not allow it: a list, one
-// row a key under a rule, the same plain rule each (the rows are square there: a rounded corner
-// would bend the rule's ends).
-const LEGEND_CLASSES = "flex flex-col divide-y md:flex-row md:gap-6 md:divide-y-0";
-
-// A wide screen: the dot and the amount, the name under them. Only the last key gives way there:
-// its name is the one that grows ("left, €153 restricted"), and the amounts before it are never
-// cut. A phone: the dot and the name, whole, then the amount at the row's end.
-const PART_CLASSES =
-  "-mx-1 flex px-1 text-left md:rounded-md transition-colors duration-150 max-md:items-center max-md:gap-2 max-md:py-1.5 md:shrink-0 md:flex-col md:items-start md:last:min-w-0 md:last:shrink";
+function Figure({
+  role,
+  label,
+  amount,
+  note,
+  apart = false,
+  locale,
+}: {
+  role?: MoneyRole | "received";
+  label: string;
+  amount: Money;
+  note?: string;
+  /** The fifth figure: after a rule, never a key. */
+  apart?: boolean;
+  locale: string | undefined;
+}) {
+  return (
+    <div
+      data-slot="month-figure"
+      data-role={role ?? "after-planned"}
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5",
+        apart && "max-md:col-span-2 max-md:border-t max-md:pt-3 md:border-l md:pl-6",
+      )}
+    >
+      <dt className="flex h-4 items-center gap-1.5 text-xs text-muted-foreground">
+        {role === undefined ? null : <Key role={role} />}
+        {label}
+      </dt>
+      <dd className="flex h-7 items-center text-lg font-semibold">
+        <Amount value={amount} locale={locale} />
+      </dd>
+      {note === undefined ? null : (
+        <span className="text-xs text-muted-foreground tabular-nums">{note}</span>
+      )}
+    </div>
+  );
+}
 
 /**
- * The month in one bar (docs/wireframes, screen 1, block 1): the money received, cut into spent,
- * set aside and left, each in its role's colour, the total above and a legend under it. The
- * legend's keys (dot, amount, name) sit side by side from the bar's start rather than under their
- * parts: a part can be a sliver too narrow for its key, and when the month changes the parts move
- * while the keys stay side by side from the bar's start, their amounts rolling. On one line on a
- * wide screen, a long name cut short, so the block's height never changes. On a phone (below
- * 768 px, screen 11) the keys are a list under the bar, one row each, the name whole and the
- * amount at the row's end, and the comparison has lines of its own under the total, one a change
- * with what it is held against. Each key is
- * a button when `onSelect` is given. When more went out than came in, the bar stretches to what went out, a dark mark shows
- * where the money received ended, and the part left says by how much the month is overspent, in
- * red; the month is overspent only when `left` is below zero. Set aside below zero (taken back
- * from savings) draws no part, and its key says "taken from savings" with the amount. With
- * `restricted`, the end of the part left is hatched (benefit accounts' money) and its
- * label says how much of it. `notes` adds a quiet line each under the legend (the month in another
- * currency), cut short rather than wrapped. `maybeRefunds` adds a quiet line under what was
- * received: what may be refunds, left out of it until the user answers (#208).
+ * The month (#508, the Overview's decision 2): its four figures, received, spent, set aside and
+ * left, and a fifth apart, what is left once what is planned is paid; then one bar, the money
+ * received cut into spent, set aside and left, the part of left already planned hatched in its
+ * grey, its key under it with what the bar is "of"; then the pace in words and the restricted
+ * money apart. Left below zero is a figure with its minus, never red: a salary may still come.
+ * When more went out than came in, the bar stretches to what went out and a dark mark shows where
+ * the money received ended. Set aside below zero (taken back from savings) draws no part, its
+ * figure says "taken from savings". On a phone the figures are two a row, the fifth on a row of
+ * its own.
  *
  * Motion: when the month changes, the parts grow or shrink to their new widths in 200 ms
- * (ease-out) and the amounts roll; cut under reduced motion. The maybe-refunds line has none of its
- * own: it comes, changes and goes with the month, at once.
+ * (ease-out) and the amounts roll; cut under reduced motion. Nothing else moves.
  */
 export function MonthBar({
   received,
   spent,
   saved,
   left,
-  restricted,
   note,
+  savedNote,
+  afterPlanned,
+  planned,
+  plannedLabel,
   maybeRefunds,
-  comparison,
+  pace,
+  restricted,
   notes,
-  onSelect,
   locale,
 }: MonthBarProps) {
   const messages = useUiMessages().money;
   const pageLocale = usePageLanguage();
   const writtenIn = locale ?? pageLocale;
-  const layout = monthBarLayout({ received, spent, saved, left, restricted });
-  const amounts = { spent, saved, left };
+  const layout = monthBarLayout({ received, spent, saved, left, planned });
+  const written = (value: Money) => formatMoney(value, { locale: writtenIn });
+  const takenBack = saved.minor < 0;
 
-  const restrictedOf = (role: MoneyRole) =>
-    role === "left" && layout.restricted !== null && restricted !== undefined ? restricted : null;
+  const label = messages.barLabel({
+    received: written(received),
+    spent: written(spent),
+    saved: written(saved),
+    left: written(left),
+    planned: layout.planned === null || planned === undefined ? null : written(planned),
+  });
 
   return (
-    <div data-slot="month-bar" className="flex flex-col gap-2">
-      <div className="flex flex-col md:flex-row md:items-center md:gap-2">
-        <div className="flex h-7 min-w-0 items-center gap-2 md:flex-1">
-          <span className="flex shrink-0 items-center gap-1.5 text-base font-semibold">
-            <Amount value={received} whole locale={locale} />
-            {messages.received}
-          </span>
-          {note === undefined ? null : (
-            <span className="min-w-0 truncate text-sm text-muted-foreground">{note}</span>
-          )}
-        </div>
-        {comparison === undefined ? null : (
-          <span
-            data-slot="month-bar-comparison"
-            className="flex min-h-5 shrink-0 items-center md:ml-auto md:h-7"
-          >
-            {comparison}
-          </span>
+    <div data-slot="month-bar" className="flex flex-col gap-5">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-5">
+        <Figure
+          role="received"
+          label={messages.figures.received}
+          amount={received}
+          note={note}
+          locale={locale}
+        />
+        <Figure role="spent" label={messages.figures.spent} amount={spent} locale={locale} />
+        <Figure
+          role="saved"
+          label={takenBack ? messages.takenFromSavings : messages.figures.saved}
+          amount={takenBack ? { ...saved, minor: -saved.minor } : saved}
+          note={savedNote}
+          locale={locale}
+        />
+        <Figure role="left" label={messages.figures.left} amount={left} locale={locale} />
+        {afterPlanned === undefined ? null : (
+          <Figure
+            label={messages.afterPlanned}
+            amount={afterPlanned.amount}
+            note={afterPlanned.note}
+            apart
+            locale={locale}
+          />
         )}
-      </div>
+      </dl>
       {maybeRefunds === undefined || maybeRefunds.count === 0 ? null : (
-        <p
-          data-slot="month-bar-maybe-refunds"
-          className="-mt-2 h-4 truncate text-xs text-muted-foreground tabular-nums"
-        >
+        <p data-slot="month-bar-maybe-refunds" className="-mt-3 text-xs text-muted-foreground">
           {messages.maybeRefunds(
             maybeRefunds.count,
             maybeRefunds.count.toLocaleString(writtenIn),
-            formatMoney(maybeRefunds.amount, { locale: writtenIn, whole: true }),
+            formatMoney(maybeRefunds.amount, { locale: writtenIn }),
           )}
         </p>
       )}
-      <Bar layout={layout} />
-      <div role="group" aria-label={messages.parts} className={LEGEND_CLASSES}>
-        {layout.parts.map(({ role }) =>
-          onSelect === undefined ? (
-            <div key={role} data-role={role} className={PART_CLASSES}>
-              <PartContent
-                role={role}
-                amount={amounts[role]}
-                overspent={layout.overspent}
-                restricted={restrictedOf(role)}
-                locale={locale}
-              />
-            </div>
-          ) : (
-            <button
-              key={role}
-              type="button"
-              data-role={role}
-              className={cn(PART_CLASSES, "cursor-pointer hover:bg-muted")}
-              onClick={() => onSelect(role)}
-            >
-              <PartContent
-                role={role}
-                amount={amounts[role]}
-                overspent={layout.overspent}
-                restricted={restrictedOf(role)}
-                locale={locale}
-              />
-            </button>
-          ),
-        )}
+      <div className="flex flex-col gap-1.5">
+        <Bar layout={layout} label={label} />
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+          <span role="group" aria-label={messages.parts} className="flex flex-wrap gap-x-4 gap-y-1">
+            {(["spent", "saved", "left"] as const).flatMap((role) =>
+              role === "saved" && saved.minor <= 0 ? (
+                []
+              ) : (
+                <span key={role} className="flex items-center gap-1.5">
+                  <Key role={role} />
+                  {messages.roles[role]}
+                </span>
+              ),
+            )}
+            {layout.planned === null || plannedLabel === undefined ? null : (
+              <span className="flex items-center gap-1.5">
+                <Key role="planned" />
+                {plannedLabel}
+              </span>
+            )}
+          </span>
+          <span>{messages.ofReceived(written(received))}</span>
+        </div>
       </div>
+      {pace === undefined || pace.length === 0 ? null : (
+        <p
+          data-slot="month-pace"
+          className="flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-sm text-muted-foreground"
+        >
+          {pace.map((each) => (
+            <span key={each.id} data-pace={each.id}>
+              {each.label}{" "}
+              <span className="font-medium text-foreground">
+                <Amount value={each.amount} locale={locale} />
+              </span>
+              {each.note === undefined ? null : <> {each.note}</>}
+            </span>
+          ))}
+        </p>
+      )}
+      {restricted === undefined ? null : (
+        <p
+          data-slot="month-restricted"
+          className="-mt-2 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
+        >
+          <Icon name="restricted" size="sm" />
+          <span>{restricted}</span>
+        </p>
+      )}
       {notes === undefined || notes.length === 0 ? null : (
-        <ul data-slot="month-bar-notes" className="flex flex-col">
+        <ul data-slot="month-bar-notes" className="-mt-2 flex flex-col">
           {notes.map((line) => (
-            <li key={line} className="h-4 truncate text-xs text-muted-foreground tabular-nums">
+            <li key={line} className="text-xs text-muted-foreground tabular-nums">
               {line}
             </li>
           ))}
@@ -341,45 +364,35 @@ export function MonthBar({
   );
 }
 
-function PartSkeleton() {
+function FigureSkeleton() {
   return (
-    <div className="flex items-center justify-between max-md:py-1.5 md:flex-col md:items-start">
-      <span className="flex h-5 items-center max-md:order-last">
-        <Skeleton className="h-4 w-16" />
+    <div className="flex flex-col gap-0.5">
+      <span className="flex h-4 items-center">
+        <Skeleton className="h-3 w-16" />
       </span>
-      <span className="flex h-5 items-center md:h-4">
-        <Skeleton className="h-3 w-12" />
+      <span className="flex h-7 items-center">
+        <AmountSkeleton />
       </span>
     </div>
   );
 }
 
-/**
- * `MonthBar` on its way: the same lines, the same heights; on a phone, the comparison's two lines
- * (against the average, against the month before), which a month has from the user's second on,
- * and the legend's rows.
- */
+/** `MonthBar` on its way: the four figures, the bar and its key, the same heights. */
 export function MonthBarSkeleton() {
   return (
     <SkeletonFrame>
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-col">
-          <div className="flex h-7 items-center gap-2">
-            <AmountSkeleton />
-            <Skeleton className="h-4 w-32" />
-          </div>
-          <span className="flex h-5 items-center md:hidden">
-            <Skeleton className="h-3 w-40" />
-          </span>
-          <span className="flex h-5 items-center md:hidden">
-            <Skeleton className="h-3 w-28" />
-          </span>
+      <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-5">
+          <FigureSkeleton />
+          <FigureSkeleton />
+          <FigureSkeleton />
+          <FigureSkeleton />
         </div>
-        <Skeleton className="h-6" />
-        <div className={LEGEND_CLASSES}>
-          <PartSkeleton />
-          <PartSkeleton />
-          <PartSkeleton />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-4" />
+          <span className="flex h-4 items-center">
+            <Skeleton className="h-3 w-48" />
+          </span>
         </div>
       </div>
     </SkeletonFrame>

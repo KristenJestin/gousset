@@ -174,12 +174,30 @@ function uiMessages(locale: Locale) {
         saved: m.uiMoneySaved({}, options),
         left: m.uiMoneyLeft({}, options),
       },
-      /** Under the part left when some of it sits on benefit accounts. */
-      leftRestricted: (amount: string) => m.uiMoneyLeftRestricted({ amount }, options),
+      /** The month's figures, each above its amount (#508). */
+      figures: {
+        received: m.uiMoneyFigureReceived({}, options),
+        spent: m.uiMoneyFigureSpent({}, options),
+        saved: m.uiMoneyFigureSaved({}, options),
+        left: m.uiMoneyFigureLeft({}, options),
+      },
+      /** The fifth figure, apart: what is left once what is planned is paid (#508). */
+      afterPlanned: m.uiMoneyAfterPlanned({}, options),
+      /** At the end of the bar's key: what the bar is the whole of. */
+      ofReceived: (amount: string) => m.uiMoneyOfReceived({ amount }, options),
+      /** The bar, for screen readers: its parts, and of left what is planned. */
+      barLabel: (amounts: {
+        received: string;
+        spent: string;
+        saved: string;
+        left: string;
+        planned: string | null;
+      }) =>
+        amounts.planned === null
+          ? m.uiMoneyBarLabel(amounts, options)
+          : m.uiMoneyBarLabelPlanned({ ...amounts, planned: amounts.planned }, options),
       /** In place of "set aside" when more came back from savings than went to them. */
       takenFromSavings: m.uiMoneyTakenFromSavings({}, options),
-      /** In place of "left" when more went out than came in. */
-      overspent: m.uiMoneyOverspent({}, options),
       /** The month bar's parts, as a group. */
       parts: m.uiMoneyParts({}, options),
       /** A change and what it is against ("5%", "your 6-month average"). */
@@ -196,6 +214,8 @@ function uiMessages(locale: Locale) {
       /** The button that shows the rows a list leaves out: never "more", the frame's own menu. */
       showOtherRows: (count: number) => m.uiShowOtherRows({ count }, options),
       empty: m.uiMoneyEmpty({}, options),
+      /** After a credit on a benefit account's name, its lock's words (#508). */
+      restricted: m.uiMoneyRestricted({}, options),
       /** A movement into an investment account, then what it bought: "buy World index ETF". */
       bought: (name: string) => m.uiMoneyBought({ name }, options),
       /** What an investment's gain is measured against: its net contributions. */
@@ -438,15 +458,15 @@ function uiMessages(locale: Locale) {
       legend: m.uiRecurringLegend({}, options),
       empty: m.uiRecurringEmpty({}, options),
     },
-    /** `ToCome`: what the planned payments still bring or take this month (#281). */
+    /** `ToCome`: what is still to come this month (#508). */
     toCome: {
-      incomes: m.uiToComeIncomes({}, options),
-      expenses: m.uiToComeExpenses({}, options),
-      /** The accounts' table, for screen readers. */
-      accounts: m.uiToComeAccounts({}, options),
-      account: m.uiToComeAccount({}, options),
-      today: m.uiToComeToday({}, options),
-      expected: m.uiToComeExpected({}, options),
+      /** The list, for screen readers. */
+      list: m.uiToComeList({}, options),
+      toSpend: m.uiToComeToSpend({}, options),
+      toSetAside: m.uiToComeToSetAside({}, options),
+      toReceive: m.uiToComeToReceive({}, options),
+      /** The line the payments paid this month fold under. */
+      paid: m.uiToComePaid({}, options),
     },
     /** `RecurringList`: a row's menu button, named after it (#324). */
     recurringList: {
