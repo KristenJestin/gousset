@@ -16,6 +16,18 @@ const stays = (label: string): RecurringAction => ({
 
 type Answered = (id: string) => RecurringAction;
 
+/** What there is to heed of a row (#515), in place of its chip. */
+const WARNINGS = new Map([
+  ["streamly", "Up from €12.49"],
+  ["news", "Stopped"],
+]);
+
+function warned(row: RecurringRow): RecurringRow {
+  const warning = WARNINGS.get(row.id);
+
+  return warning === undefined ? row : { ...row, chip: undefined, warning };
+}
+
 /** The rows of October 2026, their answers wired to `leave` and `refuse`. */
 function groupsOf(rows: ReadonlySet<string>, leave: Answered, refuse: Answered, planned: boolean) {
   const subscriptions: ReadonlyArray<RecurringRow> = [
@@ -150,9 +162,11 @@ const refuse: Answered = () => ({
 function Answering({
   shown = EVERY_ROW,
   planned = false,
+  warnings = false,
 }: {
   shown?: ReadonlySet<string>;
   planned?: boolean;
+  warnings?: boolean;
 }) {
   const [rows, setRows] = useState(shown);
 
@@ -167,7 +181,15 @@ function Answering({
     },
   });
 
-  return <RecurringList groups={groupsOf(rows, leave, refuse, planned)} />;
+  const groups = groupsOf(rows, leave, refuse, planned);
+
+  return (
+    <RecurringList
+      groups={
+        warnings ? groups.map((group) => ({ ...group, rows: group.rows.map(warned) })) : groups
+      }
+    />
+  );
 }
 
 /**
@@ -178,6 +200,8 @@ function Answering({
  *
  * Planned: a subscription made planned (#280) shows in a group of its own; a row with nothing to
  * answer has no menu.
+ *
+ * A subscription that stopped, or whose price rose, says so on the warning's fill (#515).
  *
  * Loading: `RecurringListSkeleton`, a group's title and three rows.
  *
@@ -207,5 +231,8 @@ export const NoPlan: Story = {
 
 /** A subscription made planned, in its own group, with no menu. */
 export const Planned: Story = { args: { planned: true } };
+
+/** A price that rose and a subscription that stopped (#515). */
+export const Warnings: Story = { args: { warnings: true } };
 
 export const Loading: Story = { render: () => <RecurringListSkeleton /> };
