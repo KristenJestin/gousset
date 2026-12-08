@@ -104,6 +104,20 @@ const run = <A, E>(effect: Effect.Effect<A, E, Investments | AccountStore | User
     ),
   );
 
+/** A PEA named as the issue's, kept by its lines, at `institution`. */
+const peaAt = (owner: string, institution: string) =>
+  run(
+    createAccount(owner, {
+      name: PEA,
+      choice: "pea",
+      institution,
+      currency: "EUR",
+      mode: "lines",
+      openingBalanceMinor: 0,
+      openedOn: "2026-11-02",
+    }),
+  );
+
 /**
  * A user of the test's own with the Livret A and the PEA, its operations entered and, for the funds
  * `priced` names, their prices entered by hand; signed in.
@@ -130,17 +144,7 @@ async function withPea(
     }),
   );
 
-  const pea = await run(
-    createAccount(owner, {
-      name: PEA,
-      choice: "pea",
-      institution: "Northbank",
-      currency: "EUR",
-      mode: "lines",
-      openingBalanceMinor: 0,
-      openedOn: "2026-11-02",
-    }),
-  );
+  const pea = await peaAt(owner, "Northbank");
 
   for (const operation of operations()) {
     await run(enterInvestmentOperation(owner, pea.id, operation));
@@ -164,7 +168,7 @@ async function withPea(
 
   await page.context().addCookies([...person.cookies]);
 
-  return { accountId: pea.id };
+  return { owner };
 }
 
 const savingsGroup = (page: Page) => page.getByRole("region", { name: "Savings and investments" });
@@ -216,6 +220,28 @@ test("A position without a price: the row says the value is unknown rather than 
   await expect(page.locator('[data-slot="accounts-totals"]')).toContainText(
     "Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR.",
   );
+});
+
+test("Two investment accounts of one name, their values unknown: each note names its bank", async ({
+  page,
+  app,
+  user,
+}) => {
+  const { owner } = await withPea(page, app, user, "hubertine-491", [WORLD]);
+  const other = await peaAt(owner, "Riverside Bank");
+
+  // The same operations on ISINs of their own, which nothing prices.
+  for (const operation of operations()) {
+    await run(enterInvestmentOperation(owner, other.id, operation));
+  }
+
+  await fixDay(page, TODAY);
+  await visit(page, "/accounts");
+
+  const totals = page.locator('[data-slot="accounts-totals"]');
+
+  await expect(totals).toContainText("Northbank PEA (Northbank) counts at its cash alone");
+  await expect(totals).toContainText("Northbank PEA (Riverside Bank) counts at its cash alone");
 });
 
 test("accounts list on the MCP door agrees with the page", async ({

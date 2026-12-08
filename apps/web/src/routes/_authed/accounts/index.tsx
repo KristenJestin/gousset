@@ -29,7 +29,7 @@ import { AccountForm, accountFormInput } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
 import { createAccount } from "@/functions/accounts";
 import { shortDay } from "@/lib/account-day";
-import { accountEnvelopeLabel, accountGroupLabel } from "@/lib/account-labels";
+import { accountEnvelopeLabel, accountGroupLabel, accountNames } from "@/lib/account-labels";
 import { allRestricted, bankSides } from "@/lib/bank-groups";
 import { institutionAvatar } from "@/lib/institution-logo";
 import { missingPricesText } from "@/lib/position-prices";
@@ -179,15 +179,20 @@ function Overview() {
       amounts: group.totals,
     }));
 
+  const nameOf = accountNames(data);
+
   // An open investment account whose value is unknown counts at its cash alone: said once (#491).
   const notes = data.groups.flatMap((group) =>
     group.accounts.flatMap((account) =>
       "unvalued" in account.worth
         ? [
-            m.accountsCashAlone({
-              account: account.name,
-              why: missingPricesText(account.worth.unvalued.length, account.currency, locale),
-            }),
+            {
+              id: account.id,
+              text: m.accountsCashAlone({
+                account: nameOf(account),
+                why: missingPricesText(account.worth.unvalued.length, account.currency, locale),
+              }),
+            },
           ]
         : [],
     ),

@@ -87,7 +87,7 @@ A palette colour is a name's, never a money role nor a state, and never on an am
 
 ### An investment account on the accounts page
 
-An investment account counts at its **value** (#491): its row, its group's total, its tile and its bank's total read its positions at their latest prices with its cash, as the investments page does, and its page's headline reads "Value on Dec 7" in place of "Balance on". While one of its positions has no price in its currency, its row says **"Value unknown"**, muted, in the amount's place, never its cash as if it were the whole; its page's headline says the same, large and muted, with why under it ("1 position has no price in EUR"); and the totals count its cash alone, which one muted sentence under the tiles says ("Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR."). Motion: none of its own; the row and the tiles move as before.
+An investment account counts at its **value** (#491): its row, its group's total, its tile and its bank's total read its positions at their latest prices with its cash, as the investments page does, and its page's headline reads "Value on Dec 7" in place of "Balance on". While one of its positions has no price in its currency, its row says **"Value unknown"**, muted, in the amount's place, never its cash as if it were the whole; its page's headline says the same, large and muted, with why under it ("1 position has no price in EUR"); and the totals count its cash alone, which one muted sentence under the tiles says ("Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR."), naming its bank too when another account has its name. Motion: none of its own; the row and the tiles move as before.
 
 ### The list of planned payments
 

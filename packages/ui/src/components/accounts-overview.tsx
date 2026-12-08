@@ -459,9 +459,10 @@ export type AccountsTotalsProps = {
   totals: ReadonlyArray<AccountsOverviewTotal>;
   /**
    * What the totals leave out, already worded, one sentence each (#491: an investment account
-   * whose value is unknown, counted at its cash alone); small and muted under the tiles.
+   * whose value is unknown, counted at its cash alone); small and muted under the tiles. `id` is
+   * the account's: two may read the same.
    */
-  notes?: ReadonlyArray<string>;
+  notes?: ReadonlyArray<{ readonly id: string; readonly text: string }>;
 };
 
 /**
@@ -511,8 +512,8 @@ export function AccountsTotals({ totals, notes = [] }: AccountsTotalsProps) {
         ))}
       </div>
       {notes.map((note) => (
-        <p key={note} className="text-xs text-muted-foreground">
-          {note}
+        <p key={note.id} className="text-xs text-muted-foreground">
+          {note.text}
         </p>
       ))}
     </div>

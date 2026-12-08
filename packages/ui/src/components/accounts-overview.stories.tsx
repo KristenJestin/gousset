@@ -330,7 +330,10 @@ function ValueUnknownOverview() {
       <AccountsTotals
         totals={[{ id: "invested", label: "Savings and investments", amounts: [eur(1_830_214)] }]}
         notes={[
-          "Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR.",
+          {
+            id: "pea",
+            text: "Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR.",
+          },
         ]}
       />
       <AccountGroup id="invested" title="Savings and investments" totals={[eur(1_830_214)]}>
