@@ -219,6 +219,8 @@
   "reviewRestrictedLead": "Aussi ",
   "reviewRestrictedAmount": "{amount} réservés à ",
   "reviewRestrictedTail": " : hors reçu.",
+  "reviewPaidWithAmount": "{amount} payés avec ",
+  "reviewPaidWithTail": " : hors dépensé.",
   "reviewToReviewAside": "en {month}",
   "reviewToReviewActionOne": "Revoir la ligne",
   "reviewToReviewActionOther": "Revoir les {count} lignes",

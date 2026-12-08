@@ -9,6 +9,7 @@ import {
   monthFigure,
   openBlock,
   seedDecemberWeekIn,
+  seedMealCardLunch,
 } from "../src/review";
 import { addUser, animationsDone, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
@@ -31,16 +32,26 @@ test.afterAll(async () => {
   await data.close();
 });
 
-/** A user of the test's own, their December a week in, on the review on Dec 7. */
+/**
+ * A user of the test's own, their December a week in, on the review on Dec 7; with a lunch paid
+ * with the meal card when `lunch` says so.
+ */
 async function weekIn(
   page: Page,
   app: { readonly baseURL: string },
   user: TestUser,
   local: string,
+  lunch = false,
 ) {
   const person = await addUser(app.baseURL, user, personOfItsOwn(local));
+  const owner = await data.ownerOf(person.email);
 
-  await seedDecemberWeekIn(data, await data.ownerOf(person.email));
+  await seedDecemberWeekIn(data, owner);
+
+  if (lunch) {
+    await seedMealCardLunch(data, owner);
+  }
+
   await page.context().addCookies([...person.cookies]);
   await fixDay(page, TODAY);
   await visit(page, "/");
@@ -150,6 +161,36 @@ test("4. restricted money stays out of received", async ({ page, app, user }) =>
   await expect(restricted).toHaveText("Also +€220.00 restricted to MealCard: not in received.");
   await restricted.getByRole("link", { name: "MealCard" }).click();
   await expect(page).toHaveURL(/\/accounts\/[0-9a-f-]+/);
+});
+
+// The maintainer's decision on #508 (2026-12-08): what the meal card paid leaves spent as its
+// credit left received, said beside it; its category still shows it.
+test("4. what a meal card paid stays out of spent and left, its category still shows it", async ({
+  page,
+  app,
+  user,
+}) => {
+  await weekIn(page, app, user, "overview-four-card", true);
+
+  // Spent and left as without the lunch: only free money counts.
+  await expect(monthFigure(page, "received")).toContainText("€2,911.00");
+  await expect(monthFigure(page, "spent")).toContainText("Spent€912.09");
+  await expect(monthFigure(page, "left")).toContainText("Left€1,998.91");
+
+  const apart = monthBlock(page).locator('[data-slot="month-restricted"]');
+
+  await expect(apart).toHaveText(
+    "Also +€220.00 restricted to MealCard: not in received. Also €200.00 paid with MealCard: not in spent.",
+  );
+  await expect(apart.locator('[data-slot="month-paid-with"]').getByRole("link")).toHaveText(
+    "MealCard",
+  );
+
+  // Eating out shows the lunch in where the money went.
+  const rows = block(page, "Where the money went").getByRole("tabpanel").getByRole("button");
+
+  await expect(rows.filter({ hasText: "Eating out" })).toContainText("€200.00");
+  await animationsDone(page);
 });
 
 test("5. to review comes first in the columns, and on a phone right after the month", async ({

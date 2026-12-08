@@ -219,6 +219,8 @@
   "reviewRestrictedLead": "Also ",
   "reviewRestrictedAmount": "{amount} restricted to ",
   "reviewRestrictedTail": ": not in received.",
+  "reviewPaidWithAmount": "{amount} paid with ",
+  "reviewPaidWithTail": ": not in spent.",
   "reviewToReviewAside": "in {month}",
   "reviewToReviewActionOne": "Review the line",
   "reviewToReviewActionOther": "Review the {count} lines",

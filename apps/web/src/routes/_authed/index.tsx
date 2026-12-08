@@ -490,29 +490,49 @@ function afterPlannedNote(toCome: StillToCome, locale: Locale): string {
     : m.reviewAfterPlannedNoteReceived({ ...amounts, received: exact(toCome.toReceive) });
 }
 
-/** The restricted credits, said apart (#508, decision 4), each account a link to its page. */
-function RestrictedWords({
-  restrictedIn,
-}: {
-  restrictedIn: MonthReview["summary"]["restrictedIn"];
-}) {
+/**
+ * The restricted credits, said apart (#508, decision 4), and what benefit accounts paid, out of
+ * spent (the maintainer's decision of 2026-12-08), each account a link to its page.
+ */
+function RestrictedWords({ summary }: { summary: MonthReview["summary"] }) {
   const locale = getLocale();
+
+  const accounts = (
+    sums: MonthReview["summary"]["paidWith"],
+    words: (amount: string) => string,
+    sign: "always" | "auto",
+  ) =>
+    sums.map((each, index) => (
+      <span key={each.accountId}>
+        {index === 0 ? null : ", "}
+        {words(formatMoney(each.amount, { locale, sign }))}
+        <AppLink to="/accounts/$accountId" params={{ accountId: each.accountId }}>
+          {each.account}
+        </AppLink>
+      </span>
+    ));
 
   return (
     <>
-      {m.reviewRestrictedLead()}
-      {restrictedIn.map((each, index) => (
-        <span key={each.accountId}>
-          {index === 0 ? null : ", "}
-          {m.reviewRestrictedAmount({
-            amount: formatMoney(each.amount, { locale, sign: "always" }),
-          })}
-          <AppLink to="/accounts/$accountId" params={{ accountId: each.accountId }}>
-            {each.account}
-          </AppLink>
+      {summary.restrictedIn.length === 0 ? null : (
+        <span data-slot="month-restricted-in">
+          {m.reviewRestrictedLead()}
+          {accounts(
+            summary.restrictedIn,
+            (amount) => m.reviewRestrictedAmount({ amount }),
+            "always",
+          )}
+          {m.reviewRestrictedTail()}
         </span>
-      ))}
-      {m.reviewRestrictedTail()}
+      )}
+      {summary.restrictedIn.length === 0 || summary.paidWith.length === 0 ? null : " "}
+      {summary.paidWith.length === 0 ? null : (
+        <span data-slot="month-paid-with">
+          {m.reviewRestrictedLead()}
+          {accounts(summary.paidWith, (amount) => m.reviewPaidWithAmount({ amount }), "auto")}
+          {m.reviewPaidWithTail()}
+        </span>
+      )}
     </>
   );
 }
@@ -551,8 +571,8 @@ function Summary({ month }: { month: string }) {
       maybeRefunds={summary.maybeRefunds}
       pace={pace.length === 0 ? undefined : pace}
       restricted={
-        summary.restrictedIn.length === 0 ? undefined : (
-          <RestrictedWords restrictedIn={summary.restrictedIn} />
+        summary.restrictedIn.length === 0 && summary.paidWith.length === 0 ? undefined : (
+          <RestrictedWords summary={summary} />
         )
       }
       notes={[

@@ -590,3 +590,60 @@ export function seedDecemberWeekIn(data: ReturnType<typeof openUserData>, owner:
     });
   });
 }
+
+/**
+ * A lunch of €200.00 at a restaurant paid with the meal card on Dec 4, in Eating out >
+ * Restaurants (#508, the maintainer's decision): on top of `seedDecemberWeekIn`. Invented.
+ */
+export function seedMealCardLunch(data: ReturnType<typeof openUserData>, owner: string) {
+  return data.asUser(owner, async (transaction) => {
+    const [meals] = await transaction
+      .select({ id: account.id })
+      .from(account)
+      .where(eq(account.name, "MealCard"));
+
+    const [restaurants] = await transaction
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.kind, "expense"), eq(category.name, "Restaurants")));
+
+    if (meals === undefined || restaurants === undefined) {
+      throw new Error("The meal card or the restaurants' category was not found.");
+    }
+
+    const [line] = await transaction
+      .insert(statementLine)
+      .values({
+        userId: owner,
+        source: "manual",
+        accountId: meals.id,
+        bookedOn: "2026-12-04",
+        amountMinor: -20_000,
+        label: "CB BISTRO VERDE",
+      })
+      .returning({ id: statementLine.id });
+
+    const [lunch] = await transaction
+      .insert(entry)
+      .values({
+        userId: owner,
+        kind: "expense",
+        happenedOn: "2026-12-04",
+        categoryId: restaurants.id,
+        classifiedBy: "user",
+      })
+      .returning({ id: entry.id });
+
+    if (line === undefined || lunch === undefined) {
+      throw new Error("The lunch was not made.");
+    }
+
+    await transaction.insert(entryPart).values({
+      userId: owner,
+      entryId: lunch.id,
+      lineId: line.id,
+      role: "payment",
+      amountMinor: 20_000,
+    });
+  });
+}
