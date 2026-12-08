@@ -85,23 +85,3 @@ export function expiringFigure(
         : m.accountExpiresThen({ then: said(next) }),
   };
 }
-
-/**
- * A credit line's tag in the lines list ("expires Dec 31", or past `today` "Expired on Oct 15,
- * still counted"); none for a line without expiry.
- */
-export function creditExpiryTag(
-  expiresOn: string | null,
-  today: string,
-  locale: string,
-): string | undefined {
-  if (expiresOn === null) {
-    return undefined;
-  }
-
-  const day = shortDay(expiresOn, locale, today);
-
-  return expiresOn < today
-    ? m.uiAccountsCreditsExpiredOn({ day })
-    : m.uiAccountsCreditsExpires({ day });
-}

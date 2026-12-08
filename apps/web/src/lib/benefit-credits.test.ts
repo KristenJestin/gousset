@@ -1,12 +1,7 @@
 import type { AccountCredits } from "@gousset/core";
 import { describe, expect, test } from "vite-plus/test";
 
-import {
-  benefitCreditsOf,
-  creditExpiryTag,
-  creditOrderLabel,
-  expiringFigure,
-} from "./benefit-credits";
+import { benefitCreditsOf, creditOrderLabel, expiringFigure } from "./benefit-credits";
 
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
@@ -95,13 +90,5 @@ describe("benefit-credits", () => {
     expect(
       benefitCreditsOf({ ...CREDITS, uncovered: eur(300) }, "2026-10-31", "en").uncovered,
     ).toEqual(eur(300));
-  });
-
-  test("tags a credit line with its expiry, and no other line", () => {
-    expect(creditExpiryTag("2026-12-31", "2026-10-31", "en")).toBe("expires Dec 31");
-    expect(creditExpiryTag("2026-10-15", "2026-10-31", "en")).toBe(
-      "Expired on Oct 15, still counted",
-    );
-    expect(creditExpiryTag(null, "2026-10-31", "en")).toBeUndefined();
   });
 });

@@ -274,7 +274,7 @@ export type AccountView = {
   readonly before?: string;
   /** How many lines, newest first: 50 by default, 200 at most; 0 reads none. */
   readonly limit?: number;
-  /** The chart's days, both included: the last 90 days to today by default, 366 at most. */
+  /** The chart's days, both included: the last 365 days to today by default, 366 at most. */
   readonly from?: string;
   readonly to?: string;
 };
