@@ -124,6 +124,7 @@ describe("plannedOccurrenceOf", () => {
       occursOn: "2026-03-31",
       dueOn: "2026-03-31",
       amount: eur(215_000),
+      setAside: eur(0),
       state: "to_come",
       paidBy: null,
     });
@@ -281,6 +282,7 @@ describe("toComeOf", () => {
         loan: "Home loan",
         dueOn: "2026-03-25",
         amount: eur(61_240),
+        capital: eur(48_000),
         paidBy: null,
       },
       TODAY,
@@ -290,6 +292,8 @@ describe("toComeOf", () => {
 
     expect(toCome.expenses).toEqual(eur(61_240));
     expect(toCome.accounts[0]?.expected).toEqual(eur(149_370));
+    // Its capital is set aside, not spent (#508).
+    expect(instalment.setAside).toEqual(eur(48_000));
   });
 });
 
@@ -300,6 +304,7 @@ describe("instalmentOccurrenceOf", () => {
     loan: "Home loan",
     dueOn: "2026-03-10",
     amount: eur(61_240),
+    capital: eur(48_000),
     paidBy: null,
   };
 

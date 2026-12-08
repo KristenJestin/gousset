@@ -50,6 +50,11 @@ export type MonthOccurrence = {
   readonly dueOn: string;
   /** What is planned, positive, in its account's currency (the loan's for an instalment). */
   readonly amount: Money;
+  /**
+   * Of `amount`, what is set aside rather than spent (#508): a loan's instalment's capital, which
+   * the month counts as set aside (#286); nothing for a planned payment.
+   */
+  readonly setAside: Money;
   readonly state: OccurrenceState;
   readonly paidBy: PaidLine | null;
 };
@@ -113,6 +118,8 @@ export type ScheduledDue = {
   readonly dueOn: string;
   /** Interest, insurance and capital: what the bank takes, positive. */
   readonly amount: Money;
+  /** Of `amount`, the capital it repays. */
+  readonly capital: Money;
   readonly paidBy: PaidLine | null;
 };
 
@@ -131,6 +138,7 @@ export function plannedOccurrenceOf(
     occursOn: occurrence.occursOn,
     dueOn: occurrence.dueOn,
     amount: occurrence.amount,
+    setAside: { minor: 0, currency: occurrence.amount.currency },
     state: occurrence.state,
     paidBy: occurrence.paidBy,
   };
@@ -158,6 +166,7 @@ export function instalmentOccurrenceOf(instalment: ScheduledDue, day: string): M
     occursOn: instalment.dueOn,
     dueOn: instalment.dueOn,
     amount: instalment.amount,
+    setAside: instalment.capital,
     state,
     paidBy: instalment.paidBy,
   };
@@ -366,6 +375,7 @@ export const plannedFactsLayer = Layer.effect(
                 loan: row.loan,
                 dueOn: row.dueOn,
                 amount: { minor: total, currency: row.currency },
+                capital: { minor: row.capitalMinor, currency: row.currency },
                 paidBy:
                   row.lineId === null ||
                   row.label === null ||
