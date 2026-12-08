@@ -387,6 +387,12 @@ function figuresOf(summary: MonthReview["summary"]): string {
       ? "no previous month"
       : `previous month ${amount(summary.previousSpent)}`;
 
+  // A month under way is held against as many days of the others, never whole months (#492).
+  const against =
+    summary.partial === null
+      ? ";"
+      : ` after ${summary.partial.day} of ${summary.partial.days} days, the month under way; over the same first ${summary.partial.day} day(s):`;
+
   const restricted =
     summary.restricted.minor === 0
       ? ""
@@ -426,7 +432,7 @@ function figuresOf(summary: MonthReview["summary"]): string {
   return nonEmpty([
     `Received ${amount(summary.received)}${from}.`,
     apart,
-    `Spent ${amount(summary.spent)}; ${average}; ${previous}.`,
+    `Spent ${amount(summary.spent)}${against} ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts${repaid}).`,
     `Left ${amount(summary.left)}${restricted}.`,
     values,

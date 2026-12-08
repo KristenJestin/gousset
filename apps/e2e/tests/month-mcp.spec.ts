@@ -15,6 +15,7 @@ import type { UserTransaction } from "@gousset/db/user-data";
 import type { Client } from "@modelcontextprotocol/client";
 import { and, eq, isNull } from "drizzle-orm";
 
+import { seedGroceries } from "../src/review";
 import { addUser, connectMcp, expect, personOfItsOwn, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -243,6 +244,52 @@ test("month summary reads the user's own month", async ({ page, app, user, mcpCl
 
   expect(toCome.isError).toBe(true);
   expect(toCome.text).toContain("is a month to come");
+});
+
+// Issue #492, "How to verify", through the MCP door: the current month, under way, is held against
+// the same number of days of the average month and of the month before, as the Overview holds it
+// (partial-month.spec.ts). Groceries: €20 on last month's 1st, €50 on its 28th; €10 on this
+// month's 1st. Today is the server's: the 28th counts only from this month's 28th on.
+test("month summary on the MCP door says the same as the screen", async ({
+  page,
+  app,
+  user,
+  mcpClientId,
+}) => {
+  const person = await personWithMonth(page, app, user, "gaspard", true);
+  const thisMonth = monthFromNow(0);
+
+  await seedGroceries(data, await data.ownerOf(person.email), [
+    [`${LAST_MONTH}-01`, 2000],
+    [`${LAST_MONTH}-28`, 5000],
+    [`${thisMonth}-01`, 1000],
+  ]);
+
+  const { client } = await connectMcp({
+    baseURL: app.baseURL,
+    page,
+    consent: allowReadOnly,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  const { text, isError } = await callTool(client, "month", { action: "summary" });
+  const now = new Date();
+  const day = now.getDate();
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  // Last month, the one month averaged, counts its 28th only once this month has had 28 days.
+  const before = day >= 28 ? "70.00 EUR" : "20.00 EUR";
+
+  expect(isError, text).toBe(false);
+  expect(text).toContain(
+    `Spent 10.00 EUR after ${day} of ${days} days, the month under way; over the same first ${day} day(s): average ${before}; previous month ${before}.`,
+  );
+
+  // A past month is held against whole months, as before.
+  const past = await callTool(client, "month", { action: "summary", month: LAST_MONTH });
+
+  expect(past.isError, past.text).toBe(false);
+  expect(past.text).toContain("Spent 70.00 EUR; no average yet; no previous month.");
 });
 
 // Issue #235, "How to verify", through the MCP door: a benefit account kept by lines entered by
