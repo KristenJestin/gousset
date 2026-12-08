@@ -20,7 +20,6 @@ import {
 import type {
   HandPriceErrors,
   HandPriceValues,
-  InvestmentHeadlineProps,
   InvestmentOperationRow,
   OperationFoldRows,
   OperationFormErrors,
@@ -62,7 +61,7 @@ import { foldReads } from "@/lib/fold-reads";
 import type { FoldRead } from "@/lib/fold-reads";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
-import { missingPricesText, positionRowOf, shareOf } from "@/lib/position-prices";
+import { positionRowOf, pricesOf, shareOf, valueOf } from "@/lib/position-prices";
 import { accountReturnsOf, overallOf, valueDaysOf } from "@/lib/returns";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
@@ -583,60 +582,6 @@ function AccountInvestments({
 
 /** A day with its year, as the chart's title says where it starts: "Jan 12, 2025". */
 const dayWithYear = (day: string, locale: string) => shortDay(day, locale, "");
-
-/** The day of the account's prices, the oldest of its positions', and how they came. */
-function pricesOf(
-  positions: ReadonlyArray<PositionRead>,
-  locale: string,
-  day: string,
-): InvestmentHeadlineProps["prices"] {
-  const priced = positions.flatMap((each) => ("none" in each.value ? [] : [each.value]));
-  const oldest = priced.map((each) => each.day).toSorted()[0];
-
-  if (oldest === undefined) {
-    return undefined;
-  }
-
-  const entered = priced.filter((each) => each.origin === "entered").length;
-
-  return {
-    day: shortDay(oldest, locale, day),
-    origin: entered === priced.length ? "entered" : entered === 0 ? "fetched" : "both",
-  };
-}
-
-/** What the headline says of the value: known, or why not and what to do about it. */
-function valueOf(
-  account: ShownInvestmentAccount,
-  locale: string,
-  day: string,
-  onEnterPrice: (securityId: string) => void,
-): InvestmentHeadlineProps["value"] {
-  const { total } = account;
-  const { figures } = account.returns;
-
-  if (!("missing" in total)) {
-    return {
-      worth: total.withCash,
-      notedOn:
-        account.mode === "balance" && !("none" in figures)
-          ? shortDay(figures.valuedOn, locale, day)
-          : undefined,
-    };
-  }
-
-  const unpriced = account.positions.find((each) => "none" in each.value);
-
-  const fetchingOff = account.positions.some(
-    (each) => "none" in each.value && each.value.none === "fetchingOff",
-  );
-
-  return {
-    missing: missingPricesText(total.missing.length, account.currency, locale),
-    onEnterPrices: unpriced === undefined ? undefined : () => onEnterPrice(unpriced.security.id),
-    fetchHint: fetchingOff ? m.investmentsFetchHint() : undefined,
-  };
-}
 
 /** `Glance` on its way: the headline's place, the chart's. */
 function GlanceSkeleton() {
