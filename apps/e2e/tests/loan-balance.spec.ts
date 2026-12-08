@@ -12,7 +12,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { block, closeBlock, monthBarKey, openBlock } from "../src/review";
+import { closeBlock, monthBlock, monthFigure, openBlock } from "../src/review";
 import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -146,9 +146,9 @@ async function callTool(client: Client, name: string, args: { readonly [key: str
   return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
 }
 
-/** What the month says was received, as written for screen readers: "€0". */
+/** What the month says was received, as written for screen readers: "€0.00". */
 const received = (page: Page) =>
-  block(page, "The month").locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
+  monthBlock(page).locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
 
 test("the invented loan gives a review of 2026-02 with Received 0.00 EUR, Spent 520.00 EUR, and the loan's debt down 290.00 EUR", async ({
   page,
@@ -161,13 +161,13 @@ test("the invented loan gives a review of 2026-02 with Received 0.00 EUR, Spent 
   await fixDay(page, TODAY);
   await visit(page, FEBRUARY);
 
-  const notes = block(page, "The month").locator('[data-slot="month-bar-notes"]');
+  const notes = monthBlock(page).locator('[data-slot="month-bar-notes"]');
 
-  await expect(received(page)).toHaveText("€0");
-  await expect(monthBarKey(page, "spent")).toContainText("€520");
+  await expect(received(page)).toHaveText("€0.00");
+  await expect(monthFigure(page, "spent")).toContainText("€520");
   await expect(notes).toContainText(`Loans, ${LOAN}: debt down €290.00 since January 10, 2026`);
 
-  const movements = await openBlock(page, "Movements");
+  const movements = await openBlock(page, "Money in");
   const noted = movements.getByRole("listitem").filter({ hasText: "Balance noted on Feb 10" });
 
   await expect(noted).toHaveCount(1);

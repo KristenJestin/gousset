@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { importsOn, statementFile } from "../src/imports";
-import { block, monthBarKey, seedReviewMonths } from "../src/review";
+import { monthFigure, seedReviewMonths } from "../src/review";
 import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -218,13 +218,10 @@ test("neither purchase nor sale counts in the month's spent or income", async ({
   await fixDay(page, TODAY);
   await visit(page, OCTOBER);
 
-  const month = block(page, "The month");
-
   // Received and spent as before: neither the purchase's €252.95 nor the sale's €107.01.
-  await expect(month).toContainText("€2,000");
-  await expect(month).toContainText("received");
-  await expect(monthBarKey(page, "spent")).toContainText("€155");
+  await expect(monthFigure(page, "received")).toContainText("€2,000");
+  await expect(monthFigure(page, "spent")).toContainText("€155");
   // Set aside: the €500 to savings and the €600 paired into the PEA.
-  await expect(monthBarKey(page, "saved")).toContainText("€1,100");
-  await expect(monthBarKey(page, "left")).toContainText("€745");
+  await expect(monthFigure(page, "saved")).toContainText("€1,100");
+  await expect(monthFigure(page, "left")).toContainText("€745");
 });

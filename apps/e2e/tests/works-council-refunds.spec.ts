@@ -456,7 +456,7 @@ test("the month's spending does not count the refund as income", async ({ app, u
     ["PerksHub", 8000],
   ]);
 
-  // Where the money goes counts the expense once, at its whole cost: 120, not 40.
+  // Where the money went counts the expense once, at its whole cost: 120, not 40.
   const counted = await categoryNamed(owner, "Sport refunded");
 
   expect(counted.entries).toBe(1);

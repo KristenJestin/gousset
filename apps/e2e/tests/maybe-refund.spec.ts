@@ -5,7 +5,7 @@ import type { Statement } from "@gousset/fixture";
 import type { TestUser } from "../src/auth";
 import { lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { block, closeBlock, monthBarKey, openBlock } from "../src/review";
+import { block, closeBlock, monthBlock, monthFigure, openBlock } from "../src/review";
 import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -67,12 +67,12 @@ async function withMoneyBack(
   await fixDay(page, TODAY);
 }
 
-/** What the month says was received, as written for screen readers: "€30". */
+/** What the month says was received, as written for screen readers: "€30.00". */
 const received = (page: Page) =>
-  block(page, "The month").locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
+  monthBlock(page).locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
 
 const maybeRefunds = (page: Page) =>
-  block(page, "The month").locator('[data-slot="month-bar-maybe-refunds"]');
+  monthBlock(page).locator('[data-slot="month-bar-maybe-refunds"]');
 
 const FLAG = '[data-slot="maybe-refund"]';
 
@@ -98,9 +98,9 @@ async function openLine(page: Page, amount: string) {
 
 /** The month's movements block, opened (a sheet on a phone): its rows. */
 async function movementRows(page: Page) {
-  const movements = await openBlock(page, "Movements");
+  const movements = await openBlock(page, "Money in");
 
-  return movements.getByRole("list", { name: "Movements" }).getByRole("listitem");
+  return movements.getByRole("list", { name: "Money in" }).getByRole("listitem");
 }
 
 test("before confirmation, the month's received excludes the likely refund and shows it apart", async ({
@@ -112,9 +112,11 @@ test("before confirmation, the month's received excludes the likely refund and s
   await visit(page, OCTOBER);
 
   // Nothing received: the €30 back waits apart, and the purchase still costs all it cost.
-  await expect(received(page)).toHaveText("€0");
-  await expect(maybeRefunds(page)).toHaveText("Not in received: €30 that may be a refund (1 line)");
-  await expect(monthBarKey(page, "spent")).toContainText("€90");
+  await expect(received(page)).toHaveText("€0.00");
+  await expect(maybeRefunds(page)).toHaveText(
+    "Not in received: €30.00 that may be a refund (1 line)",
+  );
+  await expect(monthFigure(page, "spent")).toContainText("€90");
 
   const movements = await movementRows(page);
   const flaggedMovement = movements.filter({ has: page.locator(FLAG) });
@@ -125,7 +127,8 @@ test("before confirmation, the month's received excludes the likely refund and s
   await closeBlock(page);
 
   // Among the lines to review: flagged, not titled as an income of "Other".
-  const toReview = await openBlock(page, "To review");
+  // Open on a phone too since #508.
+  const toReview = block(page, "To review");
 
   const flaggedLine = toReview
     .locator('[data-slot="review-line"]')
@@ -134,7 +137,6 @@ test("before confirmation, the month's received excludes the likely refund and s
   await expect(flaggedLine).toHaveCount(1);
   await expect(flaggedLine).toContainText(LABEL);
   await expect(flaggedLine).not.toContainText("Other");
-  await closeBlock(page);
 
   // The operations list flags the row, with no category.
   await operations(page);
@@ -185,9 +187,9 @@ test("after confirmation, the purchase's net cost drops", async ({ page, app, us
 
   // The month: nothing received, nothing waiting, €60 spent.
   await visit(page, OCTOBER);
-  await expect(received(page)).toHaveText("€0");
+  await expect(received(page)).toHaveText("€0.00");
   await expect(maybeRefunds(page)).toHaveCount(0);
-  await expect(monthBarKey(page, "spent")).toContainText("€60");
+  await expect(monthFigure(page, "spent")).toContainText("€60");
 
   const movements = await movementRows(page);
 
@@ -221,9 +223,9 @@ test("after refusal, it is an income", async ({ page, app, user }) => {
 
   // The month: the €30 received, nothing waiting, the purchase still €90.
   await visit(page, OCTOBER);
-  await expect(received(page)).toHaveText("€30");
+  await expect(received(page)).toHaveText("€30.00");
   await expect(maybeRefunds(page)).toHaveCount(0);
-  await expect(monthBarKey(page, "spent")).toContainText("€90");
+  await expect(monthFigure(page, "spent")).toContainText("€90");
 
   const movements = await movementRows(page);
 

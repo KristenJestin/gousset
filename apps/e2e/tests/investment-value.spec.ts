@@ -10,7 +10,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { Effect, Layer } from "effect";
 
 import type { TestUser } from "../src/auth";
-import { block, closeBlock, openBlock, seedReviewMonths } from "../src/review";
+import { closeBlock, monthBlock, openBlock, seedReviewMonths } from "../src/review";
 import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -82,9 +82,9 @@ async function callTool(client: Client, name: string, args: { readonly [key: str
   return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
 }
 
-/** What the month says was received, as written for screen readers: "€0". */
+/** What the month says was received, as written for screen readers: "€0.00". */
 const received = (page: Page) =>
-  block(page, "The month").locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
+  monthBlock(page).locator('[data-slot="month-bar"] [data-slot="amount"] .sr-only').first();
 
 test("the review of a month with a noted investment balance receives nothing and shows the value change apart", async ({
   page,
@@ -97,14 +97,14 @@ test("the review of a month with a noted investment balance receives nothing and
   await fixDay(page, TODAY);
   await visit(page, NOVEMBER);
 
-  const notes = block(page, "The month").locator('[data-slot="month-bar-notes"]');
+  const notes = monthBlock(page).locator('[data-slot="month-bar-notes"]');
 
-  await expect(received(page)).toHaveText("€0");
+  await expect(received(page)).toHaveText("€0.00");
   await expect(notes).toContainText(
     `Investments, ${ACCOUNT}: +€64.20 in value since March 2, 2026`,
   );
 
-  const movements = await openBlock(page, "Movements");
+  const movements = await openBlock(page, "Money in");
   const noted = movements.getByRole("listitem").filter({ hasText: "Value noted on Nov 25" });
 
   await expect(noted).toHaveCount(1);
