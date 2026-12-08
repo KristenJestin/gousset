@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { seedImports } from "../src/import-history";
+import { IMPORTED, seedImports } from "../src/import-history";
 import { expect, fullMotion, test } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -19,15 +19,19 @@ test.afterAll(async () => {
   await data.close();
 });
 
-/** The opacity of what a fold opened, as drawn now. */
-const opacityOf = async (content: Locator) =>
-  Number(await content.evaluate((element) => getComputedStyle(element).opacity));
+/** The opacity of each thing a fold unfolded, as drawn now. */
+const opacitiesOf = (unfolded: Locator) =>
+  unfolded.evaluateAll((elements) =>
+    elements.map((element) => Number(getComputedStyle(element).opacity)),
+  );
+
+const NOVEMBER_FILES = IMPORTED.filter((each) => each.at.startsWith("2026-11")).length;
 
 /**
- * Holds every animation an unfold starts from now on at its start, and gives them back. Its 250 ms
- * can be over before a slow runner reads anything, and a stalled page draws no frame of them: held,
- * the test moves them itself. A playback rate of 0, not a pause, which Motion undoes by setting
- * their start time.
+ * Holds every animation an unfold inside a month's fold starts from now on, and gives them back.
+ * Its 250 ms can be over before a slow runner reads anything, and a stalled page draws no frame of
+ * them: held, the test moves them itself. A playback rate of 0, not a pause, which Motion undoes by
+ * setting their start time.
  */
 const holdUnfolds = (page: Page) =>
   page.evaluateHandle(() => {
@@ -37,7 +41,7 @@ const holdUnfolds = (page: Page) =>
     Element.prototype.animate = function (keyframes, options) {
       const animation = animate.call(this, keyframes, options);
 
-      if (this.matches('[data-slot="unfold"]')) {
+      if (this.matches('[data-slot="import-fold"] [data-slot="unfold"]')) {
         animation.playbackRate = 0;
         held.push(animation);
       }
@@ -58,16 +62,22 @@ test("motion: a month's files unfold in place, over 250 ms", async ({ page, app,
 
   await november.click();
 
-  const opened = content.locator('[data-slot="unfold"]').first();
+  // The month's files are read once it opens, and each unfolds as it arrives: all of them there
+  // before any is moved.
+  await expect(content.locator('[data-slot="import-done"]')).toHaveCount(NOVEMBER_FILES);
 
-  // Its clip and its fade, each over 250 ms.
+  const unfolded = content.locator('[data-slot="unfold"]');
+  const unfolds = await unfolded.count();
+  const each = (value: number) => Array.from({ length: unfolds }, () => value);
+
+  // Each one's clip and fade, over 250 ms.
   await expect
     .poll(() =>
       held.evaluate((animations) =>
         animations.map((animation) => animation.effect?.getComputedTiming().endTime),
       ),
     )
-    .toEqual([250, 250]);
+    .toEqual(Array.from({ length: 2 * unfolds }, () => 250));
 
   const seek = (time: number) =>
     held.evaluate((animations, to) => {
@@ -77,12 +87,14 @@ test("motion: a month's files unfold in place, over 250 ms", async ({ page, app,
     }, time);
 
   // Faded out at first, under way halfway, whole at the end.
-  expect(await opacityOf(opened)).toBe(0);
+  expect(await opacitiesOf(unfolded)).toEqual(each(0));
   await seek(125);
-  expect(await opacityOf(opened)).toBeGreaterThan(0);
-  expect(await opacityOf(opened)).toBeLessThan(1);
+
+  const halfway = await opacitiesOf(unfolded);
+
+  expect(halfway.filter((opacity) => opacity <= 0 || opacity >= 1)).toEqual([]);
   await seek(250);
-  expect(await opacityOf(opened)).toBe(1);
+  expect(await opacitiesOf(unfolded)).toEqual(each(1));
 
   // Let go, it ends there and stays.
   await held.evaluate((animations) => {
@@ -91,7 +103,7 @@ test("motion: a month's files unfold in place, over 250 ms", async ({ page, app,
       animation.play();
     }
   });
-  await expect(opened).toHaveCSS("opacity", "1");
+  await expect.poll(() => opacitiesOf(unfolded)).toEqual(each(1));
 });
 
 test("motion: under reduced motion, a month's files are there at once", async ({
