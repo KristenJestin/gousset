@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 
 const story = (name: string) => `/iframe.html?id=accounts-benefitcredits--${name}&viewMode=story`;
 
+const shown = (page: Page, text: string | RegExp) => page.getByText(text).filter({ visible: true });
+
 async function heightOf(page: Page, url: string, selector: string) {
   await page.goto(url);
 
@@ -30,8 +32,9 @@ test.describe("BenefitCredits", () => {
     page,
   }) => {
     await page.goto(story("expired-and-opening"));
-    await expect(page.getByText("Expired on Oct 31, still counted")).toBeVisible();
-    await expect(page.getByRole("cell", { name: "Never" })).toBeVisible();
+    // The column from a tablet up, under the day on a phone: one of the two shows.
+    await expect(shown(page, "Expired on Oct 31, still counted")).toHaveCount(1);
+    await expect(shown(page, /^Never( expires)?$/u)).toHaveCount(1);
   });
 
   test("warns of spending beyond the credits", async ({ page }) => {
@@ -47,7 +50,7 @@ test.describe("BenefitCredits", () => {
 
   test("writes French", async ({ page }) => {
     await page.goto(story("french"));
-    await expect(page.getByText("Expiré le Oct 31, toujours compté")).toBeVisible();
+    await expect(shown(page, "Expiré le Oct 31, toujours compté")).toHaveCount(1);
     await expect(page.getByRole("columnheader", { name: "Reste" })).toBeVisible();
   });
 
