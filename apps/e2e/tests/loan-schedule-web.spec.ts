@@ -137,11 +137,16 @@ test("the loan's page takes the bank's table, shows what it read, and marks the 
   await expect(sheet).toBeHidden();
   await expect(page.getByText("Schedule saved: 2 instalments.")).toBeVisible();
 
-  // February's instalment was paid by no line of the user's; March's by the imported one.
-  await expect(page.getByText(LABEL).filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByText("No line matched").filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByText("Over 2 instalments").filter({ visible: true })).toHaveCount(3);
-  await expect(page.getByText("Repaid €815.00")).toBeVisible();
+  // February's instalment was paid by no line of the user's; March's by the imported one, the
+  // account that paid it named and linked to its line (#509, decision 4).
+  const schedule = page.getByRole("region", { name: "Schedule", exact: true });
+
+  await expect(
+    schedule.getByRole("link", { name: "Everyday account" }).filter({ visible: true }),
+  ).toHaveCount(1);
+  await expect(schedule.getByText("No line matched").filter({ visible: true })).toHaveCount(1);
+  // The first block heads with the capital owed, what was borrowed and repaid.
+  await expect(page.getByText("of €120,000.00 borrowed · €815.00 repaid")).toBeVisible();
   await expect(page.getByRole("button", { name: "Replace the schedule" })).toBeVisible();
 });
 

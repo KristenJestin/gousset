@@ -8,7 +8,7 @@ import type { WorkerEnvironment } from "../src/app-server";
 import type { TestUser } from "../src/auth";
 import { LINES_PEA, linesPea } from "../src/lines-pea";
 import { FIRST_TRANSFER_ON, PAIRED_PEA, pairedPea } from "../src/paired-pea";
-import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { addUser, editTheAccount, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #253, "How to verify", on the web: an account's tax envelope on its page (the room left
@@ -65,11 +65,12 @@ async function peaOf(owner: string, name: string): Promise<string> {
   return pea.id;
 }
 
-const envelopeOf = (page: Page) => page.getByRole("region", { name: "Tax envelope" });
+// #509, decision 7: the envelope is a part of the account's first block, counted from its opening.
+const envelopeOf = (page: Page) => page.locator('[data-slot="account-envelope"]');
 
-const capRowOf = (page: Page) => envelopeOf(page).locator('[data-slot="envelope-cap"]');
+const capRowOf = (page: Page) => envelopeOf(page).locator('[data-slot="account-envelope-amounts"]');
 
-const keyDateRowOf = (page: Page) => envelopeOf(page).locator('[data-slot="envelope-key-date"]');
+const keyDateRowOf = (page: Page) => envelopeOf(page).locator('[data-slot="account-envelope-key"]');
 
 test("a PEA near its ceiling shows the room left", async ({ app, user, page }) => {
   const owner = await signedIn({ app, user, page }, "envelope-web-pea");
@@ -93,14 +94,14 @@ test("a PEA near its ceiling shows the room left", async ({ app, user, page }) =
   const envelope = envelopeOf(page);
 
   await expect(envelope).toContainText("PEA");
-  await expect(capRowOf(page)).toContainText("€142,000 of €150,000");
-  await expect(envelope).toContainText("€8,000 left");
-  await expect(envelope.getByRole("meter", { name: "Paid in" })).toHaveAttribute(
-    "aria-valuenow",
-    "95",
+  await expect(capRowOf(page)).toContainText("€142,000.00 of €150,000.00 paid in");
+  await expect(envelope).toContainText("€8,000.00 left under its cap");
+  await expect(
+    envelope.getByRole("img", { name: "€142,000.00 of €150,000.00 paid in" }),
+  ).toBeVisible();
+  await expect(keyDateRowOf(page)).toContainText(
+    "opened Feb 3, 2026 · key date Feb 3, 2031 · in 4 years and 3 months",
   );
-  await expect(keyDateRowOf(page)).toContainText("February 3, 2031");
-  await expect(envelope).toContainText("In 4 years and 3 months · Opened on February 3, 2026");
   await expect(envelope).toContainText("Before 5 years, a withdrawal closes the plan.");
 
   // The envelope is the account's page's alone since the 1.0 screens (#511,
@@ -130,11 +131,11 @@ test("a Livret A", async ({ app, user, page }) => {
   const envelope = envelopeOf(page);
 
   // Its balance counts against the cap: 22,950 less 15,000.
-  await expect(capRowOf(page)).toContainText("€15,000 of €22,950");
-  await expect(envelope).toContainText("€7,950 left");
-  await expect(envelope.getByRole("meter", { name: "Balance" })).toBeVisible();
-  // A Livret A has no key date: no row for it.
-  await expect(keyDateRowOf(page)).toHaveCount(0);
+  await expect(capRowOf(page)).toContainText("€15,000.00 of €22,950.00");
+  await expect(envelope).toContainText("€7,950.00 left under its cap");
+  await expect(envelope.getByRole("img", { name: "€15,000.00 of €22,950.00" })).toBeVisible();
+  // A Livret A has no key date: its opening day alone.
+  await expect(keyDateRowOf(page)).toHaveText("opened Jan 5, 2019");
   await expect(envelope).toContainText(
     "No deposit once the balance reaches the cap; interest may take it past.",
   );
@@ -146,7 +147,7 @@ test("a changed ceiling is kept", async ({ app, user, page }) => {
 
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${pea}`);
-  await expect(envelopeOf(page)).toContainText("€150,000 left");
+  await expect(envelopeOf(page)).toContainText("€150,000.00 left under its cap");
 
   const dialog = page.getByRole("dialog", { name: "Edit the account" });
   const section = dialog.getByRole("group", { name: "Tax envelope" });
@@ -154,7 +155,7 @@ test("a changed ceiling is kept", async ({ app, user, page }) => {
   const backToRule = section.getByRole("button", { name: "Back to the rule (Cap)" });
 
   // The form starts from the law's cap, with no way back to take.
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await editTheAccount(page);
   await expect(cap).toHaveValue("150,000.00");
   await expect(backToRule).toHaveCount(0);
 
@@ -162,20 +163,20 @@ test("a changed ceiling is kept", async ({ app, user, page }) => {
   await expect(backToRule).toBeVisible();
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(envelopeOf(page)).toContainText("€120,000 left");
+  await expect(envelopeOf(page)).toContainText("€120,000.00 left under its cap");
 
   // Opened again, the form has the account's own cap, and goes back to the law's.
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await editTheAccount(page);
   await expect(cap).toHaveValue("120,000.00");
   await backToRule.click();
   await expect(cap).toHaveValue("150,000.00");
   await expect(backToRule).toHaveCount(0);
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(envelopeOf(page)).toContainText("€150,000 left");
+  await expect(envelopeOf(page)).toContainText("€150,000.00 left under its cap");
 
   // The rule's value is no value of the account's: opened again, nothing to go back from.
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await editTheAccount(page);
   await expect(cap).toHaveValue("150,000.00");
   await expect(backToRule).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -197,8 +198,10 @@ test("the invented PEA gives room left 149,475.00 EUR on the accounts and invest
 
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${pea}`);
-  await expect(capRowOf(page)).toContainText("€525 of €150,000");
-  await expect(envelopeOf(page).getByText("€149,475 left", { exact: true })).toBeVisible();
+  await expect(capRowOf(page)).toContainText("€525.00 of €150,000.00 paid in");
+  await expect(
+    envelopeOf(page).getByText("€149,475.00 left under its cap", { exact: true }),
+  ).toBeVisible();
 
   // The investments page reads what was put in from the same transfers (#511: in its headline).
   await visit(page, `/investments?account=${pea}`);
@@ -217,11 +220,11 @@ test("the same PEA opened before its first paired transfer gives at most 149,475
   const pea = await pairedPea(data, owner, "2019-06-14");
 
   const atMost =
-    "At most €149,475 left · Paid in since October 3, 2025, its first transfer: earlier deposits may be missing";
+    "At most €149,475.00 left · Paid in since October 3, 2025, its first transfer: earlier deposits may be missing";
 
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${pea}`);
-  await expect(capRowOf(page)).toContainText("€525 of €150,000");
+  await expect(capRowOf(page)).toContainText("€525.00 of €150,000.00 paid in");
   await expect(envelopeOf(page).getByText(atMost, { exact: true })).toBeVisible();
 
   await visit(page, `/investments?account=${pea}`);
@@ -244,8 +247,10 @@ test("the invented PEA kept by its lines gives the same paid-in figure to its ro
 
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${pea}`);
-  await expect(capRowOf(page)).toContainText("€700 of €150,000");
-  await expect(envelopeOf(page).getByText("€149,300 left", { exact: true })).toBeVisible();
+  await expect(capRowOf(page)).toContainText("€700.00 of €150,000.00 paid in");
+  await expect(
+    envelopeOf(page).getByText("€149,300.00 left under its cap", { exact: true }),
+  ).toBeVisible();
 
   // The investments page reads the same 700.00 EUR as what was put in (#511: in its headline).
   await visit(page, `/investments?account=${pea}`);

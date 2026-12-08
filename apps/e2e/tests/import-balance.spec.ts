@@ -188,7 +188,8 @@ test("an empty balance an earlier import kept shows no false gap on the account'
   await page.context().addCookies([...person.cookies]);
   await fixDay(page, "2026-10-31");
   await visit(page, `/accounts/${accountId}`);
-  await expect(page.getByText("Balance checked")).toBeVisible();
+  // #509: an agreeing statement is said by the title's line; only a mismatch has a part of its own.
+  await expect(page.getByText(/statement to /)).toBeVisible();
   await expect(page.getByText("Balance does not match")).toHaveCount(0);
 });
 

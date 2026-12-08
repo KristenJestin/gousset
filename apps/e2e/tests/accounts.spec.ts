@@ -3,9 +3,11 @@ import { account, accountBalance, statementImport, statementLine } from "@gousse
 import { onPhone } from "../src/frame";
 import {
   animationsDone,
+  editTheAccount,
   expect,
   expectAccessible,
   fixDay,
+  fromAccountMenu,
   fullMotion,
   test,
   visit,
@@ -203,7 +205,7 @@ test("editing an account changes its settings", async ({ userPage: page }) => {
   await expect(createDialog).toBeHidden();
 
   await page.getByRole("link", { name: /E2E Edit Target/ }).click();
-  await page.getByRole("button", { name: "Edit" }).click();
+  await editTheAccount(page);
 
   const editDialog = page.getByRole("dialog", { name: "Edit the account" });
 
@@ -239,7 +241,7 @@ test("editing an account refuses a new currency once it has a line", async ({ us
   );
 
   await visit(page, `/accounts/${created.id}`);
-  await page.getByRole("button", { name: "Edit" }).click();
+  await editTheAccount(page);
 
   const dialog = page.getByRole("dialog", { name: "Edit the account" });
 
@@ -268,13 +270,14 @@ test("closing an account leaves it apart, shown with the closed accounts; reopen
   await expect(createDialog).toBeHidden();
 
   await page.getByRole("link", { name: /E2E Close Target/ }).click();
-  await page.getByRole("button", { name: "Close" }).click();
+  // #509: closing and reopening are in the header's menu; a closed account heads with its day.
+  await fromAccountMenu(page, "Close");
 
   const closeDialog = page.getByRole("dialog", { name: "Close E2E Close Target?" });
 
   await closeDialog.getByRole("button", { name: "Close the account" }).click();
   await expect(closeDialog).toBeHidden();
-  await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await expect(page.getByText("Closed on", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Accounts" }).click();
 
@@ -291,8 +294,9 @@ test("closing an account leaves it apart, shown with the closed accounts; reopen
   await expect(closed.getByRole("link", { name: /E2E Close Target/ })).toBeVisible();
 
   await closed.getByRole("link", { name: /E2E Close Target/ }).click();
-  await page.getByRole("button", { name: "Reopen" }).click();
-  await expect(page.getByRole("button", { name: "Close" })).toBeVisible();
+  await fromAccountMenu(page, "Reopen");
+  await expect(page.getByText("Capital owed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Closed on", { exact: true })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Accounts" }).click();
   await expect(
@@ -300,7 +304,9 @@ test("closing an account leaves it apart, shown with the closed accounts; reopen
   ).toBeVisible();
 });
 
-test("an account's page shows its lines, its balance day by day and an agreeing balance check", async ({
+// #509: the page says the statement only when it disagrees; agreeing, the title's line says how far
+// its statements go.
+test("an account's page shows its lines, its balance day by day and no mismatch when its statement agrees", async ({
   userPage: page,
 }) => {
   await fixDay(page, "2026-10-31");
@@ -310,8 +316,8 @@ test("an account's page shows its lines, its balance day by day and an agreeing 
   await page.getByRole("link", { name: /^Livret A/ }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Livret A" })).toBeVisible();
-  await expect(page.getByText("Balance checked")).toBeVisible();
-  await expect(page.getByText(/in the app = .* on the statement of/)).toBeVisible();
+  await expect(page.getByText(/statement to /)).toBeVisible();
+  await expect(page.getByText("Balance does not match")).toHaveCount(0);
   await expect(
     page.getByRole("list").filter({ has: page.getByText("SEPA TRF TO LIVRET A") }),
   ).toHaveCount(1);
@@ -404,7 +410,8 @@ test("noting a balance on a balance-mode account shows it as the account's balan
   await expect(createDialog).toBeHidden();
 
   await page.getByRole("link", { name: /E2E PerksHub/ }).click();
-  await expect(page.getByText("Nothing noted yet")).toBeVisible();
+  // #509: an account just added says what will fill it.
+  await expect(page.getByText("No statement yet")).toBeVisible();
 
   // An action that asks for input opens a dialog, never a form inline in the page (#103).
   await expect(page.getByRole("textbox", { name: "Amount" })).toHaveCount(0);

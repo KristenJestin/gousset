@@ -6,7 +6,16 @@ import type { WorkerEnvironment } from "../src/app-server";
 import { addUser } from "../src/auth";
 import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail, onPhone } from "../src/frame";
-import { animationsDone, expect, fixDay, fullMotion, test, visit } from "../src/test";
+import {
+  animationsDone,
+  expect,
+  fixDay,
+  fullMotion,
+  openDetails,
+  test,
+  unfoldLines,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #31 in the browser: an account kept by its balance makes one movement per noted balance,
@@ -184,7 +193,8 @@ test("a balance going from 120 to 80 with a transfer of 50 in gives an expense o
   await page.getByRole("link", { name: /^E2E PerksHub( |$)/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "E2E PerksHub" })).toBeVisible();
 
-  // The settings name the category its movements go to.
+  // The settings, folded at the bottom (#509), name the category its movements go to.
+  await openDetails(page);
   await expect(page.getByText("Groceries › Bakery")).toBeVisible();
 
   const benefitId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
@@ -208,9 +218,11 @@ test("a balance going from 120 to 80 with a transfer of 50 in gives an expense o
   // 80.00 at the end of October: 80 − 120 − 50 = −90 spent.
   await visit(page, `/accounts/${benefitId}`);
   await noteBalance(page, 1, /October 31, 2026/, "80.00");
+  // #509: the latest month is open, the older ones folded.
+  await unfoldLines(page);
 
   const movements = page
-    .locator('[data-slot="account-lines"] li')
+    .locator('[data-slot="account-months"] li')
     .filter({ hasText: "Balance movement" });
 
   await expect(movements).toHaveCount(2);
@@ -268,9 +280,10 @@ test("correct a note from the account's page and see the line's amount change", 
   await visit(page, `/accounts/${book.id}`);
   await noteBalance(page, 2, /September 30, 2026/, "120.00");
   await noteBalance(page, 1, /October 31, 2026/, "80.00");
+  await unfoldLines(page);
 
   const movements = page
-    .locator('[data-slot="account-lines"] li')
+    .locator('[data-slot="account-months"] li')
     .filter({ hasText: "Balance movement" });
 
   await expect(movements.filter({ hasText: "−€40.00" })).toHaveCount(1);

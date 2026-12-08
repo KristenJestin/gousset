@@ -299,11 +299,11 @@ test("the operations filter on a parent shows its children's expenses", async ({
     await expect(rowChips(page, "CB FUELSTOP 1410")).toHaveText(["Van"]);
     await expect(rowChips(page, "CB BAKEHOUSE 1610")).toHaveCount(0);
 
-    // An account's lines have the column too (docs/wireframes, screen 7).
+    // An account's lines have the chips too (#509: read as Operations reads them).
     await visit(page, `/accounts/${lines.accountId}`);
     await expect(
       page
-        .locator('[data-slot="account-lines"] li')
+        .locator('[data-slot="account-months"] li')
         .filter({ hasText: "CB TIMBERYARD 0810" })
         .locator('[data-slot="subject-chip"]'),
     ).toHaveText(["Garden shed"]);

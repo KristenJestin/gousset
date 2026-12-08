@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { addUser } from "../src/auth";
 import type { TestUser } from "../src/auth";
 import { importsOn, statementFile } from "../src/imports";
-import { animationsDone, connectMcp, expect, test, visit } from "../src/test";
+import { animationsDone, connectMcp, expect, openDetails, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #458: an account learns the IBAN or the number of a file the user gave it, so that the next
@@ -127,6 +127,8 @@ test("an invented OFX file with ACCTID 12345678901 waits, the user picks Everyda
 
   // The account's page shows what it is recognised by, and forgets it: the next file asks again.
   await visit(page, `/accounts/${everydayId}`);
+  // In its details, folded at the bottom of its page (#509).
+  await openDetails(page);
   await expect(page.getByText(NUMBER, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Forget the account number" }).click();
   await expect(page.getByText(NUMBER, { exact: true })).toHaveCount(0);
@@ -166,6 +168,7 @@ test("a CAMT.053 file waits, the user picks Everyday account, and a second file 
   const shown = page.getByText(iban.replaceAll(/(.{4})(?=.)/g, "$1 "), { exact: true });
 
   await visit(page, `/accounts/${everydayId}`);
+  await openDetails(page);
   await expect(shown).toBeVisible();
   await page.getByRole("button", { name: "Forget the IBAN" }).click();
   await expect(shown).toHaveCount(0);
