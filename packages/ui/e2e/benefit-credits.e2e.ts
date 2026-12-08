@@ -51,10 +51,15 @@ test.describe("BenefitCredits", () => {
     await expect(page.getByRole("columnheader", { name: "Reste" })).toBeVisible();
   });
 
-  test("gives the expiry column up on a phone", async ({ page }) => {
+  test("gives the expiry column up on a phone, each credit's expiry under its day", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(story("default"));
     await expect(page.getByRole("columnheader", { name: "Expires" })).toBeHidden();
+    await expect(page.locator('[data-slot="benefit-credit-expiry"]').first()).toHaveText(
+      "Expires Feb 28, 2027",
+    );
   });
 
   test("its skeleton has the loaded block's height, give or take a row's rounding", async ({

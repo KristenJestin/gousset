@@ -1362,6 +1362,8 @@
   "uiAccountsSettingsForgetNumber": "Oublier le numéro de compte",
   "uiAccountsCreditsTitle": "Crédits, dans l'ordre d'utilisation",
   "uiAccountsCreditsExpiring": "Ce qui expire quand",
+  "uiAccountsCreditsExpiresOn": "Expire le {day}",
+  "uiAccountsCreditsNeverExpires": "N'expire jamais",
   "uiAccountsCreditsExpiredOn": "Expiré le {day}, toujours compté",
   "uiAccountsCreditsExpires": "expire le {day}",
   "uiAccountsCreditsOf": "sur {amount}",

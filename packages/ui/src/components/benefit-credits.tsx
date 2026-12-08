@@ -44,7 +44,8 @@ function Cell({ value, className }: { value: Money; className?: string }) {
 /**
  * A benefit account's credits (#509; docs/prototypes/1.0/02-account.html, decision 6), in their
  * order of use, as dates and what is left of each: one table, the day credited, the amount, what
- * is left and, from a tablet up, its expiry ("Expired on Oct 31, still counted" once past). When it
+ * is left and its expiry ("Expired on Oct 31, still counted" once past), in a column from a tablet
+ * up, under the day on a phone. When it
  * expires is said once in the first block, not on each row; no button per row: a credit's expiry
  * is set in the account's details. Spending beyond every credit is a warning line above.
  *
@@ -85,25 +86,38 @@ export function BenefitCredits({ credits, uncovered }: BenefitCreditsProps) {
             </tr>
           </thead>
           <tbody>
-            {credits.map((credit) => (
-              <tr key={credit.id} data-slot="benefit-credit" className="border-t">
-                <td className="p-2">{credit.credited}</td>
-                <Cell value={credit.amount} />
-                <Cell value={credit.left} className="font-medium" />
-                <td
-                  className={cn(
-                    "p-2 max-sm:hidden",
-                    credit.expired ? "text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  {credit.expires === null
-                    ? messages.creditsNoExpiry
-                    : credit.expired
-                      ? messages.creditsExpiredOn(credit.expires)
-                      : credit.expires}
-                </td>
-              </tr>
-            ))}
+            {credits.map((credit) => {
+              const expiry =
+                credit.expires === null
+                  ? messages.creditsNoExpiry
+                  : credit.expired
+                    ? messages.creditsExpiredOn(credit.expires)
+                    : credit.expires;
+
+              const tone = credit.expired ? "text-foreground" : "text-muted-foreground";
+
+              return (
+                <tr key={credit.id} data-slot="benefit-credit" className="border-t">
+                  <td className="p-2">
+                    {credit.credited}
+                    {/* On a phone the column gives way: each credit's expiry under its day. */}
+                    <span
+                      data-slot="benefit-credit-expiry"
+                      className={cn("block text-xs sm:hidden", tone)}
+                    >
+                      {credit.expires === null
+                        ? messages.creditsNeverExpires
+                        : credit.expired
+                          ? expiry
+                          : messages.creditsExpiresOn(credit.expires)}
+                    </span>
+                  </td>
+                  <Cell value={credit.amount} />
+                  <Cell value={credit.left} className="font-medium" />
+                  <td className={cn("p-2 max-sm:hidden", tone)}>{expiry}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}

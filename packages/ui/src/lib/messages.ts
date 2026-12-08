@@ -294,6 +294,8 @@ function uiMessages(locale: Locale) {
       creditsTitle: m.uiAccountsCreditsTitle({}, options),
       creditsExpiring: m.uiAccountsCreditsExpiring({}, options),
       creditsExpiredOn: (day: string) => m.uiAccountsCreditsExpiredOn({ day }, options),
+      creditsExpiresOn: (day: string) => m.uiAccountsCreditsExpiresOn({ day }, options),
+      creditsNeverExpires: m.uiAccountsCreditsNeverExpires({}, options),
       /** A credit's chip: "expires 31 Dec." */
       creditsExpires: (day: string) => m.uiAccountsCreditsExpires({ day }, options),
       /** After what is left of a credit: "of €200.00". */
