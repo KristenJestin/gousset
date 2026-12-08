@@ -189,7 +189,8 @@ test("4. what a meal card paid stays out of spent and left, its category still s
   // Eating out shows the lunch in where the money went.
   const rows = block(page, "Where the money went").getByRole("tabpanel").getByRole("button");
 
-  await expect(rows.filter({ hasText: "Eating out" })).toContainText("€200.00");
+  // The breakdown writes whole amounts.
+  await expect(rows.filter({ hasText: "Eating out" })).toContainText("€200");
   await animationsDone(page);
 });
 
