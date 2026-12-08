@@ -987,10 +987,12 @@ function uiMessages(locale: Locale) {
       gainMore: (amount: string) => m.uiInvestmentsGainMore({ amount }, options),
       gainLess: (amount: string) => m.uiInvestmentsGainLess({ amount }, options),
       thanPutIn: (amount: string) => m.uiInvestmentsThanPutIn({ amount }, options),
+      sameAsPutIn: (amount: string) => m.uiInvestmentsSameAsPutIn({ amount }, options),
       valueUnknown: (why: string) => m.uiInvestmentsValueUnknown({ why }, options),
       enterPrices: m.uiInvestmentsEnterPrices({}, options),
       /** The line that explains the value: its return over its period, its gain, its prices. */
       returnLabel: m.uiInvestmentsReturn({}, options),
+      returnMissing: (why: string) => m.uiInvestmentsReturnMissing({ why }, options),
       over: (period: string) => m.uiInvestmentsOver({ period }, options),
       onWhatYouHold: m.uiInvestmentsOnWhatYouHold({}, options),
       realised: m.uiInvestmentsRealised({}, options),

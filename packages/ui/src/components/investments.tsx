@@ -138,16 +138,22 @@ export function InvestmentHeadline({
     <div data-slot="investment-headline" className="flex flex-col gap-4">
       <dl className="flex flex-col gap-1">
         <dt className="text-sm text-muted-foreground">{messages.headlineValue(name)}</dt>
-        <dd>
+        <dd data-slot="investment-value">
           <Amount value={value.worth} size="lg" locale={locale} />
         </dd>
         <dd data-slot="investment-why" className="text-sm text-soft-foreground">
-          <Strong>
-            {gain.minor < 0
-              ? messages.gainLess(money({ ...gain, minor: -gain.minor }))
-              : messages.gainMore(money(gain))}
-          </Strong>{" "}
-          {messages.thanPutIn(money(putIn))}
+          {gain.minor === 0 ? (
+            messages.sameAsPutIn(money(putIn))
+          ) : (
+            <>
+              <Strong>
+                {gain.minor < 0
+                  ? messages.gainLess(money({ ...gain, minor: -gain.minor }))
+                  : messages.gainMore(money(gain))}
+              </Strong>{" "}
+              {messages.thanPutIn(money(putIn))}
+            </>
+          )}
         </dd>
         {closed === undefined ? null : <dd className="text-sm text-muted-foreground">{closed}</dd>}
       </dl>
@@ -157,11 +163,11 @@ export function InvestmentHeadline({
       >
         {annualised === undefined ? null : (
           <span>
-            {messages.returnLabel}{" "}
             {"missing" in annualised ? (
-              annualised.missing
+              messages.returnMissing(annualised.missing)
             ) : (
               <>
+                {messages.returnLabel}{" "}
                 <Strong>
                   {messages.rate(formatRate(annualised.rate, { locale, sign: "always" }))}
                 </Strong>
