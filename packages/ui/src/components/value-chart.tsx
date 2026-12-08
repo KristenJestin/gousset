@@ -204,9 +204,10 @@ export function ValueChart({
   return (
     <figure aria-label={label} data-slot="value-chart" className="flex w-full flex-col gap-2">
       {last === undefined ? null : (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          {title === undefined ? <span /> : <span className="text-sm font-medium">{title}</span>}
-          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        // On a phone the legend has a line of its own, under the title, as in the skeleton.
+        <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+          {title === undefined ? null : <span className="text-sm font-medium">{title}</span>}
+          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
             {valueKnown ? (
               <LegendItem label={words.legendValue(money(last.valueMinor))} dashed={false} />
             ) : null}
@@ -299,14 +300,19 @@ export function ValueChart({
   );
 }
 
-/** The value chart on its way: the legend's place, the chart's and its figures' button. */
+/** The value chart on its way: its title and legend, the chart's place and its figures' button. */
 export function ValueChartSkeleton() {
   return (
     <SkeletonFrame>
       <div data-slot="value-chart-skeleton" className="flex w-full flex-col gap-2">
-        <div className="flex h-5 items-center gap-4">
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="h-3 w-28" />
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex h-5 items-center">
+            <Skeleton className="h-3 w-32" />
+          </div>
+          <div className="flex h-4 items-center gap-4">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-3 w-28" />
+          </div>
         </div>
         <Skeleton className="aspect-2/1 w-full lg:aspect-4/1" />
         <ChartFiguresSkeleton />

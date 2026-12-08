@@ -91,10 +91,10 @@ export const Empty: Story = { args: { days: [] } };
 
 export const Loading: Story = { render: () => <ValueChartSkeleton /> };
 
-/** The skeleton beside the chart it stands for: the same height. */
+/** The skeleton beside the chart it stands for, under it on a phone: the same height. */
 export const LoadingBesideLoaded: Story = {
   render: (args) => (
-    <div className="grid grid-cols-2 gap-6">
+    <div className="grid gap-6 sm:grid-cols-2">
       <div data-testid="skeleton">
         <ValueChartSkeleton />
       </div>
