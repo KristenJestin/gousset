@@ -6,6 +6,7 @@ import { ACCOUNTS } from "../stories/made-up";
 import { RULE_SUBJECTS } from "../stories/made-up-rules";
 import { NO_OPERATIONS_FILTERS } from "../lib/operations";
 import type { OperationsFilterValues } from "../lib/operations";
+import { AppShell, NavLink, Page, TabLink } from "./app-shell";
 import { ClearFilters, OperationsFilters } from "./operations-filters";
 
 const ACCOUNT_CHOICES = ACCOUNTS.map((account) => ({ value: account.id, label: account.name }));
@@ -61,6 +62,23 @@ function Controlled({
   );
 }
 
+/** The bar on its screen, in the app's frame: a window here is as wide as the app's (#494). */
+function Screen({ title, start }: { title: string; start: OperationsFilterValues }) {
+  return (
+    <AppShell
+      brandLabel="Gousset"
+      navigationLabel="Main"
+      navigation={<NavLink icon="operations" label={title} href="#operations" />}
+      footer={null}
+      tabBar={<TabLink icon="operations" label={title} href="#operations" />}
+    >
+      <Page title={title}>
+        <Controlled start={start} subjects={SUBJECT_CHOICES} />
+      </Page>
+    </AppShell>
+  );
+}
+
 /**
  * The operations' filters (screen 2, block 1), controlled: words to search in the labels, the
  * account ("All accounts" first), the subject once the user has one ("All subjects" first, each by
@@ -68,9 +86,11 @@ function Controlled({
  * Each change goes to `onChange` at once: the page debounces the search before asking the server.
  * `ClearFilters` ("Clear filters", once any is set) goes on the count's line.
  *
- * From 1,024 px of bar, one 32 px row with no label above any field: each says what it is by its
+ * From 1,024 px of bar, a 32 px row with no label above any field: each says what it is by its
  * placeholder or its value and keeps its name for screen readers; the amount is one pair, "Amount
  * min – max"; "To review only" is a toggle button, its border, tint and words violet once pressed.
+ * Nothing is cut to fit (#494): the placeholder and the choices are whole, and the last filters go
+ * to a second row when one cannot hold them.
  * Narrower, the search and a Filters button with how many filters are set, which opens them in a
  * sheet, labelled one under the other ("To review only" a checkbox there); its button shows the
  * lines.
@@ -101,7 +121,8 @@ export const Set: Story = { args: { values: SET } };
 
 /**
  * With subjects (#37): "Subject" beside the account, both narrower so that the search keeps its
- * room; a parent takes its children's expenses (the page's).
+ * room, and wider when their choice needs it (#494); a parent takes its children's expenses (the
+ * page's).
  */
 export const WithSubjects: Story = {
   args: { values: { ...SET, subjectId: "garden-shed" } },
@@ -176,5 +197,31 @@ export const PhoneInFrench: Story = {
     <InFrench>
       <Controlled start={args.values} />
     </InFrench>
+  ),
+};
+
+/**
+ * On the screen (#494), nothing set, with subjects: the placeholder and each choice are whole. What
+ * the row cannot hold goes to a second one.
+ */
+export const OnTheScreen: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <Screen title="Operations" start={NO_OPERATIONS_FILTERS} />,
+};
+
+export const OnTheScreenFrench: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <InFrench>
+      <Screen title="Opérations" start={NO_OPERATIONS_FILTERS} />
+    </InFrench>
+  ),
+};
+
+/** The same with an account chosen, whose name is whole too (#494). */
+export const OnTheScreenChosen: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <Screen title="Operations" start={{ ...NO_OPERATIONS_FILTERS, accountId: "current" }} />
   ),
 };

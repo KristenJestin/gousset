@@ -85,6 +85,10 @@ A line that names no one by its operation (#418: a loan's instalment, a bank fee
 
 A palette colour is a name's, never a money role nor a state, and never on an amount.
 
+### Nothing cut where there is room
+
+At 1440 and 1024 px, in either language, a text of these is never cut (#494). The operations' **filter bar** keeps its search at least as wide as its placeholder and its account and subject fields as wide as their choice (up to 240 px); what one row cannot hold goes to a second. A **category** in the operations list wraps onto a second line, its column 192 px on a list of 1,024 px or more, the row keeping its height. A **security's name** in an account's "By security" wraps, on a phone too, its row growing. Motion: none, all of it is static.
+
 ### An investment account on the accounts page
 
 An investment account counts at its **value** (#491): its row, its group's total, its tile and its bank's total read its positions at their latest prices with its cash, as the investments page does, and its page's headline reads "Value on Dec 7" in place of "Balance on". While one of its positions has no price in its currency, its row says **"Value unknown"**, muted, in the amount's place, never its cash as if it were the whole; its page's headline says the same, large and muted, with why under it ("1 position has no price in EUR"); and the totals count its cash alone, which one muted sentence under the tiles says ("Northbank PEA counts at its cash alone in the totals: 1 position has no price in EUR."), naming its bank too when another account has its name. Motion: none of its own; the row and the tiles move as before.

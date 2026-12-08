@@ -322,7 +322,8 @@ const COLUMN = {
   // Shown while the list has room for them: a narrow list (a phone, a small window) gives them up,
   // the subjects first, then the category, never the amounts.
   account: "hidden w-40 shrink-0 truncate @xl:block",
-  category: "hidden w-40 shrink-0 truncate @3xl:flex",
+  // Wider on a wide list, where its names wrap onto a second line rather than be cut (#494).
+  category: "hidden w-40 shrink-0 @3xl:flex @5xl:w-48",
   subjects: "hidden w-40 shrink-0 @4xl:flex",
   // A narrow list gives the amount its own width only, the rest to the name (#474).
   amount: "flex shrink-0 justify-end @xl:w-28",
@@ -360,7 +361,9 @@ const COLUMN = {
  * is at least 768 px wide, the subjects' (`withSubjects`, #37) while it is at least 896 px wide
  * (container queries): a narrower list gives them up, never the amounts. A row's subjects are
  * chips, two at most and "+N" for the others. An open line's detail is a sheet over the list
- * (#182), which keeps its width.
+ * (#182), which keeps its width. A category's name is never cut to fit (#494): its column is 192 px
+ * on a list of 1,024 px or more, 160 px under it, and a longer name wraps onto a second line, the
+ * row keeping its height. No motion: it is static.
  *
  * Months and years (#456, #288): a `MonthSeparator` over the first row of each month says which
  * (that row 80 px tall): drawn by the server, never focused, out of the rows' count
@@ -865,7 +868,10 @@ function RowButton({
           <Icon name={row.categoryIcon ?? "other"} size="sm" />
         </span>
       )}
-      <span className="truncate">{row.maybeRefund === true ? refundsWith : row.category}</span>
+      {/* Whole, on two lines at most: a link around it keeps to one line, so it says otherwise. */}
+      <span data-slot="operation-category-name" className="line-clamp-2 min-w-0 whitespace-normal">
+        {row.maybeRefund === true ? refundsWith : row.category}
+      </span>
     </>
   );
 

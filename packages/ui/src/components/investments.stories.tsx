@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
+import { AppShell, Block, NavLink, Page, TabLink } from "./app-shell";
 import { Button } from "./button";
 import { ValueChart } from "./value-chart";
 import type { ValueDay } from "./value-chart";
@@ -837,6 +838,52 @@ export const HandPriceFrench: Story = {
   render: () => (
     <InFrench>
       <HandPriceStory />
+    </InFrench>
+  ),
+};
+
+/** The split by security in its block, on its screen: a window here is as wide as the app's. */
+function SplitScreen({ title }: { title: string }) {
+  return (
+    <AppShell
+      brandLabel="Gousset"
+      navigationLabel="Main"
+      navigation={<NavLink icon="investments" label={title} href="#investments" />}
+      footer={null}
+      tabBar={<TabLink icon="investments" label={title} href="#investments" />}
+    >
+      <Page title={title}>
+        <Block title="Northbank PEA">
+          <PositionSplit
+            label="Northbank PEA by security"
+            cash={CASH}
+            positions={[
+              { id: "world", name: "World Index ETF", value: eur(417_850) },
+              { id: "emerging", name: "Emerging Markets ETF", value: eur(12_766) },
+              {
+                id: "small",
+                name: "Northfund Global Small Companies Index ETF",
+                value: eur(8240),
+              },
+            ]}
+          />
+        </Block>
+      </Page>
+    </AppShell>
+  );
+}
+
+/** Securities' names are whole (#494), wrapping where their column ends. */
+export const SplitOnTheScreen: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <SplitScreen title="Investments" />,
+};
+
+export const SplitOnTheScreenFrench: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <InFrench>
+      <SplitScreen title="Placements" />
     </InFrench>
   ),
 };

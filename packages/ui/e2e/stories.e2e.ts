@@ -270,6 +270,10 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationsfilters--with-merchant-and-category" },
   { id: "operations-operationsfilters--phone-with-merchant-and-category", width: 390 },
   { id: "operations-operationsfilters--french" },
+  // On their screen (#494): the French bar on two rows, long categories and securities whole.
+  { id: "operations-operationsfilters--on-the-screen-french", width: 1440 },
+  { id: "operations-operationslist--on-the-screen-french", width: 1440 },
+  { id: "investments-investmentfigures--split-on-the-screen", width: 390, fullPage: true },
   // A phone: the search and the Filters button, then the sheet it opens (#127).
   { id: "operations-operationsfilters--phone", width: 390 },
   {

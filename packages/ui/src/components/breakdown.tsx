@@ -78,6 +78,11 @@ export type BreakdownProps = {
   benchmarkLabel?: string;
   /** A last grey line under the rows: what the list leaves out ("€86 more waits in the review"). */
   footnote?: string;
+  /**
+   * Names that are never cut (#494, securities'): their column is wider where the list has room, a
+   * longer name wraps and its row grows; a list with no icon keeps no room for one.
+   */
+  wholeNames?: boolean;
 };
 
 /** A row's icon, in its colour when it has one; `wide`, the room of an avatar. */
@@ -150,24 +155,34 @@ function RowContent({
   bar,
   wide,
   locale,
+  wholeNames,
 }: {
   row: BreakdownRow;
   bar: BreakdownBar;
   wide: boolean;
   locale: string;
+  wholeNames: boolean;
 }) {
   const messages = useUiMessages().money;
 
   return (
     <>
-      <RowMark row={row} wide={wide} />
+      {wholeNames && row.icon === undefined && row.avatar === undefined ? null : (
+        <RowMark row={row} wide={wide} />
+      )}
       <span
         className={cn(
-          "flex w-28 shrink-0 items-center gap-1 text-sm",
+          "flex shrink-0 items-center gap-1 text-sm",
+          wholeNames ? "w-36 @lg:w-64" : "w-28",
           INDENT[Math.min(row.depth ?? 0, INDENT.length - 1)],
         )}
       >
-        <span className="truncate">{row.name}</span>
+        <span
+          data-slot="breakdown-name"
+          className={wholeNames ? "min-w-0 wrap-break-word" : "truncate"}
+        >
+          {row.name}
+        </span>
         {bar.over ? (
           <span className="flex shrink-0 text-destructive" data-slot="breakdown-over">
             <Icon name="warning" size="sm" label={messages.overBenchmark} />
@@ -311,6 +326,7 @@ export function Breakdown({
   onClose,
   benchmarkLabel,
   footnote,
+  wholeNames = false,
 }: BreakdownProps) {
   const messages = useUiMessages().money;
   const pageLocale = usePageLanguage();
@@ -350,7 +366,7 @@ export function Breakdown({
     <motion.ul
       key="list"
       data-slot="breakdown"
-      className="flex flex-col divide-y"
+      className={cn("flex flex-col divide-y", wholeNames && "@container")}
       exit={{ opacity: 0 }}
       transition={transition.fast}
     >
@@ -358,10 +374,21 @@ export function Breakdown({
         const bar = bars[index] ?? { width: 0, mark: null, over: false };
 
         return (
-          <li key={row.id} data-slot="breakdown-row" data-depth={row.depth ?? 0} className="h-10">
+          <li
+            key={row.id}
+            data-slot="breakdown-row"
+            data-depth={row.depth ?? 0}
+            className={wholeNames ? "flex min-h-10 items-center py-1" : "h-10"}
+          >
             {onSelect === undefined ? (
               <div className={ROW_CLASSES}>
-                <RowContent row={row} bar={bar} wide={wide} locale={writtenIn} />
+                <RowContent
+                  row={row}
+                  bar={bar}
+                  wide={wide}
+                  locale={writtenIn}
+                  wholeNames={wholeNames}
+                />
               </div>
             ) : (
               <motion.div
@@ -385,7 +412,13 @@ export function Breakdown({
                   )}
                   onClick={() => onSelect(row.id)}
                 >
-                  <RowContent row={row} bar={bar} wide={wide} locale={writtenIn} />
+                  <RowContent
+                    row={row}
+                    bar={bar}
+                    wide={wide}
+                    locale={writtenIn}
+                    wholeNames={wholeNames}
+                  />
                 </button>
               </motion.div>
             )}
