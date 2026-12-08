@@ -780,6 +780,7 @@ export type {
   InvestmentAccount,
   InvestmentHistories,
   InvestmentsOverview,
+  OperationMonth,
   OperationPage,
   OperationPaging,
   PositionDetail,
@@ -854,9 +855,15 @@ export type {
   ValueFacts,
 } from "./investments/value";
 
-export { accountHistory, overallHistory } from "./investments/history";
+export { accountHistory, contributionSteps, overallHistory } from "./investments/history";
 
-export type { HeldHistory, HistoryFacts, HistoryPoint, ValueHistory } from "./investments/history";
+export type {
+  ContributionStep,
+  HeldHistory,
+  HistoryFacts,
+  HistoryPoint,
+  ValueHistory,
+} from "./investments/history";
 
 export { accountTotal } from "./investments/total";
 
@@ -887,6 +894,10 @@ export type {
 } from "./investments/gain";
 
 export { MIN_ANNUALISED_DAYS, annualisedReturn } from "./investments/returns";
+
+export { periodBetween } from "./investments/period";
+
+export type { Period } from "./investments/period";
 
 export type { Annualised, Flow, NoRate } from "./investments/returns";
 

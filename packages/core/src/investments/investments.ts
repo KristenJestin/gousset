@@ -2,7 +2,7 @@ import { investmentOperation, security } from "@gousset/db/schema/investments";
 import { account, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed, UserTransaction } from "@gousset/db/user-data";
-import { and, count, desc, eq, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 
 import { listAccounts } from "../accounts";
@@ -31,8 +31,8 @@ import { accountReturns, overallReturns } from "./gain";
 import type { AccountReturns, OverallReturns } from "./gain";
 import { checkOperation } from "./operation-input";
 import type { CheckedOperation, OperationInput } from "./operation-input";
-import { accountHistory, overallHistory } from "./history";
-import type { ValueHistory } from "./history";
+import { accountHistory, contributionSteps, overallHistory } from "./history";
+import type { ContributionStep, ValueHistory } from "./history";
 import {
   flowsIn,
   historyIn,
@@ -103,8 +103,21 @@ export type OperationPage = {
   readonly operations: ReadonlyArray<OperationRead>;
   /** Give it as `after` for the next page; null on the last one. */
   readonly next: string | null;
-  /** How many operations the account has in all, whatever the page. */
+  /** How many operations the account has in all, or in the period asked, whatever the page. */
   readonly total: number;
+  /**
+   * The account's operations counted by month, newest first, whatever the page or the period
+   * (#511): the investments page folds them by month, and the MCP door names them.
+   */
+  readonly months: ReadonlyArray<OperationMonth>;
+};
+
+/** How many operations an account has in one month, and how many of them are dividends. */
+export type OperationMonth = {
+  /** `YYYY-MM`. */
+  readonly month: string;
+  readonly operations: number;
+  readonly dividends: number;
 };
 
 /** One security held on one account, with all of its operations there, newest first. */
@@ -121,8 +134,16 @@ export type PositionDetail = {
   readonly operations: ReadonlyArray<OperationRead>;
 };
 
-/** What a page of operations asks for: an operation's id to read past, and how many. */
-export type OperationPaging = { readonly after?: string | null; readonly limit?: number };
+/**
+ * What a page of operations asks for: an operation's id to read past, how many, and the period they
+ * are booked in, both days `YYYY-MM-DD` included (a month the page unfolds, #511); none, all time.
+ */
+export type OperationPaging = {
+  readonly after?: string | null;
+  readonly limit?: number;
+  readonly from?: string | null;
+  readonly to?: string | null;
+};
 
 type Failure = QueryFailed;
 
@@ -503,6 +524,16 @@ async function pageIn(
     ne(statementLine.state, "discarded"),
   );
 
+  const inPeriod = and(
+    ofAccount,
+    paging.from === undefined || paging.from === null
+      ? undefined
+      : gte(statementLine.bookedOn, paging.from),
+    paging.to === undefined || paging.to === null
+      ? undefined
+      : lte(statementLine.bookedOn, paging.to),
+  );
+
   const older =
     after === null
       ? undefined
@@ -511,7 +542,7 @@ async function pageIn(
         : sql`false`;
 
   const rows = await selectOperations(transaction)
-    .where(and(ofAccount, older))
+    .where(and(inPeriod, older))
     .orderBy(desc(statementLine.bookedOn), desc(statementLine.id))
     .limit(limit + 1);
 
@@ -519,7 +550,21 @@ async function pageIn(
     .select({ total: count() })
     .from(investmentOperation)
     .innerJoin(statementLine, eq(statementLine.id, investmentOperation.lineId))
-    .where(ofAccount);
+    .where(inPeriod);
+
+  const month = sql<string>`left(${statementLine.bookedOn}::text, 7)`;
+
+  const months = await transaction
+    .select({
+      month,
+      operations: count(),
+      dividends: count(sql`case when ${investmentOperation.kind} = 'dividend' then 1 end`),
+    })
+    .from(investmentOperation)
+    .innerJoin(statementLine, eq(statementLine.id, investmentOperation.lineId))
+    .where(ofAccount)
+    .groupBy(month)
+    .orderBy(desc(month));
 
   const operations = rows.slice(0, limit).map(operationOf);
 
@@ -527,6 +572,7 @@ async function pageIn(
     operations,
     next: rows.length > limit ? (operations.at(-1)?.id ?? null) : null,
     total: counted?.total ?? 0,
+    months,
   };
 }
 
@@ -871,8 +917,15 @@ export const investmentsOverview = (owner: string) =>
 export type InvestmentHistories = {
   /** Today, the last day read. */
   readonly day: string;
-  /** Each investment account's, open or closed, by its id. */
-  readonly accounts: ReadonlyArray<{ readonly accountId: string; readonly history: ValueHistory }>;
+  /**
+   * Each investment account's, open or closed, by its id, with what was put in over time, which is
+   * known without a price (#511).
+   */
+  readonly accounts: ReadonlyArray<{
+    readonly accountId: string;
+    readonly history: ValueHistory;
+    readonly contributions: ReadonlyArray<ContributionStep>;
+  }>;
   /** Over every account of a currency that has a point, one per currency, by code. */
   readonly overall: ReadonlyArray<ValueHistory>;
 };
@@ -904,7 +957,11 @@ export const investmentHistories = (owner: string) =>
       },
     );
 
-    const accounts = series.map(({ accountId, history }) => ({ accountId, history }));
+    const accounts = series.map((each) => ({
+      accountId: each.accountId,
+      history: each.history,
+      contributions: contributionSteps({ ...each, day }),
+    }));
 
     const currencies = [...new Set(accounts.map((each) => each.history.currency))].toSorted(
       (a, b) => a.localeCompare(b),

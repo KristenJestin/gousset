@@ -12,6 +12,7 @@ import {
 import type {
   AccountTotal,
   Annualised,
+  ContributionStep,
   Gain,
   HistoryPoint,
   InvestmentAccount,
@@ -19,7 +20,7 @@ import type {
   OperationRead,
   PositionRead,
 } from "@gousset/core";
-import { AccountId } from "@gousset/core/account-values";
+import { AccountId, Day } from "@gousset/core/account-values";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
@@ -112,6 +113,8 @@ const writeRefusals = {
 export type ShownInvestmentAccount = InvestmentAccount & {
   readonly total: AccountTotal<PositionRead>;
   readonly history: ReadonlyArray<HistoryPoint>;
+  /** What was put in over time, which its chart draws alone while its value is unknown (#511). */
+  readonly contributions: ReadonlyArray<ContributionStep>;
 };
 
 /** The returns over the investment accounts of one currency, naming those left out (#252). */
@@ -141,12 +144,16 @@ export const getInvestments = createServerFn({ method: "GET" })
         const overview = yield* investmentsOverview(context.owner);
         const histories = yield* investmentHistories(context.owner);
 
-        const shown = overview.accounts.map((account): ShownInvestmentAccount => ({
-          ...account,
-          total: accountTotal(account),
-          history:
-            histories.accounts.find((each) => each.accountId === account.id)?.history.points ?? [],
-        }));
+        const shown = overview.accounts.map((account): ShownInvestmentAccount => {
+          const own = histories.accounts.find((each) => each.accountId === account.id);
+
+          return {
+            ...account,
+            total: accountTotal(account),
+            history: own?.history.points ?? [],
+            contributions: own?.contributions ?? [],
+          };
+        });
 
         const overall = overview.overall.map((each): ShownOverall => ({
           currency: each.currency,
@@ -166,15 +173,25 @@ const OperationPageInput = Schema.Struct({
   accountId: AccountId,
   /** The operation the page before ended on, as its `next` gave it. */
   after: Schema.NullOr(Schema.String),
+  /** The period of the month or the year the page unfolds (#511), both days included. */
+  from: Schema.optional(Day),
+  to: Schema.optional(Day),
 });
 
-/** A page of an account's operations, newest first; an account the user does not have, a code. */
+/**
+ * A page of an account's operations, newest first, within a period when one is given, with its
+ * operations counted by month; an account the user does not have, a code.
+ */
 export const getInvestmentOperations = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(OperationPageInput))
   .handler(({ data, context }) =>
     runCore(
-      investmentOperations(context.owner, data.accountId, { after: data.after }).pipe(
+      investmentOperations(context.owner, data.accountId, {
+        after: data.after,
+        from: data.from,
+        to: data.to,
+      }).pipe(
         Effect.map((page) => ({ ok: true as const, page })),
         Effect.catchTags({ AccountNotFound: () => refused("ACCOUNT_NOT_FOUND") }),
       ),

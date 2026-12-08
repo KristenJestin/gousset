@@ -17,8 +17,9 @@ export const investmentQueries = {
       queryFn: () => getInvestments(),
     }),
   /**
-   * A page of one account's operations, newest first; `after` the operation the page before ended
-   * on. An account the user does not have comes back as `{ ok: false, code }`.
+   * A page of one account's operations, newest first, with their count by month; `after` the
+   * operation the page before ended on. An account the user does not have comes back as
+   * `{ ok: false, code }`.
    */
   operations: (accountId: string, after: string | null = null) =>
     queryOptions({

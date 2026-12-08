@@ -3,35 +3,40 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { InFrench } from "../stories/in-french";
+import { operationFolds } from "../lib/operation-folds";
+import type { OperationFold } from "../lib/operation-folds";
 import { AppShell, Block, NavLink, Page, TabLink } from "./app-shell";
 import { Button } from "./button";
+import { EmptyState } from "./empty-state";
 import { ValueChart } from "./value-chart";
 import type { ValueDay } from "./value-chart";
 import {
   HandPriceForm,
-  InvestmentFigures,
-  InvestmentFiguresSkeleton,
+  InvestmentHeadline,
+  InvestmentHeadlineSkeleton,
   InvestmentOperations,
   InvestmentsOverall,
   InvestmentOperationsSkeleton,
   OperationForm,
-  PositionSplit,
   PositionsTable,
   PositionsTableSkeleton,
 } from "./investments";
 import type {
   HandPriceErrors,
   InvestmentOperationRow,
+  InvestmentOperationsProps,
   OperationFormErrors,
   OperationFormValues,
   OverallFigures,
   PositionRow,
 } from "./investments";
 
-// An investment account's page, piece by piece (docs/wireframes, screen 4; #250, #251), on made-up
-// data: the Northbank PEA of the fixture, its ISINs in the country code XX, which no country has.
-// The screenshots' clock is the 24th of October 2026: a price of the 16th is 8 days old, past the
-// 5 days after which it is stale.
+// The investments screen, piece by piece (docs/prototypes/1.0/04-investments.html, #511; #250,
+// #251), on made-up data: the Northbank PEA of the fixture, its ISINs in the country code XX, which
+// no country has. Its headline, the chart of its value over what was put in, its positions with
+// their share of the value, its operations folded by month; and the screen whole, at 1440 and on a
+// phone. The screenshots' clock is the 24th of October 2026: a price of the 16th is 8 days old,
+// past the 5 days after which it is stale.
 
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
@@ -40,18 +45,21 @@ const unit = (value: string) => ({ value, currency: "EUR" });
 /** What the PEA's cash holds once the month's purchases are paid. */
 const CASH = eur(1178);
 
-/** A fresh price, fetched yesterday. */
+/** The PEA's value: its positions at their prices and its cash. */
+const WORTH = eur(431_794);
+
+/** A fresh price, fetched yesterday: 96.8 % of the value. */
 const WORLD: PositionRow = {
   id: "world",
   name: "World Index ETF",
   isin: "XX0000000002",
   quantity: "27.4",
   averageCost: unit("142.2708029197"),
-  cost: eur(389_822),
   incomplete: false,
   value: {
     price: { unit: unit("152.5"), day: "23 Oct.", value: eur(417_850), byHand: false },
   },
+  share: 417_850 / 431_794,
 };
 
 /** A stale price: the last one fetched is 8 days old. */
@@ -61,7 +69,6 @@ const EMERGING: PositionRow = {
   isin: "XX0000000010",
   quantity: "4.8873",
   averageCost: unit("24.5527806355"),
-  cost: eur(12_000),
   incomplete: false,
   value: {
     price: {
@@ -72,6 +79,7 @@ const EMERGING: PositionRow = {
       staleDays: 8,
     },
   },
+  share: 12_766 / 431_794,
 };
 
 /** A price the user entered by hand, four days ago. */
@@ -81,27 +89,28 @@ const GREEN: PositionRow = {
   isin: "XX0000000043",
   quantity: "8.5",
   averageCost: unit("56.4705882353"),
-  cost: eur(48_000),
   incomplete: false,
   value: { price: { unit: unit("61.4"), day: "20 Oct.", value: eur(52_190), byHand: true } },
 };
 
-/** No symbol at the source for its ISIN: shown at cost, and a price can be entered by hand. */
+/** No symbol at the source for its ISIN: no value, and a price can be entered by hand. */
 const BOND: PositionRow = {
   id: "bond",
   name: "Euro bond fund",
   isin: "XX0000000035",
   quantity: "10",
   averageCost: unit("100"),
-  cost: eur(100_000),
   incomplete: false,
   value: { noPrice: "No symbol found at the source" },
 };
 
 const POSITIONS: ReadonlyArray<PositionRow> = [EMERGING, WORLD];
 
-/** A fresh price, a stale one, one entered by hand and one missing, by name. */
-const PRICED: ReadonlyArray<PositionRow> = [EMERGING, BOND, GREEN, WORLD];
+/** A fresh price, a stale one, one entered by hand and one missing, by name: no share known. */
+const PRICED: ReadonlyArray<PositionRow> = [EMERGING, BOND, GREEN, WORLD].map((each) => ({
+  ...each,
+  share: undefined,
+}));
 
 /** Every reason a position has no price, as the page words them. */
 const REASONS: ReadonlyArray<PositionRow> = [
@@ -136,11 +145,9 @@ const REASONS: ReadonlyArray<PositionRow> = [
   },
 ];
 
-/** `PRICED` with each one's gain: its value less its cost here, as nothing was sold. */
+/** `POSITIONS` with each one's gain and its share of the value. */
 const GAINS: ReadonlyArray<PositionRow> = [
   { ...EMERGING, gain: { total: eur(766), percent: 0.0638 } },
-  { ...BOND, gain: { missing: "No price" } },
-  { ...GREEN, gain: { total: eur(4190), percent: 0.0873 } },
   { ...WORLD, gain: { total: eur(28_028), percent: 0.0719 } },
 ];
 
@@ -150,7 +157,6 @@ const INCOMPLETE: PositionRow = {
   isin: "XX0000000035",
   quantity: "-1.5",
   averageCost: null,
-  cost: eur(0),
   incomplete: true,
   value: { noPrice: "No symbol found at the source" },
 };
@@ -161,7 +167,6 @@ const LONG: PositionRow = {
   isin: "XX0000000093",
   quantity: "1234.0347",
   averageCost: unit("10.0012"),
-  cost: eur(1_234_183),
   incomplete: false,
   value: {
     price: { unit: unit("10.52"), day: "23 Oct.", value: eur(1_298_204), byHand: false },
@@ -181,7 +186,7 @@ const WORLD_PURCHASE: InvestmentOperationRow = {
   paired: false,
 };
 
-const OPERATIONS: ReadonlyArray<InvestmentOperationRow> = [
+const OCTOBER: ReadonlyArray<InvestmentOperationRow> = [
   {
     id: "fee",
     day: "28 Oct.",
@@ -194,6 +199,16 @@ const OPERATIONS: ReadonlyArray<InvestmentOperationRow> = [
   },
   WORLD_PURCHASE,
   {
+    id: "emerging",
+    day: "14 Oct.",
+    kind: "purchase",
+    amount: eur(-1200),
+    security: "Emerging Markets ETF",
+    quantity: "0.4453",
+    fees: eur(0),
+    paired: false,
+  },
+  {
     id: "deposit",
     day: "12 Oct.",
     kind: "deposit",
@@ -203,6 +218,9 @@ const OPERATIONS: ReadonlyArray<InvestmentOperationRow> = [
     fees: eur(0),
     paired: true,
   },
+];
+
+const SEPTEMBER: ReadonlyArray<InvestmentOperationRow> = [
   {
     id: "dividend",
     day: "25 Sept.",
@@ -236,21 +254,57 @@ const OPERATIONS: ReadonlyArray<InvestmentOperationRow> = [
 ];
 
 /**
- * The account's head (#399): its value large, at the latest prices with its cash (#251); its net
- * contributions, gain and annualised return (#252) on one line under it; then, as it holds
- * positions, its total at cost, its positions at cost and its cash in boxes. The envelope and the
- * institution as chips.
+ * The PEA's operations by month since March 2025, as the core counts them: October open, then
+ * September and August, the rest of 2026, and 2025.
+ */
+const MONTHS = [
+  { month: "2026-10", operations: 4, dividends: 0 },
+  { month: "2026-09", operations: 3, dividends: 1 },
+  { month: "2026-08", operations: 4, dividends: 0 },
+  { month: "2026-06", operations: 12, dividends: 1 },
+  { month: "2026-01", operations: 18, dividends: 0 },
+  { month: "2025-12", operations: 26, dividends: 1 },
+  { month: "2025-03", operations: 22, dividends: 0 },
+];
+
+/** The folds on a day of the month under way, October's and September's rows read. */
+function foldsOn(
+  today: string,
+  rows: { readonly [id: string]: ReadonlyArray<InvestmentOperationRow> },
+): Pick<InvestmentOperationsProps, "current" | "folds"> {
+  const { current, folds } = operationFolds(MONTHS, today);
+
+  return {
+    current,
+    folds: folds.map((fold: OperationFold) => ({ ...fold, rows: rows[fold.id] })),
+  };
+}
+
+const FOLDS = foldsOn("2026-10-24", { "2026-10": OCTOBER });
+
+/** On the 3rd of November: the month under way has no operation yet, and says so. */
+const FOLDS_NONE_YET = foldsOn("2026-11-03", { "2026-10": OCTOBER });
+
+/** September opened: its rows read, the dividend among them. */
+const FOLDS_OPENED = foldsOn("2026-10-24", { "2026-10": OCTOBER, "2026-09": SEPTEMBER });
+
+/**
+ * The headline (#511, decisions 1 and 2): the value, the same as on Accounts; "€267.94 more than
+ * the €4,050.00 you put in"; the return a year over its period, the gain's parts, the prices' day.
+ * 4,317.94 − 4,050.00 = 267.94, of which the positions' 287.94 latent and 20.00 of fees realised.
  */
 const meta = {
   title: "Investments/InvestmentFigures",
-  component: InvestmentFigures,
+  component: InvestmentHeadline,
   args: {
-    envelope: "PEA",
-    institution: "Northbank",
-    holdings: { cash: CASH, positionsCost: eur(401_822) },
-    value: { withCash: eur(431_794) },
+    name: "Northbank PEA",
+    putIn: eur(405_000),
+    value: { worth: WORTH },
+    annualised: { rate: 0.052, period: "1 year and 7 months" },
+    parts: { realised: eur(-2000), latent: eur(28_794) },
+    prices: { day: "23 Oct.", origin: "fetched" },
   },
-} satisfies Meta<typeof InvestmentFigures>;
+} satisfies Meta<typeof InvestmentHeadline>;
 
 export default meta;
 
@@ -259,26 +313,49 @@ type Story = StoryObj<typeof meta>;
 export const Figures: Story = {};
 
 /**
- * A position has no price, or one in another currency: no value is told, a dash says why. The
- * figures at cost stay.
+ * Without a price (#511, decision 6): what was put in is the headline, said so; why the value is
+ * not known, and "Enter prices", the main action, with where to turn on price fetching.
  */
 export const FiguresValueMissing: Story = {
-  args: { value: { missing: "1 position has no price in EUR" } },
+  args: {
+    value: {
+      missing: "2 positions have no price in EUR",
+      onEnterPrices: () => undefined,
+      fetchHint:
+        "or turn on price fetching in Settings, Investments (only the ISINs leave the server)",
+    },
+  },
 };
 
-/** An account with nothing yet: worth its cash, nothing at cost to repeat it. */
+/** Worth less than what was put in: "less", the gain's sign written. */
+export const FiguresLoss: Story = {
+  args: {
+    value: { worth: eur(381_200) },
+    annualised: { rate: -0.041, period: "1 year and 7 months" },
+    parts: { realised: eur(-2000), latent: eur(-21_800) },
+  },
+};
+
+/** An account nothing was put in: worth its cash. */
 export const FiguresEmpty: Story = {
-  args: { holdings: undefined, value: { withCash: eur(0) } },
+  args: {
+    putIn: eur(0),
+    value: { worth: eur(0) },
+    annualised: { missing: "Nothing paid in" },
+    parts: undefined,
+    prices: undefined,
+  },
 };
 
-export const FiguresClosed: Story = { args: { closed: "Closed on 3 Feb." } };
+export const FiguresClosed: Story = { args: { closed: "Closed on Feb 3" } };
 
-export const FiguresLoading: Story = { render: () => <InvestmentFiguresSkeleton /> };
+export const FiguresLoading: Story = { render: () => <InvestmentHeadlineSkeleton /> };
 
 export const FiguresFrench: Story = {
+  args: { annualised: { rate: 0.052, period: "1 an et 7 mois" } },
   render: (args) => (
     <InFrench>
-      <InvestmentFigures {...args} />
+      <InvestmentHeadline {...args} />
     </InFrench>
   ),
 };
@@ -287,65 +364,31 @@ export const FiguresPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
-/**
- * Its returns (#252, mockup A): the net contributions, each year's under them; the gain, its share
- * of what was put in, its realised and latent parts; the annualised return since the first flow.
- * The value less the contributions is the gain: 4,317.94 − 4,050.00 = 267.94, of which the
- * positions' 287.94 latent and 20.00 of fees realised.
- */
+/** As every figure is told: the return over its period, its parts, its prices entered by hand. */
 export const FiguresReturns: Story = {
-  args: {
-    contributed: {
-      total: eur(405_000),
-      byYear: [
-        { year: "2025", amount: eur(210_000) },
-        { year: "2026", amount: eur(195_000) },
-      ],
-    },
-    gain: {
-      total: eur(26_794),
-      percent: 0.0662,
-      parts: { realised: eur(-2000), latent: eur(28_794) },
-    },
-    annualised: { rate: 0.052, since: "14 Mar. 2025" },
-  },
+  args: { prices: { day: "Dec 4", origin: "entered" } },
 };
 
 /**
  * An account kept by its balance (#370): worth its latest noted balance, 2,640.00, against its
- * transfers in, 2,400.00; its gain does not split into realised and latent, so no line gives them.
+ * transfers in, 2,400.00; its gain does not split into realised and latent, so no part is said.
  */
 export const FiguresReturnsKeptByBalance: Story = {
   args: {
-    holdings: undefined,
-    notedOn: "1 Jan.",
-    value: { withCash: eur(264_000) },
-    contributed: {
-      total: eur(240_000),
-      byYear: [
-        { year: "2024", amount: eur(120_000) },
-        { year: "2025", amount: eur(120_000) },
-      ],
-    },
-    gain: { total: eur(24_000), percent: 0.1, parts: null },
-    annualised: { rate: 0.0942, since: "1 Jan. 2024" },
+    putIn: eur(240_000),
+    value: { worth: eur(264_000), notedOn: "Jan 1" },
+    annualised: { rate: 0.0942, period: "2 years" },
+    parts: undefined,
+    prices: undefined,
   },
 };
 
-/**
- * A figure not told says why: no value, so no gain; an account opened under a year ago, no
- * annualised return.
- */
+/** A return not told says why: an account opened under a year ago. */
 export const FiguresReturnsNotTold: Story = {
-  args: {
-    value: { missing: "1 position has no price in EUR" },
-    contributed: { total: eur(300_000), byYear: [{ year: "2026", amount: eur(300_000) }] },
-    gain: { missing: "No value to measure it against" },
-    annualised: { missing: "Under a year: since 2 June 2026" },
-  },
+  args: { annualised: { missing: "Under a year: since June 2, 2026" } },
 };
 
-/** On a phone the line of three wraps, the boxes at cost go two a line. */
+/** On a phone the explaining line wraps, a figure to a line. */
 export const FiguresReturnsPhone: Story = {
   ...FiguresReturns,
   globals: { viewport: { value: "mobile1", isRotated: false } },
@@ -355,7 +398,7 @@ export const FiguresReturnsFrench: Story = {
   ...FiguresReturns,
   render: (args) => (
     <InFrench>
-      <InvestmentFigures {...args} />
+      <InvestmentHeadline {...args} />
     </InFrench>
   ),
 };
@@ -414,34 +457,40 @@ const PRICED_DAYS: ReadonlyArray<ValueDay> = [
   dayOf("2026-10-23", 431_794, 405_000),
 ];
 
-/** An account's block as the page composes it (#399): its head, its chart, and what it holds. */
+/** Without a price: what was put in alone, stepping on each payment, as the core gives it. */
+const PUT_IN_DAYS: ReadonlyArray<ValueDay> = [
+  dayOf("2025-03-14", 100_000, 100_000),
+  dayOf("2025-06-02", 150_000, 150_000),
+  dayOf("2025-08-04", 210_000, 210_000),
+  dayOf("2025-12-01", 260_000, 260_000),
+  dayOf("2026-02-02", 310_000, 310_000),
+  dayOf("2026-04-01", 360_000, 360_000),
+  dayOf("2026-08-03", 405_000, 405_000),
+  dayOf("2026-10-24", 405_000, 405_000),
+];
+
+/** An account's first block as the page composes it: its headline, its chart under a rule. */
 function Glance({ children }: { children: ReactNode }) {
-  return <div className="flex max-w-3xl flex-col gap-6">{children}</div>;
+  return <div className="flex max-w-5xl flex-col gap-6">{children}</div>;
 }
 
 /**
- * #399's PEA kept by its balance, at a glance: its value once, its gain, contributions and return
- * on one line, the chart through its three noted balances; no figure at cost, which would only
- * repeat its value.
+ * #399's PEA kept by its balance, at a glance: its value once, the sentence against what was put
+ * in, the chart through its three noted balances.
  */
 function KeptByBalance() {
   return (
     <Glance>
-      <InvestmentFigures
-        envelope="PEA"
-        institution="Northbank"
-        notedOn="20 Nov."
-        value={{ withCash: eur(81_230) }}
-        contributed={{
-          total: eur(75_000),
-          byYear: [{ year: "2026", amount: eur(75_000) }],
-        }}
-        gain={{ total: eur(6230), percent: 0.0831, parts: null }}
-        annualised={{ missing: "Under a year: since 1 Sept. 2026" }}
+      <InvestmentHeadline
+        name="Northbank PEA"
+        putIn={eur(75_000)}
+        value={{ worth: eur(81_230), notedOn: "Nov 20" }}
+        annualised={{ missing: "Under a year: since Sept 1, 2026" }}
       />
       <ValueChart
         days={NOTED_DAYS}
         currency="EUR"
+        title="Since Sept 30, 2026"
         label="Value of Northbank PEA over time, with its net contributions"
         emptyText="No balance noted yet."
       />
@@ -452,44 +501,19 @@ function KeptByBalance() {
 export const AccountKeptByBalance: Story = { render: () => <KeptByBalance /> };
 
 /**
- * A PEA kept by its lines with two positions, at a glance: its head, its chart, its figures at
- * cost, and its positions split by security, the cash apart.
+ * A PEA kept by its lines, at a glance (#511, decisions 1 to 3): its headline, then its value over
+ * what was put in since March 2025, euros on the axis and the year where it turns.
  */
 export const AccountKeptByLines: Story = {
-  render: () => (
+  render: (args) => (
     <Glance>
-      <InvestmentFigures
-        envelope="PEA"
-        institution="Northbank"
-        holdings={{ cash: CASH, positionsCost: eur(401_822) }}
-        value={{ withCash: eur(431_794) }}
-        contributed={{
-          total: eur(405_000),
-          byYear: [
-            { year: "2025", amount: eur(210_000) },
-            { year: "2026", amount: eur(195_000) },
-          ],
-        }}
-        gain={{
-          total: eur(26_794),
-          percent: 0.0662,
-          parts: { realised: eur(-2000), latent: eur(28_794) },
-        }}
-        annualised={{ rate: 0.052, since: "14 Mar. 2025" }}
-      />
+      <InvestmentHeadline {...args} />
       <ValueChart
         days={PRICED_DAYS}
         currency="EUR"
+        title="Since Mar 14, 2025"
         label="Value of Northbank PEA over time, with its net contributions"
         emptyText="No value told yet."
-      />
-      <PositionSplit
-        label="Northbank PEA by security"
-        cash={CASH}
-        positions={[
-          { id: "world", name: "World Index ETF", value: eur(417_850) },
-          { id: "emerging", name: "Emerging Markets ETF", value: eur(12_766) },
-        ]}
       />
     </Glance>
   ),
@@ -497,6 +521,35 @@ export const AccountKeptByLines: Story = {
 
 export const AccountKeptByLinesPhone: Story = {
   ...AccountKeptByLines,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
+/**
+ * No price yet (#511, decision 6): the headline is what was put in, "Enter prices" the main action;
+ * the chart draws what was put in alone and says when the value starts.
+ */
+export const AccountWithoutPrice: Story = {
+  render: () => (
+    <Glance>
+      <InvestmentHeadline
+        name="Northbank PEA"
+        putIn={eur(405_000)}
+        value={{ missing: "2 positions have no price in EUR", onEnterPrices: () => undefined }}
+      />
+      <ValueChart
+        days={PUT_IN_DAYS}
+        currency="EUR"
+        title="Since Mar 14, 2025"
+        label="Value of Northbank PEA over time, with its net contributions"
+        emptyText="No value told yet."
+        valueMissing="The value line starts once each position has a price."
+      />
+    </Glance>
+  ),
+};
+
+export const AccountWithoutPricePhone: Story = {
+  ...AccountWithoutPrice,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
@@ -529,47 +582,66 @@ export const OverallPhone: Story = {
 const caption = "Positions of Northbank PEA";
 
 /**
- * Positions by ISIN, at cost and at their latest price, then the cash; a priced position's menu
- * enters another price. One with no position holds only its cash.
+ * Positions (#511, decision 4): each name whole with its ISIN under it, its units, its average
+ * cost to the cent, its price and that price's day, its value with its share of the account's as a
+ * small bar, its gain; then the cash with its share. A priced position's menu enters a price.
  */
 export const Positions: Story = {
-  render: () => <PositionsTable positions={POSITIONS} cash={CASH} label={caption} {...onPrice} />,
+  render: () => (
+    <PositionsTable
+      positions={GAINS}
+      cash={CASH}
+      cashShare={1178 / 431_794}
+      label={caption}
+      {...onPrice}
+    />
+  ),
 };
 
 /**
- * Variant A (#251): a fresh price, a stale one (8 days), one entered by hand (its menu deletes it),
- * and one with no symbol at the source, shown at cost with "Enter a price" in its price's place.
+ * Variant A (#251): a fresh price, a stale one (8 days), one entered by hand ("by hand", its menu
+ * deletes it), and one with no symbol at the source: "No price" on the warning's fill, why, and
+ * "Enter a price"; no value, so no share.
  */
 export const PositionsPrices: Story = {
   render: () => <PositionsTable positions={PRICED} cash={CASH} label={caption} {...onPrice} />,
 };
 
-/** On a phone each position is a card: a line each for its units, cost, price and value. */
+/** On a phone the table keeps the position, its value and its gain; "Enter a price" goes under. */
 export const PositionsPricesPhone: Story = {
   ...PositionsPrices,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
-/**
- * Each position's gain (#252, mockup A): its value less what the cash put into it, and its share;
- * one with no price has none, and says so.
- */
-export const PositionsGains: Story = {
-  render: () => <PositionsTable positions={GAINS} cash={CASH} label={caption} {...onPrice} />,
+/** Cash below zero: a position is more than the value, which its bar and its figure stop at. */
+export const PositionsNegativeCash: Story = {
+  render: () => (
+    <PositionsTable
+      positions={GAINS.slice(0, 1).map((each) => ({ ...each, share: 1.08 }))}
+      cash={eur(-8000)}
+      cashShare={-0.08}
+      label={caption}
+    />
+  ),
 };
 
-/** On a phone the gain is the card's last line. */
+/** Each position's gain and its share of what was put in, with its share of the value. */
+export const PositionsGains: Story = {
+  ...Positions,
+};
+
+/** On a phone: the position, its value and its gain. */
 export const PositionsGainsPhone: Story = {
-  ...PositionsGains,
+  ...Positions,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
-/** Every reason a position has no price, under its name; each can be priced by hand. */
+/** Every reason a position has no price, under "No price"; each can be priced by hand. */
 export const PositionsNoPriceReasons: Story = {
   render: () => <PositionsTable positions={REASONS} cash={CASH} label={caption} {...onPrice} />,
 };
 
-/** Read only: no price can be entered, a missing one is a dash. */
+/** Read only: no price can be entered. */
 export const PositionsReadOnly: Story = {
   render: () => <PositionsTable positions={PRICED} cash={CASH} label={caption} />,
 };
@@ -604,7 +676,7 @@ export const PositionsFrench: Story = {
   ),
 };
 
-/** On a phone each position is a card, a long name wrapping over its lines. */
+/** On a phone a long name wraps in its row. */
 export const PositionsPhone: Story = {
   ...PositionsLongNames,
   globals: { viewport: { value: "mobile1", isRotated: false } },
@@ -612,61 +684,66 @@ export const PositionsPhone: Story = {
 
 const label = "Operations of Northbank PEA";
 
+const edits = { onCorrect: () => undefined, onDelete: () => undefined };
+
 /**
- * The operations, newest first: each kind with its icon, money in or out of the account (the
- * transfer's icon) apart from what happens inside it, money in coloured. A row can be corrected or
- * deleted; older ones come with a button.
+ * The operations folded by month (#511, decision 5): October open, each row "Purchase · 2.2
+ * units" with its security whole under it; September and August one row each, the rest of 2026
+ * one row, 2025 one row, each saying what it holds.
  */
 export const Operations: Story = {
-  render: () => (
-    <InvestmentOperations
-      rows={OPERATIONS}
-      label={label}
-      onCorrect={() => undefined}
-      onDelete={() => undefined}
-      onShowOlder={() => undefined}
-    />
-  ),
+  render: () => <InvestmentOperations {...FOLDS} label={label} {...edits} />,
+};
+
+/** The month under way has no operation yet: it says so above the latest one. */
+export const OperationsNoneYet: Story = {
+  render: () => <InvestmentOperations {...FOLDS_NONE_YET} label={label} {...edits} />,
+};
+
+/** September opened in place, its dividend and its tax under the security. */
+export const OperationsOpened: Story = {
+  render: () => <InvestmentOperations {...FOLDS_OPENED} label={label} {...edits} />,
 };
 
 export const OperationsEmpty: Story = {
-  render: () => <InvestmentOperations rows={[]} label={label} />,
+  render: () => <InvestmentOperations folds={[]} label={label} />,
 };
 
 export const OperationsLongNames: Story = {
   render: () => (
     <InvestmentOperations
-      rows={[
-        { ...WORLD_PURCHASE, id: "long", security: LONG.name, quantity: "0.0347" },
-        ...OPERATIONS,
-      ]}
+      {...foldsOn("2026-10-24", {
+        "2026-10": [
+          { ...WORLD_PURCHASE, id: "long", security: LONG.name, quantity: "0.0347" },
+          ...OCTOBER,
+        ],
+      })}
       label={label}
-      onCorrect={() => undefined}
-      onDelete={() => undefined}
+      {...edits}
     />
   ),
 };
 
 /** The row just entered slides in from the side; cut under reduced motion. */
 export const OperationsJustEntered: Story = {
-  render: () => (
-    <InvestmentOperations
-      rows={OPERATIONS}
-      label={label}
-      justChanged="world"
-      onCorrect={() => undefined}
-      onDelete={() => undefined}
-    />
-  ),
+  render: () => <InvestmentOperations {...FOLDS} label={label} justChanged="world" {...edits} />,
 };
 
+/** A fold whose rows could not be read says so, and more of a long month come with a button. */
 export const OperationsOlderFailed: Story = {
   render: () => (
     <InvestmentOperations
-      rows={OPERATIONS}
+      current={null}
+      folds={FOLDS.folds.map((fold, index) =>
+        index === 0
+          ? {
+              ...fold,
+              onShowMore: () => undefined,
+              error: "Older operations could not be loaded.",
+            }
+          : fold,
+      )}
       label={label}
-      onShowOlder={() => undefined}
-      olderError="Older operations could not be loaded."
     />
   ),
 };
@@ -676,13 +753,13 @@ export const OperationsLoading: Story = { render: () => <InvestmentOperationsSke
 export const OperationsFrench: Story = {
   render: () => (
     <InFrench>
-      <InvestmentOperations rows={OPERATIONS} label={label} onCorrect={() => undefined} />
+      <InvestmentOperations {...FOLDS_OPENED} label={label} onCorrect={() => undefined} />
     </InFrench>
   ),
 };
 
 export const OperationsPhone: Story = {
-  ...Operations,
+  ...OperationsLongNames,
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
@@ -842,8 +919,8 @@ export const HandPriceFrench: Story = {
   ),
 };
 
-/** The split by security in its block, on its screen: a window here is as wide as the app's. */
-function SplitScreen({ title }: { title: string }) {
+/** The screen whole, as the page composes it (#511): Morgan's PEA, prices entered by hand. */
+function Screen({ title }: { title: string }) {
   return (
     <AppShell
       brandLabel="Gousset"
@@ -852,21 +929,53 @@ function SplitScreen({ title }: { title: string }) {
       footer={null}
       tabBar={<TabLink icon="investments" label={title} href="#investments" />}
     >
-      <Page title={title}>
+      <Page
+        title={title}
+        actions={
+          <Button icon="add" variant="secondary">
+            Add an operation
+          </Button>
+        }
+      >
         <Block title="Northbank PEA">
-          <PositionSplit
-            label="Northbank PEA by security"
-            cash={CASH}
+          <div className="flex flex-col gap-6">
+            <InvestmentHeadline
+              name="Northbank PEA"
+              putIn={eur(805_000)}
+              value={{ worth: eur(914_881) }}
+              annualised={{ rate: 0.136, period: "1 year and 11 months" }}
+              parts={{ latent: eur(110_447), realised: eur(-566) }}
+              prices={{ day: "Dec 4", origin: "entered" }}
+            />
+            <div className="flex flex-col gap-2 border-t pt-4">
+              <ValueChart
+                days={PRICED_DAYS}
+                currency="EUR"
+                title="Since Mar 14, 2025"
+                label="Value of Northbank PEA over time, with its net contributions"
+                emptyText="No value told yet."
+              />
+            </div>
+          </div>
+        </Block>
+        <Block title="Positions">
+          <PositionsTable
             positions={[
-              { id: "world", name: "World Index ETF", value: eur(417_850) },
-              { id: "emerging", name: "Emerging Markets ETF", value: eur(12_766) },
               {
-                id: "small",
+                ...WORLD,
                 name: "Northfund Global Small Companies Index ETF",
-                value: eur(8240),
+                gain: { total: eur(28_028), percent: 0.0719 },
               },
+              { ...EMERGING, gain: { total: eur(766), percent: 0.0638 } },
             ]}
+            cash={CASH}
+            cashShare={1178 / 431_794}
+            label={caption}
+            {...onPrice}
           />
+        </Block>
+        <Block title="Operations">
+          <InvestmentOperations {...FOLDS} label={label} {...edits} />
         </Block>
       </Page>
     </AppShell>
@@ -876,14 +985,38 @@ function SplitScreen({ title }: { title: string }) {
 /** Securities' names are whole (#494), wrapping where their column ends. */
 export const SplitOnTheScreen: Story = {
   parameters: { layout: "fullscreen" },
-  render: () => <SplitScreen title="Investments" />,
+  render: () => <Screen title="Investments" />,
 };
 
 export const SplitOnTheScreenFrench: Story = {
   parameters: { layout: "fullscreen" },
   render: () => (
     <InFrench>
-      <SplitScreen title="Placements" />
+      <Screen title="Placements" />
     </InFrench>
+  ),
+};
+
+/** Sam, no investment account yet: what the screen will hold, and the two ways to start. */
+export const ScreenEmpty: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <Page title="Investments">
+      <Block title="Northbank PEA">
+        <EmptyState
+          icon="investments"
+          title="No investment account yet"
+          description="Add a securities account, a PEA or a life insurance contract: Gousset follows what you put in, what it is worth at the latest prices, and its yearly return."
+          links={
+            <>
+              <Button variant="primary" icon="add">
+                Add an investment account
+              </Button>
+              <Button variant="secondary">Import a broker&apos;s statement</Button>
+            </>
+          }
+        />
+      </Block>
+    </Page>
   ),
 };
