@@ -34,6 +34,8 @@ import type {
   AccountMode,
   CreditOrder,
 } from "./account-values";
+import { cardDebitsOf, closingOf, monthsOf } from "./account-blocks";
+import type { AccountClosing, AccountMonth, CardDebits } from "./account-blocks";
 import { MovementHoldsReceipts } from "./attachments/errors";
 import {
   addDays,
@@ -258,6 +260,12 @@ export type AccountDetail = {
    * first, which its page corrects or removes (#274); none for an account kept by its lines.
    */
   readonly noted: ReadonlyArray<DayBalance>;
+  /** Every month with a counted line up to today, newest first: how many and their sum (#509). */
+  readonly months: ReadonlyArray<AccountMonth>;
+  /** A deferred card (#509): what its next debit pays, and its last debits; null for another. */
+  readonly card: CardDebits | null;
+  /** A closed account (#509): what was on it when it closed; null for an open one. */
+  readonly closing: AccountClosing | null;
 };
 
 /** What an account's page reads beyond its settings. */
@@ -514,6 +522,23 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
 
     // A day after today too: a balance noted ahead must still be corrected or removed (#274).
     const noted = byLines ? [] : yield* store.notedBalances(owner, accountId);
+    // Every counted line, oldest first: what the months, a card's debits and a closing count.
+    const counted = yield* store.countedLines(owner, accountId, day);
+
+    const balanceMinor = balanceAt(account, found.countedMinor, found.noted, day, found.schedule);
+
+    const closedOn = account.closedOn;
+
+    // What was on it when it closed: its lines up to that day, or the balance noted by then.
+    const closingMinor =
+      closedOn === null
+        ? 0
+        : byLines
+          ? account.openingBalanceMinor +
+            counted
+              .filter((each) => each.bookedOn <= closedOn)
+              .reduce((sum, each) => sum + each.amountMinor, 0)
+          : balanceAt(account, 0, found.noted, closedOn, found.schedule);
 
     const detail: AccountDetail = {
       account: {
@@ -538,10 +563,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         number: account.number,
       },
       day,
-      balance: money(
-        balanceAt(account, found.countedMinor, found.noted, day, found.schedule),
-        account.currency,
-      ),
+      balance: money(balanceMinor, account.currency),
       monthIn: money(monthInOut.inMinor, account.currency),
       monthOut: money(monthInOut.outMinor, account.currency),
       lines: page.lines.map((line, index) => ({
@@ -575,6 +597,9 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       check: checkOf(found),
       credits,
       noted,
+      months: monthsOf(counted, account.currency),
+      card: account.kind === "card" ? cardDebitsOf(counted, balanceMinor, account.currency) : null,
+      closing: closedOn === null ? null : closingOf(counted, closingMinor, account.currency),
     };
 
     return detail;

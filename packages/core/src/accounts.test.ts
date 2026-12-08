@@ -538,6 +538,95 @@ describe("showAccount", () => {
   });
 });
 
+// The 1.0 account page (#509; docs/prototypes/1.0/02-account.html): a first block per kind, and
+// lines folded by month.
+describe("showAccount: a first block per kind (#509)", () => {
+  test("counts the lines of each month and their sum, newest first, up to today", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [current],
+        lines: [
+          line(current.id, "2026-09-30", -1000),
+          line(current.id, "2026-11-02", 291_100, "SALARY"),
+          line(current.id, "2026-11-05", -69_000, "RENT"),
+          line(current.id, "2026-11-06", -4509),
+          line(current.id, "2026-11-30", -999, "AFTER TODAY"),
+        ],
+      },
+      showAccount(ADA, current.id),
+    );
+
+    expect(detail.months).toEqual([
+      { month: "2026-11", lines: 3, net: { minor: 217_591, currency: "EUR" } },
+      { month: "2026-09", lines: 1, net: { minor: -1000, currency: "EUR" } },
+    ]);
+  });
+
+  test("a card says what will be debited, the purchases since its last debit and its debits", async () => {
+    const card = accountOf("Deferred card", "card", { openingBalanceMinor: -49_873 });
+
+    const detail = await inOrder(
+      {
+        accounts: [card],
+        lines: [
+          line(card.id, "2026-09-30", 49_873, "DEBIT CARD"),
+          line(card.id, "2026-10-12", -44_035),
+          line(card.id, "2026-10-31", 44_035, "DEBIT CARD"),
+          line(card.id, "2026-11-03", -4280),
+          line(card.id, "2026-11-20", -2491),
+        ],
+      },
+      showAccount(ADA, card.id),
+    );
+
+    expect(detail.card).toEqual({
+      toBeDebited: { minor: 6771, currency: "EUR" },
+      purchases: 2,
+      since: "2026-11-01",
+      debits: [
+        { day: "2026-10-31", amount: { minor: 44_035, currency: "EUR" } },
+        { day: "2026-09-30", amount: { minor: 49_873, currency: "EUR" } },
+      ],
+    });
+  });
+
+  test("only a card has debits", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder({ accounts: [current], lines: [] }, showAccount(ADA, current.id));
+
+    expect(detail.card).toBeNull();
+    expect(detail.closing).toBeNull();
+  });
+
+  test("a closed account says what was on it when it closed, and its lines' span", async () => {
+    const closed = accountOf("Old savings", "savings", {
+      openingBalanceMinor: 20_000,
+      closedOn: "2026-11-07",
+    });
+
+    const detail = await inOrder(
+      {
+        accounts: [closed],
+        lines: [
+          line(closed.id, "2021-03-02", 50_000, "TRANSFER IN"),
+          line(closed.id, "2026-10-20", 50_000, "TRANSFER IN"),
+        ],
+      },
+      showAccount(ADA, closed.id),
+    );
+
+    expect(detail.closing).toEqual({
+      balance: { minor: 120_000, currency: "EUR" },
+      lines: 2,
+      first: "2021-03-02",
+      last: "2026-10-20",
+    });
+  });
+});
+
 describe("writes", () => {
   test("creates an account of every choice, trimmed, shown in its group", async () => {
     for (const choice of ACCOUNT_CHOICES) {
