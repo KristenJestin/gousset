@@ -809,6 +809,11 @@ describe("monthMovements", () => {
   });
 });
 
+/** How far an account's statements reach, imported to a day or never. */
+function reachOf(accountId: string, importedTo: string | null, keptBySchedule = false) {
+  return { accountId, importedTo, statementTo: null, keptByHand: false, keptBySchedule };
+}
+
 describe("monthImportState", () => {
   test("the open accounts kept by lines, those whose statements reach the month's end, how far the others go", async () => {
     const rows = draft();
@@ -876,54 +881,73 @@ describe("monthImportState", () => {
     ]);
   });
 
+  test("an account closed during the month is imported once its statements reach its closing", async () => {
+    const rows = draft();
+    const closing = account(rows, "Closed account", "current", { closedOn: "2026-10-15" });
+
+    rows.reach.push({
+      accountId: closing.id,
+      importedTo: "2026-10-15",
+      statementTo: null,
+      keptByHand: false,
+      keptBySchedule: false,
+    });
+
+    const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
+
+    expect(state).toEqual({
+      month: "2026-10",
+      expected: "2026-10-31",
+      accounts: 1,
+      imported: 1,
+      partial: [],
+    });
+
+    rows.reach.splice(0, 1, {
+      accountId: closing.id,
+      importedTo: "2026-10-14",
+      statementTo: null,
+      keptByHand: false,
+      keptBySchedule: false,
+    });
+
+    const short = await run(monthImportState("ada", "2026-10", "EUR"), rows);
+
+    expect(short.partial).toEqual([
+      { accountId: closing.id, account: "Closed account", reached: "2026-10-14" },
+    ]);
+  });
+
   // Issue #508: the status line counts the accounts that still expect a statement.
-  test("a closed account and a loan kept by its schedule ask for no statement", async () => {
+  test("a closed account asks for nothing after its closing month, a scheduled loan never", async () => {
     const rows = draft();
     const current = account(rows, "Current account", "current");
     const closing = account(rows, "Closed account", "current", { closedOn: "2026-10-15" });
+    const gone = account(rows, "Closed before", "current", { closedOn: "2026-09-20" });
     const mortgage = account(rows, "Mortgage", "loan");
     const later = account(rows, "Closed later", "current", { closedOn: "2026-11-02" });
 
     rows.reach.push(
-      {
-        accountId: current.id,
-        importedTo: "2026-10-31",
-        statementTo: null,
-        keptByHand: false,
-        keptBySchedule: false,
-      },
-      {
-        accountId: closing.id,
-        importedTo: "2026-09-30",
-        statementTo: null,
-        keptByHand: false,
-        keptBySchedule: false,
-      },
-      {
-        accountId: mortgage.id,
-        importedTo: null,
-        statementTo: null,
-        keptByHand: false,
-        keptBySchedule: true,
-      },
-      {
-        accountId: later.id,
-        importedTo: "2026-10-20",
-        statementTo: null,
-        keptByHand: false,
-        keptBySchedule: false,
-      },
+      reachOf(current.id, "2026-10-31"),
+      reachOf(closing.id, "2026-09-30"),
+      reachOf(gone.id, "2026-08-31"),
+      reachOf(mortgage.id, null, true),
+      reachOf(later.id, "2026-10-20"),
     );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
 
-    // Closed by the month's last day, it expects nothing; closed after it, the month is still due.
+    // Closed on Oct 15 with imports to Sep 30, October is still due up to its closing day; closed
+    // in September, October asks nothing of it.
     expect(state).toEqual({
       month: "2026-10",
       expected: "2026-10-31",
-      accounts: 2,
+      accounts: 3,
       imported: 1,
-      partial: [{ accountId: later.id, account: "Closed later", reached: "2026-10-20" }],
+      partial: [
+        { accountId: closing.id, account: "Closed account", reached: "2026-09-30" },
+        { accountId: later.id, account: "Closed later", reached: "2026-10-20" },
+      ],
     });
   });
 

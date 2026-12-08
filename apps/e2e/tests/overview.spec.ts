@@ -64,8 +64,9 @@ test("1. one line says how complete the month is", async ({ page, app, user }) =
   const status = page.locator('[data-slot="review-status"]');
 
   await expect(status).toContainText("Day 7 of 31");
-  // The closed account, the meal card kept by hand and the mortgage kept by its schedule ask for
-  // no statement: three accounts are counted, the one fact to heed on the warning's fill.
+  // The account closed in November, the meal card kept by hand and the mortgage kept by its
+  // schedule ask for no statement: three accounts are counted, the one fact to heed on the
+  // warning's fill.
   await expect(status.locator('[data-slot="warn-mark"]')).toHaveText(
     "1 of 3 accounts imported to Dec 7",
   );

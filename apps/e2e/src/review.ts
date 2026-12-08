@@ -397,7 +397,7 @@ export function seedGroceries(
 /**
  * A December a week in, read on Monday 2026-12-07 (#508, the 1.0 Overview's situation). Six
  * accounts: the current account imported to Dec 7, a card to Dec 6, savings to Nov 30; an old
- * savings account closed on Dec 5, a meal card kept by hand and a mortgage kept by its schedule,
+ * savings account closed on Nov 20, a meal card kept by hand and a mortgage kept by its schedule,
  * which expect no statement. December: the salary (€2,911.00) on the 2nd, the employer's €220.00
  * to the meal card on the 1st (restricted), groceries €177.00, the rent €690.00 and a line to
  * review (€45.09) spent. Still to come: the mortgage's instalment on Dec 10 (€1,023.28, of which
@@ -419,7 +419,7 @@ export function seedDecemberWeekIn(data: ReturnType<typeof openUserData>, owner:
           name: "Old savings",
           kind: "savings",
           currency: "EUR",
-          closedOn: "2026-12-05",
+          closedOn: "2026-11-20",
         },
         { userId: owner, name: "MealCard", kind: "benefit", currency: "EUR" },
         { userId: owner, name: "Mortgage", kind: "loan", currency: "EUR" },
@@ -444,7 +444,7 @@ export function seedDecemberWeekIn(data: ReturnType<typeof openUserData>, owner:
       ["Current account", "2026-12-07"],
       ["Card", "2026-12-06"],
       ["Savings", "2026-11-30"],
-      ["Old savings", "2026-11-30"],
+      ["Old savings", "2026-11-20"],
     ] as const) {
       await transaction.insert(statementImport).values({
         userId: owner,
