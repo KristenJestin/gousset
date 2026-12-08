@@ -125,7 +125,10 @@ export type StatementReach = {
    * account without a file, #235). It expects no statement.
    */
   readonly keptByHand: boolean;
-  /** A loan kept by its schedule (#508): its instalments are read from it, no statement comes. */
+  /**
+   * A loan kept by its schedule, no import ever done and no statement balance (#508): its
+   * instalments are read from it, it expects no statement.
+   */
   readonly keptBySchedule: boolean;
 };
 
