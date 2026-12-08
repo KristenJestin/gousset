@@ -540,19 +540,22 @@ test("an account's gain and return match the hand-computed figures", async ({
   });
 
   const figures =
-    "gain 210.00 EUR (21.00%): realised 0.00 EUR, latent 210.00 EUR; annualised return 10.00% a year.";
+    "gain 210.00 EUR (21.00%): realised 0.00 EUR, latent 210.00 EUR; annualised return 10.00% a year";
 
   const listed = await call("investments", { action: "list" });
 
+  // As the investments page says it (#511): the period the account's return is measured over.
   expect(listed).toContain(
-    `Net contributions 1,000.00 EUR (${start.slice(0, 4)}: 1,000.00 EUR); ${figures}`,
+    `Net contributions 1,000.00 EUR (${start.slice(0, 4)}: 1,000.00 EUR); ${figures}, over 2 years since ${start}.`,
   );
-  expect(rowOf(listed, "Invented Growth Fund")).toContain(`Net invested 1,000.00 EUR; ${figures}`);
+  expect(rowOf(listed, "Invented Growth Fund")).toContain(`Net invested 1,000.00 EUR; ${figures}.`);
+  // All of the account's value: its cash went into the fund.
+  expect(rowOf(listed, "Invented Growth Fund")).toContain(", 100.00% of the account's value.");
 
   const shown = await call("investments", { action: "show", account: "Octave PEA" });
 
   expect(shown).toMatch(
-    /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year\.\nOperations of /,
+    /(^|\n)Net contributions 1,000\.00 EUR .*; annualised return 10\.00% a year, over 2 years since \d{4}-\d\d-\d\d\.\nBy month, newest first: \d{4}-\d\d: 2 operations\.\nOperations of /,
   );
 });
 

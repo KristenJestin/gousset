@@ -103,11 +103,10 @@ test("a PEA near its ceiling shows the room left", async ({ app, user, page }) =
   await expect(envelope).toContainText("In 4 years and 3 months · Opened on February 3, 2026");
   await expect(envelope).toContainText("Before 5 years, a withdrawal closes the plan.");
 
-  // The investments page draws it too, beside the PEA's positions.
+  // The envelope is the account's page's alone since the 1.0 screens (#511,
+  // docs/prototypes/1.0/02-account.html): the investments page has no block of it.
   await visit(page, "/investments");
-  await expect(capRowOf(page)).toContainText("€142,000 of €150,000");
-  await expect(envelopeOf(page)).toContainText("€8,000 left");
-  await expect(keyDateRowOf(page)).toContainText("February 3, 2031");
+  await expect(page.getByRole("region", { name: "Tax envelope" })).toHaveCount(0);
 });
 
 test("a Livret A", async ({ app, user, page }) => {
@@ -201,15 +200,11 @@ test("the invented PEA gives room left 149,475.00 EUR on the accounts and invest
   await expect(capRowOf(page)).toContainText("€525 of €150,000");
   await expect(envelopeOf(page).getByText("€149,475 left", { exact: true })).toBeVisible();
 
+  // The investments page reads what was put in from the same transfers (#511: in its headline).
   await visit(page, `/investments?account=${pea}`);
-  await expect(capRowOf(page)).toContainText("€525 of €150,000");
-  await expect(envelopeOf(page).getByText("€149,475 left", { exact: true })).toBeVisible();
-
-  const figures = page.getByRole("region", { name: PAIRED_PEA });
-
-  await expect(figures).toContainText("Net contributions€525.00");
-  await expect(figures).toContainText("2025: €300.00");
-  await expect(figures).toContainText("2026: €225.00");
+  await expect(page.getByRole("region", { name: PAIRED_PEA })).toContainText(
+    "the €525.00 you put in",
+  );
 });
 
 test("the same PEA opened before its first paired transfer gives at most 149,475.00 EUR with its reason", async ({
@@ -230,10 +225,8 @@ test("the same PEA opened before its first paired transfer gives at most 149,475
   await expect(envelopeOf(page).getByText(atMost, { exact: true })).toBeVisible();
 
   await visit(page, `/investments?account=${pea}`);
-  await expect(capRowOf(page)).toContainText("€525 of €150,000");
-  await expect(envelopeOf(page).getByText(atMost, { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: PAIRED_PEA })).toContainText(
-    "Net contributions€525.00",
+    "the €525.00 you put in",
   );
 });
 
@@ -254,12 +247,9 @@ test("the invented PEA kept by its lines gives the same paid-in figure to its ro
   await expect(capRowOf(page)).toContainText("€700 of €150,000");
   await expect(envelopeOf(page).getByText("€149,300 left", { exact: true })).toBeVisible();
 
+  // The investments page reads the same 700.00 EUR as what was put in (#511: in its headline).
   await visit(page, `/investments?account=${pea}`);
-  await expect(capRowOf(page)).toContainText("€700 of €150,000");
-  await expect(envelopeOf(page).getByText("€149,300 left", { exact: true })).toBeVisible();
-
-  const figures = page.getByRole("region", { name: LINES_PEA });
-
-  await expect(figures).toContainText("Net contributions€700.00");
-  await expect(figures).toContainText("2026: €700.00");
+  await expect(page.getByRole("region", { name: LINES_PEA })).toContainText(
+    "the €700.00 you put in",
+  );
 });
