@@ -12,7 +12,6 @@ import {
   pathOf as subjectPathOf,
   spendingDays,
   stillToComeOf,
-  subscriptionCalendar,
   withPlannedFlags,
 } from "@gousset/core";
 import type {
@@ -844,12 +843,11 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
   Effect.gen(function* () {
     const month = input.month ?? (yield* currentMonth);
 
-    // Three reads apart, at once, as the Overview's loader runs them.
-    const { review, planned, calendar } = yield* Effect.all(
+    // Two reads apart, at once, as the Overview's loader runs them.
+    const { review, planned } = yield* Effect.all(
       {
         review: monthReview(owner, month, currency),
         planned: plannedInMonth(owner, month, currency),
-        calendar: subscriptionCalendar(owner, month),
       },
       { concurrency: "unbounded" },
     );
@@ -857,7 +855,13 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
     return summaryText(
       review,
       planned,
-      stillToComeOf(planned, calendar, review.summary.left, currency),
+      stillToComeOf(
+        planned,
+        review.recurring,
+        [...review.flags.flags, ...planned.flags],
+        review.summary.left,
+        currency,
+      ),
     );
   }).pipe(Effect.catchTags({ FutureMonthRefused: toCome(input), QueryFailed: Effect.die }));
 

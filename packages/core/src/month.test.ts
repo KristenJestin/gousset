@@ -1240,6 +1240,28 @@ describe("monthFlags", () => {
 });
 
 describe("monthReview", () => {
+  // Issue #515: one detection gives both the flags and the rows they are about.
+  test("the month's detected payments carry the id of the subscription its flag names", async () => {
+    const { rows } = household();
+
+    rows.charges.push(
+      ...["2026-07-08", "2026-08-08", "2026-09-08"].map((day) => charge("Streamly", day, 949)),
+      charge("Streamly", "2026-10-08", 1099),
+    );
+
+    const { flags, recurring } = await run(monthReview("ada", "2026-10", "EUR"), rows, TODAY, []);
+    const rise = flags.flags.find((flag) => flag.kind === "price-rise");
+
+    expect(recurring).toEqual([
+      expect.objectContaining({
+        day: "2026-10-08",
+        kind: "paid",
+        subscriptionId: rise?.subscriptionId,
+        priceRise: { beforeMinor: 949 },
+      }),
+    ]);
+  });
+
   test("every block at once, from one read of the month's rows", async () => {
     const { rows, current, salary, groceries } = household();
 

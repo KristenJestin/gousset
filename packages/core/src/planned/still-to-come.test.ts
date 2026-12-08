@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import type { Money } from "../month";
-import type { SubscriptionCalendar } from "../subscriptions/subscriptions";
+import type { MonthFlag, Money } from "../month";
+import type { CalendarItem } from "../subscriptions/detection";
+import { plannedFlagsOf } from "./month";
 import type { MonthOccurrence, PlannedInMonth } from "./month";
 import { stillToComeOf } from "./still-to-come";
 
@@ -60,15 +61,12 @@ function planned(occurrences: ReadonlyArray<MonthOccurrence>): PlannedInMonth {
   };
 }
 
-function calendar(items: SubscriptionCalendar["items"]): SubscriptionCalendar {
-  return { month: "2026-12", from: "2026-12-01", to: "2027-01-31", asOf: TODAY, items };
-}
-
 const detected = (name: string, day: string, kind: "paid" | "due", minor: number) => ({
   id: `${name}:${kind}:${day}`,
   day,
   kind,
   name,
+  subscriptionId: name,
   merchantId: name,
   look: LOOK,
   amount: eur(minor),
@@ -101,15 +99,15 @@ const MORGAN = planned([
   occurrence("Streamly", "2027-01-15", 949),
 ]);
 
-const MORGAN_CALENDAR = calendar([
+const MORGAN_RECURRING: ReadonlyArray<CalendarItem> = [
   detected("Glycine Homes", "2026-12-05", "paid", 69_000),
   detected("Riverside Gym", "2026-12-17", "due", 3500),
   detected("Riverside Gym", "2027-01-17", "due", 3500),
-]);
+];
 
 describe("stillToComeOf", () => {
   test("planned, detected and a loan's instalment in one list by day, each spent or set aside", () => {
-    const coming = stillToComeOf(MORGAN, MORGAN_CALENDAR, eur(189_866), "EUR");
+    const coming = stillToComeOf(MORGAN, MORGAN_RECURRING, [], eur(189_866), "EUR");
 
     expect(
       coming.payments.map((each) => [
@@ -132,7 +130,7 @@ describe("stillToComeOf", () => {
   });
 
   test("after what is planned: what is left once the planned is spent and set aside", () => {
-    const coming = stillToComeOf(MORGAN, MORGAN_CALENDAR, eur(189_866), "EUR");
+    const coming = stillToComeOf(MORGAN, MORGAN_RECURRING, [], eur(189_866), "EUR");
 
     expect(coming.afterPlanned).toEqual(eur(83_089));
   });
@@ -140,7 +138,8 @@ describe("stillToComeOf", () => {
   test("an income to come is received, never spent, and counts in after what is planned", () => {
     const coming = stillToComeOf(
       planned([occurrence("Freelance", "2026-12-20", 50_000, { kind: "income" })]),
-      calendar([]),
+      [],
+      [],
       eur(10_000),
       "EUR",
     );
@@ -159,7 +158,8 @@ describe("stillToComeOf", () => {
           account: { id: "meals", name: "Meal card", kind: "benefit" },
         }),
       ]),
-      calendar([]),
+      [],
+      [],
       eur(10_000),
       "EUR",
     );
@@ -177,7 +177,8 @@ describe("stillToComeOf", () => {
           account: { id: "meals", name: "Meal card", kind: "benefit" },
         }),
       ]),
-      calendar([]),
+      [],
+      [],
       eur(10_000),
       "EUR",
     );
@@ -188,11 +189,11 @@ describe("stillToComeOf", () => {
   });
 
   test("what was paid this month folds under it, by day: planned, a loan's and detected alike", () => {
-    const coming = stillToComeOf(MORGAN, MORGAN_CALENDAR, eur(189_866), "EUR");
+    const coming = stillToComeOf(MORGAN, MORGAN_RECURRING, [], eur(189_866), "EUR");
 
-    expect(coming.paid).toEqual([
-      { name: "Salary", day: "2026-12-02" },
-      { name: "Glycine Homes", day: "2026-12-05" },
+    expect(coming.paid.map((each) => [each.name, each.day, each.warning])).toEqual([
+      ["Salary", "2026-12-02", null],
+      ["Glycine Homes", "2026-12-05", null],
     ]);
   });
 
@@ -201,7 +202,8 @@ describe("stillToComeOf", () => {
       planned([
         occurrence("Hosting", "2026-12-20", 1200, { amount: { minor: 1200, currency: "USD" } }),
       ]),
-      calendar([]),
+      [],
+      [],
       eur(10_000),
       "EUR",
     );
@@ -213,17 +215,119 @@ describe("stillToComeOf", () => {
 
   test("a past month has nothing still to come, and no figure after what is planned", () => {
     const november = { ...MORGAN, month: "2026-11" };
-    const coming = stillToComeOf(november, MORGAN_CALENDAR, eur(10_000), "EUR");
+    const coming = stillToComeOf(november, MORGAN_RECURRING, [], eur(10_000), "EUR");
 
     expect(coming.payments).toEqual([]);
     expect(coming.afterPlanned).toBeNull();
   });
 
   test("each account's expected end of month is planned's", () => {
-    const coming = stillToComeOf(MORGAN, MORGAN_CALENDAR, eur(189_866), "EUR");
+    const coming = stillToComeOf(MORGAN, MORGAN_RECURRING, [], eur(189_866), "EUR");
 
     expect(coming.accounts.map((each) => [each.account, each.expected.minor])).toEqual([
       ["Current account", 342_958],
     ]);
+  });
+});
+
+// Issue #515: each of the review's warnings beside the row it is about, from the month's flags.
+
+const stopped = (id: string, expectedOn: string, minor: number): MonthFlag => ({
+  kind: "stopped",
+  subscriptionId: id,
+  merchant: "Streamly",
+  merchantId: "streamly",
+  look: LOOK,
+  expectedOn,
+  lastOn: "2026-11-05",
+  last: eur(minor),
+});
+
+const INSURANCE = occurrence("Car insurance", "2026-12-04", 64_000, {
+  state: "changed",
+  paidBy: {
+    id: "insurance-line",
+    label: "CAR INSURANCE",
+    bookedOn: "2026-12-04",
+    amount: eur(65_210),
+    difference: eur(1210),
+    byUser: false,
+  },
+});
+
+const PHONE = occurrence("Phone", "2026-12-01", 999, { state: "late" });
+
+const RISEN: CalendarItem = {
+  ...detected("Cloudbox", "2026-12-03", "paid", 1199),
+  priceRise: { beforeMinor: 999 },
+};
+
+const RISE: MonthFlag = {
+  kind: "price-rise",
+  subscriptionId: "Cloudbox",
+  merchant: "Cloudbox",
+  merchantId: "Cloudbox",
+  look: LOOK,
+  from: eur(999),
+  to: eur(1199),
+};
+
+const warnedMonth = () => {
+  const read = planned([PHONE, INSURANCE]);
+
+  const flags = [
+    RISE,
+    stopped("plan-a", "2026-12-02", 999),
+    stopped("plan-b", "2026-12-03", 499),
+    ...plannedFlagsOf(read.occurrences),
+  ];
+
+  return stillToComeOf(read, [RISEN], flags, eur(10_000), "EUR");
+};
+
+describe("stillToComeOf, the warnings (#515)", () => {
+  test("a late payment and each stopped subscription are rows with their warning, never summed", () => {
+    const coming = warnedMonth();
+
+    expect(
+      coming.missed.map((each) => [each.dueOn, each.name, each.amount.minor, each.warning.kind]),
+    ).toEqual([
+      ["2026-12-01", "Phone", 999, "late"],
+      ["2026-12-02", "Streamly", 999, "stopped"],
+      ["2026-12-03", "Streamly", 499, "stopped"],
+    ]);
+    expect(new Set(coming.missed.map((each) => each.id)).size).toBe(3);
+    expect(coming.payments).toEqual([]);
+    expect(coming.toSpend).toEqual(eur(0));
+    expect(coming.afterPlanned).toEqual(eur(10_000));
+  });
+
+  test("a price rise and another amount warn on the paid row each is about", () => {
+    const coming = warnedMonth();
+
+    expect(coming.paid.map((each) => [each.name, each.warning?.kind])).toEqual([
+      ["Cloudbox", "price-rise"],
+      ["Car insurance", "changed"],
+    ]);
+  });
+
+  test("a month over keeps its warnings: what did not come, and what was paid", () => {
+    // Read in a later month: the same rows, whose own days are December's.
+    const read = { ...planned([PHONE, INSURANCE]), today: "2027-01-20" };
+
+    const coming = stillToComeOf(
+      read,
+      [RISEN],
+      [RISE, stopped("plan-a", "2026-12-02", 999), ...plannedFlagsOf(read.occurrences)],
+      eur(10_000),
+      "EUR",
+    );
+
+    expect(coming.missed.map((each) => each.warning.kind)).toEqual(["late", "stopped"]);
+    expect(coming.paid.flatMap((each) => each.warning?.kind ?? [])).toEqual([
+      "price-rise",
+      "changed",
+    ]);
+    expect(coming.afterPlanned).toBeNull();
   });
 });

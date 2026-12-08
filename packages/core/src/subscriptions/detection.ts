@@ -105,6 +105,8 @@ export type CalendarItem = {
   readonly kind: "paid" | "due" | "stopped";
   /** The merchant's name. */
   readonly name: string;
+  /** Its subscription's (`subscriptionId`), which the month's flags name (#515). */
+  readonly subscriptionId: string;
   readonly merchantId: string;
   /** How the merchant is shown (#204). */
   readonly look: Look;
@@ -740,6 +742,7 @@ export function calendarDays(
       day,
       kind,
       name: merchant,
+      subscriptionId: series,
       merchantId,
       look,
       amount: { minor, currency },

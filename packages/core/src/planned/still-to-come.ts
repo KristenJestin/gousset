@@ -1,13 +1,15 @@
 import type { EntryKind } from "../category-store";
-import type { Money } from "../month";
-import type { SubscriptionCalendar } from "../subscriptions/subscriptions";
+import type { MonthFlag, Money } from "../month";
+import type { CalendarItem } from "../subscriptions/detection";
 import type { AccountToCome, MonthOccurrence, PlannedInMonth } from "./month";
 
 // What is still to come in today's month (#508, the Overview's decision 7): one list by day of
 // the planned payments, the loans' instalments and the subscriptions detected, not planned, each
 // saying what it will be (spent, set aside, or both for an instalment: its capital is set aside,
-// #286), and the sums that are the only "to come" figures of the review. Computed on read from
-// what the month already reads.
+// #286), and the sums that are the only "to come" figures of the review. Beside each row, the
+// month's flag about it (#515): what did not come, late or stopped, listed apart and in no sum;
+// what was paid, of another amount or at a risen price. Computed on read from what the month
+// already reads.
 
 /** A payment still to come in the month. */
 export type ComingPayment = {
@@ -28,6 +30,19 @@ export type ComingPayment = {
   readonly setAside: Money;
 };
 
+/** A payment that did not come: a late planned one or instalment, a stopped subscription. */
+export type MissedPayment = ComingPayment & {
+  readonly warning: Extract<MonthFlag, { readonly kind: "late" | "stopped" }>;
+};
+
+/** A payment made in the month, with what the review says of it, if anything. */
+export type PaidPayment = {
+  readonly id: string;
+  readonly name: string;
+  readonly day: string;
+  readonly warning: Extract<MonthFlag, { readonly kind: "changed" | "price-rise" }> | null;
+};
+
 /** The month's payments still to come, their sums, what was paid, each account's end of month. */
 export type StillToCome = {
   readonly month: string;
@@ -43,7 +58,9 @@ export type StillToCome = {
    */
   readonly afterPlanned: Money | null;
   /** What was paid in the month, by day: the planned payments, the instalments, the detected. */
-  readonly paid: ReadonlyArray<{ readonly name: string; readonly day: string }>;
+  readonly paid: ReadonlyArray<PaidPayment>;
+  /** What the month flags as not come, by due day, then name; a month over keeps its own. */
+  readonly missed: ReadonlyArray<MissedPayment>;
   /** Each account's expected end of month, as planned payments read it (today's month only). */
   readonly accounts: ReadonlyArray<AccountToCome>;
 };
@@ -73,14 +90,53 @@ function plannedPayment(each: MonthOccurrence): ComingPayment {
   };
 }
 
+/** A stopped subscription as the payment that did not come: of what it last cost. */
+function stoppedPayment(flag: Extract<MonthFlag, { readonly kind: "stopped" }>): ComingPayment {
+  return {
+    id: `stopped:${flag.subscriptionId}`,
+    source: "detected",
+    name: flag.merchant,
+    dueOn: flag.expectedOn,
+    kind: "expense",
+    account: null,
+    amount: flag.last,
+    spent: flag.last,
+    setAside: zero(flag.last.currency),
+  };
+}
+
+/** The month's `flags` that are about a payment that did not come, each as its row. */
+function missedOf(
+  planned: PlannedInMonth,
+  flags: ReadonlyArray<MonthFlag>,
+): ReadonlyArray<MissedPayment> {
+  const occurrences = new Map(planned.occurrences.map((each) => [each.id, each]));
+
+  return flags
+    .flatMap((flag): ReadonlyArray<MissedPayment> => {
+      if (flag.kind === "stopped") {
+        return [{ ...stoppedPayment(flag), warning: flag }];
+      }
+
+      const late = flag.kind === "late" ? occurrences.get(flag.occurrenceId) : undefined;
+
+      return flag.kind === "late" && late !== undefined
+        ? [{ ...plannedPayment(late), warning: flag }]
+        : [];
+    })
+    .toSorted(byDay((each) => each.dueOn));
+}
+
 /**
  * What is still to come in `planned`'s month, in `currency`: its occurrences to come, and the
- * subscriptions `calendar` expects in it (detected, never planned: a subscription made planned is
- * read as planned alone); `left`, the month's, makes what is left after them.
+ * subscriptions `recurring` expects in it (the month's detected payments; detected, never planned:
+ * a subscription made planned is read as planned alone); `left`, the month's, makes what is left
+ * after them. `flags`, the month's, are put beside the rows they are about.
  */
 export function stillToComeOf(
   planned: PlannedInMonth,
-  calendar: SubscriptionCalendar,
+  recurring: ReadonlyArray<CalendarItem>,
+  flags: ReadonlyArray<MonthFlag>,
   left: Money,
   currency: string,
 ): StillToCome {
@@ -93,7 +149,7 @@ export function stillToComeOf(
         ...planned.occurrences
           .filter((each) => each.state === "to_come" && inMonth(each.dueOn))
           .map(plannedPayment),
-        ...calendar.items.flatMap((item): ReadonlyArray<ComingPayment> =>
+        ...recurring.flatMap((item): ReadonlyArray<ComingPayment> =>
           item.kind === "due" && inMonth(item.day)
             ? [
                 {
@@ -130,14 +186,41 @@ export function stillToComeOf(
   const toSetAside = sum((each) => each.setAside.minor);
   const toReceive = sum((each) => (each.kind === "income" ? each.amount.minor : 0));
 
+  const changed = new Map(
+    flags.flatMap((flag) => (flag.kind === "changed" ? [[flag.occurrenceId, flag] as const] : [])),
+  );
+
+  const risen = new Map(
+    flags.flatMap((flag) =>
+      flag.kind === "price-rise" ? [[flag.subscriptionId, flag] as const] : [],
+    ),
+  );
+
   const paid = [
-    ...planned.occurrences.flatMap((each) =>
+    ...planned.occurrences.flatMap((each): ReadonlyArray<PaidPayment> =>
       (each.state === "paid" || each.state === "changed") && inMonth(each.dueOn)
-        ? [{ name: each.name, day: each.paidBy?.bookedOn ?? each.dueOn }]
+        ? [
+            {
+              id: each.id,
+              name: each.name,
+              day: each.paidBy?.bookedOn ?? each.dueOn,
+              warning: changed.get(each.id) ?? null,
+            },
+          ]
         : [],
     ),
-    ...calendar.items.flatMap((item) =>
-      item.kind === "paid" && inMonth(item.day) ? [{ name: item.name, day: item.day }] : [],
+    ...recurring.flatMap((item): ReadonlyArray<PaidPayment> =>
+      item.kind === "paid" && inMonth(item.day)
+        ? [
+            {
+              id: item.id,
+              name: item.name,
+              day: item.day,
+              // The rise is its last charge's, the one marked so.
+              warning: item.priceRise === null ? null : (risen.get(item.subscriptionId) ?? null),
+            },
+          ]
+        : [],
     ),
   ].toSorted(byDay((each) => each.day));
 
@@ -151,6 +234,7 @@ export function stillToComeOf(
       ? { minor: left.minor + toReceive - toSpend - toSetAside, currency }
       : null,
     paid,
+    missed: missedOf(planned, flags),
     accounts: planned.toCome.accounts,
   };
 }

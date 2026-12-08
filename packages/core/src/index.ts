@@ -127,7 +127,12 @@ export { withPlannedFlags } from "./planned/flags";
 
 export { stillToComeOf } from "./planned/still-to-come";
 
-export type { ComingPayment, StillToCome } from "./planned/still-to-come";
+export type {
+  ComingPayment,
+  MissedPayment,
+  PaidPayment,
+  StillToCome,
+} from "./planned/still-to-come";
 
 export type {
   AccountToCome,
