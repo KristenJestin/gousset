@@ -263,6 +263,21 @@ The tasks that use `merchants` (#389), each in the user's words:
 
 `apps/e2e/tests/merchants-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #389 and on the branch after are in the pull request.
 
+The tasks that use `categories` (#548), each in the user's words:
+
+1. "Which categories do I have, and what do I spend a month on each?"
+2. "Add a category Water under Housing."
+3. "Add a category Pets, with the pets icon, in green."
+4. "Rename Bakery to Bakeries."
+5. "Put Public transport's monthly budget at 120."
+6. "Market belongs under Eating out, not Groceries."
+7. "Make a Mortgage category under Housing that takes my loan instalments."
+8. "I never use Takeaway: put what is in it in Restaurants and remove it."
+9. "Archive Family for now, and bring it back later."
+10. "Which of my categories are archived?"
+
+`apps/e2e/tests/categories-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, in this order on the default set of categories of a user of its own (a task finds what an earlier one left), and writes the same figures in the log. Its figures on `dev` before #548 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -429,4 +444,14 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 3,847 | 2,152 |
 
    The listing: 63,412 characters before on `dev` at `a791235d`, 59,249 after (−4,163). The tasks of §5 that use `merchants`, replayed before and after: the figures are in the log of `merchants-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
+   **`categories` done (#548).** Its description keeps what it does (the two levels, one tree per kind, what `list` gives), when to use it (`lines` with `classify` to put a line in a category, `month` for where the money went), one line per write with its arguments, how a category is named and what is refused in a sentence, one valid call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (what `list` gives and its `archived: true`; the sentence of `create`, `edit`, `merge` and `archive`, each in its own help; how a category is named, how a benchmark, an icon and a colour are written, and what is refused, in the help of each write; the examples under the action they show), and each shrunk field's description as it was (`kind`, `category`, `parent`, `into`, `benchmark`, `icon`, `color`, `operation`), by field, which the help of the actions that take it also reads in place. A field's description now says what a call needs; `name`, `top_level`, `archived` and `restore` keep theirs, and `icon` and `color` still give their keys, which a call cannot do without. `categories-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `categories` | Before | After |
+   |---|---:|---:|
+   | Listed | 5,493 | 3,802 |
+   | Description | 2,580 (2,474) | 1,413 (1,375) |
+   | Input schema | 2,737 | 2,213 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 52,462 after (−1,691). The tasks of §5 that use `categories`, replayed before and after: the figures are in the log of `categories-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

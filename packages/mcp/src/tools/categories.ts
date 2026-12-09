@@ -48,13 +48,12 @@ const CategoriesInput = Schema.Struct({
   kind: Schema.optional(
     Kind.annotate({
       description:
-        "expense or income. create: the new category's (its parent's, or expense, if left out). list: that kind only. Otherwise: tells apart an expense and an income category of the same name (\"Other\").",
+        "expense or income. create: its kind; list: that kind only; otherwise: for a name both kinds have.",
     }),
   ),
   category: Schema.optional(
     Schema.String.annotate({
-      description:
-        'edit, merge, archive: the category, by its name or "Parent > Child", as list writes it (any case).',
+      description: 'edit, merge, archive: the category, by name or "Parent > Child".',
     }),
   ),
   name: Schema.optional(
@@ -65,32 +64,29 @@ const CategoriesInput = Schema.Struct({
   ),
   parent: Schema.optional(
     Schema.String.annotate({
-      description:
-        "create, edit: the top-level category to go under, by name. Left out on create: a top-level category.",
+      description: "create, edit: the top-level category to go under.",
     }),
   ),
   top_level: Schema.optional(
     Schema.Boolean.annotate({ description: "edit: true moves a child to the top level." }),
   ),
   into: Schema.optional(
-    Schema.String.annotate({
-      description: 'merge: the category that takes every entry, by name or "Parent > Child".',
-    }),
+    Schema.String.annotate({ description: "merge: the category that takes the entries." }),
   ),
   benchmark: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit: "automatic" (the six-month average; the default), "none", or a fixed monthly amount in the user\'s currency, a decimal ("450", "85.50").',
+        'create, edit: "automatic" (the default), "none", or a fixed monthly amount, a decimal ("450").',
     }),
   ),
   icon: Schema.optional(
     Schema.NullOr(Schema.String).annotate({
-      description: `create, edit: its icon, one of: ${CATEGORY_ICONS.join(", ")}. "none" or null: no icon.`,
+      description: `create, edit: one of: ${CATEGORY_ICONS.join(", ")}; "none" or null: none.`,
     }),
   ),
   color: Schema.optional(
     Schema.NullOr(Schema.String).annotate({
-      description: `create, edit: its colour, one of: ${CATEGORY_COLORS.join(", ")}. "none" or null: none of its own, a child then shown in its parent's.`,
+      description: `create, edit: one of: ${CATEGORY_COLORS.join(", ")}; "none" or null: none.`,
     }),
   ),
   archived: Schema.optional(
@@ -102,7 +98,7 @@ const CategoriesInput = Schema.Struct({
   operation: Schema.optional(
     Schema.String.annotate({
       description:
-        'edit: "loan", "fee" or "interest": the category takes the lines of its kind whose label says they are a loan\'s instalment, a bank fee or interest, from the category that took them; "none" clears it. One per kind and operation; lines still classified by default follow.',
+        'edit: "loan", "fee" or "interest": it takes the bank lines of that kind; "none" clears.',
     }),
   ),
 });
@@ -111,13 +107,67 @@ type CategoriesInput = typeof CategoriesInput.Type;
 
 type CategoriesCall = typeof CategoriesInput.Encoded;
 
-const DESCRIPTION = `The user's categories, on two levels (a top-level category and its children), one tree for expenses and one for income; every expense has exactly one. \`list\` gives both trees with each category's entries, benchmark, icon, colour and monthly average over the six full months before this one (counting only those from the user's first entry on, as an automatic benchmark does), marks the fallback ("Other", where unclassified lines go) and, with \`archived: true\`, adds the archived ones. \`create\` makes one; \`edit\` renames it, moves it under another top-level category (\`parent\`) or to the top (\`top_level: true\`), or sets its benchmark, \`icon\`, \`color\` or \`operation\` (the bank's lines it takes); \`merge\` moves every entry of \`category\`, and every merchant's default category on it, into \`into\` (its children go under \`into\`, or into \`into\`'s child of the same name) and deletes it; \`archive\` hides it from choices while its entries keep it, \`restore: true\` brings it back. To put a line in a category, use \`lines\` with \`classify\`; for where the money went in a month, \`month\`.
+/** What each shrunk field's description said before it shrank to what a call needs (#548): the help has it, word for word. */
+const FIELD_HELP = {
+  kind: "expense or income. create: the new category's (its parent's, or expense, if left out). list: that kind only. Otherwise: tells apart an expense and an income category of the same name (\"Other\").",
+  category:
+    'edit, merge, archive: the category, by its name or "Parent > Child", as list writes it (any case).',
+  parent:
+    "create, edit: the top-level category to go under, by name. Left out on create: a top-level category.",
+  into: 'merge: the category that takes every entry, by name or "Parent > Child".',
+  benchmark:
+    'create, edit: "automatic" (the six-month average; the default), "none", or a fixed monthly amount in the user\'s currency, a decimal ("450", "85.50").',
+  icon: `create, edit: its icon, one of: ${CATEGORY_ICONS.join(", ")}. "none" or null: no icon.`,
+  color: `create, edit: its colour, one of: ${CATEGORY_COLORS.join(", ")}. "none" or null: none of its own, a child then shown in its parent's.`,
+  operation:
+    'edit: "loan", "fee" or "interest": the category takes the lines of its kind whose label says they are a loan\'s instalment, a bank fee or interest, from the category that took them; "none" clears it. One per kind and operation; lines still classified by default follow.',
+};
 
-Name a category as \`list\` writes it (any case): a name alone is the top-level category of that name, else the one child of that name; "Parent > Child" names a child. Add \`kind\` when an expense and an income category share it. A benchmark is "automatic", "none", or a decimal amount a month in the user's currency. An icon and a colour are keys of closed lists (the arguments give them; colours: ${CATEGORY_COLORS.join(", ")}); "none" clears one, and a child with no colour of its own is shown in its parent's.
+/** The sentences of the description that moved to the help (#548), each word for word. */
+const LIST_HELP = `\`list\` gives both trees with each category's entries, benchmark, icon, colour and monthly average over the six full months before this one (counting only those from the user's first entry on, as an automatic benchmark does), marks the fallback ("Other", where unclassified lines go) and, with \`archived: true\`, adds the archived ones.`;
 
-Refused, with what to do: a third level (a category under a child, or one with children under a parent), a parent or merge target of the other kind, a name its siblings already have or holding ">", archiving or merging away the fallback, an archived parent or target, a benchmark that is no decimal from 0, an icon or a colour off its list. Every action but list needs the write scope.
+const CREATE_HELP = "`create` makes one;";
 
-Examples: {"action":"list"} · {"action":"create","name":"Water","parent":"Housing"} · {"action":"create","name":"Pets","icon":"pets","color":"green"} · {"action":"edit","category":"Housing > Rent","icon":"rent","color":"none"} · {"action":"edit","category":"Groceries > Bakery","parent":"Eating out","benchmark":"40"} · {"action":"merge","category":"Market","into":"Groceries > Supermarket"} · {"action":"archive","category":"Family","restore":true}`;
+const EDIT_HELP =
+  "`edit` renames it, moves it under another top-level category (`parent`) or to the top (`top_level: true`), or sets its benchmark, `icon`, `color` or `operation` (the bank's lines it takes);";
+
+const MERGE_HELP =
+  "`merge` moves every entry of `category`, and every merchant's default category on it, into `into` (its children go under `into`, or into `into`'s child of the same name) and deletes it;";
+
+const ARCHIVE_HELP =
+  "`archive` hides it from choices while its entries keep it, `restore: true` brings it back.";
+
+const NAMING_HELP = `Name a category as \`list\` writes it (any case): a name alone is the top-level category of that name, else the one child of that name; "Parent > Child" names a child. Add \`kind\` when an expense and an income category share it. A benchmark is "automatic", "none", or a decimal amount a month in the user's currency. An icon and a colour are keys of closed lists (the arguments give them; colours: ${CATEGORY_COLORS.join(", ")}); "none" clears one, and a child with no colour of its own is shown in its parent's.`;
+
+const REFUSED_HELP =
+  'Refused, with what to do: a third level (a category under a child, or one with children under a parent), a parent or merge target of the other kind, a name its siblings already have or holding ">", archiving or merging away the fallback, an archived parent or target, a benchmark that is no decimal from 0, an icon or a colour off its list. Every action but list needs the write scope.';
+
+const LIST_EXAMPLE = 'Examples: {"action":"list"}';
+
+const CREATE_EXAMPLES =
+  'Examples: {"action":"create","name":"Water","parent":"Housing"} · {"action":"create","name":"Pets","icon":"pets","color":"green"}';
+
+const EDIT_EXAMPLES =
+  'Examples: {"action":"edit","category":"Housing > Rent","icon":"rent","color":"none"} · {"action":"edit","category":"Groceries > Bakery","parent":"Eating out","benchmark":"40"}';
+
+const MERGE_EXAMPLE =
+  'Examples: {"action":"merge","category":"Market","into":"Groceries > Supermarket"}';
+
+const ARCHIVE_EXAMPLE = 'Examples: {"action":"archive","category":"Family","restore":true}';
+
+/** The fields an action takes, each with the text it had in the listing. */
+const fieldsHelp = (names: ReadonlyArray<keyof typeof FIELD_HELP>) =>
+  names.map((name) => `${name}: ${FIELD_HELP[name]}`).join("\n");
+
+const DESCRIPTION = `The user's categories, on two levels (a top-level category and its children), one tree for expenses and one for income; every expense has exactly one. \`list\` gives both trees with each category's entries, benchmark, icon, colour and monthly average, marks the fallback ("Other") and, with \`archived: true\`, adds the archived ones. To put a line in a category, use \`lines\` with \`classify\`; for where the money went in a month, \`month\`.
+
+Writes (need a connection allowed to write):
+- \`create\` (\`name\`, optionally \`parent\`, \`kind\`, \`benchmark\`, \`icon\`, \`color\`): makes a category.
+- \`edit\` (\`category\`, then what changes: \`name\`, \`parent\` or \`top_level\`, \`benchmark\`, \`icon\`, \`color\`, \`operation\`).
+- \`merge\` (\`category\`, \`into\`): moves its entries and its merchants' default category into \`into\`, then deletes it.
+- \`archive\` (\`category\`, optionally \`restore: true\`): hides it from choices; its entries keep it.
+
+Name a category as \`list\` writes it (any case): "Parent > Child" names a child; add \`kind\` when an expense and an income category share a name. Refused, with a valid call: a third level, a parent or target of the other kind, a taken name, the fallback archived or merged away, a bad benchmark, icon or colour. Detail and examples: {"action":"help","about":"edit"}. One call: {"action":"edit","category":"Groceries > Bakery","parent":"Eating out","benchmark":"40"}`;
 
 const call = (input: CategoriesCall) => `categories ${JSON.stringify(input)}`;
 
@@ -836,14 +886,29 @@ export const categoriesTool = defineTool<CategoriesInput, CategoriesCall, Catego
     actions: {
       list: {
         line: "both trees, each category with its entries, benchmark, icon, colour and monthly average (reads).",
+        detail: [LIST_HELP, LIST_EXAMPLE, fieldsHelp(["kind"])].join("\n\n"),
         example: { action: "list" },
       },
       create: {
         line: "makes a category, at the top level or under parent (writes).",
+        detail: [
+          CREATE_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          CREATE_EXAMPLES,
+          fieldsHelp(["kind", "parent", "benchmark", "icon", "color"]),
+        ].join("\n\n"),
         example: { action: "create", name: "Water", parent: "Housing" },
       },
       edit: {
         line: "renames, moves, or sets a benchmark, an icon, a colour or the bank's lines it takes (operation) (writes).",
+        detail: [
+          EDIT_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          EDIT_EXAMPLES,
+          fieldsHelp(["kind", "category", "parent", "benchmark", "icon", "color", "operation"]),
+        ].join("\n\n"),
         example: {
           action: "edit",
           category: "Groceries > Bakery",
@@ -853,13 +918,28 @@ export const categoriesTool = defineTool<CategoriesInput, CategoriesCall, Catego
       },
       merge: {
         line: "moves every entry of category into into, and deletes it (writes).",
+        detail: [
+          MERGE_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          MERGE_EXAMPLE,
+          fieldsHelp(["kind", "category", "into"]),
+        ].join("\n\n"),
         example: { action: "merge", category: "Market", into: "Groceries > Supermarket" },
       },
       archive: {
         line: "hides a category from choices while its entries keep it; restore true brings it back (writes).",
+        detail: [
+          ARCHIVE_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          ARCHIVE_EXAMPLE,
+          fieldsHelp(["kind", "category"]),
+        ].join("\n\n"),
         example: { action: "archive", category: "Family", restore: true },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {
