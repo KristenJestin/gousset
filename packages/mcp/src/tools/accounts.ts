@@ -34,6 +34,7 @@ import {
   valuedAccounts,
 } from "@gousset/core";
 import type {
+  AccountClosing,
   AccountCredit,
   AccountCredits,
   AccountDeletion,
@@ -796,6 +797,125 @@ function deletionText(deletion: AccountDeletion): string {
   ].join("\n");
 }
 
+/** `+2,458.54 EUR`, `-23.80 EUR`: a sum of lines, its sign written. */
+const signed = (money: Money) => `${money.minor > 0 ? "+" : ""}${amount(money)}`;
+
+/** The months a page's lines give at most, newest first. */
+const MONTHS_SHOWN = 12;
+
+/**
+ * Where a closed account's money went (#509): the transfer out found from a week before it closed
+ * on, and what is left on it, owed when negative; an account kept by its balance by its last
+ * balance noted.
+ */
+function closingText(closing: AccountClosing, mode: AccountDetail["account"]["mode"]): string {
+  const { left, out } = closing;
+
+  const went =
+    out === null
+      ? ""
+      : `Its money went to ${out.to?.name ?? "an account no longer the user's"} on ${out.day}: ${amount(out.amount)}. `;
+
+  if (mode === "balance") {
+    return left.minor === 0
+      ? `${went}Its last balance noted: nothing.`
+      : `${went}Its last balance noted: ${amount(left)}. If its money went to another of the user's accounts, note its balance of 0 on the day it left.`;
+  }
+
+  if (left.minor === 0) {
+    return `${went}Nothing is left on it.`;
+  }
+
+  if (left.minor < 0) {
+    return `${went}Owed on it: ${amount({ ...left, minor: 0 - left.minor })}: if one of the user's accounts paid it, its transfer is missing.`;
+  }
+
+  return out === null
+    ? `Left on it: ${amount(left)}, and no transfer out of it was found from a week before it closed on: if it went to another of the user's accounts, its transfer is missing.`
+    : `${went}Left on it besides: ${amount(left)}.`;
+}
+
+/**
+ * What the account's page heads with, by kind (#509; docs/prototypes/1.0/02-account.html): money
+ * in and out of the month only where money moves through the account (a current account, a card,
+ * a benefit account); a card's next debit and its last debits; what a closed account held when it
+ * closed; then the lines by month, as the page folds them.
+ */
+function firstBlockText(detail: AccountDetail): ReadonlyArray<string> {
+  const { account, card, closing, months } = detail;
+
+  const moving =
+    account.kind === "current" || account.kind === "card" || account.kind === "benefit";
+
+  const month = moving
+    ? [`Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`]
+    : [];
+
+  // What will be debited heads the page (`headText`); the month's purchases and the debits follow.
+  const debits =
+    card === null
+      ? []
+      : [
+          [
+            `Its purchases this month so far, net of its refunds: ${signed(card.month)}.`,
+            card.debits.length === 0
+              ? "No debit yet."
+              : `Its last debits: ${card.debits.map((each) => `${each.day}, ${amount(each.amount)}`).join("; ")}.`,
+          ].join(" "),
+        ];
+
+  const closed = closing === null ? [] : [closingText(closing, account.mode)];
+
+  const shown = months.slice(0, MONTHS_SHOWN);
+  const more = months.length - shown.length;
+
+  const byMonth =
+    shown.length === 0
+      ? []
+      : [
+          `Lines by month, newest first (how many, their sum): ${shown.map((each) => `${each.month}: ${counted(each.lines, "line")}, ${signed(each.net)}`).join("; ")}${more > 0 ? `; and ${counted(more, "earlier month")}` : ""}.`,
+        ];
+
+  return [...month, ...debits, ...closed, ...byMonth];
+}
+
+/** A loan's head (#509), as its page heads it: the capital owed, of what was borrowed, repaid. */
+export function capitalOwedText(schedule: LoanSchedule): string {
+  const { borrowed, capitalLeft, repaid } = schedule;
+  const of = borrowed === null ? "" : `, of ${amount(borrowed)} borrowed`;
+  const since = repaid.sinceTableStart ? " since the table's start" : "";
+
+  return `Capital owed: ${amount(capitalLeft)}${of}; ${amount(repaid.amount)} repaid${since}.`;
+}
+
+/**
+ * What the account's page heads with before its balance, for a kind whose headline is no balance
+ * (#509): a card's "To be debited", a loan's "Capital owed". None for another kind, whose balance
+ * or value heads it.
+ */
+function headText(detail: AccountDetail, schedule: LoanSchedule | null): ReadonlyArray<string> {
+  const { account, card } = detail;
+
+  if (card !== null) {
+    const from = account.settlesInto === null ? "" : ` from ${account.settlesInto.name}`;
+    const since = card.since === null ? "" : ` since ${card.since}`;
+
+    return [
+      `To be debited: ${amount(card.toBeDebited)}${from}, for ${counted(card.purchases, "purchase")}${since}.`,
+    ];
+  }
+
+  if (account.kind !== "loan" || account.closedOn !== null) {
+    return [];
+  }
+
+  return [
+    schedule === null
+      ? `Capital owed: ${amount({ ...detail.balance, minor: 0 - detail.balance.minor })}.`
+      : capitalOwedText(schedule),
+  ];
+}
+
 /**
  * One account's page, in Gousset's words: balance, check, a loan's schedule (#286), deleting it,
  * then the last lines. `schedule`, read for a loan alone: null for any other account, or a loan
@@ -865,8 +985,9 @@ function showText(
   return [
     [
       `${named(account)}, ${CHOICE_NAMES[account.choice]} in ${account.currency}, ${kept}.${closed}`,
+      ...headText(detail, schedule),
       figureText(detail),
-      `Money in this month so far: ${amount(detail.monthIn)}; out: ${amount(detail.monthOut)}.`,
+      ...firstBlockText(detail),
       ...settles,
       ...movements,
       ...envelope,
@@ -2789,6 +2910,8 @@ export const accountsTool = defineTool<
       },
       show: {
         line: "one account's balance, its last lines, the check against its statement, a benefit account's credits, a loan's schedule (reads).",
+        detail:
+          "It heads with what the account's page heads with, by kind: a current account's balance today; a deferred card's amount to be debited from its current account, for how many purchases since its last debit, and its last three debits; a savings account's balance and its envelope's cap; a loan's capital left and its schedule; a benefit account's restricted balance and what expires when; an investment account's value, its positions with its cash; a closed account's day and what was on it when it closed, saying when no line took that money out. Money in and out this month only for an account money moves through (current, card, benefit). Then its lines by month, newest first, how many and their sum, the last 12 months that have lines.",
         example: { action: "show", name: "Livret A", institution: "Riverside Bank" },
       },
       create: {

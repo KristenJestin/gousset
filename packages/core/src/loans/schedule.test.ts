@@ -11,6 +11,7 @@ import {
   owed,
   owedBeforeFirst,
   readSchedule,
+  repaidOf,
   scheduleDayOf,
   scheduleOf,
   scheduledBalanceAt,
@@ -520,6 +521,21 @@ const named = (header: string, first = "7") =>
   ).firstNumber;
 
 describe("a table that starts mid-loan (#396)", () => {
+  test("repays what was borrowed less what is owed when the loan's figure is known (#509)", () => {
+    const { rows } = tableRead(MID_LOAN);
+    const owedNow = -scheduledBalanceAt(rows, "2026-09-05");
+
+    // 150,000.00 borrowed, 132,418.70 owed: 17,581.30 repaid, not the first row's 301.44 alone.
+    expect(repaidOf(15_000_000, owedNow, 30_144)).toEqual({
+      minor: 15_000_000 - 13_241_870,
+      sinceTableStart: false,
+    });
+  });
+
+  test("repays, with no loan's figure, what its rows repaid since the table's start (#509)", () => {
+    expect(repaidOf(null, 13_241_870, 30_144)).toEqual({ minor: 30_144, sinceTableStart: true });
+  });
+
   test("its number column says which instalment the first row is", () => {
     expect(tableRead(MID_LOAN).firstNumber).toBe(38);
     expect(tableRead(BANK_CSV).firstNumber).toBe(1);

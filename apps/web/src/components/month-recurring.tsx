@@ -16,7 +16,7 @@ import { monthQueries } from "@/queries/month";
 // The month's recurring payments: their calendar (#34, with the planned payments' occurrences,
 // #281) and the subscriptions and instalment plans to answer on (#324). The Overview drew them
 // until #508, which gives it one "Still to come" in their place; they stay on the planned
-// payments' page, for today's month, as they were.
+// payments' page, for the month its switch picks (#515).
 
 /** A day of the calendar as the component draws it: a subscription with its merchant's face. */
 function calendarItem(item: SubscriptionCalendar["items"][number]): RecurringItem {
@@ -79,14 +79,16 @@ function plannedItem(occurrence: MonthOccurrence): ReadonlyArray<RecurringItem> 
 
 /**
  * The recurring payments of the month and the next (#34), read only, with the planned payments'
- * occurrences (#281); it moves on to the next month.
+ * occurrences (#281). Today's month moves on to the next one; a month over is only named, the
+ * page's switch moving between months (#515).
  */
 export function MonthCalendar({ month }: { month: string }) {
   const locale = getLocale();
   const { calendar, plannedMonth } = useSuspenseQuery(monthQueries.recurring(month)).data;
-  // The month may move on to the next one, which the calendar holds too.
-  const [next, setNext] = useState(false);
-  const shownMonth = next ? addMonths(month, 1) : month;
+  // The month may move on to the next one, which the calendar holds too: the month it moved from.
+  const [movedFrom, setMovedFrom] = useState<string | null>(null);
+  const current = plannedMonth.today.startsWith(month);
+  const shownMonth = current && movedFrom === month ? addMonths(month, 1) : month;
 
   const items = [
     ...calendar.items.map(calendarItem),
@@ -105,7 +107,9 @@ export function MonthCalendar({ month }: { month: string }) {
         today={plannedMonth.today}
         items={items}
         defaultView="agenda"
-        onMonthChange={(chosen) => setNext(chosen !== month)}
+        onMonthChange={
+          current ? (chosen) => setMovedFrom(chosen === month ? null : month) : undefined
+        }
       />
     </Folded>
   );

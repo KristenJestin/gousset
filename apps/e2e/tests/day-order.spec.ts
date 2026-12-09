@@ -5,7 +5,16 @@ import { encodeWindows1252 } from "@gousset/fixture";
 import { Schema } from "effect";
 
 import { importsOn } from "../src/imports";
-import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import {
+  addUser,
+  connectMcp,
+  expect,
+  fixDay,
+  personOfItsOwn,
+  test,
+  unfoldLines,
+  visit,
+} from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #212, "How to verify": a current account opened that day, whose statement gives no time
@@ -43,7 +52,7 @@ const statement = encodeWindows1252(
   ].join("\r\n"),
 );
 
-test("import the invented CSV; no line shows a negative balance after it", async ({
+test("import the invented CSV; the debit shows after the credit that funded it", async ({
   page,
   app,
   user,
@@ -65,15 +74,14 @@ test("import the invented CSV; no line shows a negative balance after it", async
   await fixDay(page, "2026-03-31");
   await visit(page, `/accounts/${accountId}`);
 
-  // Newest first: the debit last counted, after the credit that funded it.
-  const lines = page.locator('[data-slot="account-lines"] li');
-  const balances = lines.locator(":scope > div > span:last-child");
+  // Newest first: the debit last counted, after the credit that funded it. Since #509 the page
+  // reads its lines as Operations does, with no balance after each: `accounts show` gives it, and
+  // the core's tests check it never dips below the day's end.
+  const lines = page.locator('[data-slot="account-months"] li');
 
   await expect(lines).toHaveCount(2);
   await expect(lines.nth(0)).toContainText("PLAN TRANSFER");
   await expect(lines.nth(1)).toContainText("INSTANT TRANSFER FROM MY BANK");
-  await expect(balances).toHaveText(["€30.00", "€180.00"]);
-  await expect(balances.filter({ hasText: "−" })).toHaveCount(0);
 });
 
 const allowReadAndWrite = (page: Page) =>
@@ -208,7 +216,9 @@ async function splitDayAccount(owner: string, name: string): Promise<string> {
   return accountId;
 }
 
-test("a day split between two pages of the account's lines: each line once, its balance right", async ({
+// #509: the page reads a month of lines at a time, the older months folded; each line still shows
+// once, in the day's order. The balance after each line left the page (`accounts show` gives it).
+test("a day split between two pages of the account's lines: each line once, in the day's order", async ({
   page,
   app,
   user,
@@ -221,16 +231,12 @@ test("a day split between two pages of the account's lines: each line once, its 
   await fixDay(page, "2026-04-30");
   await visit(page, `/accounts/${accountId}`);
 
-  const lines = page.locator('[data-slot="account-lines"] li');
+  const lines = page.locator('[data-slot="account-months"] li');
 
-  await expect(lines).toHaveCount(50);
-  await page.getByRole("button", { name: "Show older lines" }).click();
+  await unfoldLines(page);
   await expect(lines).toHaveCount(SPLIT_LINES.length);
-  await expect(lines.locator(":scope > div > span:nth-child(2)")).toHaveText(
+  await expect(lines.locator('[data-slot="account-month-label"]')).toHaveText(
     SPLIT_SHOWN.map((line) => line.label),
-  );
-  await expect(lines.locator(":scope > div > span:last-child")).toHaveText(
-    SPLIT_SHOWN.map((line) => `€${decimal(line.afterMinor)}`),
   );
 });
 

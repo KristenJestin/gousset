@@ -208,6 +208,8 @@ export { expect } from "@playwright/test";
 
 export { expectAccessible, visit } from "./accessibility";
 
+export { editTheAccount, fromAccountMenu, openDetails, unfoldLines } from "./account-page";
+
 export {
   SIGN_IN_PATH,
   SIGN_UP_PATH,

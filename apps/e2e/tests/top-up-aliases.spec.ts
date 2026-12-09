@@ -20,7 +20,7 @@ import { Effect, Layer } from "effect";
 import { addUser } from "../src/auth";
 import { detailAtRest, lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { connectMcp, expect, fixDay, test, visit } from "../src/test";
+import { connectMcp, editTheAccount, expect, fixDay, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #215, "How to verify", as the maintainer adapted it: a benefit card whose issuer the bank
@@ -233,8 +233,8 @@ test("with the alias MealPass the 52.10 joins the 16.20 and the expense costs 68
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${lines.card}`);
 
-  // Exact: a line's own buttons may hold "edit" in their names.
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  // #509: Edit is in the account's details, folded at the bottom.
+  await editTheAccount(page);
 
   const form = page.getByRole("dialog", { name: "Edit the account" });
 

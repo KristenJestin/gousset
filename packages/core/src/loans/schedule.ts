@@ -59,6 +59,24 @@ export function owedBeforeFirst(rows: ReadonlyArray<ScheduleRow>): number {
   return first === undefined ? 0 : first.capitalMinor + first.capitalLeftMinor;
 }
 
+/** What a loan has repaid of its capital (#509), and whether only since its table's start. */
+export type Repaid = { readonly minor: number; readonly sinceTableStart: boolean };
+
+/**
+ * What a loan has repaid: what was borrowed less what is owed when the loan's figure is known, so
+ * that owed and repaid make what was borrowed, a table that starts mid-loan included; else what
+ * its rows due so far repaid, said to be since the table's start.
+ */
+export function repaidOf(
+  borrowedMinor: number | null,
+  capitalLeftMinor: number,
+  paidCapitalMinor: number,
+): Repaid {
+  return borrowedMinor === null
+    ? { minor: paidCapitalMinor, sinceTableStart: true }
+    : { minor: borrowedMinor - capitalLeftMinor, sinceTableStart: false };
+}
+
 /**
  * Whether a table starts mid-loan (#396): its first row's number is past 1, or the user says so (a
  * table with no number column). Neither: the table is the whole loan, as it always was read.

@@ -93,3 +93,15 @@ export const AllImported: Story = {
     />
   ),
 };
+
+/** Benefit credits that expire this month or the next, each on the warning's fill (#515). */
+export const ExpiringCredits: Story = {
+  render: () => (
+    <ReviewStatus
+      day="Day 7 of 31"
+      imports={{ text: "5 of 5 accounts imported to Dec 7", behind: false }}
+      warnings={["€42.00 on MealCard expires Dec 31", "€15.00 on GiftCard expires Jan 15"]}
+      action={<TextLink href="#import">Import</TextLink>}
+    />
+  ),
+};

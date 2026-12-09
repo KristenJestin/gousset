@@ -101,7 +101,8 @@ const AccountPage = Schema.Struct({
   accountId: AccountId,
   /** Lines older than this one, as a page's `olderBefore` gave it. */
   before: Schema.optional(AccountId),
-  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_LINES }))),
+  // 0 reads no line: the page reads its lines by month (#509).
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_LINES }))),
   from: Schema.optional(Day),
   to: Schema.optional(Day),
 });

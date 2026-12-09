@@ -18,7 +18,8 @@ import { subtreeOf, treeOrder } from "./subjects/counting";
 import type { SubjectName } from "./subjects/counting";
 import { leftToUserOf } from "./subjects/payback-share";
 import type { PaidBackSubject } from "./subjects/payback-share";
-import { subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import { calendarDays, subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import type { CalendarItem, Subscription } from "./subscriptions/detection";
 import { recurringOf } from "./subscriptions/instalments";
 import type { InstalmentCharge } from "./subscriptions/instalments";
 import {
@@ -650,6 +651,11 @@ export type MonthReview = {
   readonly linesToReview: MonthLinesToReview;
   readonly importState: ImportState;
   readonly flags: MonthFlags;
+  /**
+   * The month's detected payments, paid, due or stopped (#34), from the detection the flags come
+   * from: the rows the subscriptions' flags are about (#515).
+   */
+  readonly recurring: ReadonlyArray<CalendarItem>;
 };
 
 /** How many lines to review the month lists. */
@@ -1576,10 +1582,17 @@ function importStateOf(reading: Reading): ImportState {
   };
 }
 
+/** The day the month's subscriptions are detected from: its last, or today in the one under way. */
+const detectedOn = (reading: Reading) => earlier(lastDayOf(reading.month), reading.today);
+
+const subscriptionsIn = (reading: Reading) =>
+  recurringOf(reading.rows.charges, detectedOn(reading)).subscriptions;
+
 function flagsOf(
   reading: Reading,
   drifting: ReadonlyArray<CategoryInMonth>,
   importState: ImportState,
+  subscriptions: ReadonlyArray<Subscription>,
 ): MonthFlags {
   const drifts = drifting.flatMap((row): ReadonlyArray<MonthFlag> => {
     const mark = row.benchmark.mode === "none" ? null : row.benchmark.amount;
@@ -1597,13 +1610,7 @@ function flagsOf(
         ];
   });
 
-  const asOf = earlier(lastDayOf(reading.month), reading.today);
-
-  const detected = subscriptionsOfMonth(
-    recurringOf(reading.rows.charges, asOf).subscriptions,
-    reading.month,
-    asOf,
-  );
+  const detected = subscriptionsOfMonth(subscriptions, reading.month, detectedOn(reading));
 
   const rises = detected.rises.flatMap((each): ReadonlyArray<MonthFlag> =>
     each.priceRise === null
@@ -1777,7 +1784,12 @@ export const monthImportState = (owner: string, month: string, currency: string)
  */
 export const monthFlags = (owner: string, month: string, currency: string) =>
   Effect.map(readMonth(owner, month, currency, true), (reading) =>
-    flagsOf(reading, categorySpendingOf(reading).drifting, importStateOf(reading)),
+    flagsOf(
+      reading,
+      categorySpendingOf(reading).drifting,
+      importStateOf(reading),
+      subscriptionsIn(reading),
+    ),
   );
 
 /**
@@ -1790,6 +1802,7 @@ export const monthReview = (owner: string, month: string, currency: string) =>
     const linesToReview = yield* monthLinesToReview(owner, month);
     const categories = categorySpendingOf(reading);
     const importState = importStateOf(reading);
+    const subscriptions = subscriptionsIn(reading);
 
     const review: MonthReview = {
       month,
@@ -1802,7 +1815,8 @@ export const monthReview = (owner: string, month: string, currency: string) =>
       movements: movementsOf(reading),
       linesToReview,
       importState,
-      flags: flagsOf(reading, categories.drifting, importState),
+      flags: flagsOf(reading, categories.drifting, importState, subscriptions),
+      recurring: calendarDays(subscriptions, `${month}-01`, lastDayOf(month), detectedOn(reading)),
     };
 
     return review;

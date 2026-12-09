@@ -1,8 +1,8 @@
-import type { LoanSchedule as Schedule, ScheduleRead, WrittenOffGap } from "@gousset/core";
+import type { ScheduleRead, WrittenOffGap } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { EmptyState } from "@gousset/ui/components/empty-state";
 import { LoanSchedule } from "@gousset/ui/components/loan-schedule";
-import type { LoanFigure, LoanInstalmentRow } from "@gousset/ui/components/loan-schedule";
+import type { LoanInstalmentRow } from "@gousset/ui/components/loan-schedule";
 import { LoanScheduleSheet } from "@gousset/ui/components/loan-schedule-sheet";
 import type { LoanRead } from "@gousset/ui/components/loan-schedule-sheet";
 import { StatusMessage } from "@gousset/ui/components/status-message";
@@ -12,6 +12,7 @@ import type { Money } from "@gousset/ui/lib/money";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { AppLink } from "@/components/app-link";
 import { readSchedule, saveSchedule } from "@/functions/loans";
 import type { ScheduleRefusal } from "@/functions/loans";
 import { whileBusy } from "@/lib/while-busy";
@@ -65,65 +66,6 @@ function refusalMessage(refusal: ScheduleRefusal): string {
     case "changed":
       return m.loanRefusedChanged();
   }
-}
-
-/** "Over 14 instalments". */
-function overInstalments(count: number, locale: string): string {
-  return isOne(count, locale) ? m.loanFigureOverOne({ count }) : m.loanFigureOverOther({ count });
-}
-
-/**
- * Where the schedule starts (#396): what was borrowed when known, and, for a table that starts
- * mid-loan, the capital left on the instalment before its first row, never named borrowed.
- */
-function startFigures(schedule: Schedule, locale: string): ReadonlyArray<LoanFigure> {
-  const line = overInstalments(schedule.instalments.length, locale);
-  const { borrowed, capitalBefore } = schedule;
-
-  const before: ReadonlyArray<LoanFigure> =
-    capitalBefore === null
-      ? []
-      : [
-          {
-            label: m.loanFigureCapitalBefore({ day: dayOf(capitalBefore.day, locale) }),
-            value: capitalBefore.amount,
-            line: borrowed === null ? line : m.loanFigureCapitalBeforeLine(),
-          },
-        ];
-
-  return borrowed === null
-    ? before
-    : [{ label: m.loanFigureBorrowed(), value: borrowed, line }, ...before];
-}
-
-/** The summary's figures, the next instalment's left out once the loan is repaid. */
-function figuresOf(schedule: Schedule, locale: string): ReadonlyArray<LoanFigure> {
-  const written = (value: Money) => formatMoney(value, { locale });
-  const over = overInstalments(schedule.paid.count, locale);
-  const { next } = schedule;
-
-  const figures: Array<LoanFigure> = [
-    ...startFigures(schedule, locale),
-    {
-      label: m.loanFigureLeft(),
-      value: schedule.capitalLeft,
-      line: m.loanFigureRepaid({ amount: written(schedule.paid.capital) }),
-    },
-    { label: m.loanFigureInterest(), value: schedule.paid.interest, line: over },
-    { label: m.loanFigureInsurance(), value: schedule.paid.insurance, line: over },
-  ];
-
-  if (next !== null) {
-    const day = dayOf(next.dueOn, locale);
-
-    figures.push({
-      label: m.loanFigureNext(),
-      value: next.instalment,
-      line: m.loanFigureNextLine({ day, amount: written(next.capital) }),
-    });
-  }
-
-  return figures;
 }
 
 /** "And 237 more rows."; none when every row shows. */
@@ -195,7 +137,7 @@ function savedMessage(count: number, freed: number, locale: string): string {
  * read, and saves it. Saving splits the lines that pay its instalments, so the accounts, the
  * months, the lines and the categories' figures are read again.
  */
-export function LoanScheduleBlock({ accountId }: { accountId: string }) {
+export function LoanScheduleBlock({ accountId, asked }: { accountId: string; asked: number }) {
   const { data } = useSuspenseQuery(loanQueries.schedule(accountId));
   const queryClient = useQueryClient();
   const locale = usePageLanguage();
@@ -206,6 +148,17 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string>();
+  // The page's "Replace the schedule" (#509: in its header) asks for the sheet, afresh each time.
+  const [seen, setSeen] = useState(asked);
+
+  if (seen !== asked) {
+    setSeen(asked);
+    setText("");
+    setMidLoan(false);
+    setRead(undefined);
+    setError(undefined);
+    setOpen(true);
+  }
 
   if (!data.ok) {
     return null;
@@ -318,7 +271,16 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
     insurance: instalment.insurance,
     capital: instalment.capital,
     capitalLeft: instalment.capitalLeft,
-    paidBy: instalment.line?.label ?? null,
+    // The account that paid it, linked to its line (#509, decision 4).
+    paidBy:
+      instalment.line === null ? null : (
+        <AppLink
+          to="/operations"
+          search={{ account: instalment.line.account.id, line: instalment.line.id }}
+        >
+          {instalment.line.account.name}
+        </AppLink>
+      ),
     due: instalment.dueOn <= schedule.day,
   }));
 
@@ -327,7 +289,6 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
       <StatusMessage message={saved} />
       <LoanSchedule
         summary={summary}
-        figures={figuresOf(schedule, locale)}
         instalments={instalments}
         today={m.loanToday({ day: dayOf(schedule.day, locale) })}
         note={
@@ -336,8 +297,6 @@ export function LoanScheduleBlock({ accountId }: { accountId: string }) {
             : `${m.loanSplitNote()} ${m.loanMidLoanNote({ day: dayOf(first, locale) })}`
         }
         writtenOff={writtenOffOf(schedule.writtenOff, locale)}
-        replaceLabel={m.loanScheduleReplace()}
-        onReplace={openSheet}
       />
       {sheet}
     </>

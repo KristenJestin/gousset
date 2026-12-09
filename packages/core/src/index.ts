@@ -127,7 +127,12 @@ export { withPlannedFlags } from "./planned/flags";
 
 export { stillToComeOf } from "./planned/still-to-come";
 
-export type { ComingPayment, StillToCome } from "./planned/still-to-come";
+export type {
+  ComingPayment,
+  MissedPayment,
+  PaidPayment,
+  StillToCome,
+} from "./planned/still-to-come";
 
 export type {
   AccountToCome,
@@ -354,6 +359,14 @@ export type {
   StatementCheckEntry,
   StatementsUntil,
 } from "./accounts";
+
+export type {
+  AccountClosing,
+  AccountMonth,
+  CardDebit,
+  CardDebits,
+  ClosingTransfer,
+} from "./account-blocks";
 
 export { AccountStore } from "./account-store";
 

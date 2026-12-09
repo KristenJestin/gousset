@@ -26,6 +26,7 @@ import {
   instalmentOf,
   owed,
   owedBeforeFirst,
+  repaidOf,
   scheduledBalanceAt,
   startsMidLoan,
   tableOf,
@@ -101,6 +102,11 @@ export type LoanSchedule = {
   readonly capitalLeft: Money;
   /** The instalments due up to `day`. */
   readonly paid: PaidSoFar;
+  /**
+   * The capital repaid (#509): what was borrowed less what is owed when `borrowed` is known; else
+   * what the rows due so far repaid, since the table's start (`sinceTableStart`).
+   */
+  readonly repaid: { readonly amount: Money; readonly sinceTableStart: boolean };
   /** How many instalments a line was found to pay. */
   readonly matched: number;
   /** The next instalment due after `day`; null once the loan is repaid. */
@@ -638,19 +644,24 @@ async function loanScheduleIn(
   }));
 
   const paid = rows.filter((row) => row.dueOn <= day);
+  const start = startOf(rows, loan.midLoan, loan.borrowedMinor, loan.currency);
+  const capitalLeft = owed(scheduledBalanceAt(rows, day));
+  const paidCapital = sumOf(paid.map((row) => row.capitalMinor));
+  const repaid = repaidOf(start.borrowed?.minor ?? null, capitalLeft, paidCapital);
 
   return {
     account: { id: loan.id, name: loan.name, institution: loan.institution },
     day,
-    ...startOf(rows, loan.midLoan, loan.borrowedMinor, loan.currency),
+    ...start,
     writtenOff: writtenOffGap(rows, loan.currency),
-    capitalLeft: money(owed(scheduledBalanceAt(rows, day))),
+    capitalLeft: money(capitalLeft),
     paid: {
       count: paid.length,
       interest: money(sumOf(paid.map((row) => row.interestMinor))),
       insurance: money(sumOf(paid.map((row) => row.insuranceMinor))),
-      capital: money(sumOf(paid.map((row) => row.capitalMinor))),
+      capital: money(paidCapital),
     },
+    repaid: { amount: money(repaid.minor), sinceTableStart: repaid.sinceTableStart },
     matched: instalments.filter((instalment) => instalment.line !== null).length,
     next: instalments.find((instalment) => instalment.dueOn > day) ?? null,
     instalments,

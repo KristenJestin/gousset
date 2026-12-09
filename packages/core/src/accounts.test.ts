@@ -493,13 +493,14 @@ describe("showAccount", () => {
     expect(detail.monthOut).toEqual({ minor: 1000, currency: "EUR" });
   });
 
-  test("gives the balance at the end of every day of the last 90 by default", async () => {
+  // #509, decision 3: the account's chart is its last 12 months.
+  test("gives the balance at the end of every day of the last 365 by default", async () => {
     const { daily } = await show(14_000);
 
-    expect(daily.from).toBe("2026-08-26");
+    expect(daily.from).toBe("2025-11-24");
     expect(daily.to).toBe(TODAY);
-    expect(daily.balances).toHaveLength(90);
-    expect(daily.balances[0]).toEqual({ day: "2026-08-26", minor: 10_000 });
+    expect(daily.balances).toHaveLength(365);
+    expect(daily.balances[0]).toEqual({ day: "2025-11-24", minor: 10_000 });
     expect(daily.balances.find((each) => each.day === "2026-10-05")?.minor).toBe(9000);
     expect(daily.balances.find((each) => each.day === "2026-10-31")?.minor).toBe(14_000);
     expect(daily.balances.at(-1)).toEqual({ day: TODAY, minor: 13_500 });
@@ -535,6 +536,155 @@ describe("showAccount", () => {
     expect(detail.lines.every((each) => each.balanceAfter === null)).toBe(true);
     expect(detail.daily.balances.find((each) => each.day === "2026-10-31")?.minor).toBe(10_000);
     expect(detail.daily.balances.at(-1)?.minor).toBe(42_000);
+  });
+});
+
+// The 1.0 account page (#509; docs/prototypes/1.0/02-account.html): a first block per kind, and
+// lines folded by month.
+describe("showAccount: a first block per kind (#509)", () => {
+  test("counts the lines of each month and their sum, newest first, up to today", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [current],
+        lines: [
+          line(current.id, "2026-09-30", -1000),
+          line(current.id, "2026-11-02", 291_100, "SALARY"),
+          line(current.id, "2026-11-05", -69_000, "RENT"),
+          line(current.id, "2026-11-06", -4509),
+          line(current.id, "2026-11-30", -999, "AFTER TODAY"),
+        ],
+      },
+      showAccount(ADA, current.id),
+    );
+
+    expect(detail.months).toEqual([
+      { month: "2026-11", lines: 3, net: { minor: 217_591, currency: "EUR" } },
+      { month: "2026-09", lines: 1, net: { minor: -1000, currency: "EUR" } },
+    ]);
+  });
+
+  test("a card says what will be debited, the purchases since its last debit and its debits", async () => {
+    const current = accountOf("Current account", "current");
+
+    const card = accountOf("Deferred card", "card", {
+      openingBalanceMinor: -49_873,
+      settlesIntoAccountId: current.id,
+    });
+
+    // Its debits are transfers in from the current account; a refund is a line of its own.
+    const debit = (bookedOn: string, amountMinor: number) => ({
+      ...line(card.id, bookedOn, amountMinor, "DEBIT CARD"),
+      otherSideAccountId: current.id,
+    });
+
+    const detail = await inOrder(
+      {
+        accounts: [current, card],
+        lines: [
+          debit("2026-09-30", 49_873),
+          line(card.id, "2026-10-12", -44_035),
+          debit("2026-10-31", 44_035),
+          line(card.id, "2026-11-03", -4280),
+          line(card.id, "2026-11-05", 1000, "REFUND CORNER CAFE"),
+          line(card.id, "2026-11-20", -2491),
+        ],
+      },
+      showAccount(ADA, card.id),
+    );
+
+    expect(detail.card).toEqual({
+      toBeDebited: { minor: 5771, currency: "EUR" },
+      purchases: 2,
+      since: "2026-11-01",
+      month: { minor: -5771, currency: "EUR" },
+      debits: [
+        { day: "2026-10-31", amount: { minor: 44_035, currency: "EUR" } },
+        { day: "2026-09-30", amount: { minor: 49_873, currency: "EUR" } },
+      ],
+    });
+  });
+
+  test("reads no line with a limit of 0, its months still counted (the page reads its folds)", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder(
+      {
+        accounts: [current],
+        lines: [line(current.id, "2026-11-02", 291_100, "SALARY")],
+      },
+      showAccount(ADA, current.id, { limit: 0 }),
+    );
+
+    expect(detail.lines).toEqual([]);
+    expect(detail.olderBefore).toBeNull();
+    expect(detail.balance.minor).toBe(291_100);
+    expect(detail.months).toEqual([
+      { month: "2026-11", lines: 1, net: { minor: 291_100, currency: "EUR" } },
+    ]);
+  });
+
+  test("only a card has debits", async () => {
+    const current = accountOf("Current account", "current");
+
+    const detail = await inOrder({ accounts: [current], lines: [] }, showAccount(ADA, current.id));
+
+    expect(detail.card).toBeNull();
+    expect(detail.closing).toBeNull();
+  });
+
+  test("a closed account says where its money went, a transfer booked after it closed included", async () => {
+    const current = accountOf("Current account", "current");
+
+    const closed = accountOf("Old savings", "savings", {
+      openingBalanceMinor: 20_000,
+      closedOn: "2026-11-07",
+    });
+
+    const detail = await inOrder(
+      {
+        accounts: [current, closed],
+        lines: [
+          line(closed.id, "2021-03-02", 50_000, "TRANSFER IN"),
+          line(closed.id, "2026-10-20", 50_000, "TRANSFER IN"),
+          {
+            ...line(closed.id, "2026-11-09", -120_000, "CLOTURE LIVRET"),
+            otherSideAccountId: current.id,
+          },
+        ],
+      },
+      showAccount(ADA, closed.id),
+    );
+
+    expect(detail.closing).toEqual({
+      left: { minor: 0, currency: "EUR" },
+      out: {
+        day: "2026-11-09",
+        amount: { minor: 120_000, currency: "EUR" },
+        to: { id: current.id, name: "Current account" },
+      },
+      lines: 3,
+      first: "2021-03-02",
+      last: "2026-11-09",
+    });
+  });
+
+  test("a closed account kept by its balance leaves on it its last balance noted", async () => {
+    const closed = accountOf("Old savings", "savings", {
+      mode: "balance",
+      closedOn: "2026-11-07",
+    });
+
+    const detail = await inOrder(
+      {
+        accounts: [closed],
+        balances: [{ accountId: closed.id, day: "2026-11-01", minor: 42_000, source: "noted" }],
+      },
+      showAccount(ADA, closed.id),
+    );
+
+    expect(detail.closing).toMatchObject({ left: { minor: 42_000, currency: "EUR" }, out: null });
   });
 });
 

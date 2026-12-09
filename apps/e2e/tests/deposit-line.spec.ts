@@ -178,11 +178,10 @@ test('e2e: a deposit of 300.00 entered by hand and paired shows "Deposit", the b
   await expect(sheet.locator('[data-slot="line-category"]')).toHaveCount(0);
   await expect(sheet.locator('[data-slot="line-merchant"]')).toHaveCount(0);
 
+  // An investment account's page lists no lines since #509 (decision 10): its operations are
+  // on Investments, its lines in Operations, read above.
   await visit(page, `/accounts/${accountId}`);
-
-  const line = page.locator('[data-slot="account-lines"] li').filter({ hasText: "Deposit" });
-
-  await expect(line.locator('[data-slot="account-line-transfer"]')).toHaveText(`from ${CURRENT}`);
+  await expect(page.locator('[data-slot="account-months"]')).toHaveCount(0);
 });
 
 test('e2e: a withdrawal of 50.00 with no transfer to pair reads "Withdrawal" and says no transfer is paired yet', async ({
@@ -211,11 +210,10 @@ test('e2e: a withdrawal of 50.00 with no transfer to pair reads "Withdrawal" and
   // It counts in its month until paired: its category is there to change.
   await expect(sheet.locator('[data-slot="line-category"]')).toBeVisible();
 
+  // An investment account's page lists no lines since #509 (decision 10): its operations are
+  // on Investments, its lines in Operations, read above.
   await visit(page, `/accounts/${accountId}`);
-
-  const line = page.locator('[data-slot="account-lines"] li').filter({ hasText: "Withdrawal" });
-
-  await expect(line.locator('[data-slot="account-line-transfer"]')).toHaveText(UNPAIRED);
+  await expect(page.locator('[data-slot="account-months"]')).toHaveCount(0);
 });
 
 test("e2e (MCP): `lines search` on the PEA writes both rows the same way", async ({

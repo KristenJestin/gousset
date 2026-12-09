@@ -12,7 +12,7 @@ import {
   statementImport,
   statementLine,
 } from "@gousset/db/schema/ledger";
-import { plannedPayment } from "@gousset/db/schema/planned";
+import { plannedPayment, plannedPaymentMatch } from "@gousset/db/schema/planned";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, isNull } from "drizzle-orm";
@@ -645,5 +645,220 @@ export function seedMealCardLunch(data: ReturnType<typeof openUserData>, owner: 
       role: "payment",
       amountMinor: 20_000,
     });
+  });
+}
+
+/**
+ * A user's December 2026 with the five things the review warns of (#515), read on Dec 12 or later:
+ * a phone planned on the 1st that no line paid (late); a car insurance planned at €640.00, paid
+ * €652.10 on the 4th; Cloudbox, €9.99 a month from September, €11.99 on Dec 3 (a price rise);
+ * Newsdaily, €4.99 on the 1st from September to November, nothing on Dec 1 (stopped); and €42.00
+ * of meal credit that expires on Dec 31. Every name and amount is invented.
+ */
+export function seedWarnedDecember(data: ReturnType<typeof openUserData>, owner: string) {
+  return data.asUser(owner, async (transaction) => {
+    const [current, meals] = await transaction
+      .insert(account)
+      .values([
+        { userId: owner, name: "Current account", kind: "current", currency: "EUR" },
+        { userId: owner, name: "MealCard", kind: "benefit", currency: "EUR" },
+      ])
+      .returning({ id: account.id });
+
+    const [cloudbox, newsdaily] = await transaction
+      .insert(merchant)
+      .values([
+        { userId: owner, name: "Cloudbox" },
+        { userId: owner, name: "Newsdaily" },
+      ])
+      .returning({ id: merchant.id });
+
+    if (
+      current === undefined ||
+      meals === undefined ||
+      cloudbox === undefined ||
+      newsdaily === undefined
+    ) {
+      throw new Error("The accounts or the merchants were not made.");
+    }
+
+    const leisure = await categoryNamed(transaction, "expense", "Leisure");
+
+    const charges = [
+      { merchantId: cloudbox.id, label: "CLOUDBOX", bookedOn: "2026-09-03", minor: 999 },
+      { merchantId: cloudbox.id, label: "CLOUDBOX", bookedOn: "2026-10-03", minor: 999 },
+      { merchantId: cloudbox.id, label: "CLOUDBOX", bookedOn: "2026-11-03", minor: 999 },
+      { merchantId: cloudbox.id, label: "CLOUDBOX", bookedOn: "2026-12-03", minor: 1199 },
+      { merchantId: newsdaily.id, label: "NEWSDAILY", bookedOn: "2026-09-01", minor: 499 },
+      { merchantId: newsdaily.id, label: "NEWSDAILY", bookedOn: "2026-10-01", minor: 499 },
+      { merchantId: newsdaily.id, label: "NEWSDAILY", bookedOn: "2026-11-01", minor: 499 },
+    ];
+
+    for (const { merchantId, label, bookedOn, minor } of charges) {
+      const [line] = await transaction
+        .insert(statementLine)
+        .values({
+          userId: owner,
+          accountId: current.id,
+          source: "manual",
+          bookedOn,
+          amountMinor: -minor,
+          label,
+        })
+        .returning({ id: statementLine.id });
+
+      const [made] = await transaction
+        .insert(entry)
+        .values({
+          userId: owner,
+          kind: "expense",
+          happenedOn: bookedOn,
+          categoryId: leisure,
+          merchantId,
+          classifiedBy: "user",
+        })
+        .returning({ id: entry.id });
+
+      if (line === undefined || made === undefined) {
+        throw new Error("The line or its entry was not made.");
+      }
+
+      await transaction.insert(entryPart).values({
+        userId: owner,
+        entryId: made.id,
+        lineId: line.id,
+        role: "payment",
+        amountMinor: minor,
+      });
+    }
+
+    const [, insurance] = await transaction
+      .insert(plannedPayment)
+      .values([
+        {
+          userId: owner,
+          name: "Phone - Mobileco",
+          accountId: current.id,
+          kind: "expense",
+          amountMinor: 1499,
+          rhythm: "monthly",
+          startsOn: "2026-12-01",
+        },
+        {
+          userId: owner,
+          name: "Car insurance",
+          accountId: current.id,
+          kind: "expense",
+          amountMinor: 64_000,
+          rhythm: "monthly",
+          startsOn: "2026-12-04",
+        },
+      ])
+      .returning({ id: plannedPayment.id });
+
+    const [paid] = await transaction
+      .insert(statementLine)
+      .values({
+        userId: owner,
+        accountId: current.id,
+        source: "manual",
+        bookedOn: "2026-12-04",
+        amountMinor: -65_210,
+        label: "PRLV CAR INSURANCE",
+      })
+      .returning({ id: statementLine.id });
+
+    if (insurance === undefined || paid === undefined) {
+      throw new Error("The planned payment or its line was not made.");
+    }
+
+    await transaction.insert(plannedPaymentMatch).values({
+      userId: owner,
+      plannedPaymentId: insurance.id,
+      occursOn: "2026-12-04",
+      lineId: paid.id,
+    });
+
+    await transaction.insert(statementLine).values({
+      userId: owner,
+      accountId: meals.id,
+      source: "manual",
+      bookedOn: "2026-11-02",
+      amountMinor: 4200,
+      label: "EMPLOYER MEAL CREDIT",
+      expiresOn: "2026-12-31",
+    });
+  });
+}
+
+/**
+ * Two monthly plans of one merchant that both stop in October 2026 (#234, #515): Streamly, €9.99
+ * on the 5th and €4.99 on the 20th from June to September, neither paid in October. Every name and
+ * amount is invented.
+ */
+export function seedTwoStoppedPlans(data: ReturnType<typeof openUserData>, owner: string) {
+  return data.asUser(owner, async (transaction) => {
+    const [everyday] = await transaction
+      .insert(account)
+      .values({ userId: owner, name: "Everyday account", kind: "current", currency: "EUR" })
+      .returning({ id: account.id });
+
+    const [streamly] = await transaction
+      .insert(merchant)
+      .values({ userId: owner, name: "Streamly" })
+      .returning({ id: merchant.id });
+
+    if (everyday === undefined || streamly === undefined) {
+      throw new Error("The account or the merchant was not made.");
+    }
+
+    const leisure = await categoryNamed(transaction, "expense", "Leisure");
+
+    const plans = [
+      { day: "05", minor: 999 },
+      { day: "20", minor: 499 },
+    ];
+
+    for (const month of ["06", "07", "08", "09"]) {
+      for (const plan of plans) {
+        const bookedOn = `2026-${month}-${plan.day}`;
+
+        const [line] = await transaction
+          .insert(statementLine)
+          .values({
+            userId: owner,
+            accountId: everyday.id,
+            source: "manual",
+            bookedOn,
+            amountMinor: -plan.minor,
+            label: "STREAMLY",
+          })
+          .returning({ id: statementLine.id });
+
+        const [made] = await transaction
+          .insert(entry)
+          .values({
+            userId: owner,
+            kind: "expense",
+            happenedOn: bookedOn,
+            categoryId: leisure,
+            merchantId: streamly.id,
+            classifiedBy: "user",
+          })
+          .returning({ id: entry.id });
+
+        if (line === undefined || made === undefined) {
+          throw new Error("The line or its entry was not made.");
+        }
+
+        await transaction.insert(entryPart).values({
+          userId: owner,
+          entryId: made.id,
+          lineId: line.id,
+          role: "payment",
+          amountMinor: plan.minor,
+        });
+      }
+    }
   });
 }

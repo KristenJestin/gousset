@@ -1,7 +1,7 @@
 import type { AccountCredits } from "@gousset/core";
 import { describe, expect, test } from "vite-plus/test";
 
-import { benefitCreditsOf, creditExpiryTag, creditOrderLabel } from "./benefit-credits";
+import { benefitCreditsOf, creditOrderLabel, expiringFigure } from "./benefit-credits";
 
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
@@ -41,12 +41,10 @@ describe("benefit-credits", () => {
   test("gives the opening balance its own id and words, and each credit its days", () => {
     const shown = benefitCreditsOf(CREDITS, "2026-10-31", "en");
 
-    expect(shown.order).toBe("Oldest first");
     expect(shown.credits).toEqual([
       {
         id: "opening",
-        day: null,
-        label: "Opening balance",
+        credited: "Opening balance",
         amount: eur(2000),
         left: eur(500),
         expires: null,
@@ -54,11 +52,10 @@ describe("benefit-credits", () => {
       },
       {
         id: "0b6f1c1e-6f0e-4d4e-9f6a-1a2b3c4d5e6f",
-        day: "Oct 1",
-        label: "MEALCARD CREDIT",
+        credited: "Oct 1, 2026",
         amount: eur(8000),
         left: eur(8000),
-        expires: "Nov 30",
+        expires: "Nov 30, 2026",
         expired: false,
       },
     ]);
@@ -70,15 +67,21 @@ describe("benefit-credits", () => {
     expect(shown.credits.map((credit) => credit.expired)).toEqual([false, true]);
   });
 
-  test("marks a day before today as expired, and today's or a later one as not", () => {
-    const shown = benefitCreditsOf(CREDITS, "2026-10-31", "en");
+  // #509, decision 6: when the money expires, said once.
+  test("says when the money expires once: the soonest day ahead, then what follows", () => {
+    expect(expiringFigure(CREDITS, eur(8500), "2026-10-31", "en")).toEqual({
+      text: "€80.00 by Nov 30, 2026",
+      why: "the rest does not expire",
+    });
 
-    expect(shown.expiring).toEqual([
-      { day: "Oct 15", amount: eur(1200), expired: true },
-      { day: "Nov 30", amount: eur(8000), expired: false },
-    ]);
+    expect(expiringFigure(CREDITS, eur(8000), "2026-10-31", "en")?.why).toBe("all of what is left");
 
-    expect(benefitCreditsOf(CREDITS, "2026-10-15", "en").expiring[0]?.expired).toBe(false);
+    expect(expiringFigure(CREDITS, eur(9200), "2026-10-15", "en")).toEqual({
+      text: "€12.00 by Oct 15, 2026",
+      why: "then €80.00 by Nov 30, 2026",
+    });
+
+    expect(expiringFigure(CREDITS, eur(8000), "2026-12-01", "en")).toBeUndefined();
   });
 
   test("gives what is uncovered only when there is some", () => {
@@ -87,13 +90,5 @@ describe("benefit-credits", () => {
     expect(
       benefitCreditsOf({ ...CREDITS, uncovered: eur(300) }, "2026-10-31", "en").uncovered,
     ).toEqual(eur(300));
-  });
-
-  test("tags a credit line with its expiry, and no other line", () => {
-    expect(creditExpiryTag("2026-12-31", "2026-10-31", "en")).toBe("expires Dec 31");
-    expect(creditExpiryTag("2026-10-15", "2026-10-31", "en")).toBe(
-      "Expired on Oct 15, still counted",
-    );
-    expect(creditExpiryTag(null, "2026-10-31", "en")).toBeUndefined();
   });
 });

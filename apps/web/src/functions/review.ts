@@ -31,9 +31,9 @@ export const getStartingPoints = createServerFn({ method: "GET" })
 
 /**
  * The month's review, every block at once (#32), in the user's currency, and what is still to come
- * as the Overview lists it (#508), from the planned payments' occurrences (#281) and the recurring
- * payments' calendar (#34): what the review's page draws on its first paint. A month to come is
- * refused; the page never asks for one.
+ * as the Overview lists it (#508), from the planned payments' occurrences (#281) and the review's
+ * detected payments (#34), each with the warning about it (#515): what the review's page draws on
+ * its first paint. A month to come is refused; the page never asks for one.
  */
 export const getMonthReview = createServerFn({ method: "GET" })
   .middleware([signedIn, slowedInDevelopment])
@@ -43,7 +43,6 @@ export const getMonthReview = createServerFn({ method: "GET" })
       Effect.all(
         {
           review: monthReview(context.owner, data.month, context.currency),
-          calendar: subscriptionCalendar(context.owner, data.month),
           plannedMonth: plannedInMonth(context.owner, data.month, context.currency),
         },
         { concurrency: "unbounded" },
@@ -54,7 +53,8 @@ export const getMonthReview = createServerFn({ method: "GET" })
           ...read,
           toCome: stillToComeOf(
             read.plannedMonth,
-            read.calendar,
+            read.review.recurring,
+            [...read.review.flags.flags, ...read.plannedMonth.flags],
             read.review.summary.left,
             context.currency,
           ),

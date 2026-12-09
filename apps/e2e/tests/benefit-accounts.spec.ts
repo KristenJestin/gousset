@@ -1,7 +1,7 @@
 import { account, statementLine } from "@gousset/db/schema/ledger";
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, fixDay, test, visit } from "../src/test";
+import { editTheAccount, expect, fixDay, openDetails, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #16's pages: a benefit account's credits, their order of use and expiries, and its money
@@ -85,17 +85,24 @@ const TWO_CREDITS: ReadonlyArray<SeedLine> = [
   { bookedOn: "2026-10-15", amountMinor: -3000, label: "E2E BAKERY" },
 ];
 
-/** A day as the page words it in English ("Nov 30"): `apps/web/src/lib/account-day.ts`. */
+/** A day as the page words it in English with its year ("Nov 30, 2026"), as the credits say it. */
 const shortDay = (day: string) =>
-  new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
+  new Intl.DateTimeFormat("en", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T00:00:00Z`));
 
 const creditsOf = (page: Page) => page.locator('[data-slot="benefit-credits"]');
 
 const creditRows = (page: Page) => creditsOf(page).locator('[data-slot="benefit-credit"]');
 
-const expiringRows = (page: Page) => creditsOf(page).locator('[data-slot="benefit-expiring"]');
+/** The credits' block, whose title's line says their order of use. */
+const creditsBlockOf = (page: Page) => page.getByRole("region", { name: "Credits", exact: true });
+
+/** The first block's figures (#509, decision 6): when the money expires is said there, once. */
+const headlineOf = (page: Page) => page.locator('[data-slot="account-headline"]');
 
 /** A total as written ("€1,234", "−€12.50"), as a number of units. */
 async function unitsOf(amount: Locator): Promise<number> {
@@ -115,38 +122,33 @@ test("a benefit account uses its oldest credit first", async ({ userPage: page }
     page.locator('[data-slot="restricted-amount"]').filter({ hasText: "€150.00" }),
   ).toBeVisible();
 
-  await expect(creditsOf(page)).toContainText("Oldest first");
+  await expect(creditsBlockOf(page)).toContainText("Oldest first");
 
   // The payment took €30.00 from September's credit; October's is whole.
   const credits = creditRows(page);
 
   await expect(credits).toHaveCount(2);
+  // Each credit as its day, its amount, what is left and its expiry, in a row of the table.
   await expect(credits.nth(0)).toContainText(shortDay("2026-09-01"));
-  await expect(credits.nth(0)).toContainText("€70.00");
-  await expect(credits.nth(0)).toContainText("of €100.00");
-  await expect(credits.nth(0)).toContainText(`expires ${shortDay("2026-12-31")}`);
+  await expect(credits.nth(0)).toContainText("€100.00€70.00");
+  await expect(credits.nth(0)).toContainText(shortDay("2026-12-31"));
   await expect(credits.nth(1)).toContainText(shortDay("2026-10-01"));
-  await expect(credits.nth(1)).toContainText("€80.00");
-  await expect(credits.nth(1)).toContainText("of €80.00");
-  await expect(credits.nth(1)).toContainText(`expires ${shortDay("2026-11-30")}`);
+  await expect(credits.nth(1)).toContainText("€80.00€80.00");
+  await expect(credits.nth(1)).toContainText(shortDay("2026-11-30"));
 
-  // What expires when, soonest first.
-  const expiring = expiringRows(page);
+  // When the money expires, said once in the first block: the soonest day, then the next.
+  await expect(headlineOf(page)).toContainText(`€80.00 by ${shortDay("2026-11-30")}`);
+  await expect(headlineOf(page)).toContainText(`then €70.00 by ${shortDay("2026-12-31")}`);
 
-  await expect(expiring).toHaveCount(2);
-  await expect(expiring.nth(0)).toContainText(shortDay("2026-11-30"));
-  await expect(expiring.nth(0)).toContainText("€80.00");
-  await expect(expiring.nth(1)).toContainText(shortDay("2026-12-31"));
-  await expect(expiring.nth(1)).toContainText("€70.00");
+  // The lines read as Operations reads them, no expiry repeated on them.
+  const lines = page.locator('[data-slot="account-months"] li');
 
-  // A credit line of the lines list says when it expires.
-  const lines = page.locator('[data-slot="account-lines"] li');
+  await expect(lines.filter({ hasText: "−€30.00" })).toHaveCount(1);
+  await expect(lines.filter({ hasText: "+€80.00" })).toHaveCount(1);
+  await expect(page.locator('[data-slot="account-months"]')).not.toContainText("expires");
 
-  await expect(lines.filter({ hasText: `expires ${shortDay("2026-11-30")}` })).toHaveCount(1);
-  await expect(lines.filter({ hasText: `expires ${shortDay("2026-12-31")}` })).toHaveCount(1);
-  await expect(lines.filter({ hasText: "E2E BAKERY" })).not.toContainText("expires");
-
-  // The settings name the order of use.
+  // The settings, folded at the bottom, name the order of use.
+  await openDetails(page);
   await expect(page.getByText("Order of use").last()).toBeVisible();
 });
 
@@ -155,10 +157,9 @@ test("a benefit account uses its credits in the issuer's order", async ({ userPa
 
   await fixDay(page, TODAY);
   await visit(page, `/accounts/${id}`);
-  await expect(creditRows(page).nth(0)).toContainText("of €100.00");
+  await expect(creditRows(page).nth(0)).toContainText("€100.00€70.00");
 
-  // Exact: a credit's "Expiry date of MEALCARD CREDIT" button holds "edit" in "CREDIT".
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await editTheAccount(page);
 
   const dialog = page.getByRole("dialog", { name: "Edit the account" });
   const order = dialog.getByRole("combobox", { name: "Order of use" });
@@ -172,22 +173,19 @@ test("a benefit account uses its credits in the issuer's order", async ({ userPa
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
 
-  await expect(creditsOf(page)).toContainText("Soonest expiry first, as the issuer does");
+  await expect(creditsBlockOf(page)).toContainText("Soonest expiry first, as the issuer does");
 
   // Now the payment came out of October's credit, the sooner to expire, which comes first.
   const credits = creditRows(page);
 
-  await expect(credits.nth(0)).toContainText("€50.00");
-  await expect(credits.nth(0)).toContainText("of €80.00");
-  await expect(credits.nth(1)).toContainText("€100.00");
-  await expect(credits.nth(1)).toContainText("of €100.00");
+  await expect(credits.nth(0)).toContainText("€80.00€50.00");
+  await expect(credits.nth(1)).toContainText("€100.00€100.00");
 
-  const expiring = expiringRows(page);
-
-  await expect(expiring.nth(0)).toContainText("€50.00");
-  await expect(expiring.nth(1)).toContainText("€100.00");
+  await expect(headlineOf(page)).toContainText(`€50.00 by ${shortDay("2026-11-30")}`);
+  await expect(headlineOf(page)).toContainText(`then €100.00 by ${shortDay("2026-12-31")}`);
 });
 
+// #509, decision 6: no button per credit; a credit's expiry is set in the account's details.
 test("a credit's expiry date is set from the account page", async ({ userPage: page }) => {
   const id = await seedAccount({ name: "E2E MealCard Expiry", kind: "benefit" }, [
     { bookedOn: "2026-10-01", amountMinor: 8000, label: "MEALCARD CREDIT" },
@@ -199,27 +197,31 @@ test("a credit's expiry date is set from the account page", async ({ userPage: p
   const credit = creditRows(page);
 
   await expect(credit).toHaveCount(1);
-  await expect(credit).not.toContainText("expires");
-  await expect(expiringRows(page)).toHaveCount(0);
+  await expect(credit).toContainText("Never");
+  await expect(credit.getByRole("button")).toHaveCount(0);
+  await expect(headlineOf(page)).not.toContainText("Expires");
 
-  await credit.getByRole("button", { name: "Expiry date of MEALCARD CREDIT" }).click();
+  await openDetails(page);
+  await page.getByRole("button", { name: "Set a credit's expiry" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "When does MEALCARD CREDIT expire?" });
+  const dialog = page.getByRole("dialog", { name: "Set a credit's expiry" });
   const calendar = page.locator('[data-slot="date-picker-content"]');
 
-  // November 30th: today is in October, the calendar opens on it.
+  // The one credit is chosen. November 30th: today is in October, the calendar opens on it.
+  await expect(dialog.getByRole("combobox", { name: "Credit" })).toContainText(
+    `${shortDay("2026-10-01")} · €80.00`,
+  );
   await dialog.getByRole("button", { name: "Choose a date" }).click();
   await calendar.getByRole("button", { name: "Next month" }).click();
   await calendar.getByRole("gridcell", { name: /November 30, 2026/ }).click();
   await dialog.getByRole("button", { name: "Save the expiry" }).click();
   await expect(dialog).toBeHidden();
 
-  await expect(credit).toContainText(`expires ${shortDay("2026-11-30")}`);
-  await expect(expiringRows(page)).toHaveCount(1);
-  await expect(expiringRows(page)).toContainText("€80.00");
+  await expect(credit).toContainText(shortDay("2026-11-30"));
+  await expect(headlineOf(page)).toContainText(`€80.00 by ${shortDay("2026-11-30")}`);
 
   // A day before the credit's own is refused, and says why.
-  await credit.getByRole("button", { name: "Expiry date of MEALCARD CREDIT" }).click();
+  await page.getByRole("button", { name: "Set a credit's expiry" }).click();
   await dialog.getByRole("button", { name: "Choose a date" }).click();
   await calendar.getByRole("button", { name: "Previous month" }).click();
   await calendar.getByRole("button", { name: "Previous month" }).click();

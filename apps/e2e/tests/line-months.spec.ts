@@ -32,6 +32,12 @@ const SEPARATORS = {
 
 const OVER = [LINES[0], LINES[1], LINES[3], LINES[4]].map((line) => line.label);
 
+/** The folds of the same lines on the account's page (#509): each month with its year. */
+const FOLDS = {
+  en: [/^March 2026/u, /^February 2026/u, /^January 2026/u, /^2025/u],
+  fr: [/^mars 2026/u, /^février 2026/u, /^janvier 2026/u, /^2025/u],
+} as const;
+
 const SCROLL_DAY = "2026-11-15";
 
 /** Anselme's newest line; line `i` is booked three days times `i` before it. */
@@ -121,9 +127,6 @@ const separators = (page: Page) => page.locator('[data-slot="month-separator"]')
 const operationRow = (page: Page, label: string) =>
   page.locator('[data-slot="operation-row"]').filter({ hasText: label });
 
-const accountLine = (page: Page, label: string) =>
-  page.locator('[data-slot="account-lines"] li').filter({ hasText: label });
-
 /** The four separators, each over its month's first line, and none over the third. */
 async function expectSeparators(
   page: Page,
@@ -158,9 +161,10 @@ test("the issue's invented lines show the four separators, in English and in Fre
     await visit(page, "/operations");
     await expectSeparators(page, operationRow, SEPARATORS[language]);
 
-    // An account's lines, the same.
+    // An account's lines (#509, decision 10): folded by month, each fold its month with its year,
+    // the latest open, the year before in one fold.
     await visit(page, `/accounts/${accountId}`);
-    await expectSeparators(page, accountLine, SEPARATORS[language]);
+    await expect(page.locator('[data-slot="account-month"] h3')).toHaveText([...FOLDS[language]]);
   }
 });
 

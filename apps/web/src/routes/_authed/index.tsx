@@ -4,9 +4,11 @@ import type {
   DaysBy,
   ImportState,
   MerchantSpending,
+  MissedPayment,
   Money,
   MonthReview,
   Movement,
+  PaidPayment,
   StillToCome,
   SubjectSpending,
 } from "@gousset/core";
@@ -179,9 +181,13 @@ export const Route = createFileRoute("/_authed/")({
 /**
  * The monthly review, the home (#508, docs/prototypes/1.0/01-overview.html): one status line,
  * the month across the page, then two columns of matching weight: to review and where the money
- * went; still to come (today's month only) and money in. On a phone one column: the month, to
+ * went; still to come (today's month) and money in. On a phone one column: the month, to
  * review, still to come, where the money went, money in, only the last folded. A user with no line
  * at all is led to the first import instead.
+ *
+ * Each warning stands beside what it is about (#515): a payment late, stopped, of another amount
+ * or at a risen price on its row of still to come, which a month over keeps as "Due and paid" when
+ * it has one; a benefit credit that expires in the status line.
  *
  * Motion: as before, nothing new: a month change rolls the figures and moves the bars (200 ms,
  * ease-out); each cut under reduced motion.
@@ -196,7 +202,14 @@ function Review() {
   const shown = useDeferredValue(month);
   const { data: counts } = useQuery(reviewQueries.startingPoints());
   // Unknown while it loads: the block is there, with its skeleton, until the month has no line.
-  const linesToReview = useQuery(monthQueries.review(shown)).data?.review.linesToReview.count;
+  const read = useQuery(monthQueries.review(shown)).data;
+  const linesToReview = read?.review.linesToReview.count;
+
+  // A month over has nothing still to come; its block stays only for what there is to heed.
+  const warned =
+    read !== undefined &&
+    (read.toCome.missed.length > 0 || read.toCome.paid.some((each) => each.warning !== null));
+
   const locale = getLocale();
   const current = shown === currentMonth;
   const name = monthName(shown, locale);
@@ -278,7 +291,6 @@ function Review() {
           </ReviewCell>
         </ReviewColumn>
         <ReviewColumn column="side">
-          {/* A month over has nothing still to come. */}
           {current ? (
             <ReviewCell order={2}>
               <DataBlock
@@ -292,6 +304,16 @@ function Review() {
                 resetKey={shown}
               >
                 <StillToComeBlock month={shown} />
+              </DataBlock>
+            </ReviewCell>
+          ) : warned ? (
+            <ReviewCell order={2}>
+              <DataBlock
+                title={m.reviewDueAndPaid()}
+                skeleton={<ToComeSkeleton />}
+                resetKey={shown}
+              >
+                <DueAndPaidBlock month={shown} />
               </DataBlock>
             </ReviewCell>
           ) : null}
@@ -382,13 +404,35 @@ function behindWords(state: ImportState, locale: Locale, today: string): string 
   return words.length === 0 ? undefined : words.join(", ");
 }
 
+/** "€42.00 on MealCard expires Dec 31": each benefit credit the month flags. */
+function expiringWords(
+  flags: MonthReview["flags"]["flags"],
+  locale: Locale,
+  today: string,
+): ReadonlyArray<string> {
+  return flags.flatMap((flag) => {
+    if (flag.kind !== "expiring") {
+      return [];
+    }
+
+    const words = {
+      amount: formatMoney(flag.amount, { locale }),
+      account: flag.account,
+      day: shortDay(flag.day, locale, today),
+    };
+
+    return [flag.day < today ? m.reviewWarnExpired(words) : m.reviewWarnExpires(words)];
+  });
+}
+
 /**
  * The status line (#508, decision 1): the day, and how far the statements go, said once; a closed
- * account and a loan kept by its schedule expect none, so are not counted.
+ * account and a loan kept by its schedule expect none, so are not counted. Beside it, the benefit
+ * credits that expire this month or the next with money left on them (#515).
  */
 function StatusLine({ month }: { month: string }) {
   const locale = getLocale();
-  const { importState, summary, today } = useMonthReview(month);
+  const { importState, summary, today, flags } = useMonthReview(month);
   const number = numbers[locale];
 
   const counts = {
@@ -418,6 +462,7 @@ function StatusLine({ month }: { month: string }) {
               rest: behindWords(importState, locale, today),
             }
       }
+      warnings={expiringWords(flags.flags, locale, today)}
       action={<AppLink to="/import">{m.reviewImportLink()}</AppLink>}
     />
   );
@@ -916,10 +961,84 @@ function comingSplit(payment: ComingPayment, locale: Locale): string {
   }
 }
 
+/** Where a payment that did not come was expected from. */
+function missedFrom(source: MissedPayment["source"]): string {
+  switch (source) {
+    case "planned":
+      return m.reviewMissedPlanned();
+    case "loan":
+      return m.reviewMissedLoan();
+    case "detected":
+      return m.reviewMissedDetected();
+  }
+}
+
+/** A payment that did not come, as its row says it (#515). A late one is in no sum. */
+function missedRow(
+  payment: MissedPayment,
+  current: boolean,
+  day: (value: string) => string,
+): ToComeRow {
+  const { warning } = payment;
+
+  return {
+    id: payment.id,
+    day: day(payment.dueOn),
+    name: payment.name,
+    role: comingRole(payment),
+    split: missedFrom(payment.source),
+    warning:
+      warning.kind === "stopped"
+        ? m.reviewWarnStopped({ day: day(warning.lastOn) })
+        : current
+          ? m.reviewWarnLateNotCounted()
+          : m.reviewWarnLate(),
+    amount: payment.amount,
+  };
+}
+
+/** What there is to heed of a payment made: its other amount, or its risen price (#515). */
+function paidWarning(warning: PaidPayment["warning"], locale: Locale): string | undefined {
+  if (warning === null) {
+    return undefined;
+  }
+
+  switch (warning.kind) {
+    case "changed":
+      return m.reviewWarnChanged({
+        gap: formatMoney(warning.difference, { locale, sign: "always" }),
+        planned: formatMoney(warning.planned, { locale }),
+      });
+    case "price-rise":
+      return m.reviewWarnPriceRise({
+        from: formatMoney(warning.from, { locale }),
+        to: formatMoney(warning.to, { locale }),
+      });
+  }
+}
+
+/** What was paid in the month, folded under a line that names its first payments. */
+function paidOf(toCome: StillToCome, locale: Locale, day: (value: string) => string) {
+  const rows = toCome.paid.map((each) => ({
+    id: each.id,
+    name: each.name,
+    day: day(each.day),
+    warning: paidWarning(each.warning, locale),
+  }));
+
+  return {
+    summary: rows
+      .slice(0, PAID_NAMED)
+      .map((each) => `${each.name} ${each.day}`)
+      .join(" · "),
+    rows,
+  };
+}
+
 /**
  * Still to come (#508, decision 7): one list by day, planned, detected and a loan's instalment,
  * each spent or set aside; its two sums; what was paid, folded; the planned payments, and each
- * account's expected end of month.
+ * account's expected end of month. What is late or stopped is listed with it, in no sum (#515).
  */
 function StillToComeBlock({ month }: { month: string }) {
   const locale = getLocale();
@@ -928,34 +1047,34 @@ function StillToComeBlock({ month }: { month: string }) {
   const day = (value: string) => shortDay(value, locale, today);
   const last = lastDayOf(month);
 
-  const rows = toCome.payments.map((payment): ToComeRow => ({
-    id: payment.id,
-    day: day(payment.dueOn),
-    name: payment.name,
-    role: comingRole(payment),
-    split: comingSplit(payment, locale),
-    amount: payment.amount,
-  }));
-
-  const paid = toCome.paid.map((each, index) => ({
-    id: `${each.day}-${String(index)}`,
-    name: each.name,
-    day: day(each.day),
-  }));
+  const rows = [
+    ...toCome.payments.map((payment) => ({
+      dueOn: payment.dueOn,
+      row: {
+        id: payment.id,
+        day: day(payment.dueOn),
+        name: payment.name,
+        role: comingRole(payment),
+        split: comingSplit(payment, locale),
+        amount: payment.amount,
+      },
+    })),
+    ...toCome.missed.map((payment) => ({
+      dueOn: payment.dueOn,
+      row: missedRow(payment, true, day),
+    })),
+  ]
+    .toSorted((a, b) => a.dueOn.localeCompare(b.dueOn))
+    .map((each): ToComeRow => each.row);
 
   return (
     <ToCome
+      key={month}
       rows={rows}
       toSpend={toCome.toSpend}
       toSetAside={toCome.toSetAside}
       toReceive={toCome.toReceive}
-      paid={{
-        summary: paid
-          .slice(0, PAID_NAMED)
-          .map((each) => `${each.name} ${each.day}`)
-          .join(" · "),
-        rows: paid,
-      }}
+      paid={paidOf(toCome, locale, day)}
       footer={
         <>
           <AppLink to="/planned">{m.reviewComingPlannedLink()}</AppLink>
@@ -971,6 +1090,32 @@ function StillToComeBlock({ month }: { month: string }) {
         </>
       }
       emptyText={m.reviewToComeEmpty()}
+      locale={locale}
+    />
+  );
+}
+
+/**
+ * A month over with something to heed (#515): what did not come, then what was paid; no sums, and
+ * the planned payments' page on that month.
+ */
+function DueAndPaidBlock({ month }: { month: string }) {
+  const locale = getLocale();
+  const toCome = useToCome(month);
+  const { today } = useMonthReview(month);
+  const day = (value: string) => shortDay(value, locale, today);
+
+  return (
+    <ToCome
+      key={month}
+      label={m.reviewDueAndPaid()}
+      rows={toCome.missed.map((payment) => missedRow(payment, false, day))}
+      paid={paidOf(toCome, locale, day)}
+      footer={
+        <AppLink to="/planned" search={{ month }}>
+          {m.reviewComingPlannedLink()}
+        </AppLink>
+      }
       locale={locale}
     />
   );

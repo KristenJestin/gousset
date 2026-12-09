@@ -13,11 +13,12 @@ import { RecurringListSkeleton } from "@gousset/ui/components/recurring-list";
 import { noop, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import { PlannedRowLink } from "@/components/app-link";
 import { DataBlock } from "@/components/data-block";
 import { MonthCalendar, MonthSubscriptions } from "@/components/month-recurring";
+import { MonthSwitch } from "@/components/month-switch";
 import { PlannedSheet } from "@/components/planned-sheet";
 import { shortDay } from "@/lib/account-day";
 import { merchantAvatar } from "@/lib/merchant-logo";
@@ -63,9 +64,10 @@ const recurringMonth = (asked: string | undefined, currentMonth: string) =>
  * says its account only while every account is shown, and opens the payment's page.
  * "New planned payment", beside the title, opens the side sheet (screen 13). Under the list, the
  * month's recurring payments' calendar and its subscriptions to answer on (today's month, or the
- * address's `month`), which the Overview held until #508.
+ * address's `month`), which the Overview held until #508, under a month switch of their own (#515).
  *
- * Motion: none of its own. The screen fades in as any screen does (200 ms); the filter's colours
+ * Motion: none of its own. The switch's label, the calendar and the subscriptions' rows move as
+ * `MonthSwitcher`, `RecurringCalendar` and `RecurringList` do. The screen fades in as any screen does (200 ms); the filter's colours
  * change in 200 ms (`SegmentedChoice`); a row's background shows on hover in 150 ms; the sheet slides
  * in from its edge in 300 ms and out in 200 ms (`PlannedEditor`); each cut under reduced motion.
  */
@@ -85,12 +87,31 @@ export const Route = createFileRoute("/_authed/planned/")({
 });
 
 /**
- * Today's month's recurring payments, beside the list (#508): their calendar, and the subscriptions
- * and instalment plans to answer on, as the Overview showed them before 1.0.
+ * A month's recurring payments, under the list (#508): their calendar, and the subscriptions and
+ * instalment plans to answer on, as the Overview showed them before 1.0, after the switch that
+ * picks their month (#515), as the Overview's does.
  */
-function MonthRecurring({ month }: { month: string }) {
+function MonthRecurring() {
+  const { currentMonth } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  // Changing month keeps the month on screen until the next one has its data.
+  const month = useDeferredValue(recurringMonth(search.month, currentMonth));
+
   return (
     <>
+      <div className="flex max-md:*:flex-1 max-md:*:justify-between">
+        <MonthSwitch
+          month={month}
+          currentMonth={currentMonth}
+          onChange={(next) =>
+            void navigate({
+              search: { ...search, month: next === currentMonth ? undefined : next },
+              resetScroll: false,
+            })
+          }
+        />
+      </div>
       <DataBlock
         title={m.reviewCalendarTitle()}
         foldOnPhone
@@ -113,7 +134,6 @@ function MonthRecurring({ month }: { month: string }) {
 
 function PlannedPage() {
   const { data: list } = useSuspenseQuery(plannedQueries.list());
-  const { currentMonth } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const locale = usePageLanguage();
@@ -168,7 +188,7 @@ function PlannedPage() {
             links={newButton}
           />
         </ScreenBlock>
-        <MonthRecurring month={recurringMonth(search.month, currentMonth)} />
+        <MonthRecurring />
         {newSheet}
       </Page>
     );
@@ -249,7 +269,7 @@ function PlannedPage() {
           </PlannedList>
         )}
       </Block>
-      <MonthRecurring month={recurringMonth(search.month, currentMonth)} />
+      <MonthRecurring />
       {newSheet}
     </Page>
   );
