@@ -277,6 +277,21 @@ The tasks that use `month` (#549), each in the user's words:
 
 `apps/e2e/tests/month-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own with the dates relative to the server's today, and writes the same figures in the log. `month` only reads, so the replay runs on a token that reads only. Its figures on `dev` before #549 and on the branch after are in the pull request.
 
+The tasks that use `imports` (#544), each in the user's words:
+
+1. "Import my October statement, here is the file."
+2. "What did I import lately, and did it all go in?"
+3. "That October import went into the wrong account: undo it."
+4. "My statement is several years long and sits in a file on my shell: import it."
+5. "Here is my bank's CSV: the date, the label and the amount. Import it."
+6. "My other bank's CSV is in the French style with a debit and a credit column: import it."
+7. "My PEA's export names its fund without an ISIN: it is XX0000000002."
+8. "Which ISINs have I given you for my broker's securities?"
+9. "I gave the wrong ISIN for that fund: it is XX0000000010."
+10. "Forget the ISIN I gave for that fund: my next file will ask again."
+
+`apps/e2e/tests/imports-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up files of a user of its own, and writes the same figures in the log. Its figures on `dev` before #544 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -452,4 +467,14 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 643 | 538 |
 
    The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,359 after (−2,794). The tasks of §5 that use `month`, replayed before and after: the figures are in the log of `month-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
+   **`imports` done (#544).** Its description keeps what it does and when to use it, one valid call of `upload` and the way through a file upload in a sentence, its refusals in a sentence, one line per action with its effect, and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction in `upload`'s and `list`'s; the file upload's commands in `create_upload`'s and `upload`'s; the refusals in `upload`'s; each action's line in its own, the line of the ISIN actions and the line of the library's in each of theirs; the examples under `upload` and `undo`), and each field's description as it was, by field, which the help of the actions that take it also reads in place (`profile_json`'s, the longest, in `test_profile`'s only). A field's description now says what a call needs, in a few words; `format`, whose values say it, has none. No argument, action or tool name changed.
+
+   | `imports` | Before | After |
+   |---|---:|---:|
+   | Listed | 8,233 | 3,837 |
+   | Description | 3,879 (3,801) | 1,812 (1,772) |
+   | Input schema | 4,173 | 1,844 |
+
+   The listing: 59,249 characters before on `dev` at `80fbae8b`, 54,853 after (−4,396). The tasks of §5 that use `imports`, replayed before and after: the figures are in the log of `imports-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
