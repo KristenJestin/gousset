@@ -73,6 +73,33 @@ export const STATEMENT_EXAMPLE = JSON.stringify({
   },
 });
 
+/** What each field's description said before it shrank to what a call needs (#544): the help has it, word for word. */
+const FIELD_HELP = {
+  file_name: "upload: the file's name, with its extension (statement-2026-10.ofx).",
+  content: "upload: the file's text, whole, as it is.",
+  content_base64:
+    "upload, instead of content: the file's bytes in base64, for a file not in UTF-8.",
+  file_upload:
+    "upload, instead of content: the id create_upload gave, once the file was sent to its address. status: that id, to see whether the file arrived.",
+  size: "create_upload: the file's exact size in bytes (wc -c < statement.ofx).",
+  parts: `create_upload: how many parts the file is sent in, 1 by default, ${MAX_UPLOAD_PARTS} at most: more than one only when a proxy refuses a request that large.`,
+  format: "upload, create_upload: the file's format, when its name and content do not tell it.",
+  account: "upload, create_upload: the account's name, as the user calls it (any case).",
+  import:
+    "status, undo: the import's id, as upload and list give it. profiles: a CSV import's id, to see which profiles read its file. test_profile, save_profile, confirm: the CSV import waiting for its columns.",
+  profile_json: `test_profile, save_profile, confirm: a profile as the JSON text of a profile file (what Gousset exports). A broker's operations: ${PROFILE_EXAMPLE} Columns count from 1, or are found by the header's names ({"names":["Montant net"]}, "optional":true when a file may lack it; {"after":["Price"]}: the unnamed column after it); leave out those the file lacks. Others: valueOn, label, reference, securityCurrency, amountCurrency, feesCurrency, priceCurrency, value (the trade's worth in the account's currency, for a price in another). kinds: each word of the kind column as purchase, sale, dividend, fee, deposit or withdrawal; kind null: the quantity's sign tells a purchase from a sale. referenceUnique: true when the broker's reference is unique to each row. An account's statement: ${STATEMENT_EXAMPLE}`,
+  name: "save_profile: the profile's name, for the user. forget_isin: the security's.",
+  profile:
+    "confirm, instead of profile_json: a profile's name, as profiles lists it. library, take_profile: a library profile's key or name. update_profile, keep_profile: the name of the user's copy. save_profile: the key of the library profile it started from, to keep the link.",
+  before: "list: an import's id, to list the older ones, as a list's last line writes it.",
+  after: "security_names: the last name listed, to read on.",
+  isins: "give_isins, change_isins: each security's name, as asked or listed, and its ISIN.",
+} as const;
+
+/** Each field's help, as `name: text`, for the helps of the actions that take them. */
+const fieldsHelp = (names: ReadonlyArray<keyof typeof FIELD_HELP>) =>
+  names.map((name) => `${name}: ${FIELD_HELP[name]}`).join("\n");
+
 const ImportsInput = Schema.Struct({
   action: Schema.Literals([
     "upload",
@@ -96,111 +123,88 @@ const ImportsInput = Schema.Struct({
     description: "See the description.",
   }),
   file_name: Schema.optional(
-    Schema.String.annotate({
-      description: "upload: the file's name, with its extension (statement-2026-10.ofx).",
-    }),
+    Schema.String.annotate({ description: "upload, create_upload: the file's name." }),
   ),
-  content: Schema.optional(
-    Schema.String.annotate({ description: "upload: the file's text, whole, as it is." }),
-  ),
+  content: Schema.optional(Schema.String.annotate({ description: "upload: the file's text." })),
   content_base64: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "upload, instead of content: the file's bytes in base64, for a file not in UTF-8.",
-    }),
+    Schema.String.annotate({ description: "upload: the file's bytes in base64." }),
   ),
   file_upload: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "upload, instead of content: the id create_upload gave, once the file was sent to its address. status: that id, to see whether the file arrived.",
-    }),
+    Schema.String.annotate({ description: "upload: the id create_upload gave. status: that id." }),
   ),
   size: Schema.optional(
-    Schema.Int.annotate({
-      description: "create_upload: the file's exact size in bytes (wc -c < statement.ofx).",
-    }),
+    Schema.Int.annotate({ description: "create_upload: the file's size in bytes." }),
   ),
   parts: Schema.optional(
-    Schema.Int.annotate({
-      description: `create_upload: how many parts the file is sent in, 1 by default, ${MAX_UPLOAD_PARTS} at most: more than one only when a proxy refuses a request that large.`,
-    }),
+    Schema.Int.annotate({ description: "create_upload: parts to send it in, 1 by default." }),
   ),
-  format: Schema.optional(
-    Schema.Literals(FORMATS).annotate({
-      description:
-        "upload, create_upload: the file's format, when its name and content do not tell it.",
-    }),
-  ),
+  format: Schema.optional(Schema.Literals(FORMATS)),
   account: Schema.optional(
-    Schema.String.annotate({
-      description: "upload, create_upload: the account's name, as the user calls it (any case).",
-    }),
+    Schema.String.annotate({ description: "upload, create_upload: the account's name." }),
   ),
-  import: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "status, undo: the import's id, as upload and list give it. profiles: a CSV import's id, to see which profiles read its file. test_profile, save_profile, confirm: the CSV import waiting for its columns.",
-    }),
-  ),
+  import: Schema.optional(Schema.String.annotate({ description: "The import's id." })),
   profile_json: Schema.optional(
     Schema.String.annotate({
-      description: `test_profile, save_profile, confirm: a profile as the JSON text of a profile file (what Gousset exports). A broker's operations: ${PROFILE_EXAMPLE} Columns count from 1, or are found by the header's names ({"names":["Montant net"]}, "optional":true when a file may lack it; {"after":["Price"]}: the unnamed column after it); leave out those the file lacks. Others: valueOn, label, reference, securityCurrency, amountCurrency, feesCurrency, priceCurrency, value (the trade's worth in the account's currency, for a price in another). kinds: each word of the kind column as purchase, sale, dividend, fee, deposit or withdrawal; kind null: the quantity's sign tells a purchase from a sale. referenceUnique: true when the broker's reference is unique to each row. An account's statement: ${STATEMENT_EXAMPLE}`,
+      description: "test_profile, save_profile, confirm: a profile's JSON text; see help.",
     }),
   ),
   name: Schema.optional(
     Schema.String.annotate({
-      description: "save_profile: the profile's name, for the user. forget_isin: the security's.",
+      description: "save_profile: the profile's name. forget_isin: the security's.",
     }),
   ),
   profile: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "confirm, instead of profile_json: a profile's name, as profiles lists it. library, take_profile: a library profile's key or name. update_profile, keep_profile: the name of the user's copy. save_profile: the key of the library profile it started from, to keep the link.",
-    }),
+    Schema.String.annotate({ description: "A profile's name or key, as profiles lists it." }),
   ),
   before: Schema.optional(
-    Schema.String.annotate({
-      description: "list: an import's id, to list the older ones, as a list's last line writes it.",
-    }),
+    Schema.String.annotate({ description: "list: an import's id, to list the older ones." }),
   ),
   after: Schema.optional(
-    Schema.String.annotate({
-      description: "security_names: the last name listed, to read on.",
-    }),
+    Schema.String.annotate({ description: "security_names: the last name listed." }),
   ),
   isins: Schema.optional(
     Schema.Array(Schema.Struct({ name: Schema.String, isin: Schema.String })).annotate({
-      description:
-        "give_isins, change_isins: each security's name, as asked or listed, and its ISIN.",
+      description: "give_isins, change_isins: each security's name and ISIN.",
     }),
   ),
 });
 
 type ImportsInput = typeof ImportsInput.Type;
 
-const DESCRIPTION = `Imports bank statement files into the user's accounts, without duplicates, and lists, follows and undoes imports. Use it when the user gives a statement file (OFX, QFX, QIF, CAMT.053, MT940, CSV) or asks what was imported. A broker's CSV of operations, read with an operations profile of the user's, goes the same way into an investment account, its summary counting operations.
+const DESCRIPTION = `Imports bank statement files into the user's accounts, without duplicates, and lists, follows and undoes imports. Use it when the user gives a statement file (OFX, QFX, QIF, CAMT.053, MT940, CSV) or asks what was imported. A broker's CSV of operations goes the same way into an investment account. Writes need a connection allowed to read and write.
 
-A file you can reach from a shell, larger than a few tens of kilobytes, goes through a file upload, so that its bytes never pass through the conversation: {"action":"create_upload","file_name":"2024-2026.ofx","size":1048576} (its exact size in bytes), then, from that shell, curl -sS -F 'file=@2024-2026.ofx' <the address it gave>, then {"action":"upload","file_upload":"<the id it gave>"}. A smaller file goes in the call itself: {"action":"upload","file_name":"october.ofx","content":"OFXHEADER:100..."}
+A small file goes in the call: {"action":"upload","file_name":"october.ofx","content":"OFXHEADER:100..."}. A file you can reach from a shell, larger than a few tens of kilobytes, goes through create_upload, then upload with file_upload: see its help.
 
-Refused: an empty file, a file over 10 MB (through content, a request carries 4 MB at most, about 3 MB of file in base64: send a larger one through create_upload), a format not recognised, an account name matching none or several of the user's accounts (the refusal names them), more than ${MAX_PENDING_UPLOADS} file uploads waiting, a file upload used, expired or not received whole, an import id the user does not have, and undoing an import still running. A CSV file no profile reads waits for its columns: map them with test_profile, save_profile and confirm, or on Gousset's import screen. Writes need a connection allowed to read and write.
+Refused, saying what to do: an empty file, one over 10 MB, a format not recognised, an account name matching none or several of the user's accounts, an import id the user does not have, undoing an import still running. A CSV file no profile reads waits for its columns.
 
 Actions:
-- upload (writes): imports one file. Give file_name and exactly one of content (the file's text) or content_base64 (its bytes, for a file not in UTF-8); or file_upload alone, for a file sent to a file upload. The format is told from the file; name it with format when it is not. The account is recognised from the file (IBAN, number); name it with account, the user's name for it, when the file does not say it (QIF and CSV never do). It waits up to 15 seconds and answers the summary: lines read, added, already known (duplicates, never added twice) and held for review as near duplicates. A file imported before adds nothing again, and the answer says so.
-- create_upload (writes): for a file you can reach from a shell, larger than a few tens of kilobytes: file_name and size (its exact size in bytes), and account or format when needed; see help.
-- give_isins (writes): import and isins, the ISINs the user gives for the securities a waiting broker's file names without one, as its answer writes the call.
-- security_names (reads), change_isins, forget_isin (writes): the ISINs the user gave for names: see help.
-- status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.
-- list (reads): the imports, newest first, 50 a page.
-- undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.
-- profiles (reads): the user's CSV import profiles, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.
-- library (reads), take_profile, update_profile, keep_profile (writes): see help.
-- test_profile (reads): import (a CSV import waiting for its columns) and profile_json: the file's first row and lines as the profile reads them, or where it fails.
-- save_profile (writes): name, profile_json and import, once test_profile reads it: the user's profile, recognising the next such file.
-- confirm (writes): imports the waiting file with profile (a name) or profile_json, once it reads it; account if it waits for one.
+- upload (writes): imports one file; answers lines read, added, already known, held for review.
+- create_upload (writes): a file upload's address, for a large file.
+- status (reads): one import's state, or whether a file upload arrived.
+- list (reads): the imports, newest first.
+- undo (writes, destructive): removes the lines one import added.
+- profiles, library (reads): the user's CSV profiles; Gousset's ready-made ones.
+- test_profile (reads): reads a waiting CSV with a profile you write; save_profile keeps it, confirm imports with it (writes).
+- take_profile, update_profile, keep_profile (writes): a library profile's copy and its versions.
+- give_isins (writes): the ISINs of securities a broker's file names without one.
+- security_names (reads), change_isins, forget_isin (writes): the ISINs given.
 
-More examples:
-{"action":"upload","file_name":"export.csv","content":"date;label;amount...","account":"Joint account"}
-{"action":"undo","import":"<the id that upload or list gave>"}`;
+Each action's detail, fields and a call: {"action":"help","about":"upload"}`;
+
+/** The description as it was before #544: each sentence is in the help of the action it is about. */
+const INTRO_HELP =
+  "Imports bank statement files into the user's accounts, without duplicates, and lists, follows and undoes imports. Use it when the user gives a statement file (OFX, QFX, QIF, CAMT.053, MT940, CSV) or asks what was imported. A broker's CSV of operations, read with an operations profile of the user's, goes the same way into an investment account, its summary counting operations.";
+
+const FILE_UPLOAD_HELP =
+  'A file you can reach from a shell, larger than a few tens of kilobytes, goes through a file upload, so that its bytes never pass through the conversation: {"action":"create_upload","file_name":"2024-2026.ofx","size":1048576} (its exact size in bytes), then, from that shell, curl -sS -F \'file=@2024-2026.ofx\' <the address it gave>, then {"action":"upload","file_upload":"<the id it gave>"}. A smaller file goes in the call itself: {"action":"upload","file_name":"october.ofx","content":"OFXHEADER:100..."}';
+
+const REFUSED_HELP = `Refused: an empty file, a file over 10 MB (through content, a request carries 4 MB at most, about 3 MB of file in base64: send a larger one through create_upload), a format not recognised, an account name matching none or several of the user's accounts (the refusal names them), more than ${MAX_PENDING_UPLOADS} file uploads waiting, a file upload used, expired or not received whole, an import id the user does not have, and undoing an import still running. A CSV file no profile reads waits for its columns: map them with test_profile, save_profile and confirm, or on Gousset's import screen. Writes need a connection allowed to read and write.`;
+
+const ISIN_LINE_HELP =
+  "security_names (reads), change_isins, forget_isin (writes): the ISINs the user gave for names: see help.";
+
+const LIBRARY_LINE_HELP =
+  "library (reads), take_profile, update_profile, keep_profile (writes): see help.";
 
 /** A call's arguments, as an example writes them. */
 type Arguments = { readonly [key: string]: string | number };
@@ -1937,8 +1941,22 @@ export const importsTool = defineTool<
     actions: {
       upload: {
         line: "imports one file, given in the call or through a file upload, and answers its summary (writes).",
-        detail:
+        detail: [
+          INTRO_HELP,
+          "upload (writes): imports one file. Give file_name and exactly one of content (the file's text) or content_base64 (its bytes, for a file not in UTF-8); or file_upload alone, for a file sent to a file upload. The format is told from the file; name it with format when it is not. The account is recognised from the file (IBAN, number); name it with account, the user's name for it, when the file does not say it (QIF and CSV never do). It waits up to 15 seconds and answers the summary: lines read, added, already known (duplicates, never added twice) and held for review as near duplicates. A file imported before adds nothing again, and the answer says so.",
+          FILE_UPLOAD_HELP,
+          REFUSED_HELP,
           "An OFX, QFX, CAMT.053 or MT940 file names its account (an IBAN or a number): the account named with account keeps it once the import is done, so that the next file naming it needs no account. When another account has the IBAN already, the file is imported all the same, nothing is kept, and the answer says so. accounts show gives what an account is recognised by; accounts edit sets or clears it.",
+          'More examples: {"action":"upload","file_name":"export.csv","content":"date;label;amount...","account":"Joint account"}',
+          fieldsHelp([
+            "file_name",
+            "content",
+            "content_base64",
+            "file_upload",
+            "format",
+            "account",
+          ]),
+        ].join("\n\n"),
         example: {
           action: "upload",
           file_name: "october.ofx",
@@ -1947,36 +1965,58 @@ export const importsTool = defineTool<
       },
       create_upload: {
         line: "a file upload's id and address, for a file sent from a shell (writes).",
-        // Moved from the description (#453), whole.
-        detail: `For a file you can reach from a shell, larger than a few tens of kilobytes: its bytes then never pass through the conversation. Give file_name and size (its exact size in bytes), and account or format when needed. It answers a file upload's id and its address, secret and valid ${UPLOAD_MINUTES} minutes. Send the file from your shell, as it is: curl -sS -F 'file=@statement.ofx' <address>. Then call upload with file_upload. A proxy refusing so large a request: declare parts (2 to ${MAX_UPLOAD_PARTS}) and send each part in order, with its number (-F part=1). A file upload is imported once, by this connection only, then deleted; unused, it expires.`,
+        detail: [
+          "create_upload (writes): for a file you can reach from a shell, larger than a few tens of kilobytes: file_name and size (its exact size in bytes), and account or format when needed; see help.",
+          FILE_UPLOAD_HELP,
+          `For a file you can reach from a shell, larger than a few tens of kilobytes: its bytes then never pass through the conversation. Give file_name and size (its exact size in bytes), and account or format when needed. It answers a file upload's id and its address, secret and valid ${UPLOAD_MINUTES} minutes. Send the file from your shell, as it is: curl -sS -F 'file=@statement.ofx' <address>. Then call upload with file_upload. A proxy refusing so large a request: declare parts (2 to ${MAX_UPLOAD_PARTS}) and send each part in order, with its number (-F part=1). A file upload is imported once, by this connection only, then deleted; unused, it expires.`,
+          fieldsHelp(["file_name", "size", "parts", "format", "account"]),
+        ].join("\n\n"),
         example: { action: "create_upload", file_name: "2024-2026.ofx", size: 1_048_576 },
       },
       status: {
         line: "one import's state, step and counts, or whether a file upload arrived (reads).",
+        detail: [
+          "status (reads): one import's state, step and counts; or, with file_upload, whether the file upload is pending, uploaded or expired.",
+          fieldsHelp(["import", "file_upload"]),
+        ].join("\n\n"),
         example: { action: "status", import: "<the id that upload or list gave>" },
       },
       list: {
         line: "the imports, newest first, 50 a page (reads).",
-        detail:
+        detail: [
+          "list (reads): the imports, newest first, 50 a page.",
+          INTRO_HELP,
           "The first page starts with what Gousset's import screen shows first: how far each account is imported (an account kept by its lines asks for its statements up to today, and is behind before that; a loan kept by its schedule and an account kept by hand ask for none), the files waiting for the user, and the files imported and their new lines by month, the day imported.",
+          fieldsHelp(["before"]),
+        ].join("\n\n"),
         example: { action: "list" },
       },
       undo: {
         line: "removes exactly the lines one import added (writes, destructive).",
-        detail:
+        detail: [
+          "undo (writes, destructive): removes exactly the lines one import added; lines of other imports it held count again.",
           "The ISINs given with an import for securities its file names without one stay: the result names them, and security_names, change_isins and forget_isin read, change and forget them.",
+          'More examples: {"action":"undo","import":"<the id that upload or list gave>"}',
+          fieldsHelp(["import"]),
+        ].join("\n\n"),
         example: { action: "undo", import: "<the id that upload or list gave>" },
       },
       profiles: {
         line: "the CSV import profiles, and how each reads a file (reads).",
-        detail:
+        detail: [
+          "profiles (reads): the user's CSV import profiles, and how each reads a file. With import (a CSV import's id): those that read its file, and the one it used.",
           "With import (a CSV import's id): those that read its file, the one it used, and the library's profiles that would read it. Of a copy of a library profile it says its version, whether the user changed it and a newer version of the library's; a copy brought up to date by an import is said there until an import's answer or the import screen says it.",
+          fieldsHelp(["import"]),
+        ].join("\n\n"),
         example: { action: "profiles" },
       },
       test_profile: {
         line: "reads a waiting CSV import's file with a profile you write: its first row and lines as the profile reads them, or where it fails (reads).",
-        detail:
+        detail: [
+          "test_profile (reads): import (a CSV import waiting for its columns) and profile_json: the file's first row and lines as the profile reads them, or where it fails.",
           "import (a CSV import waiting for its columns) and profile_json. A CSV file no profile of the user's reads can also start from the library: library, then take_profile, or test_profile with its profile file.",
+          fieldsHelp(["import", "profile_json"]),
+        ].join("\n\n"),
         example: {
           action: "test_profile",
           import: "<the id of the CSV import waiting for its columns>",
@@ -1985,13 +2025,22 @@ export const importsTool = defineTool<
       },
       save_profile: {
         line: "keeps the profile test_profile read as the user's, recognising the next such file (writes).",
-        detail:
+        detail: [
+          "save_profile (writes): name, profile_json and import, once test_profile reads it: the user's profile, recognising the next such file.",
           "name, profile_json and import, once test_profile reads it; profile: the key of the library profile it started from, to keep the link.",
+          fieldsHelp(["name", "import", "profile"]),
+          "profile_json: as test_profile's (help about profile_json).",
+        ].join("\n\n"),
       },
       confirm: {
         line: "imports the waiting file with a profile, once it reads it (writes).",
-        detail:
+        detail: [
+          "confirm (writes): imports the waiting file with profile (a name) or profile_json, once it reads it; account if it waits for one.",
+          "A CSV file no profile reads waits for its columns: map them with test_profile, save_profile and confirm, or on Gousset's import screen.",
           "profile (a name, as profiles lists it) or profile_json; account if the file waits for one.",
+          fieldsHelp(["import", "profile"]),
+          "profile_json: as test_profile's (help about profile_json).",
+        ].join("\n\n"),
         example: {
           action: "confirm",
           import: "<the id of the CSV import waiting for its columns>",
@@ -2000,30 +2049,37 @@ export const importsTool = defineTool<
       },
       library: {
         line: "Gousset's library of ready-made profiles (banks' styles, PayPal, brokers), none read until the user takes one: each one's key, version, checked on a real export or guessed (reads).",
-        detail:
+        detail: [
+          LIBRARY_LINE_HELP,
           "With profile (a key or name), that one with its profile file. Refused: a key or name the library does not have.",
+          fieldsHelp(["profile"]),
+        ].join("\n\n"),
         example: { action: "library" },
       },
       take_profile: {
         line: "copies a library profile, by its key or name in profile, into the user's profiles (writes).",
-        detail:
+        detail: [
+          LIBRARY_LINE_HELP,
           "A copy never changed takes the library's newer versions on its own. Refused: a key or name the library does not have.",
+          fieldsHelp(["profile"]),
+        ].join("\n\n"),
         example: { action: "take_profile", profile: "fr-debit-credit" },
       },
       update_profile: {
         line: "takes the library's newer version of a copy the user changed, in place of the changes (writes).",
-        detail:
-          "profile: the name of the user's copy. Refused on a profile that is no copy of the library's.",
+        detail: [LIBRARY_LINE_HELP, fieldsHelp(["profile"])].join("\n\n"),
       },
       keep_profile: {
         line: "keeps the user's changes to a copy of a library profile, and stops saying its newer version (writes).",
-        detail:
-          "profile: the name of the user's copy. Refused on a profile that is no copy of the library's.",
+        detail: [LIBRARY_LINE_HELP, fieldsHelp(["profile"])].join("\n\n"),
       },
       give_isins: {
         line: "gives the ISINs of the securities a waiting broker's file names without one (writes).",
-        detail:
+        detail: [
+          "give_isins (writes): import and isins, the ISINs the user gives for the securities a waiting broker's file names without one, as its answer writes the call.",
           "A broker's export may name its securities without their ISIN (Fortuneo's): the import waits, asking once for each name, and the waiting answer writes the call with every name. Ask the user which ISIN each is; never guess one. One or several at a time: each is kept for the user, so that the broker's next file naming it is read alone, and the import runs again once every name is answered, as do the other imports waiting on these names. Refused: an import that asks no ISIN, a name it did not ask (the refusal lists those it asks), an ISIN whose check digit does not hold.",
+          fieldsHelp(["import", "isins"]),
+        ].join("\n\n"),
         example: {
           action: "give_isins",
           import: "<the id of the import waiting for ISINs>",
@@ -2032,14 +2088,20 @@ export const importsTool = defineTool<
       },
       security_names: {
         line: "the ISINs the user gave for securities a broker's file names without one (reads).",
-        detail:
+        detail: [
+          ISIN_LINE_HELP,
           "Each name as compared (upper case, single spaces) with its ISIN: a file naming it is filed under that ISIN, unasked. 50 a page, in the names' order: after, as a page's call writes it, reads on. Also on Gousset's Settings, Investments.",
+          fieldsHelp(["after"]),
+        ].join("\n\n"),
         example: { action: "security_names" },
       },
       change_isins: {
         line: "gives names already answered another ISIN, as after a mistake (writes).",
-        detail:
+        detail: [
+          ISIN_LINE_HELP,
           "isins: each name as security_names lists it (any case or spacing) with its new ISIN, all or none. The next files naming it are filed under it. Operations already saved are not moved, and a later file that repeats them would add them again under the new ISIN: the result says how many are saved under the one replaced. To move them, undo the import that brought them, then import its file again (investments edit_operation moves one by hand, but a file repeating it would still add it again). Ask the user for the ISIN; never guess one. Refused: a name no ISIN was given for, an ISIN whose check digit does not hold.",
+          fieldsHelp(["isins"]),
+        ].join("\n\n"),
         example: {
           action: "change_isins",
           isins: [{ name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC", isin: "XX0000000002" }],
@@ -2047,14 +2109,18 @@ export const importsTool = defineTool<
       },
       forget_isin: {
         line: "forgets the ISIN given for one name: the next file naming it asks again (writes).",
-        detail:
+        detail: [
+          ISIN_LINE_HELP,
           "name: as security_names lists it (any case or spacing). Operations already saved are not moved. Giving it another ISIN at the next question has change_isins' effect on a file repeating them. Refused: a name no ISIN was given for.",
+          fieldsHelp(["name"]),
+        ].join("\n\n"),
         example: {
           action: "forget_isin",
           name: "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC",
         },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     const owner = caller.userId;
