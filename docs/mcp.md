@@ -277,6 +277,20 @@ The tasks that use `month` (#549), each in the user's words:
 
 `apps/e2e/tests/month-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own with the dates relative to the server's today, and writes the same figures in the log. `month` only reads, so the replay runs on a token that reads only. Its figures on `dev` before #549 and on the branch after are in the pull request.
 
+The tasks that use `investments` (#547), each in the user's words:
+
+1. "What do I hold, what is it worth, and what did I put in and gain?"
+2. "What are my PEA's last operations?"
+3. "How is my World Index ETF doing?"
+4. "How has my PEA's value moved over time?"
+5. "I bought 2.9791 units of the World Index ETF three days ago at 112.4519, with 0.99 of fees."
+6. "My PEA's dividend three days ago was 12.00, not what I entered: correct it."
+7. "That fee I entered was a mistake: delete it."
+8. "The World Index ETF closed at 116.40 two days ago: enter it."
+9. "Remove the price I entered for the World Index ETF two days ago."
+
+`apps/e2e/tests/investments-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on the made-up PEA of a user of its own, with the dates relative to the server's today, and writes the same figures in the log. Its figures on `dev` before #547 and on the branch after are in the pull request.
+
 The tasks that use `planned` (#546), each in the user's words:
 
 1. "I pay Mobileco 9.99 a month for my phone, since the 1st of last month."
@@ -307,6 +321,20 @@ The tasks that use `imports` (#544), each in the user's words:
 10. "Forget the ISIN I gave for that fund: my next file will ask again."
 
 `apps/e2e/tests/imports-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up files of a user of its own, and writes the same figures in the log. Its figures on `dev` before #544 and on the branch after are in the pull request.
+
+The tasks that use `rules` (#550), each in the user's words:
+
+1. "Every SILVERLINE line is Leisure > Culture from now on."
+2. "Only the GREENMARKET lines over 50 on my Everyday account are Groceries > Market."
+3. "Fuelstop is always Transport > Fuel."
+4. "Everything I pay Fuelstop goes in the garden shed, under House."
+5. "What would my Greenmarket rule change on the lines I already have?"
+6. "Put the Fuelstop rule with the garden shed first."
+7. "Apply my Greenmarket rule to the lines I already have."
+8. "Turn off my Silverline rule for now."
+9. "Delete my Silverline rule."
+
+`apps/e2e/tests/rules-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #550 and on the branch after are in the pull request.
 
 ## 6. A surface that grows without raising its caps
 
@@ -484,6 +512,16 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
 
    The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,359 after (−2,794). The tasks of §5 that use `month`, replayed before and after: the figures are in the log of `month-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 
+   **`investments` done (#547).** Its description keeps what it does (the investment accounts, their positions at cost and at value, their operations and returns), when to use it rather than `accounts`, `lines` or `imports`, one line per read, the writes by name with the arguments each needs, how `amount` is signed, its refusals in a sentence, one purchase as a valid call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction, what is at cost and at value, the returns and why a figure is left out, and `list`'s, `show`'s and `history`'s lines; each write's sentence, the pairing of a deposit or a withdrawal, `amount` and what a trade needs, the refusals, the examples), and each field's description as it was, by field (`account`, `isin`, `limit`, `amount`, `paid_by`, `quantity`, `unit_price`), which the help of the actions that take it also reads in place. The `action` field already said "See the description." A field's description now says what a call needs. `investments-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `investments` | Before | After |
+   |---|---:|---:|
+   | Listed | 5,615 | 3,152 |
+   | Description | 3,521 (3,457) | 1,451 (1,397) |
+   | Input schema | 1,915 | 1,522 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,690 after (−2,463). The tasks of §5 that use `investments`, replayed before and after: the figures are in the log of `investments-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
    **`planned` done (#546).** Its description keeps what it does (the payments declared in advance and their occurrences, never lines), when to use it rather than `month` or `accounts`, one line per action with its effect, what `create` needs, its refusals in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (`show`'s states, `month`'s contents, what `create` needs and takes, how a day is set by `day_rule` and `shift`, `edit`'s `amount_from`, how lines are linked and what `link` and `unlink` do, `pause`, `resume`, `end`, `skip` and `unskip`, the holidays' country, `delete`, the examples under the action they show), and each field's description as it was, by field (`kind`, `amount`, `approx`, `category`, `merchant`, `label`, `every`, `day_rule`, `shift`, `count`, `line`), which the help of `create`, `edit` and `link` also reads in place. A field's description now says what a call needs. `planned-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
 
    | `planned` | Before | After |
@@ -503,4 +541,13 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 4,173 | 1,844 |
 
    The listing: 59,249 characters before on `dev` at `80fbae8b`, 54,853 after (−4,396). The tasks of §5 that use `imports`, replayed before and after: the figures are in the log of `imports-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+   **`rules` done (#550).** Its description keeps what it does (conditions a line must all meet, what a rule sets, the first that applies wins; new lines only, the lines already there with `apply_to_past`), when to use it (`lines` `classify` proposes the call), `list` and `show` in a sentence, one line per write with its arguments, what a condition is and what is refused in a sentence, one example call and the two calls that read a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction, what a new line and a line already there get, and what `list` and `show` give in `list`'s; the subject a rule attaches in `list`'s, `show`'s, `create`'s and `edit`'s; each write's paragraph in its own; the grammar of a condition and the refusals in `create`'s and `edit`'s), and the descriptions of the fields that had one, as they were: `conditions` (the condition grammar and the text of a merchant condition, which the `field` of a condition said), `subject` and `transfer`, each also read in place in the help of `create` and `edit`. A field's description now says what a call needs; `rule`, `category`, `place`, `from_correction` and `include_by_hand` gained a few words, the listing was not their place before. `rules-help-mcp.spec.ts` reads each moved text in its help. No argument, action or tool name changed. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `rules` | Before | After |
+   |---|---:|---:|
+   | Listed | 4,468 | 3,389 |
+   | Description | 2,120 (2,044) | 1,471 (1,391) |
+   | Input schema | 2,181 | 1,751 |
+
+   The listing: 49,757 characters before on `dev` at `47127739`, 48,678 after (−1,079). The tasks of §5 that use `rules`, replayed before and after: the figures are in the log of `rules-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

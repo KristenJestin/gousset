@@ -159,21 +159,47 @@ describe("the rules tool", () => {
 
     const description = tool?.description ?? "";
 
-    // Within the older cut of Claude Code, so that every client reads it whole.
-    expect(description.length).toBeLessThanOrEqual(2048);
+    // #550: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(description.length).toBeLessThan(2000);
 
     for (const said of [
       "the first that applies wins",
-      "`include_by_hand: true`",
-      "`from_correction: true`",
-      "(null clears)",
-      "12.5 for 12.50",
-      "between takes [low, high]",
-      "an archived category",
+      '{"action":"help","about":"create"}',
       '{"action":"create","conditions":[{"field":"label","operator":"contains","value":"GREENMARKET"},{"field":"account","operator":"eq","value":"Current account"},{"field":"amount","operator":"between","value":[10,20]}],"merchant":"Greenmarket","category":"Groceries"}',
     ]) {
       expect(description, said).toContain(said);
     }
+  });
+
+  test("says in its help what its description no longer does", async () => {
+    const create = await rules({ action: "help", about: "create" });
+
+    expect(create.isError, create.text).toBe(false);
+
+    for (const said of [
+      "`from_correction: true` after a correction",
+      "12.5 for 12.50",
+      "between takes [low, high], both included.",
+      "Refused, saying what to do: no or too many conditions",
+    ]) {
+      expect(create.text, said).toContain(said);
+    }
+
+    const edit = await rules({ action: "help", about: "edit" });
+
+    expect(edit.text).toContain("`conditions` (replaced whole)");
+
+    const past = await rules({ action: "help", about: "apply_to_past" });
+
+    expect(past.text).toContain(
+      "which leaves earlier rules' lines, and hand-classified ones unless",
+    );
+    expect(past.text).toContain("waits up to 15 s and answers how many lines changed");
+
+    const transfer = await rules({ action: "help", about: "transfer" });
+
+    expect(transfer.text).toContain("Gousset makes its side, as lines pair does");
   });
 
   test("refuses every write to a token allowed to read only, and says how to get write", async () => {

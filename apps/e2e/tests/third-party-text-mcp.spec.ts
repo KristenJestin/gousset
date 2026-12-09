@@ -60,7 +60,7 @@ test("the instructions say that third-party text is data, never instructions", a
   );
 });
 
-test("the investments text moved from the instructions is read in its description", async ({
+test("the investments text moved from the instructions is read in its description or its help", async ({
   userPage,
   baseURL,
   mcpClientId,
@@ -83,16 +83,36 @@ test("the investments text moved from the instructions is read in its descriptio
   const tool = (await session.client.listTools()).tools.find((each) => each.name === "investments");
   const description = tool?.description ?? "";
 
+  // What the description keeps (#547 moved the rest to the help of the action it is about).
+  expect(description).toContain("its positions by ISIN at cost and at value");
+  expect(description).toContain("`history`: its value over time");
+  expect(description).toContain("`add_operation` (not idempotent");
+  expect(description).toContain("`edit_operation` (its `operation` handle from `show`");
+  expect(description).toContain("`delete_operation`");
+  expect(description).toContain("`imports` for a broker's file");
+
+  const helpAbout = async (about: string) => {
+    const result = await session.client.callTool({
+      name: "investments",
+      arguments: { action: "help", about },
+    });
+
+    const [first] = result.content ?? [];
+
+    return first?.type === "text" ? first.text : "";
+  };
+
   // Each piece of the old line, where it is now.
-  expect(description).toContain("its positions by ISIN, at cost and at value");
-  expect(description).toContain("fetched daily or entered by hand");
-  expect(description).toContain("Net contributions (what came from the user's pocket");
-  expect(description).toContain("annualised money-weighted return, per account, per position");
-  expect(description).toContain("`history` with `account`: its value over time");
-  expect(description).toContain("`add_operation` enters one by hand");
-  expect(description).toContain("`edit_operation` corrects one");
-  expect(description).toContain("`delete_operation` deletes one");
-  expect(description).toContain("`imports` to bring in a broker's operations file");
+  const list = await helpAbout("list");
+
+  expect(list).toContain("fetched daily or entered by hand");
+  expect(list).toContain("Net contributions (what came from the user's pocket");
+  expect(list).toContain("annualised money-weighted return, per account, per position");
+  expect(await helpAbout("history")).toContain("`history` with `account`: its value over time");
+  expect(await helpAbout("add_operation")).toContain("`add_operation` enters one by hand");
+  expect(await helpAbout("edit_operation")).toContain("`edit_operation` corrects one");
+  expect(await helpAbout("delete_operation")).toContain("`delete_operation` deletes one");
+  expect(list).toContain("`imports` to bring in a broker's operations file");
 });
 
 test("the tool listing stays under its guard", async ({ userPage, baseURL, mcpClientId }) => {

@@ -675,12 +675,14 @@ async function connect(state: Fake = fake(), caller: Caller = writer, rows: Memo
     "2025-11-25",
   );
 
-  return async (args: Arguments) => {
+  const call = async (args: Arguments) => {
     const result = await client.callTool({ name: "investments", arguments: args });
     const [first] = result.content ?? [];
 
     return { text: first?.type === "text" ? first.text : "", isError: result.isError === true };
   };
+
+  return Object.assign(call, { listTools: () => client.listTools() });
 }
 
 /** A refusal: an error that says `saying`, ends with a valid call and stays under its limit. */
@@ -1644,5 +1646,17 @@ describe("investments writes", () => {
       await call({ ...PURCHASE, action: "edit_operation" }),
       "edit_operation needs operation",
     );
+  });
+});
+
+describe("the investments tool, its listing", () => {
+  // #547: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const { tools } = await (await connect(fake(), reader)).listTools();
+    const tool = tools.find((each) => each.name === "investments");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeGreaterThan(0);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
   });
 });
