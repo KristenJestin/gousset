@@ -76,6 +76,19 @@ const DEFAULT_DAYS = MAX_OPERATIONS;
 
 const KINDS = ["deposit", "withdrawal", "purchase", "sale", "dividend", "fee"] as const;
 
+/** What each field's description said before it shrank to what a call needs (#547): the help has it, word for word. */
+const FIELD_HELP = {
+  account: "An investment account's name, as list writes it (any case).",
+  isin: "show: one position. add_operation, edit_operation: the security of a purchase, a sale, a dividend (a fee may name one). enter_price, delete_price: the security priced.",
+  limit: `show: operations a page, ${DEFAULT_OPERATIONS} by default; history: days a page, ${DEFAULT_DAYS} by default. 1 to ${MAX_OPERATIONS}.`,
+  amount: "The cash moved, signed, fees included, a decimal in the account's currency.",
+  paid_by:
+    'deposit: "employer" for what an employer paid in (a PER), an income, never a transfer; "user" by default.',
+  quantity: 'purchase, sale: units, a decimal ("2.9791").',
+  unit_price:
+    "purchase, sale: one unit's price, a decimal. enter_price: in the security's currency.",
+};
+
 const InvestmentsInput = Schema.Struct({
   action: Schema.Literals([
     "list",
@@ -89,7 +102,7 @@ const InvestmentsInput = Schema.Struct({
   ]).annotate({ description: "See the description." }),
   account: Schema.optional(
     Schema.String.annotate({
-      description: "An investment account's name, as list writes it (any case).",
+      description: "As list writes it.",
     }),
   ),
   institution: Schema.optional(
@@ -97,13 +110,12 @@ const InvestmentsInput = Schema.Struct({
   ),
   isin: Schema.optional(
     Schema.String.annotate({
-      description:
-        "show: one position. add_operation, edit_operation: the security of a purchase, a sale, a dividend (a fee may name one). enter_price, delete_price: the security priced.",
+      description: "The security.",
     }),
   ),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_OPERATIONS })).annotate({
-      description: `show: operations a page, ${DEFAULT_OPERATIONS} by default; history: days a page, ${DEFAULT_DAYS} by default. 1 to ${MAX_OPERATIONS}.`,
+      description: `show, history: a page's size, 1 to ${MAX_OPERATIONS}.`,
     }),
   ),
   after: Schema.optional(
@@ -123,7 +135,7 @@ const InvestmentsInput = Schema.Struct({
   ),
   amount: Schema.optional(
     Schema.String.annotate({
-      description: "The cash moved, signed, fees included, a decimal in the account's currency.",
+      description: "The cash moved, signed, fees included.",
     }),
   ),
   fees: Schema.optional(
@@ -131,17 +143,13 @@ const InvestmentsInput = Schema.Struct({
   ),
   paid_by: Schema.optional(
     Schema.Literals(["user", "employer"]).annotate({
-      description:
-        'deposit: "employer" for what an employer paid in (a PER), an income, never a transfer; "user" by default.',
+      description: 'deposit: "employer" for what an employer paid in (a PER).',
     }),
   ),
-  quantity: Schema.optional(
-    Schema.String.annotate({ description: 'purchase, sale: units, a decimal ("2.9791").' }),
-  ),
+  quantity: Schema.optional(Schema.String.annotate({ description: "purchase, sale: units." })),
   unit_price: Schema.optional(
     Schema.String.annotate({
-      description:
-        "purchase, sale: one unit's price, a decimal. enter_price: in the security's currency.",
+      description: "purchase, sale, enter_price: one unit's price.",
     }),
   ),
   security_name: Schema.optional(
@@ -174,15 +182,61 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less what the user and the employer put in, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and what was put in beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency, the days of a page shared among them.
+/** The sentences of the description that moved to the help (#547), each word for word. */
+const INTRO_HELP =
+  "The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations.";
 
-Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
+const VALUE_HELP = `At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why.`;
 
-Writes need a connection allowed to write. \`add_operation\` enters one by hand on an investment account kept by its lines; not idempotent: a repeat adds a second. \`edit_operation\` corrects one, by its \`operation\` handle from \`show\` and its \`account\`, given whole as for add. \`delete_operation\` deletes one and its cash line. A deposit or a withdrawal is paired at once with its only transfer candidate. \`enter_price\` enters a price by hand: \`isin\`, a \`day\` up to today, \`unit_price\` in the security's currency; it replaces that day's and values the position whatever it lacked. \`delete_price\` deletes one, by \`isin\` and \`day\`.
+const RETURNS_HELP =
+  "Net contributions (what came from the user's pocket, less what went back), gain (value less what the user and the employer put in, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return).";
 
-\`amount\` is the cash the operation moved, signed, fees included: negative for a purchase, a fee or a withdrawal, positive for a sale, a dividend or a deposit. A purchase and a sale need \`isin\`, \`quantity\` and \`unit_price\` (decimal strings, a point for decimals), a dividend \`isin\`; a dividend's \`fees\` is its tax withheld. Refused, saying what to do: a wrong sign, an ISIN whose check digit fails, a quantity of zero, an account that is no investment or is kept by a noted balance, a price of zero or a day after today.
+const LIST_HELP =
+  "`list`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return.";
 
-Example, a purchase of 2.9791 units at 112.4519 with 0.99 of fees: ${JSON.stringify(PURCHASE_EXAMPLE)}; a price entered by hand: ${JSON.stringify(PRICE_EXAMPLE)}`;
+const SHOW_HELP = `\`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations.`;
+
+const HISTORY_HELP = `\`history\` with \`account\`: its value over time and what was put in beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency, the days of a page shared among them.`;
+
+const USE_HELP =
+  "Use it for \"what do I hold, what did it cost, what is it worth, what did I put in and gain?\"; `accounts` for every account's balance, `lines` for other accounts' lines, `imports` to bring in a broker's operations file.";
+
+const WRITES_HELP = "Writes need a connection allowed to write.";
+
+const ADD_HELP =
+  "`add_operation` enters one by hand on an investment account kept by its lines; not idempotent: a repeat adds a second.";
+
+const EDIT_HELP =
+  "`edit_operation` corrects one, by its `operation` handle from `show` and its `account`, given whole as for add.";
+
+const DELETE_HELP = "`delete_operation` deletes one and its cash line.";
+
+const PAIRED_HELP = "A deposit or a withdrawal is paired at once with its only transfer candidate.";
+
+const ENTER_PRICE_HELP =
+  "`enter_price` enters a price by hand: `isin`, a `day` up to today, `unit_price` in the security's currency; it replaces that day's and values the position whatever it lacked.";
+
+const DELETE_PRICE_HELP = "`delete_price` deletes one, by `isin` and `day`.";
+
+const AMOUNT_HELP =
+  "`amount` is the cash the operation moved, signed, fees included: negative for a purchase, a fee or a withdrawal, positive for a sale, a dividend or a deposit. A purchase and a sale need `isin`, `quantity` and `unit_price` (decimal strings, a point for decimals), a dividend `isin`; a dividend's `fees` is its tax withheld.";
+
+const REFUSED_HELP =
+  "Refused, saying what to do: a wrong sign, an ISIN whose check digit fails, a quantity of zero, an account that is no investment or is kept by a noted balance, a price of zero or a day after today.";
+
+const EXAMPLES_HELP = `Example, a purchase of 2.9791 units at 112.4519 with 0.99 of fees: ${JSON.stringify(PURCHASE_EXAMPLE)}; a price entered by hand: ${JSON.stringify(PRICE_EXAMPLE)}`;
+
+/** The fields' old descriptions, as help reads them for an action. */
+const fieldsHelp = (names: ReadonlyArray<keyof typeof FIELD_HELP>) =>
+  names.map((name) => `${name}: ${FIELD_HELP[name]}`).join("\n");
+
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, PER, securities account), its positions by ISIN at cost and at value, its operations and returns. \`list\`: every account with its open positions, net contributions, gain and return. \`show\` with \`account\`: its operations, newest first; with \`isin\`, one position. \`history\`: its value over time, or all accounts' by currency.
+
+Use it for "what do I hold, what is it worth, what did I put in and gain?"; \`accounts\` for balances, \`lines\` for other accounts' lines, \`imports\` for a broker's file.
+
+Writes need the write scope: \`add_operation\` (not idempotent: a repeat adds a second), \`edit_operation\` (its \`operation\` handle from \`show\`, given whole), \`delete_operation\`, \`enter_price\` (\`isin\`, \`day\`, \`unit_price\`), \`delete_price\` (\`isin\`, \`day\`). \`amount\` is the cash moved, signed, fees included: negative for a purchase, a fee or a withdrawal, positive otherwise. A purchase or a sale needs \`isin\`, \`quantity\`, \`unit_price\`. Refused, saying what to do: a wrong sign, an ISIN whose check digit fails, an account that is no investment or is kept by a noted balance.
+
+A purchase: ${JSON.stringify(PURCHASE_EXAMPLE)}. Detail and fields: {"action":"help","about":"add_operation"}.`;
 
 const call = (input: Encoded) => `investments ${JSON.stringify(input)}`;
 
@@ -1439,41 +1493,82 @@ export const investmentsTool = defineTool<
     actions: {
       list: {
         line: "the investment accounts, each with its envelope, cash, open positions at cost and at value, net contributions, gain and return (reads).",
-        detail:
+        detail: [
+          INTRO_HELP,
+          VALUE_HELP,
+          RETURNS_HELP,
+          LIST_HELP,
+          USE_HELP,
           'An account\'s annualised return says the period it is measured over, from the first day money moved to the day its value is read, in years and months to the nearest month ("over 1 year and 11 months since 2025-01-12"), as the investments page says it. Once the account\'s value is known, each position says its share of it ("96.10% of the account\'s value"), the bar the page draws in its row.',
+        ].join("\n\n"),
         example: LIST,
       },
       show: {
         line: "an account's operations, newest first, with its envelope and returns; or, with isin, one position, its returns and its operations (reads).",
-        detail:
+        detail: [
+          VALUE_HELP,
+          RETURNS_HELP,
+          SHOW_HELP,
+          USE_HELP,
           'Before its operations, a line counts them by month, newest first, every month that has one, dividends apart ("By month, newest first: 2026-11: 4 operations; 2026-09: 5 operations, 1 dividend."): the months the investments page folds them by. The operations then page as before, newest first. With account, month reads one of those months alone (month: "2026-09"), its next call keeping it; a position (isin) ignores it.',
+          fieldsHelp(["account", "isin", "limit"]),
+        ].join("\n\n"),
         example: { action: "show", account: "Northbank PEA" },
       },
       history: {
         line: "an account's value over time and what was put in beneath it, newest first; without account, over all accounts of each currency (reads).",
+        detail: [HISTORY_HELP, RETURNS_HELP, USE_HELP, fieldsHelp(["account", "limit"])].join(
+          "\n\n",
+        ),
         example: HISTORY,
       },
       add_operation: {
         line: "enters one operation by hand on an investment account kept by its lines; a repeat adds a second (writes).",
-        detail:
+        detail: [
+          WRITES_HELP,
+          ADD_HELP,
+          PAIRED_HELP,
+          AMOUNT_HELP,
+          REFUSED_HELP,
+          EXAMPLES_HELP,
           "A deposit the employer paid into a PER (paid_by \"employer\"), with no line leaving the user's accounts: an income of the month, which the user files in a category of theirs (lines), never paired as a transfer. The account counts it apart: the user's own net contributions leave it out, the employer's contributions count it, and the gain and the return are measured against both.",
+          fieldsHelp(["account", "isin", "amount", "paid_by", "quantity", "unit_price"]),
+        ].join("\n\n"),
         example: PURCHASE_EXAMPLE,
       },
       edit_operation: {
         line: "corrects one operation, by its operation handle from show and its account, given whole as for add_operation (writes).",
+        detail: [
+          WRITES_HELP,
+          EDIT_HELP,
+          PAIRED_HELP,
+          AMOUNT_HELP,
+          REFUSED_HELP,
+          fieldsHelp(["account", "isin", "amount", "paid_by", "quantity", "unit_price"]),
+        ].join("\n\n"),
       },
       delete_operation: {
         line: "deletes one operation and its cash line (writes).",
+        detail: [WRITES_HELP, DELETE_HELP].join("\n\n"),
       },
       enter_price: {
         line: "enters a security's price by hand on a day up to today, in its currency, in place of that day's (writes).",
+        detail: [
+          WRITES_HELP,
+          ENTER_PRICE_HELP,
+          REFUSED_HELP,
+          EXAMPLES_HELP,
+          fieldsHelp(["isin", "unit_price"]),
+        ].join("\n\n"),
         example: PRICE_EXAMPLE,
       },
       delete_price: {
         line: "deletes a price entered by hand, by isin and day (writes).",
+        detail: [WRITES_HELP, DELETE_PRICE_HELP, fieldsHelp(["isin"])].join("\n\n"),
         example: { action: "delete_price", isin: "XX0000000002", day: "2026-11-27" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {

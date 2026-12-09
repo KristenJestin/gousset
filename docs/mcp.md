@@ -263,6 +263,20 @@ The tasks that use `merchants` (#389), each in the user's words:
 
 `apps/e2e/tests/merchants-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #389 and on the branch after are in the pull request.
 
+The tasks that use `investments` (#547), each in the user's words:
+
+1. "What do I hold, what is it worth, and what did I put in and gain?"
+2. "What are my PEA's last operations?"
+3. "How is my World Index ETF doing?"
+4. "How has my PEA's value moved over time?"
+5. "I bought 2.9791 units of the World Index ETF three days ago at 112.4519, with 0.99 of fees."
+6. "My PEA's dividend three days ago was 12.00, not what I entered: correct it."
+7. "That fee I entered was a mistake: delete it."
+8. "The World Index ETF closed at 116.40 two days ago: enter it."
+9. "Remove the price I entered for the World Index ETF two days ago."
+
+`apps/e2e/tests/investments-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on the made-up PEA of a user of its own, with the dates relative to the server's today, and writes the same figures in the log. Its figures on `dev` before #547 and on the branch after are in the pull request.
+
 The tasks that use `planned` (#546), each in the user's words:
 
 1. "I pay Mobileco 9.99 a month for my phone, since the 1st of last month."
@@ -474,6 +488,15 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 3,847 | 2,152 |
 
    The listing: 63,412 characters before on `dev` at `a791235d`, 59,249 after (−4,163). The tasks of §5 that use `merchants`, replayed before and after: the figures are in the log of `merchants-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+   **`investments` done (#547).** Its description keeps what it does (the investment accounts, their positions at cost and at value, their operations and returns), when to use it rather than `accounts`, `lines` or `imports`, one line per read, the writes by name with the arguments each needs, how `amount` is signed, its refusals in a sentence, one purchase as a valid call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction, what is at cost and at value, the returns and why a figure is left out, and `list`'s, `show`'s and `history`'s lines; each write's sentence, the pairing of a deposit or a withdrawal, `amount` and what a trade needs, the refusals, the examples), and each field's description as it was, by field (`account`, `isin`, `limit`, `amount`, `paid_by`, `quantity`, `unit_price`), which the help of the actions that take it also reads in place. The `action` field already said "See the description." A field's description now says what a call needs. `investments-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `investments` | Before | After |
+   |---|---:|---:|
+   | Listed | 5,615 | 3,152 |
+   | Description | 3,521 (3,457) | 1,451 (1,397) |
+   | Input schema | 1,915 | 1,522 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,690 after (−2,463). The tasks of §5 that use `investments`, replayed before and after: the figures are in the log of `investments-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 
    **`planned` done (#546).** Its description keeps what it does (the payments declared in advance and their occurrences, never lines), when to use it rather than `month` or `accounts`, one line per action with its effect, what `create` needs, its refusals in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (`show`'s states, `month`'s contents, what `create` needs and takes, how a day is set by `day_rule` and `shift`, `edit`'s `amount_from`, how lines are linked and what `link` and `unlink` do, `pause`, `resume`, `end`, `skip` and `unskip`, the holidays' country, `delete`, the examples under the action they show), and each field's description as it was, by field (`kind`, `amount`, `approx`, `category`, `merchant`, `label`, `every`, `day_rule`, `shift`, `count`, `line`), which the help of `create`, `edit` and `link` also reads in place. A field's description now says what a call needs. `planned-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
 
