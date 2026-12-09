@@ -129,6 +129,8 @@ An account's page (#509, `docs/prototypes/1.0/02-account.html`) answers "what is
 
 The **name comes first** (#485): after the merchant's avatar, it is never cut (it wraps), with an income's chip whole beside it. Under it, small and muted, its account (only while every account is shown) and its rhythm. Then the next occurrence, the amount on one line ("≈ €640.00 ±5%", the word "about" kept for screen readers) and the latest occurrence's state as its chip alone, whose detail a tooltip shows on hover and when the row has the keyboard's focus, and which the payment's page shows too; the chip keeps the card behind it, so that a hovered row does not lower its contrast. While the list is narrower than 672 px (a phone), a row is its name, its next date and its amount. Motion: none of its own.
 
+A planned payment's page has, after its other actions, a **More** menu (#531) with **Delete**, for any payment, active, paused or ended, as an account's page has (#287). Its confirmation, an alert dialog, names the lines it frees ("Its 3 linked lines are freed: they stay as they are, only no longer marked as paying it"), and that its skips, earlier amounts and refused lines go too. Motion: the menu fades and grows out of its button in 150 ms and the dialog as every dialog does (200 ms, 300 ms from the bottom on a phone); once deleted, the page gives way to the list as any screen does, 200 ms, and the row is no longer there; each cut under reduced motion.
+
 ## Charts
 
 - Charts have **Bklit's rendering**, as in Pug: thin strokes, a crosshair on hover, sober tooltips, flat fills and hatching. Their layout stays the one of the validated wireframes.

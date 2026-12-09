@@ -119,6 +119,7 @@ describe("planned", () => {
       "unskip",
       "link",
       "unlink",
+      "delete",
       "country",
       "set_country",
     ]) {
@@ -132,6 +133,41 @@ describe("planned", () => {
 
     expect(isError).toBe(true);
     expect(text).toContain("this connection was allowed to read only");
+  });
+
+  test("delete is a write the token must be allowed, and says how to get it", async () => {
+    const { client } = await connect(reader);
+
+    const { text, isError } = await callText(client, "planned", {
+      action: "delete",
+      name: "Phone - Mobileco",
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("this connection was allowed to read only");
+  });
+
+  test("delete needs the payment's name, with a valid call", async () => {
+    const { client } = await connect(writer);
+    const { text, isError } = await callText(client, "planned", { action: "delete" });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("delete needs name");
+    expect(text).toContain('planned {"action":"list"}');
+  });
+
+  test("help says what delete keeps, and the description no longer says nothing is deleted", async () => {
+    const { client } = await connect(reader);
+    const { tools } = await client.listTools();
+    const planned = tools.find((tool) => tool.name === "planned");
+
+    expect(planned?.description).not.toContain("Nothing is deleted");
+    expect(planned?.description).toContain("only on the user's word");
+
+    const { text } = await callText(client, "planned", { action: "help", about: "delete" });
+
+    expect(text).toContain("no line, entry or category changes");
+    expect(text).toContain('planned {"action":"delete","name":"Phone - Mobileco"}');
   });
 
   test("create names the fields it lacks, with a valid call", async () => {

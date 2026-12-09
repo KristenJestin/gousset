@@ -5,6 +5,7 @@ import {
   Month,
   createPlannedPayment,
   currentMonth,
+  deletePlannedPayment,
   editPlannedPayment,
   endPlannedPayment,
   holidayCountries,
@@ -74,6 +75,7 @@ const ACTIONS = [
   "unskip",
   "link",
   "unlink",
+  "delete",
   "country",
   "set_country",
 ] as const;
@@ -234,7 +236,7 @@ const DESCRIPTION = `The payments the user knows in advance (a salary, a bill, a
 - \`pause\` (from on, today by default) stops expecting it; \`resume\` expects it again from today, the occurrences of the pause skipped. \`end\` (on, today by default) keeps its past occurrences, ends it for good. \`skip\` and \`unskip\`: an occurrence, by its day.
 - Public holidays are those of the user's country (France by default): \`country\` reads it, \`set_country\` changes it.
 
-Writes need the write scope. Refusals name the field to fix and give a valid call. Nothing is deleted.
+Writes need the write scope. Refusals name the field to fix and give a valid call. \`delete\`, only on the user's word, removes one for good, any state; the lines that paid it stay, paid by none.
 
 Examples: ${call(CREATE_EXAMPLE)} · {"action":"create","name":"Salary - Example Corp","account":"Everyday account","kind":"income","amount":"2150","approx":"5%","rhythm":"monthly","day_rule":"last_business_day","starts_on":"2026-01-31"} · {"action":"show","name":"Phone - Mobileco"}`;
 
@@ -924,6 +926,42 @@ function stateRun(
   }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith({ action: "show", name }) }));
 }
 
+/** The lines a deletion frees named in the result, at most. */
+const FREED_SHOWN = 20;
+
+/** A planned payment deleted, and the lines it paid, freed (#531). */
+function deleteRun(
+  owner: string,
+  input: PlannedInput,
+): Effect.Effect<string, ToolRefusal, AccountStore | CategoryStore | Merchants | UserData> {
+  const name = input.name ?? "";
+
+  return Effect.gen(function* () {
+    const id = yield* foundNamed(owner, input, "delete");
+    const deleted = yield* deletePlannedPayment(owner, id);
+    const { lines } = deleted;
+
+    if (lines.length === 0) {
+      return `Deleted the planned payment ${deleted.name}: no line was linked to it.`;
+    }
+
+    const shown = lines
+      .slice(0, FREED_SHOWN)
+      .map(
+        (line) =>
+          `- ${line.bookedOn}, ${amount(line.amount)}, ${JSON.stringify(line.label)} (line: ${line.id})`,
+      );
+
+    const more = lines.length > FREED_SHOWN ? [`- and ${lines.length - FREED_SHOWN} more`] : [];
+
+    return [
+      `Deleted the planned payment ${deleted.name}. ${lines.length} line(s) it paid are freed: they stay as they are, no longer marked as paying it, and a payment declared on them takes them at its next import, create or edit:`,
+      ...shown,
+      ...more,
+    ].join("\n");
+  }).pipe(Effect.catchTags({ ...NOT_FOUND, ...refusedWith({ action: "show", name }) }));
+}
+
 /** A line's handle in the form `lines` gives it, invented, for the calls the errors suggest. */
 const LINE_HANDLE_EXAMPLE = "0b0c1f1e-5d0a-4c3e-9a47-2f6f8f3c9d11";
 
@@ -1032,6 +1070,7 @@ export const plannedTool = defineTool<
     unskip: "write",
     link: "write",
     unlink: "write",
+    delete: "write",
     country: "read",
     set_country: "write",
   },
@@ -1112,6 +1151,12 @@ export const plannedTool = defineTool<
           "The occurrence is to come again, or late once its window has passed; the line goes back to the category its defaults give it, and no import or edit links it to this payment again (link it by hand to take that back).",
         example: { action: "unlink", name: "Phone - Mobileco", on: "2026-03-01" },
       },
+      delete: {
+        line: "deletes a planned payment for good, only on the user's word (writes).",
+        detail:
+          "Any state: active, paused or ended. Its skips, earlier amounts and refused lines go with it; no line, entry or category changes, and the lines that paid it are paid by none (never matched again to it, free for another payment). The result names them. To keep its past occurrences, end it instead.",
+        example: { action: "delete", name: "Phone - Mobileco" },
+      },
       country: {
         line: "the country whose public holidays move the days (reads).",
         example: { action: "country" },
@@ -1161,6 +1206,10 @@ export const plannedTool = defineTool<
       case "link":
       case "unlink": {
         return linkRun(caller.userId, input);
+      }
+
+      case "delete": {
+        return deleteRun(caller.userId, input);
       }
 
       case "country":
