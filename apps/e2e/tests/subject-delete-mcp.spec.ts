@@ -207,12 +207,17 @@ test('an MCP client deletes "Spring trip 2024", with no expense, and its name ca
 
   const client = await thaddeusClient(page, baseURL, mcpClientId, allowReadAndWrite);
 
-  // The client reads delete among the actions, and what it does, before any call.
+  // The client reads delete among the actions, and what it does in its help, before any call.
   const { tools } = await client.listTools();
   const schema = JSON.stringify(tools.find((tool) => tool.name === "subjects")?.inputSchema);
 
   expect(schema).toContain('"delete"');
-  expect(schema).toContain("delete (a write): deletes a subject for good");
+
+  // What it does moved to its help (#388).
+  const help = await callSubjects(client, { action: "help", about: "delete" });
+
+  expect(help.isError, help.text).toBe(false);
+  expect(help.text).toContain("delete (a write): deletes a subject for good");
 
   // Asked first, show says it may go, with the call that deletes it.
   const shown = await callSubjects(client, { action: "show", subject: "Spring trip 2024" });

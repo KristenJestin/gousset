@@ -234,6 +234,20 @@ The tasks that use `accounts` (#387), each in the user's words:
 
 `apps/e2e/tests/accounts-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up accounts of a user of its own, and writes the same figures in the log. Its figures on `dev` before #387 and on the branch after are in the pull request.
 
+The tasks that use `subjects` (#388), each in the user's words:
+
+1. "Make a subject for the van, and put every Fuelstop expense in it, the past ones too."
+2. "What did the van cost this year?"
+3. "What has the house cost since I made it?"
+4. "Put the Greenmarket run in the garden shed, under House."
+5. "My Alps trip ran from the 15th to the 24th of last month: the lodge goes in it, never the cable car."
+6. "Example Consulting pays back the Riverton trip, and their transfer came in: count it as what pays it back."
+7. "What am I still waiting to be paid back for?"
+8. "The garden shed is worth 8,500, bought with the home loan."
+9. "Delete the subject Spring trip 2024: that trip never happened."
+
+`apps/e2e/tests/subjects-tasks-mcp.spec.ts` replays them the same way, on made-up lines and subjects of a user of its own, with the dates relative to the server's today, and writes the same figures in the log. Its figures on `dev` before #388 and on the branch after are in the pull request.
+
 The tasks that use `merchants` (#389), each in the user's words:
 
 1. "Who is CB CORNER BISTRO on my statement, and what did I pay there lately?"
@@ -396,6 +410,15 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 10,168 | 2,768 |
 
    The listing: 71,902 characters before on `dev` at `313e0095`, 63,412 after (−8,490). The tasks of §5 that use `accounts`, replayed before and after: the figures are in the log of `accounts-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+   **`subjects` done (#388).** Its description keeps what it does, when to use it (`list`, `show`, and `month`, `lines` for a month or a line by subject), the writes by name with the arguments each needs, how a subject is named, its refusals in a sentence, one valid call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (what a subject is and how an expense counts in it, `list` and `waiting`, `show`'s contents and its proposals and candidates, `create`, `edit`, `attach`, `attach_payback`, how a subject is named and what is refused, the examples), what the `action` field said of `delete`, and each field's description as it was, by field, which the help of each action also reads in place (`edit`'s sends to `create`'s for the fields they share). A field's description now says what a call needs; the fields whose name and values say it (`waiting`, `currency`, `attach_past`, `archived`, `remove`, `decline`) have none. `subjects-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `subjects` | Before | After |
+   |---|---:|---:|
+   | Listed | 8,965 | 3,869 |
+   | Description | 3,998 (3,892) | 1,420 (1,382) |
+   | Input schema | 4,795 | 2,277 |
+
+   The listing: 63,412 characters before on `dev` at `a791235d`, 58,316 after (−5,096). The tasks of §5 that use `subjects`, replayed before and after: the figures are in the log of `subjects-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 
    **`merchants` done (#389).** Its description keeps what it does (a cleaned label names one merchant; `list`, `search`, `show`), when to use it rather than `lines`, `accounts` or `month`, one line per write with its arguments, how a name is read and what is refused in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction and the reads for `list`, `search` and `show`; `limit` and `after`; each write's paragraph, `edit`'s seven; how a name is read and refused; the examples under the action they show), what the `action` field said of `show` and `delete`, and each field's description as it was, by field, which the help of the actions that take it also reads in place. A field's description now says what a call needs; `name` and `clear_logo` keep theirs, the others are shorter, and the longer text is in `help` about the field. `merchants-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
 
