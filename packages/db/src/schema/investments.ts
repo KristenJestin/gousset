@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -141,6 +142,9 @@ export const investmentOperation = pgTable.withRLS(
     quantity: numeric("quantity"),
     unitPrice: numeric("unit_price"),
     feesMinor: bigint("fees_minor", { mode: "number" }).default(0).notNull(),
+    // Added by #530: a deposit the employer paid, none of the user's own; false, the user's, so
+    // that every row made before keeps its meaning.
+    paidByEmployer: boolean("paid_by_employer").default(false).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -172,6 +176,10 @@ export const investmentOperation = pgTable.withRLS(
     check(
       "investment_operation_no_security_of_cash",
       sql`${table.kind} not in ('deposit', 'withdrawal') or ${table.securityId} is null`,
+    ),
+    check(
+      "investment_operation_employer_pays_deposits",
+      sql`not ${table.paidByEmployer} or ${table.kind} = 'deposit'`,
     ),
     ownRowsOnly("investment_operation"),
   ],

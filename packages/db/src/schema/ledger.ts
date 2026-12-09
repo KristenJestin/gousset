@@ -84,6 +84,8 @@ export const accountEnvelope = pgEnum("account_envelope", [
   "life_insurance",
   "livret_a",
   "other",
+  // Added by #530: a retirement savings plan (plan d'épargne retraite).
+  "per",
 ]);
 
 export const accountMode = pgEnum("account_mode", ["lines", "balance"]);
