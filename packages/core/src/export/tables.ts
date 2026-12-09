@@ -737,13 +737,14 @@ export const INVESTMENT_OPERATIONS: ExportTable = {
       name: "fees_minor",
       holds: "its fees, or a dividend's withholding tax, in minor units of the account's currency",
     },
+    CREATED_AT,
+    UPDATED_AT,
+    // After updated_at: the migration added it to a table that had it, so the database ends on it.
     {
       name: "paid_by_employer",
       holds:
         "whether its deposit was paid by the employer rather than from the user's pocket (#530)",
     },
-    CREATED_AT,
-    UPDATED_AT,
   ],
 };
 
