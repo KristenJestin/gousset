@@ -328,9 +328,9 @@ lose.
 
 ## 5. Where it fits
 
-After v0.8 (the 1.0 redesign) and before v1.0: a milestone of its own, say **v0.9 - Fetched at
-home**, with step 1 possibly earlier, in `Feedback`, since it needs no new principle. The order is
-the maintainer's ([Questions](#7-questions-for-the-maintainer)).
+After v1.0: a milestone of its own, **v1.1 - Fetched at home** (the maintainer, 2026-12-09: 1.0
+ships without it), with step 1 possibly earlier, in `Feedback`, since it needs no new principle.
+The order of the rest is the maintainer's ([Questions](#7-questions-for-the-maintainer)).
 
 ## 6. A design to confirm
 
@@ -402,7 +402,8 @@ reaching the feature.
 2. **The order**: step 1 (user-side download) first, or straight to woob?
 3. **Aggregator**: is a third party seeing every transaction acceptable as an option, or never?
 4. **MCP**: accept that passwords and second factors stay in the browser, a third exception?
-5. **The milestone**: a v0.8 after planned payments, or elsewhere?
+5. **The milestone**: a v0.8 after planned payments, or elsewhere? Answered on 2026-12-09: v1.1,
+   after 1.0.
 6. **Coverage**: which kinds of institution matter most (banks, meal vouchers, works councils,
    brokers), so that woob's modules are checked for them first, without naming any here?
 
