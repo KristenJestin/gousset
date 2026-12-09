@@ -59,111 +59,69 @@ const MerchantsInput = Schema.Struct({
     "merge",
     "assign",
     "delete",
-  ]).annotate({
-    description:
-      "See the description. show: one merchant, its default category, cleaned labels and latest lines. delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes a merchant of its labels again (create, with labels, makes one by hand); refused while a rule names it, with those rules to change or delete first.",
-  }),
-  text: Schema.optional(
-    Schema.String.annotate({
-      description: "search: a piece of a merchant's name or of a cleaned label, any case.",
-    }),
-  ),
+  ]).annotate({ description: "See the description." }),
+  text: Schema.optional(Schema.String.annotate({ description: "search: a name or label piece." })),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MERCHANTS })).annotate({
-      description: `list, search: how many merchants, 1 to ${MAX_MERCHANTS}; ${DEFAULT_MERCHANTS} if left out.`,
+      description: `list, search: 1 to ${MAX_MERCHANTS}.`,
     }),
   ),
   after: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "list, search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
-    }),
+    Schema.String.annotate({ description: "list, search: as the result gives it." }),
   ),
   lineless: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "list, search: true gives only the merchants no line names (marked no line), to tidy up: delete or merge them.",
-    }),
+    Schema.Boolean.annotate({ description: "list, search: only those no line names." }),
   ),
   merchant: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "show, edit, merge, assign, delete: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
-    }),
+    Schema.String.annotate({ description: "The merchant's name, as list writes it." }),
   ),
   name: Schema.optional(
     Schema.String.annotate({ description: "create: the new merchant's name. edit: its new name." }),
   ),
   labels: Schema.optional(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "create, edit: bank labels that name it, cleaned as imports clean them; edit adds them.",
-    }),
+    Schema.Array(Schema.String).annotate({ description: "create, edit: bank labels." }),
   ),
   color: Schema.optional(
     Schema.Literals([...LOOK_COLORS, "automatic"]).annotate({
-      description: "create, edit: its avatar's colour; automatic: chosen from its name.",
+      description: "create, edit: avatar colour.",
     }),
   ),
   logo: Schema.optional(
-    Schema.String.annotate({
-      description: "edit: its logo in base64, PNG, JPEG or WebP, 256 KiB at most.",
-    }),
+    Schema.String.annotate({ description: "edit: base64, PNG, JPEG or WebP." }),
   ),
   clear_logo: Schema.optional(
     Schema.Boolean.annotate({ description: "edit: true removes its logo." }),
   ),
-  alias: Schema.optional(
-    Schema.String.annotate({
-      description: "edit: one of the merchant's cleaned labels, as show lists it, to move with to.",
-    }),
-  ),
+  alias: Schema.optional(Schema.String.annotate({ description: "edit: a cleaned label to move." })),
   to: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "edit, with alias: the name of the merchant the cleaned label moves to, made when none has it.",
-    }),
+    Schema.String.annotate({ description: "edit, with alias: the merchant it goes to." }),
   ),
-  into: Schema.optional(
-    Schema.String.annotate({ description: "merge: the name of the merchant kept." }),
-  ),
+  into: Schema.optional(Schema.String.annotate({ description: "merge: the merchant kept." })),
   category: Schema.optional(
     Schema.String.annotate({
-      description:
-        'create, edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it. A well-known merchant (a supermarket chain, a phone operator…) comes with one from the list Gousset ships; setting or clearing it replaces it for good.',
+      description: "create, edit: its default category.",
     }),
   ),
   clear_category: Schema.optional(
-    Schema.Boolean.annotate({
-      description: "edit: true clears the merchant's default category; alone, without category.",
-    }),
+    Schema.Boolean.annotate({ description: "edit: true clears its default category." }),
   ),
   kind: Schema.optional(
     Schema.Literals(["expense", "income"]).annotate({
-      description:
-        'create, edit, with category: expense or income, when an expense and an income category share the name ("Other").',
+      description: "create, edit, with category.",
     }),
   ),
-  line: Schema.optional(
-    Schema.String.annotate({
-      description: "assign: the line's handle, exactly as lines gives it.",
-    }),
-  ),
+  line: Schema.optional(Schema.String.annotate({ description: "assign: a lines handle." })),
   intermediary: Schema.optional(
     Schema.Boolean.annotate({
-      description: "create, edit: true marks it a payment intermediary.",
+      description: "create, edit: a payment intermediary.",
     }),
   ),
   subscription: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "edit: false, its payments are no subscription and none is proposed again; true proposes them again.",
-    }),
+    Schema.Boolean.annotate({ description: "edit: false, no subscription." }),
   ),
   paid_on: Schema.optional(
     Day.annotate({
-      description:
-        'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
+      description: "edit, with instalments or clear_instalments: a day, YYYY-MM-DD.",
     }),
   ),
   instalments: Schema.optional(
@@ -178,12 +136,12 @@ const MerchantsInput = Schema.Struct({
       ),
       Schema.Literal(false),
     ]).annotate({
-      description: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.`,
+      description: `edit, with paid_on: 2 to ${MAX_INSTALMENTS}; false: none.`,
     }),
   ),
   clear_instalments: Schema.optional(
     Schema.Boolean.annotate({
-      description: "edit, with paid_on: true takes back the user's answer, a plan or none.",
+      description: "edit, with paid_on: true takes it back.",
     }),
   ),
 });
@@ -199,25 +157,98 @@ const LOGO_KIB = LOGO_MAX_BYTES / 1024;
 /** A logo's most characters in base64: four for every three bytes. */
 const LOGO_CHARACTERS = (Math.ceil(LOGO_MAX_BYTES / 3) * 4).toLocaleString("en-US");
 
-const DESCRIPTION = `Merchants: who was paid, recognised from the bank's labels. A label is cleaned ("CB GREENMARKET 2110 RIVERTON" becomes the cleaned label "GREENMARKET") and each cleaned label names one merchant; each import recognises its new lines' merchants. \`list\` gives them by name; \`search\` finds them by a piece of a name or of a cleaned label (\`text\`, any case); \`show\` gives one with its cleaned labels and latest lines.
+/** What each field's description said before it shrank to what a call needs (#389): the help has it, word for word. */
+const FIELD_HELP = {
+  text: "search: a piece of a merchant's name or of a cleaned label, any case.",
+  limit: `list, search: how many merchants, 1 to ${MAX_MERCHANTS}; ${DEFAULT_MERCHANTS} if left out.`,
+  after:
+    "list, search: an opaque handle to read on, exactly as the result's next call gives it. Never made up.",
+  lineless:
+    "list, search: true gives only the merchants no line names (marked no line), to tidy up: delete or merge them.",
+  merchant:
+    "show, edit, merge, assign, delete: the merchant's name, as list writes it (any case); assign makes it when none has it. merge: the one merged away and deleted.",
+  labels: "create, edit: bank labels that name it, cleaned as imports clean them; edit adds them.",
+  color: "create, edit: its avatar's colour; automatic: chosen from its name.",
+  logo: "edit: its logo in base64, PNG, JPEG or WebP, 256 KiB at most.",
+  alias: "edit: one of the merchant's cleaned labels, as show lists it, to move with to.",
+  into: "merge: the name of the merchant kept.",
+  intermediary: "create, edit: true marks it a payment intermediary.",
+  to: "edit, with alias: the name of the merchant the cleaned label moves to, made when none has it.",
+  category:
+    'create, edit: the merchant\'s default category, by its name or "Parent > Child" as categories list writes it (any case). Always a name: clear_category clears it. A well-known merchant (a supermarket chain, a phone operator…) comes with one from the list Gousset ships; setting or clearing it replaces it for good.',
+  clear_category: "edit: true clears the merchant's default category; alone, without category.",
+  kind: 'create, edit, with category: expense or income, when an expense and an income category share the name ("Other").',
+  line: "assign: the line's handle, exactly as lines gives it.",
+  subscription:
+    "edit: false, its payments are no subscription and none is proposed again; true proposes them again.",
+  paid_on:
+    'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
+  instalments: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.`,
+  clear_instalments: "edit, with paid_on: true takes back the user's answer, a plan or none.",
+};
+
+/** The sentences of the description that moved to the help (#389), each word for word. */
+const INTRO_HELP = `Merchants: who was paid, recognised from the bank's labels. A label is cleaned ("CB GREENMARKET 2110 RIVERTON" becomes the cleaned label "GREENMARKET") and each cleaned label names one merchant; each import recognises its new lines' merchants.`;
+
+const READS_HELP =
+  "`list` gives them by name; `search` finds them by a piece of a name or of a cleaned label (`text`, any case); `show` gives one with its cleaned labels and latest lines.";
+
+const SHOW_HELP = "show: one merchant, its default category, cleaned labels and latest lines.";
+
+const WRITES_HELP = "Writes (need a connection allowed to read and write):";
+
+const CREATE_HELP =
+  "- `create` with `name`, and optionally `labels`, `category`, `intermediary`, `color`: makes a merchant by hand; the next imported lines whose labels clean as one of `labels` are its. Refused: a name taken, a label that cleans to nothing, or one naming another merchant (move it with edit alias and to).";
+
+const EDIT_HELP = [
+  `- \`edit\` with \`color\` (a key, or automatic), \`labels\` (adds them, refused as create), \`logo\` (base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most, about ${LOGO_CHARACTERS} characters; it replaces the one it has; the user can also upload it in Gousset) or \`clear_logo: true\` (its initials again).`,
+  "- `edit` with `name`: renames; refused when another merchant has the name (merge instead).",
+  "- `edit` with `alias` and `to`: moves one of the merchant's cleaned labels, and its lines, to the merchant named `to`, made when none has it: how a merchant is split.",
+  `- \`edit\` with \`category\`: sets the merchant's default category, the one its entries go in by default, expense or income, named as \`categories\` lists it ("Parent > Child" for a child; add \`kind\` when an expense and an income category share the name). \`clear_category: true\`, alone, clears it. Its entries not classified yet (classified by default) of that kind move to it, and still count as to review; cleared, they go back to the fallback; the user's own choices stay. An archived or unknown category is refused. Merging categories moves it; archiving keeps it, shown archived, and it then classifies nothing new.`,
+  "- `edit` with `intermediary` true/false: marks it a payment intermediary (PayPal…), whose labels hide who was paid, or not.",
+  "- `edit` with `subscription` false: its payments are no subscription, and `month` subscriptions never proposes them again; true proposes them again.",
+  `- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back.`,
+];
+
+const MERGE_HELP =
+  "- `merge`: moves every cleaned label of `merchant` to `into`, then deletes `merchant`; `into` keeps its default category, or takes `merchant`'s when it has none.";
+
+const ASSIGN_HELP =
+  "- `assign` with `line` (a `lines` handle) and `merchant`: sets who was paid on an intermediary's line, made when none has the name, as the user's choice, and proposes the `rules` call for the next ones. Refused: a label naming no intermediary, a line not one whole expense or income, an intermediary as `merchant`.";
+
+const DELETE_HELP =
+  "delete: deletes a merchant, its cleaned labels and logo, for good, only on the user's word (a write): its lines keep their category and have no merchant, and no import makes a merchant of its labels again (create, with labels, makes one by hand); refused while a rule names it, with those rules to change or delete first.";
+
+const NAMES_HELP = `Names are any case. An unknown name is refused with close names; a blank name or one over ${MAX_MERCHANT_NAME} characters, a merge into itself, or a cleaned label the merchant lacks is refused with a valid call.`;
+
+const PAGING_HELP = `\`limit\` is 1 to ${MAX_MERCHANTS}, ${DEFAULT_MERCHANTS} by default; when more remain, the result writes the next call with \`after\`: copy it.`;
+
+const SEARCH_EXAMPLE = 'Examples: {"action":"search","text":"greenmarket"}';
+
+const CREATE_EXAMPLE =
+  'Examples: {"action":"create","name":"Riverside Bakery","labels":["CB RIVERSIDE BAKERY"],"color":"amber"}';
+
+const EDIT_EXAMPLES =
+  'Examples: {"action":"edit","merchant":"Greenmarket","name":"Green Market"} · {"action":"edit","merchant":"Greenmarket","alias":"GREENMARKET FUEL","to":"Greenmarket Fuel"} · {"action":"edit","merchant":"Greenmarket","category":"Groceries > Supermarket"} · {"action":"edit","merchant":"Greenmarket","clear_category":true} · {"action":"edit","merchant":"Streamly","subscription":false}';
+
+const MERGE_EXAMPLE = 'Examples: {"action":"merge","merchant":"Green Mkt","into":"Greenmarket"}';
+
+/** The fields an action takes, each with the text it had in the listing. */
+const fieldsHelp = (names: ReadonlyArray<keyof typeof FIELD_HELP>) =>
+  names.map((name) => `${name}: ${FIELD_HELP[name]}`).join("\n");
+
+const DESCRIPTION = `Merchants: who was paid, recognised from the bank's labels. Each cleaned label ("CB GREENMARKET 2110 RIVERTON" becomes "GREENMARKET") names one merchant. \`list\` gives them by name, \`search\` finds them by a piece of a name or label (\`text\`), \`show\` gives one with its cleaned labels and latest lines.
 
 Use it for "who is this shop?" or to tidy merchants up. Use \`lines\` instead for lines by label, amount or period, \`accounts\` for balances, \`month\` for where the money went.
 
 Writes (need a connection allowed to read and write):
-- \`create\` with \`name\`, and optionally \`labels\`, \`category\`, \`intermediary\`, \`color\`: makes a merchant by hand; the next imported lines whose labels clean as one of \`labels\` are its. Refused: a name taken, a label that cleans to nothing, or one naming another merchant (move it with edit alias and to).
-- \`edit\` with \`color\` (a key, or automatic), \`labels\` (adds them, refused as create), \`logo\` (base64 of a PNG, JPEG or WebP, ${LOGO_KIB} KiB at most, about ${LOGO_CHARACTERS} characters; it replaces the one it has; the user can also upload it in Gousset) or \`clear_logo: true\` (its initials again).
-- \`edit\` with \`name\`: renames; refused when another merchant has the name (merge instead).
-- \`edit\` with \`alias\` and \`to\`: moves one of the merchant's cleaned labels, and its lines, to the merchant named \`to\`, made when none has it: how a merchant is split.
-- \`edit\` with \`category\`: sets the merchant's default category, the one its entries go in by default, expense or income, named as \`categories\` lists it ("Parent > Child" for a child; add \`kind\` when an expense and an income category share the name). \`clear_category: true\`, alone, clears it. Its entries not classified yet (classified by default) of that kind move to it, and still count as to review; cleared, they go back to the fallback; the user's own choices stay. An archived or unknown category is refused. Merging categories moves it; archiving keeps it, shown archived, and it then classifies nothing new.
-- \`merge\`: moves every cleaned label of \`merchant\` to \`into\`, then deletes \`merchant\`; \`into\` keeps its default category, or takes \`merchant\`'s when it has none.
-- \`edit\` with \`intermediary\` true/false: marks it a payment intermediary (PayPal…), whose labels hide who was paid, or not.
-- \`edit\` with \`subscription\` false: its payments are no subscription, and \`month\` subscriptions never proposes them again; true proposes them again.
-- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back.
-- \`assign\` with \`line\` (a \`lines\` handle) and \`merchant\`: sets who was paid on an intermediary's line, made when none has the name, as the user's choice, and proposes the \`rules\` call for the next ones. Refused: a label naming no intermediary, a line not one whole expense or income, an intermediary as \`merchant\`.
+- \`create\` (\`name\`, optionally \`labels\`, \`category\`, \`intermediary\`, \`color\`): a merchant by hand.
+- \`edit\`, one change a call: \`name\` renames; \`alias\` with \`to\` moves a cleaned label; \`category\` or \`clear_category\` sets or clears the default category; \`color\`, \`labels\`, \`logo\`, \`clear_logo\`; \`intermediary\`; \`subscription\`; \`paid_on\` with \`instalments\` or \`clear_instalments\`.
+- \`merge\` (\`merchant\`, \`into\`): moves every cleaned label to \`into\`, then deletes \`merchant\`.
+- \`assign\` (\`line\`, \`merchant\`): who was paid on an intermediary's line.
+- \`delete\` (\`merchant\`), only on the user's word: for good; refused while a rule names it.
 
-Names are any case. An unknown name is refused with close names; a blank name or one over ${MAX_MERCHANT_NAME} characters, a merge into itself, or a cleaned label the merchant lacks is refused with a valid call. \`limit\` is 1 to ${MAX_MERCHANTS}, ${DEFAULT_MERCHANTS} by default; when more remain, the result writes the next call with \`after\`: copy it.
-
-Examples: {"action":"search","text":"greenmarket"} · {"action":"create","name":"Riverside Bakery","labels":["CB RIVERSIDE BAKERY"],"color":"amber"} · {"action":"edit","merchant":"Greenmarket","name":"Green Market"} · {"action":"edit","merchant":"Greenmarket","alias":"GREENMARKET FUEL","to":"Greenmarket Fuel"} · {"action":"edit","merchant":"Greenmarket","category":"Groceries > Supermarket"} · {"action":"edit","merchant":"Greenmarket","clear_category":true} · {"action":"merge","merchant":"Green Mkt","into":"Greenmarket"} · {"action":"edit","merchant":"Streamly","subscription":false}`;
+Names are any case. Refused, with a valid call: an unknown name (with close names), a name taken, a blank or too long name, a merge into itself, a label that cleans to nothing or names another merchant. \`limit\` is 1 to ${MAX_MERCHANTS}, ${DEFAULT_MERCHANTS} by default; \`after\` reads on, as the result writes it. Detail and examples: {"action":"help","about":"edit"}. One call: {"action":"edit","merchant":"Greenmarket","alias":"GREENMARKET FUEL","to":"Greenmarket Fuel"}`;
 
 const call = (input: Encoded) => `merchants ${JSON.stringify(input)}`;
 
@@ -1228,18 +1259,38 @@ export const merchantsTool = defineTool<
     actions: {
       list: {
         line: "the merchants by name; lineless: true gives only those no line names (reads).",
+        detail: [
+          INTRO_HELP,
+          READS_HELP,
+          PAGING_HELP,
+          fieldsHelp(["limit", "after", "lineless"]),
+        ].join("\n\n"),
         example: { action: "list", lineless: true },
       },
       search: {
         line: "finds merchants by a piece of a name or of a cleaned label (reads).",
+        detail: [
+          READS_HELP,
+          PAGING_HELP,
+          SEARCH_EXAMPLE,
+          fieldsHelp(["text", "limit", "after", "lineless"]),
+        ].join("\n\n"),
         example: { action: "search", text: "greenmarket" },
       },
       show: {
         line: "one merchant with its cleaned labels, default category and latest lines (reads).",
+        detail: [SHOW_HELP, READS_HELP, NAMES_HELP, fieldsHelp(["merchant"])].join("\n\n"),
         example: { action: "show", merchant: "Greenmarket" },
       },
       create: {
         line: "makes a merchant by hand, with the labels that name it (writes).",
+        detail: [
+          WRITES_HELP,
+          CREATE_HELP,
+          NAMES_HELP,
+          CREATE_EXAMPLE,
+          fieldsHelp(["labels", "color", "category", "kind", "intermediary"]),
+        ].join("\n\n"),
         example: {
           action: "create",
           name: "Riverside Bakery",
@@ -1249,21 +1300,55 @@ export const merchantsTool = defineTool<
       },
       edit: {
         line: "one change a call: name, a label moved, default category, mark, colour, labels, logo, subscriptions, instalments (writes).",
+        detail: [
+          WRITES_HELP,
+          EDIT_HELP.join("\n"),
+          NAMES_HELP,
+          EDIT_EXAMPLES,
+          fieldsHelp([
+            "merchant",
+            "labels",
+            "color",
+            "logo",
+            "alias",
+            "to",
+            "category",
+            "clear_category",
+            "kind",
+            "intermediary",
+            "subscription",
+            "paid_on",
+            "instalments",
+            "clear_instalments",
+          ]),
+        ].join("\n\n"),
         example: { action: "edit", merchant: "Greenmarket", name: "Green Market" },
       },
       merge: {
         line: "moves every cleaned label of merchant to into, then deletes merchant (writes).",
+        detail: [
+          WRITES_HELP,
+          MERGE_HELP,
+          NAMES_HELP,
+          MERGE_EXAMPLE,
+          fieldsHelp(["merchant", "into"]),
+        ].join("\n\n"),
         example: { action: "merge", merchant: "Green Mkt", into: "Greenmarket" },
       },
       assign: {
         line: "sets who was paid on an intermediary's line (writes).",
+        detail: [WRITES_HELP, ASSIGN_HELP, NAMES_HELP, fieldsHelp(["line", "merchant"])].join(
+          "\n\n",
+        ),
         example: { action: "assign", line: "<a handle lines gave>", merchant: "Riverside Bakery" },
       },
       delete: {
         line: "deletes a merchant with its cleaned labels and logo, its lines left without one (writes).",
+        detail: [WRITES_HELP, DELETE_HELP, NAMES_HELP, fieldsHelp(["merchant"])].join("\n\n"),
         example: { action: "delete", merchant: "Green Mkt" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {

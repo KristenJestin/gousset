@@ -248,6 +248,21 @@ The tasks that use `subjects` (#388), each in the user's words:
 
 `apps/e2e/tests/subjects-tasks-mcp.spec.ts` replays them the same way, on made-up lines and subjects of a user of its own, with the dates relative to the server's today, and writes the same figures in the log. Its figures on `dev` before #388 and on the branch after are in the pull request.
 
+The tasks that use `merchants` (#389), each in the user's words:
+
+1. "Who is CB CORNER BISTRO on my statement, and what did I pay there lately?"
+2. "Make a merchant Riverside Bakery for the bank label CB RIVERSIDE BAKERY."
+3. "Rename Harbor Home to Harbor Home and Garden."
+4. "What I buy at Market Hall goes in Home and garden, under Shopping, by default."
+5. "LNTRN STORES on my statement is Lantern Stores: make them one merchant."
+6. "My Verdant Pantry online orders are another shop: give them a merchant of their own, Verdant Pantry Online."
+7. "The PayPal payment of 19.99 was to Pixelplay."
+8. "Streamly is no subscription: stop proposing it."
+9. "The 49.72 I pay Bigshop each month is a purchase in 4 instalments."
+10. "Delete the merchant Pixel Arcade."
+
+`apps/e2e/tests/merchants-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #389 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -404,4 +419,14 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 4,795 | 2,277 |
 
    The listing: 63,412 characters before on `dev` at `a791235d`, 58,316 after (−5,096). The tasks of §5 that use `subjects`, replayed before and after: the figures are in the log of `subjects-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
+   **`merchants` done (#389).** Its description keeps what it does (a cleaned label names one merchant; `list`, `search`, `show`), when to use it rather than `lines`, `accounts` or `month`, one line per write with its arguments, how a name is read and what is refused in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction and the reads for `list`, `search` and `show`; `limit` and `after`; each write's paragraph, `edit`'s seven; how a name is read and refused; the examples under the action they show), what the `action` field said of `show` and `delete`, and each field's description as it was, by field, which the help of the actions that take it also reads in place. A field's description now says what a call needs; `name` and `clear_logo` keep theirs, the others are shorter, and the longer text is in `help` about the field. `merchants-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `merchants` | Before | After |
+   |---|---:|---:|
+   | Listed | 8,139 | 3,976 |
+   | Description | 4,118 (3,994) | 1,650 (1,607) |
+   | Input schema | 3,847 | 2,152 |
+
+   The listing: 63,412 characters before on `dev` at `a791235d`, 59,249 after (−4,163). The tasks of §5 that use `merchants`, replayed before and after: the figures are in the log of `merchants-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

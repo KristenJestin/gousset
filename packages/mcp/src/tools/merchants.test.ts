@@ -1952,6 +1952,41 @@ describe("merchants edit with color, labels and logo (#204)", () => {
 });
 
 describe("the merchants tool", () => {
+  // #389: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const client = await connectInProcess(
+      goussetServer,
+      { run: runnerOf(store()) },
+      reader,
+      "2026-07-28",
+    );
+
+    const { tools } = await client.listTools();
+    const tool = tools.find((each) => each.name === "merchants");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
+  });
+
+  test("says in its help what its description no longer does", async () => {
+    const state = store();
+
+    const edit = await merchants(state, { action: "help", about: "edit" }, reader);
+
+    expect(edit.isError, edit.text).toBe(false);
+    expect(edit.text).toContain("how a merchant is split");
+    expect(edit.text).toContain("Merging categories moves it; archiving keeps it");
+    expect(edit.text).toContain('{"action":"edit","merchant":"Streamly","subscription":false}');
+
+    const deleted = await merchants(state, { action: "help", about: "delete" }, reader);
+
+    expect(deleted.text).toContain("refused while a rule names it, with those rules to change");
+
+    const field = await merchants(state, { action: "help", about: "instalments" }, reader);
+
+    expect(field.text).toContain("2 to 36 (three years, as far back as detection reads)");
+  });
+
   test("refuses its writes to a token allowed to read only, and says how to get the write scope", async () => {
     const state = store();
 
