@@ -281,6 +281,16 @@ async function transformsAfterAPause(page: Page, name: string) {
   });
 }
 
+/**
+ * The values the moves of one kind start from: `translateY(3.99px)` gives 3.99. Motion samples the
+ * first keyframe as it builds the animation, a few ms into the spring.
+ */
+function startsOf(moving: Array<{ from: string }>, kind: "scale" | "translateY") {
+  return moving.flatMap(({ from }) =>
+    from.startsWith(`${kind}(`) ? [Number.parseFloat(from.slice(kind.length + 1))] : [],
+  );
+}
+
 test("a toast appearing after the page sat still for 500 ms starts its rise at its beginning", async ({
   page,
 }) => {
@@ -289,11 +299,9 @@ test("a toast appearing after the page sat still for 500 ms starts its rise at i
 
   const moving = await transformsAfterAPause(page, "Fail again");
 
-  expect(moving.map(({ from }) => from)).toContain("translateY(4px)");
-
-  for (const { startedAt } of moving) {
-    expect(startedAt).toBeLessThan(50);
-  }
+  // The words rise from 4 px below.
+  expect(Math.max(...startsOf(moving, "translateY"))).toBeGreaterThan(3.5);
+  expect(Math.max(...moving.map(({ startedAt }) => startedAt))).toBeLessThan(50);
 });
 
 // A new toast's mark stands still: it scales when the toast changes in place.
@@ -305,11 +313,8 @@ test("a toast changing after the page sat still for 500 ms starts its rise and s
 
   const moving = await transformsAfterAPause(page, "Read again");
 
-  expect(moving.map(({ from }) => from)).toEqual(
-    expect.arrayContaining(["translateY(4px)", "scale(0.5)"]),
-  );
-
-  for (const { startedAt } of moving) {
-    expect(startedAt).toBeLessThan(50);
-  }
+  // The words rise from 4 px below, and the new mark grows from half its size.
+  expect(Math.max(...startsOf(moving, "translateY"))).toBeGreaterThan(3.5);
+  expect(Math.min(...startsOf(moving, "scale"))).toBeLessThan(0.6);
+  expect(Math.max(...moving.map(({ startedAt }) => startedAt))).toBeLessThan(50);
 });
