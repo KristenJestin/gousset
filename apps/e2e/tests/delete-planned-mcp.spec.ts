@@ -158,9 +158,15 @@ test("`planned delete` deletes the payment and names the 3 lines it frees, which
   await declarePhone(client, PHONE);
   await importLines(owner, accountId, FIRST_LINES, "DELPLANNED1");
 
-  const before = await answered(client, { action: "show", name: PHONE });
+  // The default window starts this month; the three bills are older.
+  const before = await answered(client, {
+    action: "show",
+    name: PHONE,
+    from: "2026-01-01",
+    to: "2026-04-30",
+  });
 
-  expect(before).toContain(": paid, by ");
+  expect(before.split("\n").filter((line) => line.includes(": paid, by "))).toHaveLength(3);
 
   const deleted = await answered(client, { action: "delete", name: PHONE });
 
@@ -169,9 +175,7 @@ test("`planned delete` deletes the payment and names the 3 lines it frees, which
   expect(deleted.split("\n").filter((line) => line.includes('"PRLV MOBILECO"'))).toHaveLength(3);
 
   // Gone from the list, and unknown by name.
-  const listed = await answered(client, { action: "list" });
-
-  expect(listed).not.toContain(PHONE);
+  expect(await answered(client, { action: "list" })).toContain("has no planned payment yet");
 
   const gone = await call(client, { action: "show", name: PHONE });
 
@@ -197,7 +201,8 @@ test("an ended planned payment is deleted over MCP too", async ({
 
   expect(deleted).toContain(`Deleted the planned payment ${PHONE}`);
   expect(deleted).toContain("3 line(s) it paid are freed");
-  expect(await answered(client, { action: "list" })).not.toContain(PHONE);
+  // The empty answer's example call names the payment, so the message is what says it is gone.
+  expect(await answered(client, { action: "list" })).toContain("has no planned payment yet");
   expect(await labelsOf(owner, accountId)).toHaveLength(3);
 });
 
