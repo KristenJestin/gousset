@@ -10,6 +10,7 @@ import { m } from "@gousset/i18n/messages";
 import type { PlannedMarkProps } from "@gousset/ui/components/planned-mark";
 import type { PlannedState } from "@gousset/ui/components/planned-list";
 import type { StatusTone } from "@gousset/ui/components/status-chip";
+import { formatCount } from "@gousset/ui/lib/count";
 import { formatMoney } from "@gousset/ui/lib/money";
 
 import { shortDay } from "./account-day";
@@ -253,4 +254,17 @@ export function weekdayDay(day: string, locale: string): string {
 /** "Sunday": a day's weekday, for what the weekend rule did. */
 export function weekdayOf(day: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(asDate(day));
+}
+
+/** What deleting a planned payment says of its linked lines, which it frees and keeps (#531). */
+export function deletionWords(lines: number, locale: string): string {
+  if (lines === 0) {
+    return m.plannedDeleteDescriptionNone();
+  }
+
+  const count = formatCount(lines, locale);
+
+  return new Intl.PluralRules(locale).select(lines) === "one"
+    ? m.plannedDeleteDescriptionOne({ count })
+    : m.plannedDeleteDescriptionOther({ count });
 }

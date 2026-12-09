@@ -2331,5 +2331,13 @@
   "plannedEndTitle": "End the planned payment",
   "plannedEndDescription": "No occurrence after that day. Its past occurrences ({past}) and their lines stay; it moves to Ended.",
   "plannedEndsOn": "Ends on",
-  "plannedEndSubmit": "End it"
+  "plannedEndSubmit": "End it",
+  "plannedMore": "More: delete",
+  "plannedDelete": "Delete",
+  "plannedDeleteTitle": "Delete {name}?",
+  "plannedDeleteDescriptionNone": "No line is linked to it. It is deleted for good, with its skips, earlier amounts and refused lines.",
+  "plannedDeleteDescriptionOne": "Its {count} linked line is freed: it stays as it is, only no longer marked as paying it. It is deleted for good, with its skips, earlier amounts and refused lines.",
+  "plannedDeleteDescriptionOther": "Its {count} linked lines are freed: they stay as they are, only no longer marked as paying it. It is deleted for good, with its skips, earlier amounts and refused lines.",
+  "plannedDeleteSubmit": "Delete the planned payment",
+  "plannedDeleted": "{name} is deleted."
 }

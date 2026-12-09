@@ -2331,5 +2331,13 @@
   "plannedEndTitle": "Terminer le paiement prévu",
   "plannedEndDescription": "Aucune occurrence après ce jour. Ses occurrences passées ({past}) et leurs lignes restent ; il passe dans Terminés.",
   "plannedEndsOn": "Se termine le",
-  "plannedEndSubmit": "Le terminer"
+  "plannedEndSubmit": "Le terminer",
+  "plannedMore": "Plus : supprimer",
+  "plannedDelete": "Supprimer",
+  "plannedDeleteTitle": "Supprimer {name} ?",
+  "plannedDeleteDescriptionNone": "Aucune ligne n'y est liée. Il est supprimé pour de bon, avec ses occurrences sautées, ses montants antérieurs et ses lignes refusées.",
+  "plannedDeleteDescriptionOne": "Sa {count} ligne liée est libérée : elle reste telle quelle, simplement plus marquée comme le payant. Il est supprimé pour de bon, avec ses occurrences sautées, ses montants antérieurs et ses lignes refusées.",
+  "plannedDeleteDescriptionOther": "Ses {count} lignes liées sont libérées : elles restent telles quelles, simplement plus marquées comme le payant. Il est supprimé pour de bon, avec ses occurrences sautées, ses montants antérieurs et ses lignes refusées.",
+  "plannedDeleteSubmit": "Supprimer le paiement prévu",
+  "plannedDeleted": "{name} est supprimé."
 }
