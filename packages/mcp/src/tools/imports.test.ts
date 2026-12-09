@@ -1068,23 +1068,40 @@ describe("imports file uploads", () => {
 
     expect(tool?.description).toContain("create_upload (writes)");
 
-    // Moved to its help (#453): the command, and what a proxy refusing a large request needs.
+    // Moved to its help (#453, #544): the command, and what a proxy refusing a large request needs.
     const help = await imports(fake(), { action: "help", about: "create_upload" }, reader);
 
     expect(help.text).toContain("curl -sS -F 'file=@statement.ofx' <address>");
     expect(help.text).toContain("declare parts");
+    expect(help.text).toContain(
+      '{"action":"create_upload","file_name":"2024-2026.ofx","size":1048576}',
+    );
+    expect(help.text).toContain("curl -sS -F 'file=@2024-2026.ofx' <the address it gave>");
 
-    // What a client that cuts at 2,048 characters still reads: the way through a file upload,
-    // and the refusals.
-    const kept = tool?.description?.slice(0, 2048) ?? "";
+    // What the description keeps: the way through a file upload in a line, and the refusals.
+    const kept = tool?.description ?? "";
 
-    expect(kept).toContain('{"action":"create_upload","file_name":"2024-2026.ofx","size":1048576}');
-    expect(kept).toContain("curl -sS -F 'file=@2024-2026.ofx' <the address it gave>");
-    expect(kept).toContain('{"action":"upload","file_upload":"<the id it gave>"}');
-    expect(kept).toContain("Refused:");
+    expect(kept).toContain("Refused");
     expect(kept).toContain("Writes need a connection allowed to read and write.");
     expect(tool?.annotations?.destructiveHint).toBe(true);
     expect(tool?.annotations?.readOnlyHint).toBe(false);
+  });
+});
+
+describe("the imports tool's size (#544)", () => {
+  // The detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const client = await connectInProcess(
+      goussetServer,
+      { run: runnerOf(fake()) },
+      reader,
+      "2025-11-25",
+    );
+
+    const tool = (await client.listTools()).tools.find((each) => each.name === "imports");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
   });
 });
 
