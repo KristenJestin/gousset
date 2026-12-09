@@ -37,6 +37,8 @@ export type OperationInput = {
   readonly feesMinor: number;
   /** The broker's text for the row; null for the security's name. */
   readonly label: string | null;
+  /** A deposit the employer paid (#530), none of the user's own; left out, the user's. */
+  readonly paidByEmployer?: boolean;
 };
 
 /** An operation that holds together, its quantities written once and for all. */
@@ -55,6 +57,8 @@ export type CheckedOperation = {
   readonly unitPrice: string | null;
   readonly feesMinor: number;
   readonly label: string | null;
+  /** A deposit the employer paid (#530). */
+  readonly paidByEmployer: boolean;
 };
 
 /** The kinds that take money out of the account; the others bring it in. */
@@ -130,8 +134,8 @@ function securityOf(input: OperationInput): Result.Result<CheckedOperation["secu
  * units that is not zero and goes the way of its kind (`sign`), fees of whole minor units from 0, a
  * quantity above zero and a unit price for a purchase and a sale alone, an ISIN whose check digit
  * holds for a purchase, a sale and a dividend (a fee's may name one, a deposit's and a
- * withdrawal's none), an ISO 4217 code for a security's currency. A security's name is trimmed and
- * cut to 200 characters.
+ * withdrawal's none), an ISO 4217 code for a security's currency, the employer paying a deposit
+ * alone (#530). A security's name is trimmed and cut to 200 characters.
  */
 export function checkOperation(input: OperationInput): Result.Result<CheckedOperation, Refusal> {
   if (!isDay(input.bookedOn) || (input.valueOn !== null && !isDay(input.valueOn))) {
@@ -150,6 +154,12 @@ export function checkOperation(input: OperationInput): Result.Result<CheckedOper
     return refuse("fees");
   }
 
+  const paidByEmployer = input.paidByEmployer ?? false;
+
+  if (paidByEmployer && input.kind !== "deposit") {
+    return refuse("employer_not_deposit");
+  }
+
   return Result.flatMap(tradeOf(input), (trade) =>
     Result.map(securityOf(input), (security) => ({
       kind: input.kind,
@@ -161,6 +171,7 @@ export function checkOperation(input: OperationInput): Result.Result<CheckedOper
       unitPrice: trade.unitPrice,
       feesMinor: input.feesMinor,
       label: input.label,
+      paidByEmployer,
     })),
   );
 }

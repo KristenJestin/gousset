@@ -19,6 +19,7 @@ export const ACCOUNT_CHOICES = [
   "securities",
   "pea",
   "life_insurance",
+  "per",
   "loan",
   "benefit",
 ] as const;
@@ -46,7 +47,7 @@ export const hasMovementCategory = (choice: AccountChoice) =>
   !KEPT_APART.some((kept) => kept === storedAs(choice).kind);
 
 /** Which tax rules an account is under: the database's `account_envelope`. */
-export type AccountEnvelope = "pea" | "life_insurance" | "livret_a" | "other";
+export type AccountEnvelope = "pea" | "life_insurance" | "livret_a" | "other" | "per";
 
 /** `lines`: every line imported or entered; `balance`: a balance noted each month. */
 export const AccountMode = Schema.Literals(["lines", "balance"]);
@@ -71,6 +72,7 @@ const STORED = {
   securities: { kind: "investment", envelope: null },
   pea: { kind: "investment", envelope: "pea" },
   life_insurance: { kind: "investment", envelope: "life_insurance" },
+  per: { kind: "investment", envelope: "per" },
   loan: { kind: "loan", envelope: null },
   benefit: { kind: "benefit", envelope: null },
 } as const satisfies { readonly [Choice in AccountChoice]: Stored };
@@ -98,7 +100,7 @@ export function choiceOf(kind: AccountKind, envelope: AccountEnvelope | null): A
     }
 
     case "investment": {
-      if (envelope === "pea" || envelope === "life_insurance") {
+      if (envelope === "pea" || envelope === "life_insurance" || envelope === "per") {
         return envelope;
       }
 

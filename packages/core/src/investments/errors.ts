@@ -61,7 +61,8 @@ export class SecurityNotOnAccount extends Schema.TaggedError<SecurityNotOnAccoun
  *   price, the other kinds neither;
  * - `security_required`, `security_not_allowed`: a purchase, a sale and a dividend name their
  *   security by its ISIN, a deposit and a withdrawal none (a fee may);
- * - `currency`: a security's currency that is no ISO 4217 code.
+ * - `currency`: a security's currency that is no ISO 4217 code;
+ * - `employer_not_deposit`: the employer pays a deposit alone (#530).
  */
 export class OperationRefused extends Schema.TaggedError<OperationRefused>()("OperationRefused", {
   reason: Schema.Literals([
@@ -74,5 +75,6 @@ export class OperationRefused extends Schema.TaggedError<OperationRefused>()("Op
     "security_required",
     "security_not_allowed",
     "currency",
+    "employer_not_deposit",
   ]),
 }) {}

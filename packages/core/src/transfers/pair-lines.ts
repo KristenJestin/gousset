@@ -13,7 +13,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { dropEntriesOfTransferSides } from "../entries";
 import { institutionNameOf } from "../institutions/columns";
-import { notOperationCash } from "../investments/cash";
+import { notEmployerPaid, notOperationCash } from "../investments/cash";
 import { pairsMadeByItself } from "./by-itself";
 import type { WeighedLine } from "./by-itself";
 import {
@@ -49,15 +49,16 @@ export const notPayback = sql`not exists (select 1 from ${subjectPayback} where 
 /**
  * A line that may be a side of a transfer: counted, of some amount, not made from a noted balance
  * (it stands for a month's movement, #31), no purchase's, sale's, dividend's nor fee's cash (money
- * moving inside an investment account, v0.6), no side of one yet, and paying back no subject
- * (#217): no pairing (the import's, on demand, at boot, the candidates offered) ever meets such a
- * line.
+ * moving inside an investment account, v0.6), no deposit the employer paid (#530), no side of one
+ * yet, and paying back no subject (#217): no pairing (the import's, on demand, at boot, the
+ * candidates offered) ever meets such a line.
  */
 const pairable = and(
   eq(statementLine.state, "counted"),
   ne(statementLine.source, "balance"),
   ne(statementLine.amountMinor, 0),
   notOperationCash,
+  notEmployerPaid,
   notPaired,
   notPayback,
 );

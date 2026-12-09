@@ -347,6 +347,7 @@ function madeUpExport(): ExportData {
               quantity: line.operation.quantity,
               unit_price: line.operation.unitPrice,
               fees_minor: line.operation.feesMinor,
+              paid_by_employer: false,
               created_at: `${month}-28T10:00:00+00:00`,
               updated_at: `${month}-28T10:00:00+00:00`,
             }),

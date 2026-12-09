@@ -23,7 +23,11 @@ const BONDS = "XX0000000010";
 const TECH = "XX0000000028";
 
 /** An operation of the account, naming its security's ISIN or none. */
-type Operation = PositionOperation & { readonly isin: string | null };
+type Operation = PositionOperation & {
+  readonly isin: string | null;
+  /** A deposit the employer paid (#530). */
+  readonly employer?: boolean;
+};
 
 let made = 0;
 
@@ -47,6 +51,13 @@ function operation(
 }
 
 const deposit = (day: string, minor: number) => operation("deposit", day, minor);
+
+/** A deposit the employer paid (#530): money in, none of it from the user's pocket. */
+const employerDeposit = (day: string, minor: number) => ({
+  ...operation("deposit", day, minor),
+  employer: true,
+});
+
 const withdrawal = (day: string, minor: number) => operation("withdrawal", day, -minor);
 
 const dividend = (day: string, isin: string, minor: number) =>
@@ -117,9 +128,13 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
   const cash = book.operations.reduce((sum, each) => sum + each.amountMinor, opening.minor);
 
   const contributions = book.operations.flatMap((each) =>
-    each.kind === "deposit" || each.kind === "withdrawal"
+    (each.kind === "deposit" || each.kind === "withdrawal") && each.employer !== true
       ? [{ day: each.bookedOn, minor: each.amountMinor }]
       : [],
+  );
+
+  const employer = book.operations.flatMap((each) =>
+    each.employer === true ? [{ day: each.bookedOn, minor: each.amountMinor }] : [],
   );
 
   const otherMinor = book.operations.reduce(
@@ -133,6 +148,7 @@ function factsOf(book: Book): AccountReturnsFacts<Held> {
     day,
     opening,
     contributions,
+    employer,
     otherMinor,
     noted: null,
     positions,
@@ -341,6 +357,49 @@ describe("an account's returns", () => {
     expect(rateIn(returns.figures)).toBeCloseTo(-0.1, 9);
   });
 
+  test("count an employer's deposits apart, the gain and the return measured against both", () => {
+    // #530's example: 126.00 a quarter from the employer, 100.00 of the user's own, all invested,
+    // worth 630.00 a year after the first deposit.
+    const returns = returnsOf({
+      day: "2028-01-01",
+      operations: [
+        employerDeposit("2027-01-01", 12_600),
+        deposit("2027-01-01", 10_000),
+        purchase("2027-01-01", WORLD, "2", 22_600),
+        employerDeposit("2027-04-01", 12_600),
+        purchase("2027-04-01", WORLD, "1", 12_600),
+        employerDeposit("2027-07-01", 12_600),
+        purchase("2027-07-01", WORLD, "1", 12_600),
+        employerDeposit("2027-10-01", 12_600),
+        purchase("2027-10-01", WORLD, "1", 12_600),
+      ],
+      values: [[WORLD, valued(63_000)]],
+    });
+
+    expect(returns).toMatchObject({
+      contributed: eur(10_000),
+      employer: eur(50_400),
+      byYear: [{ year: "2027", amount: eur(10_000) }],
+      figures: {
+        gain: { total: eur(2600), percent: 2600 / 60_400, realised: eur(0), latent: eur(2600) },
+      },
+    });
+
+    // Every deposit is paid in, the employer's as the user's.
+    expect("none" in returns.figures ? [] : returns.figures.flows).toEqual([
+      { day: "2027-01-01", minor: -10_000 },
+      { day: "2027-01-01", minor: -12_600 },
+      { day: "2027-04-01", minor: -12_600 },
+      { day: "2027-07-01", minor: -12_600 },
+      { day: "2027-10-01", minor: -12_600 },
+      { day: "2028-01-01", minor: 63_000 },
+    ]);
+
+    expect(overallReturns([{ currency: "EUR", returns }])).toMatchObject([
+      { contributed: eur(10_000), employer: eur(50_400), gain: { percent: 2600 / 60_400 } },
+    ]);
+  });
+
   test("count the opening balance as money in on its day", () => {
     const returns = returnsOf({
       operations: [purchase("2025-01-01", WORLD, "10", 100_000)],
@@ -482,6 +541,7 @@ function keptFacts(kept: Kept): AccountReturnsFacts<Held> {
     day,
     opening,
     contributions: kept.transfers,
+    employer: [],
     otherMinor: kept.noted === null ? 0 : kept.noted.minor - transferred,
     noted: kept.noted,
     positions: [],
@@ -642,6 +702,7 @@ describe("an account kept by its balance", () => {
 
     expect(returns).toEqual({
       contributed: eur(30_000),
+      employer: eur(0),
       byYear: [{ year: "2026", amount: eur(30_000) }],
       figures: { none: "noBalance" },
     });

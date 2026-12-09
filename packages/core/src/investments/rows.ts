@@ -10,7 +10,12 @@ import { Result } from "effect";
 
 import type { Money } from "../month";
 import type { FetchingState } from "../prices/settings";
-import { contributionLine, transferSide } from "./contribution-line";
+import {
+  contributionLine,
+  employerDeposit,
+  ownContributionLine,
+  transferSide,
+} from "./contribution-line";
 import { formatDecimal, parseDecimal } from "./decimal";
 import type { Decimal } from "./decimal";
 import { positionReturns } from "./gain";
@@ -82,6 +87,8 @@ export type OperationRead = {
   readonly state: "counted" | "held" | "discarded";
   /** A deposit or a withdrawal paired with the other account's line as a transfer. */
   readonly paired: boolean;
+  /** A deposit the employer paid (#530), none of the user's own. */
+  readonly paidByEmployer: boolean;
 };
 
 const operationColumns = {
@@ -104,6 +111,7 @@ const operationColumns = {
   securityCurrency: security.currency,
   currency: account.currency,
   paired: transferSide,
+  paidByEmployer: investmentOperation.paidByEmployer,
 };
 
 /** The operations `where` selects, each with its line, its account's currency and its security. */
@@ -159,6 +167,7 @@ export function operationOf(row: OperationRow): OperationRead {
     source: row.source,
     state: row.state,
     paired: row.paired,
+    paidByEmployer: row.paidByEmployer,
   };
 }
 
@@ -409,6 +418,8 @@ export type AccountFlows = {
    * or back to it.
    */
   readonly contributions: ReadonlyArray<DayAmount>;
+  /** Its counted deposits up to the day read that the employer paid (#530), summed by day. */
+  readonly employer: ReadonlyArray<DayAmount>;
   /**
    * Its other counted lines up to the day read that are no position's, summed: a fee that names no
    * security, a line that is no operation nor contribution (a bank's charge, a noted value's move).
@@ -454,7 +465,8 @@ export async function flowsIn(
     .select({
       accountId: statementLine.accountId,
       day: statementLine.bookedOn,
-      contributed: summedWhere(contributionLine),
+      contributed: summedWhere(ownContributionLine),
+      employer: summedWhere(employerDeposit),
       other: summedWhere(otherLine),
     })
     .from(statementLine)
@@ -485,6 +497,9 @@ export async function flowsIn(
       opening: { day: each.openedOn ?? own[0]?.day ?? day, minor: each.openingMinor },
       contributions: own.flatMap((one) =>
         one.contributed === 0 ? [] : [{ day: one.day, minor: one.contributed }],
+      ),
+      employer: own.flatMap((one) =>
+        one.employer === 0 ? [] : [{ day: one.day, minor: one.employer }],
       ),
       otherMinor: own.reduce((sum, one) => sum + one.other, 0),
       noted: notedOf.get(each.id) ?? null,
@@ -648,7 +663,9 @@ export async function historyIn(
   return flows.map((each) => ({
     accountId: each.accountId,
     opening: each.opening,
-    contributions: each.contributions,
+    // What was put in beneath the value, the employer's deposits with the user's own (#530): the
+    // gap between them is the gain, as the figures measure it.
+    contributions: [...each.contributions, ...each.employer],
     noted: amountsOf(balances, each.accountId),
     cash: amountsOf(cash, each.accountId),
     held: heldOf(each.accountId),

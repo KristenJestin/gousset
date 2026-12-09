@@ -281,7 +281,8 @@ async function lockedOperation(transaction: UserTransaction, operationId: string
 /**
  * A deposit's or a withdrawal's line saved by hand is paired at once, as an import pairs its lines:
  * with its only candidate, which has no other; with several, it waits for the user's choice, as any
- * line to review does. A purchase's, a sale's, a dividend's and a fee's line is never a side.
+ * line to review does. A purchase's, a sale's, a dividend's and a fee's line is never a side, nor
+ * is a deposit the employer paid (#530): no line of the user's paid it.
  */
 async function pairCash(
   transaction: UserTransaction,
@@ -290,7 +291,7 @@ async function pairCash(
   accountId: string,
   checked: CheckedOperation,
 ): Promise<void> {
-  if (!movesInside(checked.kind)) {
+  if (!movesInside(checked.kind) && !checked.paidByEmployer) {
     await pairTransfers(transaction, owner, {
       kind: "lines",
       lineIds: [lineId],
@@ -362,6 +363,7 @@ async function enterIn(
       quantity: checked.quantity,
       unitPrice: checked.unitPrice,
       feesMinor: checked.feesMinor,
+      paidByEmployer: checked.paidByEmployer,
     })
     .returning({ id: investmentOperation.id });
 
@@ -404,12 +406,13 @@ async function correctIn(
 
   const wasCash = !movesInside(current.kind);
   const nowCash = !movesInside(checked.kind);
+  const nowEmployer = checked.paidByEmployer;
 
   // A deposit or a withdrawal paired as a transfer and moved in its day or its amount, or that is
   // no deposit nor withdrawal any more, is unpaired first: its other side back to review. A
   // correction is no "Not a transfer": both sides stay pairable, and a deposit or a withdrawal is
-  // paired again below when it has a clear candidate.
-  if ((moved || !nowCash) && (await pairedLine(transaction, current.lineId))) {
+  // paired again below when it has a clear candidate. One the employer now pays is no transfer.
+  if ((moved || !nowCash || nowEmployer) && (await pairedLine(transaction, current.lineId))) {
     await unpairInTransaction(transaction, owner, current.lineId, "9999-12-31", "change");
   }
 
@@ -456,6 +459,7 @@ async function correctIn(
       quantity: checked.quantity,
       unitPrice: checked.unitPrice,
       feesMinor: checked.feesMinor,
+      paidByEmployer: checked.paidByEmployer,
     })
     .where(eq(investmentOperation.id, current.id));
 
@@ -889,6 +893,7 @@ export const investmentsOverview = (owner: string) =>
         day,
         opening: own?.opening ?? { day, minor: 0 },
         contributions: own?.contributions ?? [],
+        employer: own?.employer ?? [],
         otherMinor: own?.otherMinor ?? 0,
         noted: own?.noted ?? null,
         positions: all,
