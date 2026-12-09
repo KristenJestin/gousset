@@ -1124,14 +1124,14 @@ describe("investments history (#399)", () => {
     const { text, isError } = await call({ action: "history", account: "Old PEA" });
 
     expect(isError, text).toBe(false);
-    expect(text).toContain("Value over time and net contributions beneath it");
+    expect(text).toContain("Value over time and what was put in beneath it");
     expect(text).toContain("Kept by a noted balance");
     expect(text).toContain(
       [
-        "- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR",
-        "- 2026-10-31: value 774.00 EUR, net contributions 750.00 EUR",
-        "- 2026-10-15: value 638.77 EUR, net contributions 750.00 EUR (value drawn between the days around it)",
-        "- 2026-09-30: value 512.00 EUR, net contributions 500.00 EUR",
+        "- 2026-11-20: value 812.30 EUR, put in 750.00 EUR",
+        "- 2026-10-31: value 774.00 EUR, put in 750.00 EUR",
+        "- 2026-10-15: value 638.77 EUR, put in 750.00 EUR (value drawn between the days around it)",
+        "- 2026-09-30: value 512.00 EUR, put in 500.00 EUR",
       ].join("\n"),
     );
     expect(text).not.toContain("Earlier days remain");
@@ -1158,13 +1158,46 @@ describe("investments history (#399)", () => {
     expect(second.text).not.toContain("2026-10-15");
   });
 
+  test("history names what was put in for both the user and the employer, apart (#530)", async () => {
+    // The same 500.00 EUR in, 126.00 EUR of it paid by the employer: the line counts both.
+    const flows = HELD_FLOWS.map((each) =>
+      each.accountId === pea.id
+        ? {
+            ...each,
+            contributions: [{ day: "2025-09-01", minor: 37_400 }],
+            employer: [{ day: "2025-09-01", minor: 12_600 }],
+          }
+        : each,
+    );
+
+    const call = await connect(
+      fake({ positions: worldAt(FETCHED), flows, histories: [PEA_HISTORY] }),
+      writer,
+      HELD,
+    );
+
+    const account = await call({ action: "history", account: "Northbank PEA" });
+
+    expect(account.isError, account.text).toBe(false);
+    expect(account.text).toContain(
+      "Put in is the user's own 374.00 EUR and the employer's 126.00 EUR, in all.",
+    );
+    expect(account.text).not.toContain("net contributions");
+
+    const overall = await call({ action: "history" });
+
+    expect(overall.text).toContain(
+      "In EUR (put in is the user's own 374.00 EUR and the employer's 126.00 EUR, in all):",
+    );
+  });
+
   test("without an account, gives every account of a currency at once", async () => {
     const { text, isError } = await (await withHistories())({ action: "history" });
 
     expect(isError, text).toBe(false);
     expect(text).toContain("Over all investment accounts of each currency");
     expect(text).toContain(
-      "In EUR:\n- 2026-11-23: value 1,812.30 EUR, net contributions 1,750.00 EUR\n- 2026-11-20:",
+      "In EUR:\n- 2026-11-23: value 1,812.30 EUR, put in 1,750.00 EUR\n- 2026-11-20:",
     );
   });
 

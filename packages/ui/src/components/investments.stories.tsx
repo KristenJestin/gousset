@@ -506,7 +506,7 @@ function KeptByBalance() {
         days={NOTED_DAYS}
         currency="EUR"
         title="Since Sept 30, 2026"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No balance noted yet."
       />
     </Glance>
@@ -527,7 +527,7 @@ export const AccountKeptByLines: Story = {
         days={PRICED_DAYS}
         currency="EUR"
         title="Since Mar 14, 2025"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No value told yet."
       />
     </Glance>
@@ -555,7 +555,7 @@ export const AccountWithoutPrice: Story = {
         days={PUT_IN_DAYS}
         currency="EUR"
         title="Since Mar 14, 2025"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No value told yet."
         valueMissing="The value line starts once each position has a price."
       />
@@ -983,7 +983,7 @@ function Screen({ title }: { title: string }) {
                 days={PRICED_DAYS}
                 currency="EUR"
                 title="Since Mar 14, 2025"
-                label="Value of Northbank PEA over time, with its net contributions"
+                label="Value of Northbank PEA over time, with what was put in"
                 emptyText="No value told yet."
               />
             </div>

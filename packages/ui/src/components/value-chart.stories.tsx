@@ -51,7 +51,7 @@ const meta = {
   args: {
     days: NOTED,
     currency: "EUR",
-    label: "Value of Northbank PEA over time, with its net contributions",
+    label: "Value of Northbank PEA over time, with what was put in",
     emptyText: "No balance noted yet: its value over time starts with the first one.",
     title: "Since Sept 30, 2026",
   },
