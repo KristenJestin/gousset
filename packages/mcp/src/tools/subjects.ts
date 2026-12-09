@@ -64,6 +64,49 @@ import { ruleText } from "./rules";
 // its category. Every figure, proposal and refusal is the core's (`@gousset/core`'s subjects); the
 // tool names subjects, accounts and merchants by name and answers in words.
 
+/** What each field's description said before it shrank to what a call needs (#388): the help has it, word for word. */
+const FIELD_HELP = {
+  subject:
+    'show, edit, attach, attach_payback, delete: the subject, by its path ("House > Garden shed") or its own name, any case.',
+  waiting: "list: true gives only what the user still waits to be paid back for, with how much.",
+  period: 'show: a year (2026; the current one if left out), or "all" for all time.',
+  after:
+    "show: its receipts after this one, exactly as the result's next call gives it. Never made up.",
+  name: "create: its name; edit: its new name. 1 to 100 characters, no >.",
+  parent:
+    "create, edit: the subject it goes under, by path or name; null (edit) moves it to the top.",
+  value:
+    'create, edit: what it is worth, a decimal from 0 in currency ("12000", "8500.50"); null clears it.',
+  currency: "With value: its ISO 4217 code; the user's own currency if left out.",
+  loans:
+    "create, edit: the loan accounts it is bought with (a home loan and a zero-rate one), as accounts lists them; edit replaces them all, [] removes every one. A loan is never a linked account too.",
+  loan: "create, edit: one loan, as loans with it alone (kept for a release); null is loans []. Never with loans.",
+  starts_on:
+    "create, edit: the first day of its dates, YYYY-MM-DD (a trip, a renovation); null clears its dates.",
+  ends_on:
+    "create, edit: its last day, YYYY-MM-DD, on or after starts_on; left out or null, it goes on.",
+  accounts:
+    'create, edit: the accounts linked to it, as accounts lists them ("Name (Institution)" when two share a name); edit replaces them all, [] unlinks every one.',
+  merchants:
+    "create, edit: its merchants, as merchants lists them: a rule each attaches it to their expenses to come; edit replaces them all.",
+  attach_past:
+    "create, edit, with merchants: true attaches the past expenses of each merchant given too, those it had included.",
+  payback_from:
+    'create, edit: who pays it back ("Example Corp", a friend, an insurer), 1 to 100 characters: the option "paid back"; null turns it off and clears its days.',
+  payback_asked_on:
+    "create, edit, with payback_from: the day the user asked to be paid back, YYYY-MM-DD; null clears it.",
+  payback_settled_on:
+    "create, edit, with payback_from: the day the user marked it paid back by hand, whatever came back, YYYY-MM-DD; null clears it.",
+  archived:
+    "edit: true archives it (it keeps its expenses and gets no new one), false restores it.",
+  expenses: "attach: expenses, by the id show writes after expense:.",
+  lines:
+    "attach: lines, by the handle lines search gives: each line's expense (every share of a split line). attach_payback: lines coming in that pay the subject back, by handle.",
+  remove: "attach, attach_payback: true takes them off the subject.",
+  decline:
+    "attach: true declines a dated subject's proposals: never proposed for it again, unless attached by hand.",
+};
+
 const Names = Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_ATTACHED));
 
 const SubjectsInput = Schema.Struct({
@@ -75,159 +118,58 @@ const SubjectsInput = Schema.Struct({
     "attach",
     "attach_payback",
     "delete",
-  ]).annotate({
-    description:
-      "See the description. delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).",
-  }),
-  subject: Schema.optional(
-    Schema.String.annotate({
-      description:
-        'show, edit, attach, attach_payback, delete: the subject, by its path ("House > Garden shed") or its own name, any case.',
-    }),
-  ),
-  waiting: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "list: true gives only what the user still waits to be paid back for, with how much.",
-    }),
-  ),
+  ]).annotate({ description: "See the description." }),
+  subject: Schema.optional(Schema.String.annotate({ description: "By path or name; any case." })),
+  waiting: Schema.optional(Schema.Boolean),
   period: Schema.optional(
     Schema.Union([Schema.Literal("all"), Schema.Int]).annotate({
-      description: 'show: a year (2026; the current one if left out), or "all" for all time.',
+      description: 'show: a year, or "all"; this year if left out.',
     }),
   ),
-  after: Schema.optional(
-    Schema.String.annotate({
-      description:
-        "show: its receipts after this one, exactly as the result's next call gives it. Never made up.",
-    }),
-  ),
+  after: Schema.optional(Schema.String.annotate({ description: "show: as the result gives it." })),
   name: Schema.optional(
-    Schema.String.annotate({
-      description: "create: its name; edit: its new name. 1 to 100 characters, no >.",
-    }),
+    Schema.String.annotate({ description: "create: its name; edit: its new name." }),
   ),
   parent: Schema.optional(
     Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit: the subject it goes under, by path or name; null (edit) moves it to the top.",
-      }),
+      Schema.String.annotate({ description: "A subject by path or name; null (edit): the top." }),
     ),
   ),
   value: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          'create, edit: what it is worth, a decimal from 0 in currency ("12000", "8500.50"); null clears it.',
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: 'A decimal ("8500.50"); null clears.' })),
   ),
-  currency: Schema.optional(
-    Schema.String.annotate({
-      description: "With value: its ISO 4217 code; the user's own currency if left out.",
-    }),
-  ),
-  loans: Schema.optional(
-    Names.annotate({
-      description:
-        "create, edit: the loan accounts it is bought with (a home loan and a zero-rate one), as accounts lists them; edit replaces them all, [] removes every one. A loan is never a linked account too.",
-    }),
-  ),
+  currency: Schema.optional(Schema.String),
+  loans: Schema.optional(Names.annotate({ description: "Loan accounts; edit replaces them all." })),
   loan: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit: one loan, as loans with it alone (kept for a release); null is loans []. Never with loans.",
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: "Kept for a release: use loans." })),
   ),
   starts_on: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit: the first day of its dates, YYYY-MM-DD (a trip, a renovation); null clears its dates.",
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: "YYYY-MM-DD; null clears its dates." })),
   ),
-  ends_on: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit: its last day, YYYY-MM-DD, on or after starts_on; left out or null, it goes on.",
-      }),
-    ),
-  ),
+  ends_on: Schema.optional(Schema.NullOr(Schema.String.annotate({ description: "YYYY-MM-DD." }))),
   accounts: Schema.optional(
-    Names.annotate({
-      description:
-        'create, edit: the accounts linked to it, as accounts lists them ("Name (Institution)" when two share a name); edit replaces them all, [] unlinks every one.',
-    }),
+    Names.annotate({ description: "Linked accounts; edit replaces them all." }),
   ),
   merchants: Schema.optional(
-    Names.annotate({
-      description:
-        "create, edit: its merchants, as merchants lists them: a rule each attaches it to their expenses to come; edit replaces them all.",
-    }),
+    Names.annotate({ description: "Its merchants; edit replaces them all." }),
   ),
-  attach_past: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "create, edit, with merchants: true attaches the past expenses of each merchant given too, those it had included.",
-    }),
-  ),
+  attach_past: Schema.optional(Schema.Boolean),
   payback_from: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          'create, edit: who pays it back ("Example Corp", a friend, an insurer), 1 to 100 characters: the option "paid back"; null turns it off and clears its days.',
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: "Who pays it back; null turns it off." })),
   ),
   payback_asked_on: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit, with payback_from: the day the user asked to be paid back, YYYY-MM-DD; null clears it.",
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: "YYYY-MM-DD." })),
   ),
   payback_settled_on: Schema.optional(
-    Schema.NullOr(
-      Schema.String.annotate({
-        description:
-          "create, edit, with payback_from: the day the user marked it paid back by hand, whatever came back, YYYY-MM-DD; null clears it.",
-      }),
-    ),
+    Schema.NullOr(Schema.String.annotate({ description: "YYYY-MM-DD." })),
   ),
-  archived: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "edit: true archives it (it keeps its expenses and gets no new one), false restores it.",
-    }),
-  ),
+  archived: Schema.optional(Schema.Boolean),
   expenses: Schema.optional(
-    Names.annotate({
-      description: "attach: expenses, by the id show writes after expense:.",
-    }),
+    Names.annotate({ description: "attach: the ids show writes after expense:." }),
   ),
-  lines: Schema.optional(
-    Names.annotate({
-      description:
-        "attach: lines, by the handle lines search gives: each line's expense (every share of a split line). attach_payback: lines coming in that pay the subject back, by handle.",
-    }),
-  ),
-  remove: Schema.optional(
-    Schema.Boolean.annotate({
-      description: "attach, attach_payback: true takes them off the subject.",
-    }),
-  ),
-  decline: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "attach: true declines a dated subject's proposals: never proposed for it again, unless attached by hand.",
-    }),
-  ),
+  lines: Schema.optional(Names.annotate({ description: "Handles lines search gives." })),
+  remove: Schema.optional(Schema.Boolean),
+  decline: Schema.optional(Schema.Boolean),
 });
 
 type SubjectsInput = typeof SubjectsInput.Type;
@@ -256,17 +198,85 @@ const PAYBACK_EXAMPLE = {
   lines: ["<a handle show gave>"],
 } as const satisfies Encoded;
 
-const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived or deleted. An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up. A subject may have a value (what it is worth, and the loans it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).
+/** The sentences of the description that moved to the help (#388), each word for word. */
+const INTRO_HELP =
+  "What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, archived or deleted.";
 
-\`list\`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time. \`list\` with \`waiting: true\`: only what the user still waits to be paid back for, with how much. \`show\` one (\`subject\`) for \`period\` (a year, the current one by default, or "all"): total, month by month, by category, its loans and other accounts with their balances, its value, what is owed and owned, children, latest expenses, its receipts (no file; \`after\` reads on); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back. A proposal or a candidate is the user's to confirm: never attach one without their yes.
+const COUNTS_HELP =
+  "An expense has zero, one or several; it counts whole in each, and once in a parent, which counts its children's expenses with its own: subjects' totals never add up.";
 
-Use it for "what did the van cost this year?" or "what did the Alps trip cost?". For a month by subject, \`month\` \`spending\` with \`by: "subject"\`; for a subject's lines, \`lines\` \`search\` with \`subject\`; to share a line between subjects, \`lines\` \`split\` with each share's \`subjects\`.
+const OPTIONS_HELP =
+  "A subject may have a value (what it is worth, and the loans it is bought with), dates (a trip, a renovation), and be paid back by someone else (a work trip, a shared holiday, a claim).";
 
-Writes (write scope): \`create\` (\`name\`; \`parent\`, \`value\` with \`currency\`, \`loans\`, \`starts_on\`, \`ends_on\`, \`accounts\`, \`merchants\`); \`edit\` one by \`subject\`: only what it is given changes, null clears, \`loans\`, \`accounts\` and \`merchants\` replace the whole list, \`archived\` archives or restores it. \`merchants\`: a rule "merchant is" each attaches the subject to their expenses to come; \`attach_past: true\` attaches their past ones too. \`attach\` \`expenses\` (the ids show writes) or \`lines\` (handles lines search gives) to \`subject\`; \`remove: true\` takes them off; \`decline: true\` declines proposals, remembered: never proposed for it again unless attached by hand. \`payback_from\` (who pays it back) turns "paid back" on, null off; \`payback_asked_on\`, \`payback_settled_on\` (paid back by hand) are days. \`attach_payback\` \`lines\` (handles of lines coming in, at most ${MAX_PAYBACK_LINES}) to \`subject\`: what pays it back, no income then; \`remove: true\` detaches them, each an income again.
+const LIST_HELP =
+  "`list`: the tree, each subject by its path, with its options and its figure: this year's cost and per month, or with dates its cost in all; paid back, where it stands (to ask, asked, partly paid back, paid back), spent, paid back and the difference, all time.";
 
-Name subjects by path ("House > Garden shed") or by their own name when only one has it, merchants as \`merchants\` lists them, accounts as \`accounts\` does. Refused, saying what to do: an unknown or ambiguous name, a sibling's name or one holding ">", a subject under itself or one of its descendants, an archived parent, an expense attached to an archived subject, a value with more decimals than its currency, a loan that is no loan account, \`loan\` with \`loans\`, an end before the start or without one, an income (only expenses have subjects), over ${MAX_ATTACHED} expenses at once, ${MAX_SUBJECTS} subjects; as payback, a line going out, held, split, linked, a transfer's side, of another currency or paying back another subject, a subject without the option, "paid back" turned off while lines pay it back.
+const WAITING_HELP =
+  "`list` with `waiting: true`: only what the user still waits to be paid back for, with how much.";
 
-Examples: ${JSON.stringify(CREATE_EXAMPLE)} · ${JSON.stringify(DATED_EXAMPLE)} · ${JSON.stringify(PAYBACK_EXAMPLE)} · {"action":"show","subject":"House > Garden shed","period":"all"} · {"action":"attach","subject":"Alps 2026","expenses":["<an id show gave>"]} · {"action":"edit","subject":"Garden shed","parent":null}`;
+const SHOW_HELP =
+  '`show` one (`subject`) for `period` (a year, the current one by default, or "all"): total, month by month, by category, its loans and other accounts with their balances, its value, what is owed and owned, children, latest expenses, its receipts (no file; `after` reads on); with dates, the proposals: the expenses of its period not attached yet; paid back, its payback lines and the candidates: lines coming in that may pay it back.';
+
+const CONFIRM_HELP =
+  "A proposal or a candidate is the user's to confirm: never attach one without their yes.";
+
+const USE_HELP = 'Use it for "what did the van cost this year?" or "what did the Alps trip cost?".';
+
+const CREATE_HELP =
+  "Writes (write scope): `create` (`name`; `parent`, `value` with `currency`, `loans`, `starts_on`, `ends_on`, `accounts`, `merchants`)";
+
+const EDIT_HELP =
+  "`edit` one by `subject`: only what it is given changes, null clears, `loans`, `accounts` and `merchants` replace the whole list, `archived` archives or restores it.";
+
+const MERCHANTS_HELP =
+  '`merchants`: a rule "merchant is" each attaches the subject to their expenses to come; `attach_past: true` attaches their past ones too.';
+
+const ATTACH_HELP =
+  "`attach` `expenses` (the ids show writes) or `lines` (handles lines search gives) to `subject`; `remove: true` takes them off; `decline: true` declines proposals, remembered: never proposed for it again unless attached by hand.";
+
+const PAYBACK_HELP =
+  '`payback_from` (who pays it back) turns "paid back" on, null off; `payback_asked_on`, `payback_settled_on` (paid back by hand) are days.';
+
+const ATTACH_PAYBACK_HELP = `\`attach_payback\` \`lines\` (handles of lines coming in, at most ${MAX_PAYBACK_LINES}) to \`subject\`: what pays it back, no income then; \`remove: true\` detaches them, each an income again.`;
+
+const NAMING_HELP =
+  'Name subjects by path ("House > Garden shed") or by their own name when only one has it, merchants as `merchants` lists them, accounts as `accounts` does.';
+
+const REFUSED_HELP = `Refused, saying what to do: an unknown or ambiguous name, a sibling's name or one holding ">", a subject under itself or one of its descendants, an archived parent, an expense attached to an archived subject, a value with more decimals than its currency, a loan that is no loan account, \`loan\` with \`loans\`, an end before the start or without one, an income (only expenses have subjects), over ${MAX_ATTACHED} expenses at once, ${MAX_SUBJECTS} subjects; as payback, a line going out, held, split, linked, a transfer's side, of another currency or paying back another subject, a subject without the option, "paid back" turned off while lines pay it back.`;
+
+const DELETE_HELP =
+  "delete (a write): deletes a subject for good, only on the user's word, and frees its name: its expenses lose it and keep their category, its declined proposals and account links go, the rules that attach only it are deleted, the others lose it and keep the rest; the answer names each rule. Refused while a subject is within it (delete or move it first) or lines pay it back (detach them first). show says first what keeps it, or what goes with it. To keep its expenses and rules, archive it instead (edit with archived: true).";
+
+const EXAMPLES_HELP = `Examples: ${JSON.stringify(CREATE_EXAMPLE)} · ${JSON.stringify(DATED_EXAMPLE)} · ${JSON.stringify(PAYBACK_EXAMPLE)} · {"action":"show","subject":"House > Garden shed","period":"all"} · {"action":"attach","subject":"Alps 2026","expenses":["<an id show gave>"]} · {"action":"edit","subject":"Garden shed","parent":null}`;
+
+/** Each field of an action with the text it had in the listing. */
+const fieldsHelp = (names: ReadonlyArray<keyof typeof FIELD_HELP>) =>
+  names.map((name) => `${name}: ${FIELD_HELP[name]}`).join("\n");
+
+const CREATE_FIELDS = [
+  "name",
+  "parent",
+  "value",
+  "currency",
+  "loans",
+  "loan",
+  "starts_on",
+  "ends_on",
+  "accounts",
+  "merchants",
+  "attach_past",
+  "payback_from",
+  "payback_asked_on",
+  "payback_settled_on",
+] as const;
+
+const DESCRIPTION = `What the user's money is spent for, beside its category: subjects they make (Van, House > Garden shed, Alps 2026), nested at any depth, with an optional value, dates and payback. An expense counts whole in each subject it has: subjects' totals never add up.
+
+\`list\` gives the tree with each figure (\`waiting: true\`: what the user waits to be paid back for); \`show\` one subject, for a \`period\` (a year or "all"): its costs, accounts, value, children, receipts, proposals and payback. A proposal or a candidate is the user's to confirm: never attach one without their yes. For a month by subject, \`month\` \`spending\` with \`by: "subject"\`; for a subject's lines, \`lines\` \`search\` with \`subject\`; to share a line between subjects, \`lines\` \`split\` with each share's \`subjects\`.
+
+Writes need the write scope: \`create\` (\`name\`, then its dates, value, loans, accounts, merchants, payback), \`edit\` (only what is given; null clears), \`attach\` (\`expenses\` or \`lines\`; \`remove\`, \`decline\`), \`attach_payback\` (\`lines\` coming in), \`delete\` (only on the user's word). Name a subject by its path ("House > Garden shed") or its own name. Refused, saying what to do: an unknown or ambiguous name, a sibling's name, a subject under itself, an income. Detail and fields: {"action":"help","about":"create"}.
+
+Example: ${JSON.stringify(DATED_EXAMPLE)}`;
 
 const call = (input: Encoded) => `subjects ${JSON.stringify(input)}`;
 
@@ -1729,33 +1739,84 @@ export const subjectsTool = defineTool<
     actions: {
       list: {
         line: "the tree, each subject by its path with its options and its figure; waiting true, what the user waits to be paid back for (reads).",
+        detail: [
+          INTRO_HELP,
+          COUNTS_HELP,
+          OPTIONS_HELP,
+          LIST_HELP,
+          WAITING_HELP,
+          USE_HELP,
+          fieldsHelp(["waiting"]),
+        ].join("\n\n"),
         example: { action: "list" },
       },
       show: {
         line: "one subject for a period: its costs, loans and accounts, value, owed and owned, children, expenses, receipts, proposals and payback (reads).",
+        detail: [
+          COUNTS_HELP,
+          SHOW_HELP,
+          CONFIRM_HELP,
+          USE_HELP,
+          NAMING_HELP,
+          fieldsHelp(["subject", "period", "after"]),
+        ].join("\n\n"),
         example: { action: "show", subject: "House > Garden shed", period: "all" },
       },
       create: {
         line: "makes a subject, with its parent, value, loans, dates, accounts, merchants, payback (writes).",
+        detail: [
+          `${CREATE_HELP}.`,
+          MERCHANTS_HELP,
+          PAYBACK_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          EXAMPLES_HELP,
+          fieldsHelp(CREATE_FIELDS),
+        ].join("\n\n"),
         example: CREATE_EXAMPLE,
       },
       edit: {
         line: "changes one subject: only what it is given, null clears, archived archives or restores (writes).",
+        detail: [
+          EDIT_HELP,
+          MERCHANTS_HELP,
+          PAYBACK_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          "It takes the fields of create (help about create), each as it is said there, and these:",
+          fieldsHelp(["subject", "archived"]),
+        ].join("\n\n"),
         example: { action: "edit", subject: "Garden shed", parent: null },
       },
       attach: {
         line: "attaches expenses or lines to a subject, takes them off, or declines its proposals (writes).",
+        detail: [
+          ATTACH_HELP,
+          CONFIRM_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          fieldsHelp(["subject", "expenses", "lines", "remove", "decline"]),
+        ].join("\n\n"),
         example: { action: "attach", subject: "Alps 2026", expenses: ["<an id show gave>"] },
       },
       attach_payback: {
         line: "attaches the lines coming in that pay a subject back, or detaches them (writes).",
+        detail: [
+          ATTACH_PAYBACK_HELP,
+          CONFIRM_HELP,
+          NAMING_HELP,
+          REFUSED_HELP,
+          fieldsHelp(["subject", "lines", "remove"]),
+        ].join("\n\n"),
         example: PAYBACK_EXAMPLE,
       },
       delete: {
         line: "deletes a subject with none within, for good, only on the user's word (writes).",
+        detail: [DELETE_HELP, NAMING_HELP, fieldsHelp(["subject"])].join("\n\n"),
         example: { action: "delete", subject: "Alps 2026" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     const owner = caller.userId;
