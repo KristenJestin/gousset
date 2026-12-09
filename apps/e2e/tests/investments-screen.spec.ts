@@ -191,7 +191,7 @@ test("3. The chart has figures and years", async ({ page, app, user }) => {
   await visit(page, "/investments");
 
   const chart = page.getByRole("figure", {
-    name: "Value of Two-year PEA over time, with its net contributions",
+    name: "Value of Two-year PEA over time, with what was put in",
   });
 
   await expect(chart).toContainText("Since Nov 15, 2024");
@@ -337,7 +337,7 @@ test("6. Without a price, no value is drawn", async ({ page, app, user }) => {
   await expect(headline).not.toContainText("Value · ");
 
   const chart = page.getByRole("figure", {
-    name: "Value of Northbank PEA over time, with its net contributions",
+    name: "Value of Northbank PEA over time, with what was put in",
   });
 
   // What was put in alone, and when the value starts; no value line.

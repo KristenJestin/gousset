@@ -1155,6 +1155,35 @@ describe("lines and the accounts kept by their balance", () => {
     expect(text.length).toBeLessThan(ERROR_LIMIT);
   });
 
+  test("refuses to pair a deposit the employer paid, with a valid next step (#530)", async () => {
+    const transfers = Layer.mock(Transfers, {
+      ofLine: () => Effect.succeed({ paired: null, candidates: [] }),
+      pair: (_owner, lineId) =>
+        Effect.fail(new TransferRefused({ reason: "employer_deposit", lineId })),
+    });
+
+    const client = await connectInProcess(
+      goussetServer,
+      { run: onToday(ROWS, new Map(), transfers) },
+      writer,
+      "2025-11-25",
+    );
+
+    const result = await client.callTool({
+      name: "lines",
+      arguments: { action: "pair", line: salary.id, other: fuel.id },
+    });
+
+    const [first] = result.content ?? [];
+    const text = first?.type === "text" ? first.text : "";
+
+    expect(result.isError).toBe(true);
+    expect(text).toContain(`The line ${salary.id} is a deposit the employer paid`);
+    expect(text).toContain("never one side of a transfer");
+    expect(text).toContain(`{"action":"show","line":"${salary.id}"}`);
+    expect(text.length).toBeLessThan(ERROR_LIMIT);
+  });
+
   test("refuses an unknown account, other and account together, and account without a line", async () => {
     const unknown = await pairWithAccount({ action: "pair", line: fuel.id, account: "Joint card" });
 

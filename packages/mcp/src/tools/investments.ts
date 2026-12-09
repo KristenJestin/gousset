@@ -64,8 +64,8 @@ import { CHOICE_NAMES, amount, envelopeText, named } from "./accounts";
 // operations, read and written through `@gousset/core` as the investments page does; each
 // position's value at its latest price, and the prices entered by hand (#251); the net
 // contributions, gain and annualised return of each account and position, and over all accounts of
-// a currency (#252), as the core computes them; each account's value over time with its net
-// contributions beneath it, and those of all accounts of a currency (#399), as its chart draws them.
+// a currency (#252), as the core computes them; each account's value over time with what was
+// put in beneath it, and those of all accounts of a currency (#399), as its chart draws them.
 
 /** The operations `show` gives a page when none are asked for, and the most it gives. */
 const DEFAULT_OPERATIONS = 20;
@@ -129,6 +129,12 @@ const InvestmentsInput = Schema.Struct({
   fees: Schema.optional(
     Schema.String.annotate({ description: 'Fees, or a dividend\'s tax withheld; "0" by default.' }),
   ),
+  paid_by: Schema.optional(
+    Schema.Literals(["user", "employer"]).annotate({
+      description:
+        'deposit: "employer" for what an employer paid in (a PER), an income, never a transfer; "user" by default.',
+    }),
+  ),
   quantity: Schema.optional(
     Schema.String.annotate({ description: 'purchase, sale: units, a decimal ("2.9791").' }),
   ),
@@ -168,7 +174,7 @@ const PRICE_EXAMPLE: Encoded = {
   unit_price: "116.40",
 };
 
-const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less net contributions, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and its net contributions beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency, the days of a page shared among them.
+const DESCRIPTION = `The user's investments: each investment account (PEA, life insurance, securities account), its positions by ISIN, at cost and at value, and their operations. At cost is what was paid, fees included. The value is the units at the latest price, in the security's currency, with the price's day, fetched daily or entered by hand, stale past ${STALE_AFTER_DAYS} days; without a price, the result says why. Net contributions (what came from the user's pocket, less what went back), gain (value less what the user and the employer put in, realised and latent apart, with its percent) and annualised money-weighted return, per account, per position and over all accounts of a currency; an account kept by a noted balance is worth its latest one, its figures as of that day, its gain not split; a figure that cannot be sure is left out and the result says why (no price, another currency, earlier operations missing, no balance noted yet, under a year of history for the return). \`list\`: every investment account with its envelope (its cap, the room left under it, its key date and how far off) and cash, its open positions (security, ISIN, units, average cost, cost, value, returns; incomplete when more was sold than held), its total when every position is valued in its currency, its net contributions by year, gain and return. \`show\` with \`account\`: its envelope and returns, then its operations, newest first, ${DEFAULT_OPERATIONS} a page (\`limit\`; the result writes the next call); with \`isin\`, alone or with \`account\`, one position, its returns and its operations. \`history\` with \`account\`: its value over time and what was put in beneath it, newest first, ${DEFAULT_DAYS} days a page; without, over all accounts of each currency, the days of a page shared among them.
 
 Use it for "what do I hold, what did it cost, what is it worth, what did I put in and gain?"; \`accounts\` for every account's balance, \`lines\` for other accounts' lines, \`imports\` to bring in a broker's operations file.
 
@@ -396,11 +402,21 @@ function periodWords(period: Period): string {
   return period.months === 0 ? years : `${years} and ${months}`;
 }
 
+/**
+ * What the employer paid in (#530), apart from the user's own; the gain is measured against both.
+ * Nothing when it paid nothing.
+ */
+const employerText = (employer: Money): string =>
+  employer.minor === 0
+    ? ""
+    : ` of the user's own; employer's contributions ${amount(employer)} (the gain is over both)`;
+
 /** `Net contributions 1,000.00 EUR (2026: 1,000.00 EUR); gain …; annualised …`, or why not. */
 function accountReturnsText(account: InvestmentAccount): string {
-  const { contributed, byYear, figures } = account.returns;
+  const { contributed, employer, byYear, figures } = account.returns;
   const years = byYear.map((each) => `${each.year}: ${amount(each.amount)}`).join("; ");
-  const contributions = `Net contributions ${amount(contributed)}${years === "" ? "" : ` (${years})`}`;
+  const own = `Net contributions ${amount(contributed)}${years === "" ? "" : ` (${years})`}`;
+  const contributions = `${own}${employerText(employer)}`;
 
   if ("none" in figures) {
     return `${contributions}; no gain nor return: ${noAccountGainText(figures)}.`;
@@ -435,7 +451,7 @@ function overallText(overall: OverallReturns<InvestmentAccount>): string {
 
   const tail = leftOut.length === 0 ? "" : ` Left out: ${leftOut.join("; ")}.`;
 
-  return `Over all investment accounts in ${overall.currency}: net contributions ${amount(overall.contributed)}; ${gainText(overall.gain)}; ${annualisedText(overall.annualised)}.${tail}`;
+  return `Over all investment accounts in ${overall.currency}: net contributions ${amount(overall.contributed)}${employerText(overall.employer)}; ${gainText(overall.gain)}; ${annualisedText(overall.annualised)}.${tail}`;
 }
 
 /** What an operation was, in Gousset's words. */
@@ -458,7 +474,10 @@ function whatText(operation: OperationRead): string {
       return security === null ? operation.kind : `${operation.kind} of ${security}`;
     }
 
-    case "deposit":
+    case "deposit": {
+      return operation.paidByEmployer ? "deposit paid by the employer" : operation.kind;
+    }
+
     case "withdrawal": {
       return operation.kind;
     }
@@ -528,7 +547,7 @@ function listText(overview: InvestmentsOverview): string {
   );
 
   return [
-    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. Each account's net contributions (what came from the user's pocket, less what went back), its gain (value less net contributions, realised and latent apart but on an account kept by a noted balance) and its annualised return (money-weighted); each position's net invested, gain and annualised return.",
+    "The user's investment accounts and their open positions, at cost: what was paid, fees included; and at value: the units at their latest price, in the security's currency. Each account's net contributions (what came from the user's pocket, less what went back), its gain (value less what the user and the employer put in, realised and latent apart but on an account kept by a noted balance) and its annualised return (money-weighted); each position's net invested, gain and annualised return.",
     ...overall,
     ...accounts.map(accountText),
   ].join("\n\n");
@@ -777,15 +796,24 @@ const show = (owner: string, input: InvestmentsInput) =>
   });
 
 /**
- * `- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR`, and an account's value not read
+ * `- 2026-11-20: value 812.30 EUR, put in 750.00 EUR`, and an account's value not read
  * that day; over all accounts, the result says once how their values are drawn.
  */
 function historyLine(point: HistoryPoint, currency: string, overall: boolean): string {
   const money = (minor: number) => amount({ minor, currency });
   const drawn = point.read || overall ? "" : " (value drawn between the days around it)";
 
-  return `- ${point.day}: value ${money(point.valueMinor)}, net contributions ${money(point.contributedMinor)}${drawn}`;
+  return `- ${point.day}: value ${money(point.valueMinor)}, put in ${money(point.contributedMinor)}${drawn}`;
 }
+
+/**
+ * What `put in` is made of, once, when the employer paid anything (#530): the user's own and the
+ * employer's, apart as `list` gives them. Nothing when it paid nothing.
+ */
+const putInText = (own: Money, employer: Money): string =>
+  employer.minor === 0
+    ? ""
+    : `the user's own ${amount(own)} and the employer's ${amount(employer)}, in all`;
 
 /** One history's page, newest first, before `after`; and the call that reads on, if any. */
 function historyPage(
@@ -883,8 +911,12 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
       Effect.catchTag("QueryFailed", Effect.die),
     );
 
+    const overview = yield* investmentsOverview(owner).pipe(
+      Effect.catchTag("QueryFailed", Effect.die),
+    );
+
     const intro =
-      "Value over time and net contributions beneath it (what came from the user's pocket, less what went back), newest first; the gap between them is the gain.";
+      "Value over time and what was put in beneath it (the user's own money, less what went back, with what the employer paid in), newest first; the gap between them is the gain.";
 
     if (name === undefined) {
       if (histories.overall.length === 0) {
@@ -916,13 +948,20 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
         limit,
       );
 
+      const putInIn = (currency: string) => {
+        const same = overview.overall.find((each) => each.currency === currency);
+        const text = same === undefined ? "" : putInText(same.contributed, same.employer);
+
+        return text === "" ? "" : ` (put in is ${text})`;
+      };
+
       const pages = left.map(({ history, days }, index) => {
         const shown = days.slice(0, given[index]);
         const last = shown.at(-1);
 
         return {
           lines: [
-            `In ${history.currency}:`,
+            `In ${history.currency}${putInIn(history.currency)}:`,
             ...shown.map((each) => historyLine(each, history.currency, true)),
           ],
           next:
@@ -935,7 +974,7 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
       const next = pages.flatMap((each) => each.next).join(",");
 
       return [
-        `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last, and worth its net contributions before its first.`,
+        `${intro} Over all investment accounts of each currency, each account's value drawn between its days and carried past its last, and worth what was put in before its first.`,
         ...(pages.length === 0 ? ["No day before the one asked."] : []),
         ...pages.flatMap((each) => each.lines),
         ...(next === ""
@@ -961,13 +1000,20 @@ const historyRead = (owner: string, input: InvestmentsInput) =>
 
     const page = historyPage(history, after, limit, false);
 
+    const shownAccount = overview.accounts.find((each) => each.id === found.id);
+
+    const putIn =
+      shownAccount === undefined
+        ? ""
+        : putInText(shownAccount.returns.contributed, shownAccount.returns.employer);
+
     const kept =
       found.mode === "balance"
         ? " Kept by a noted balance: its value is read on each day one was noted."
         : " Kept by its lines: its value is its cash and its positions at their price of the day.";
 
     return [
-      `${intro}${kept} ${named(found)}:`,
+      `${intro}${kept}${putIn === "" ? "" : ` Put in is ${putIn}.`} ${named(found)}:`,
       ...page.lines,
       ...(page.next === null
         ? []
@@ -1024,6 +1070,10 @@ const REFUSED = {
   currency: (retry) => ({
     message: "The security's currency is no ISO 4217 code.",
     example: retry,
+  }),
+  employer_not_deposit: (retry) => ({
+    message: 'Only a deposit is paid by the employer: leave paid_by out, or make it "user".',
+    example: { ...retry, paid_by: undefined },
   }),
 } satisfies { readonly [Reason in OperationRefused["reason"]]: Refusal };
 
@@ -1093,6 +1143,7 @@ const operationInputOf = (input: InvestmentsInput, found: AccountRecord, retry: 
           ? 0
           : yield* minorOf("fees", input.fees, found.currency, { ...retry, fees: "0.99" }),
       label: null,
+      paidByEmployer: input.paid_by === "employer",
     };
 
     return operation;
@@ -1399,11 +1450,13 @@ export const investmentsTool = defineTool<
         example: { action: "show", account: "Northbank PEA" },
       },
       history: {
-        line: "an account's value over time and its net contributions beneath it, newest first; without account, over all accounts of each currency (reads).",
+        line: "an account's value over time and what was put in beneath it, newest first; without account, over all accounts of each currency (reads).",
         example: HISTORY,
       },
       add_operation: {
         line: "enters one operation by hand on an investment account kept by its lines; a repeat adds a second (writes).",
+        detail:
+          "A deposit the employer paid into a PER (paid_by \"employer\"), with no line leaving the user's accounts: an income of the month, which the user files in a category of theirs (lines), never paired as a transfer. The account counts it apart: the user's own net contributions leave it out, the employer's contributions count it, and the gain and the return are measured against both.",
         example: PURCHASE_EXAMPLE,
       },
       edit_operation: {

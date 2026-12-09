@@ -38,6 +38,7 @@ export function operationOf(values: OperationFormValues) {
     quantity: trade ? values.quantity.trim() : null,
     unitPrice: trade ? values.unitPrice.trim() : null,
     feesMinor: withFees ? (values.feesMinor ?? 0) : 0,
+    paidByEmployer: values.kind === "deposit" && values.paidBy === "employer",
   };
 }
 
@@ -74,7 +75,14 @@ export function tradeAmountOf(
 export function formValuesOf(
   operation: Pick<
     OperationRead,
-    "kind" | "bookedOn" | "amount" | "fees" | "quantity" | "unitPrice" | "security"
+    | "kind"
+    | "bookedOn"
+    | "amount"
+    | "fees"
+    | "quantity"
+    | "unitPrice"
+    | "security"
+    | "paidByEmployer"
   >,
 ): OperationFormValues {
   return {
@@ -86,6 +94,7 @@ export function formValuesOf(
     quantity: operation.quantity ?? "",
     unitPrice: operation.unitPrice?.value ?? "",
     feesMinor: operation.fees.minor,
+    paidBy: operation.paidByEmployer ? "employer" : "user",
   };
 }
 
@@ -135,7 +144,8 @@ export function refusalField(
     case "OPERATION_NOT_FOUND":
     case "QUANTITY_NOT_ALLOWED":
     case "SECURITY_NOT_ALLOWED":
-    case "CURRENCY": {
+    case "CURRENCY":
+    case "EMPLOYER_NOT_DEPOSIT": {
       return "form";
     }
   }

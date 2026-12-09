@@ -140,7 +140,8 @@ type ShownEnvelope = {
 };
 
 /**
- * A PEA: its cap and key date; life insurance: its key date, the law setting no cap; a Livret A:
+ * A PEA: its cap and key date; life insurance and a PER (its retirement day, #530): its key date,
+ * the law setting no cap; a Livret A:
  * its cap, with no key date; a savings or securities account: an envelope of the user's own.
  */
 const ENVELOPE_FIELDS = {
@@ -151,6 +152,7 @@ const ENVELOPE_FIELDS = {
   securities: { own: true, cap: true, keyDate: true },
   pea: { own: false, cap: true, keyDate: true },
   life_insurance: { own: false, cap: false, keyDate: true },
+  per: { own: false, cap: false, keyDate: true },
   loan: null,
   benefit: null,
 } as const satisfies { readonly [Choice in AccountChoice]: ShownEnvelope | null };

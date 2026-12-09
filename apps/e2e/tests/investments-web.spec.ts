@@ -811,7 +811,7 @@ test("the investments page of the invented PEA shows the value once and the char
 
   // The chart, through its three noted balances, the payment of 15 October drawn between two.
   const chart = block.getByRole("figure", {
-    name: `Value of ${GLANCE_PEA} over time, with its net contributions`,
+    name: `Value of ${GLANCE_PEA} over time, with what was put in`,
   });
 
   await expect(chart).toBeVisible();

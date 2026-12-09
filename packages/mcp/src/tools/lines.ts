@@ -941,6 +941,8 @@ const TRANSFER_REFUSALS = {
     "The line {line} was made by Gousset from a balance the user noted: it stands for the month's movement of an account kept by its balance, never for one side of a transfer.",
   investment_operation:
     "The line {line} is the cash of a purchase, a sale, a dividend or a fee of an investment account: money moving inside that account, never one side of a transfer.",
+  employer_deposit:
+    "The line {line} is a deposit the employer paid into an account: no account of the user's it left, so it is never one side of a transfer. It counts as income of the month: show the line, then file it in a category with classify.",
   already_paired:
     "The line {line} is already a side of a transfer: unpair it first if that pairing is wrong.",
   no_candidate:
@@ -976,7 +978,9 @@ function transferRefused(
       ? call({ action: "unpair", line: refused.lineId })
       : refused.reason === "several_candidates" || refused.reason === "no_candidate"
         ? call({ action: "show", line })
-        : call({ action: "search", text: "transfer" });
+        : refused.reason === "employer_deposit"
+          ? call({ action: "show", line: refused.lineId })
+          : call({ action: "search", text: "transfer" });
 
   return Effect.fail(
     new ToolRefusal({

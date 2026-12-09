@@ -523,6 +523,8 @@ export function operationRefusalMessage(code: string, isPrice = false): string {
       return m.investmentsRefusalSecurityNotAllowed();
     case "CURRENCY":
       return m.investmentsRefusalCurrency();
+    case "EMPLOYER_NOT_DEPOSIT":
+      return m.investmentsRefusalEmployerNotDeposit();
     default:
       return m.errorUnknown();
   }

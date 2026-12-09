@@ -616,7 +616,7 @@ test("an account kept by its balance shows its gain and return from its transfer
   expect(listed).toContain(rate);
 });
 
-test("history gives the invented PEA's value over time and its net contributions", async ({
+test("history gives the invented PEA's value over time and what was put in", async ({
   app,
   user,
   page,
@@ -650,10 +650,10 @@ test("history gives the invented PEA's value over time and its net contributions
   expect(shown.isError, shown.text).toBe(false);
   expect(shown.text).toContain(
     [
-      "- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR",
-      "- 2026-10-31: value 774.00 EUR, net contributions 750.00 EUR",
-      "- 2026-10-15: value 638.77 EUR, net contributions 750.00 EUR (value drawn between the days around it)",
-      "- 2026-09-30: value 512.00 EUR, net contributions 500.00 EUR",
+      "- 2026-11-20: value 812.30 EUR, put in 750.00 EUR",
+      "- 2026-10-31: value 774.00 EUR, put in 750.00 EUR",
+      "- 2026-10-15: value 638.77 EUR, put in 750.00 EUR (value drawn between the days around it)",
+      "- 2026-09-30: value 512.00 EUR, put in 500.00 EUR",
     ].join("\n"),
   );
 

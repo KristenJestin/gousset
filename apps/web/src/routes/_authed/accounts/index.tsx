@@ -29,7 +29,12 @@ import { AccountForm, accountFormInput } from "@/components/account-form";
 import { DataBlock } from "@/components/data-block";
 import { createAccount } from "@/functions/accounts";
 import { shortDay } from "@/lib/account-day";
-import { accountEnvelopeLabel, accountGroupLabel, accountNames } from "@/lib/account-labels";
+import {
+  accountEnvelopeLabel,
+  accountGroupLabel,
+  accountNames,
+  lockedWords,
+} from "@/lib/account-labels";
 import { allRestricted, bankSides } from "@/lib/bank-groups";
 import { institutionAvatar } from "@/lib/institution-logo";
 import { missingPricesText } from "@/lib/position-prices";
@@ -223,6 +228,7 @@ function Overview() {
       params={{ accountId: account.id }}
       name={account.name}
       envelope={accountEnvelopeLabel(account.choice)}
+      locked={lockedWords(account.envelopeFigures, locale) ?? undefined}
       bank={bankOf(account)}
       use={accountGroupLabel(account.group)}
       tracking={account.mode}

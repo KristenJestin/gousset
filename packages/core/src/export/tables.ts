@@ -41,7 +41,10 @@ export const ACCOUNTS: ExportTable = {
     OWNER,
     { name: "name", holds: "the account's name, as you call it" },
     { name: "kind", holds: "current, savings, card, investment, loan or benefit" },
-    { name: "envelope", holds: "its tax envelope: pea, life_insurance, livret_a, other, or empty" },
+    {
+      name: "envelope",
+      holds: "its tax envelope: pea, life_insurance, livret_a, other, per, or empty",
+    },
     {
       name: "institution",
       holds:
@@ -94,7 +97,8 @@ export const ACCOUNTS: ExportTable = {
     },
     {
       name: "envelope_key_date",
-      holds: "its envelope's key date (a PEA's five years, a life insurance's eight), if any",
+      holds:
+        "its envelope's key date (a PEA's five years, a life insurance's eight, a PER's retirement day), if any",
     },
     { name: "envelope_name", holds: "the name you gave an envelope of your own (other)" },
     // Added by v0.6.1 (#396), whose migration comes after the ones above.
@@ -735,6 +739,12 @@ export const INVESTMENT_OPERATIONS: ExportTable = {
     },
     CREATED_AT,
     UPDATED_AT,
+    // After updated_at: the migration added it to a table that had it, so the database ends on it.
+    {
+      name: "paid_by_employer",
+      holds:
+        "whether its deposit was paid by the employer rather than from the user's pocket (#530)",
+    },
   ],
 };
 

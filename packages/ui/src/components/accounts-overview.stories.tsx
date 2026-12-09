@@ -363,6 +363,28 @@ function ValueUnknownOverview() {
 
 export const ValueUnknown: Story = { render: () => <ValueUnknownOverview /> };
 
+/** A company PER (#530): its envelope's chip, then how long its money stays locked. */
+function LockedPlanOverview() {
+  return (
+    <div className="flex max-w-4xl flex-col gap-6">
+      <AccountGroup id="invested" title="Savings and investments" totals={[eur(53_000)]}>
+        <AccountRow
+          href="#per"
+          name="Company PER"
+          envelope="PER"
+          locked="Locked until Mar 1, 2050"
+          bank={NORTHBANK}
+          tracking="lines"
+          through={null}
+          balance={eur(53_000)}
+        />
+      </AccountGroup>
+    </div>
+  );
+}
+
+export const LockedPlan: Story = { render: () => <LockedPlanOverview /> };
+
 /** On a French page (`<html lang="fr">`): amounts and words in French. */
 export const French: Story = {
   render: () => (

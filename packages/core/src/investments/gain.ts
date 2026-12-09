@@ -162,6 +162,11 @@ export type AccountFigures = {
 export type AccountReturns<Held> = {
   /** What came in from the user's pocket, less what went back, up to the day read. */
   readonly contributed: Money;
+  /**
+   * What the employer paid in (#530), up to the day read: none of the user's own, but put in all
+   * the same, so the gain and the return are measured against both.
+   */
+  readonly employer: Money;
   /** The same by calendar year, oldest first, each year with any. */
   readonly byYear: ReadonlyArray<YearContributions>;
   readonly figures: AccountFigures | NoAccountGain<Held>;
@@ -187,6 +192,8 @@ export type AccountReturnsFacts<Held extends HeldReturns> = {
    * a transfer, summed by day.
    */
   readonly contributions: ReadonlyArray<DayAmount>;
+  /** Its counted deposits up to the day read that the employer paid (#530), summed by day. */
+  readonly employer: ReadonlyArray<DayAmount>;
   /**
    * Its other counted lines up to the day read that are no position's operation, summed: a fee that
    * names no security, interest, a bank's charge. They are realised.
@@ -262,12 +269,16 @@ export function accountReturns<Held extends HeldReturns>(
   const contributions = opening.minor === 0 ? counted : [opening, ...counted];
   const contributed = contributions.reduce((sum, each) => sum + each.minor, 0);
   const byYear = byYearOf(contributions, currency);
+  const employerDeposits = facts.employer.filter((each) => each.day <= until);
+  const employer = employerDeposits.reduce((sum, each) => sum + each.minor, 0);
 
   if ("none" in read) {
-    return { contributed: money(contributed), byYear, figures: read };
+    return { contributed: money(contributed), employer: money(employer), byYear, figures: read };
   }
 
-  const total = read.worth - contributed;
+  // What was put in: the user's own and the employer's (#530).
+  const putIn = contributed + employer;
+  const total = read.worth - putIn;
 
   const realised = facts.positions.reduce(
     (sum, each) => sum + partOf(each, "realised"),
@@ -276,19 +287,24 @@ export function accountReturns<Held extends HeldReturns>(
 
   const latent = facts.positions.reduce((sum, each) => sum + partOf(each, "latent"), 0);
 
-  // Money in is paid in by the user, money out taken back; the value is held on its day.
+  // Money in is paid in, by the user or the employer, money out taken back; the value is held on
+  // its day.
   const flows = [
-    ...contributions.map((each) => ({ day: each.day, minor: 0 - each.minor })),
+    ...[...contributions, ...employerDeposits].map((each) => ({
+      day: each.day,
+      minor: 0 - each.minor,
+    })),
     { day: read.on, minor: read.worth },
   ];
 
   return {
     contributed: money(contributed),
+    employer: money(employer),
     byYear,
     figures: {
       gain: {
         total: money(total),
-        percent: percentOf(total, contributed),
+        percent: percentOf(total, putIn),
         realised: read.parts ? money(realised) : null,
         latent: read.parts ? money(latent) : null,
       },
@@ -304,6 +320,7 @@ export type OverallAccount = {
   readonly currency: string;
   readonly returns: {
     readonly contributed: Money;
+    readonly employer: Money;
     readonly figures: AccountFigures | { readonly none: string };
   };
 };
@@ -320,6 +337,8 @@ export type OverallReturns<Account> = {
   /** The accounts of the currency it leaves out: their gain is not told, each says why. */
   readonly leftOut: ReadonlyArray<Account>;
   readonly contributed: Money;
+  /** What the employers paid in (#530). */
+  readonly employer: Money;
   readonly gain: Gain;
   readonly annualised: Annualised;
 };
@@ -352,6 +371,7 @@ export function overallReturns<Account extends OverallAccount>(
       told.reduce((added, each) => added + part(each), 0);
 
     const contributed = sum((each) => each.account.returns.contributed.minor);
+    const employer = sum((each) => each.account.returns.employer.minor);
     const total = sum((each) => each.figures.gain.total.minor);
 
     // Its parts are known only when every account's are.
@@ -366,9 +386,10 @@ export function overallReturns<Account extends OverallAccount>(
         accounts: told.map((each) => each.account),
         leftOut: same.filter((each) => toldFigures(each) === undefined),
         contributed: money(contributed),
+        employer: money(employer),
         gain: {
           total: money(total),
-          percent: percentOf(total, contributed),
+          percent: percentOf(total, contributed + employer),
           realised: part("realised"),
           latent: part("latent"),
         },

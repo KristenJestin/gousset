@@ -155,7 +155,7 @@ const AccountsInput = Schema.Struct({
   kind: Schema.optional(
     AccountChoice.annotate({
       description:
-        "create, edit: card is a deferred debit card; benefit holds restricted money (meal vouchers, gift cards).",
+        "create, edit: card is a deferred debit card; benefit holds restricted money (meal vouchers, gift cards); per is a retirement savings plan, locked until envelope_key_date.",
     }),
   ),
   currency: Schema.optional(
@@ -210,7 +210,7 @@ const AccountsInput = Schema.Struct({
   envelope: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, a savings or securities account: the name of a tax envelope of the user\'s own ("LDDS"); "" for none. livret_a, pea and life_insurance are kinds, each with its envelope.',
+        'create, edit, a savings or securities account: the name of a tax envelope of the user\'s own ("LDDS"); "" for none. livret_a, pea, life_insurance and per are kinds, each with its envelope.',
     }),
   ),
   contribution_cap: Schema.optional(
@@ -222,7 +222,7 @@ const AccountsInput = Schema.Struct({
   envelope_key_date: Schema.optional(
     Schema.String.annotate({
       description:
-        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for its rule (5 years after opened_on for a PEA, 8 for life insurance; none otherwise). Left out: unchanged, its rule for a new envelope.',
+        'create, edit, under an envelope: its key date, YYYY-MM-DD; "" for its rule (5 years after opened_on for a PEA, 8 for life insurance; for a PER the retirement day; none otherwise). Left out: unchanged, its rule for a new envelope.',
     }),
   ),
   issuer_aliases: Schema.optional(
@@ -357,6 +357,7 @@ export const CHOICE_NAMES = {
   securities: "securities account",
   pea: "PEA",
   life_insurance: "life insurance",
+  per: "PER (retirement savings plan)",
   loan: "loan",
   benefit: "benefit account",
 } as const satisfies { readonly [Choice in AccountChoice]: string };
@@ -392,6 +393,7 @@ const ENVELOPE_NAMES = {
   life_insurance: "life insurance",
   livret_a: "Livret A",
   other: "own",
+  per: "PER",
 } as const satisfies { readonly [Envelope in EnvelopeFigures["envelope"]]: string };
 
 const unitText = (count: number, unit: string): string =>
@@ -457,6 +459,21 @@ function knownSinceText(figures: EnvelopeFigures): string {
 
 /** An envelope's key date, how long until it, and how far its age is from the opening to it. */
 function keyDateText(figures: EnvelopeFigures): string {
+  // A PER's key date is the retirement day (#530): its money is locked until then.
+  if (figures.envelope === "per") {
+    if (figures.keyDate === null) {
+      return "locked until retirement, its day not given (envelope_key_date)";
+    }
+
+    if (figures.keyReached) {
+      return `unlocked since its retirement day, ${figures.keyDate}`;
+    }
+
+    const left = figures.untilKey === null ? "" : `, in ${timeLeftText(figures.untilKey)}`;
+
+    return `locked until its retirement day, ${figures.keyDate}${left}`;
+  }
+
   if (figures.keyDate === null) {
     return "no key date";
   }
@@ -1619,7 +1636,7 @@ const CATEGORY_REFUSALS = (name: string) =>
     archived: `The category "${name}" is archived: choose another for the account's movements, or restore it with categories first.`,
     unknown: `The category "${name}" is gone. List the categories again and name one of them.`,
     value_account:
-      'An investment account (kind securities, pea or life_insurance) or a loan has no category for its movements: each is a change in value, neither income nor expense. Leave category out, or send "" to clear one it still has.',
+      'An investment account (kind securities, pea, life_insurance or per) or a loan has no category for its movements: each is a change in value, neither income nor expense. Leave category out, or send "" to clear one it still has.',
   }) as const;
 
 const SETTLEMENT_REFUSALS = {
@@ -1635,7 +1652,7 @@ const ENVELOPE_REFUSALS = {
   own_needs_savings_or_securities:
     "An envelope of the user's own goes on a savings or securities account (kind savings or securities); a Livret A, a PEA and life insurance have theirs already: leave envelope out.",
   no_envelope:
-    "contribution_cap and envelope_key_date belong to an account under a tax envelope: make it a livret_a, a pea or a life_insurance, or name an envelope of the user's own.",
+    "contribution_cap and envelope_key_date belong to an account under a tax envelope: make it a livret_a, a pea, a life_insurance or a per, or name an envelope of the user's own.",
 } as const;
 
 /** The call again, as an envelope refused for `reason` should have been written. */

@@ -17,13 +17,16 @@ export type EnvelopeRule = {
 /**
  * The PEA: €150,000 of deposits, five years before a withdrawal no longer closes the plan. Life
  * insurance: no cap, eight years before its gains are taxed more lightly. The Livret A: €22,950 of
- * balance, no key date. `other` has no rule: the user gives its values.
+ * balance, no key date. A retirement savings plan (PER, #530): no cap, and its key date is the
+ * retirement day the user gives, before which its money is locked. `other` has no rule: the user
+ * gives its values.
  */
 export const ENVELOPE_RULES = {
   pea: { capEuroMinor: 15_000_000, keyYears: 5 },
   life_insurance: { capEuroMinor: null, keyYears: 8 },
   livret_a: { capEuroMinor: 2_295_000, keyYears: null },
   other: { capEuroMinor: null, keyYears: null },
+  per: { capEuroMinor: null, keyYears: null },
 } as const satisfies { readonly [Envelope in AccountEnvelope]: EnvelopeRule };
 
 /** An envelope's values on one account: its cap, in the account's minor units, and its key date. */

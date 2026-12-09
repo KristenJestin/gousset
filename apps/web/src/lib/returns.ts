@@ -2,6 +2,7 @@ import type {
   AccountReturns,
   Flow,
   HistoryPoint,
+  Money,
   NoAccountGain,
   NoPositionGain,
   NoRate,
@@ -156,6 +157,10 @@ export function positionGainOf(returns: PositionReturns): PositionGain {
   return { total: figures.gain.total, percent: figures.gain.percent };
 }
 
+/** What an employer paid in (#530), shown apart; nothing when it paid nothing. */
+export const employerPaid = (employer: Money): Money | undefined =>
+  employer.minor === 0 ? undefined : employer;
+
 /** The returns over the accounts of one currency, naming those left out. */
 export function overallOf(overall: ShownOverall, locale: string): OverallFigures {
   const { annualised } = overall;
@@ -163,6 +168,7 @@ export function overallOf(overall: ShownOverall, locale: string): OverallFigures
   return {
     currency: overall.currency,
     contributed: overall.contributed,
+    employer: employerPaid(overall.employer),
     gain: { total: overall.gain.total, percent: overall.gain.percent },
     annualised:
       "rate" in annualised

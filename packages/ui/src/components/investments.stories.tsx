@@ -349,6 +349,21 @@ export const FiguresEmpty: Story = {
 
 export const FiguresClosed: Story = { args: { closed: "Closed on Feb 3" } };
 
+/**
+ * A company PER (#530): 100.00 of the user's own and 504.00 the employer paid in, worth 630.00;
+ * the gain, 26.00, is read against both.
+ */
+export const FiguresWithEmployer: Story = {
+  args: {
+    name: "Company PER",
+    putIn: eur(10_000),
+    employer: eur(50_400),
+    value: { worth: eur(63_000) },
+    annualised: { missing: "Under a year" },
+    parts: { realised: eur(0), latent: eur(2600) },
+  },
+};
+
 export const FiguresLoading: Story = { render: () => <InvestmentHeadlineSkeleton /> };
 
 export const FiguresFrench: Story = {
@@ -491,7 +506,7 @@ function KeptByBalance() {
         days={NOTED_DAYS}
         currency="EUR"
         title="Since Sept 30, 2026"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No balance noted yet."
       />
     </Glance>
@@ -512,7 +527,7 @@ export const AccountKeptByLines: Story = {
         days={PRICED_DAYS}
         currency="EUR"
         title="Since Mar 14, 2025"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No value told yet."
       />
     </Glance>
@@ -540,7 +555,7 @@ export const AccountWithoutPrice: Story = {
         days={PUT_IN_DAYS}
         currency="EUR"
         title="Since Mar 14, 2025"
-        label="Value of Northbank PEA over time, with its net contributions"
+        label="Value of Northbank PEA over time, with what was put in"
         emptyText="No value told yet."
         valueMissing="The value line starts once each position has a price."
       />
@@ -772,6 +787,7 @@ const PURCHASE: OperationFormValues = {
   quantity: "2,2",
   unitPrice: "152.05",
   feesMinor: 99,
+  paidBy: "user",
 };
 
 /** What `PURCHASE`'s figures give, as the page computes it: 2.2 × 152.05 + 0.99. */
@@ -810,10 +826,25 @@ function FormStory({
 /** A purchase: its security, units, unit price, fees and what the cash paid. */
 export const FormPurchase: Story = { render: () => <FormStory initial={PURCHASE} /> };
 
-/** A deposit: a day and an amount, nothing else. */
+/** A deposit: a day, an amount, and who paid it. */
 export const FormDeposit: Story = {
   render: () => (
     <FormStory initial={{ ...PURCHASE, kind: "deposit", amountMinor: 35_000, feesMinor: null }} />
+  ),
+};
+
+/** A deposit the employer paid into a PER (#530): who paid it, under its amount. */
+export const FormEmployerDeposit: Story = {
+  render: () => (
+    <FormStory
+      initial={{
+        ...PURCHASE,
+        kind: "deposit",
+        amountMinor: 12_600,
+        feesMinor: null,
+        paidBy: "employer",
+      }}
+    />
   ),
 };
 
@@ -952,7 +983,7 @@ function Screen({ title }: { title: string }) {
                 days={PRICED_DAYS}
                 currency="EUR"
                 title="Since Mar 14, 2025"
-                label="Value of Northbank PEA over time, with its net contributions"
+                label="Value of Northbank PEA over time, with what was put in"
                 emptyText="No value told yet."
               />
             </div>

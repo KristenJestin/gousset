@@ -10,7 +10,7 @@ const values = (name: string) => `/iframe.html?id=charts-value-chart--${name}&vi
 
 const SPENDING = "Spending in October, against September";
 const BARS = "Spending of the last six months";
-const VALUE = "Value of Northbank PEA over time, with its net contributions";
+const VALUE = "Value of Northbank PEA over time, with what was put in";
 
 /** Bklit's reveal: the width of the clip that uncovers the lines from left to right. */
 function revealClip(figure: Locator) {

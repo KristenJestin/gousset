@@ -41,6 +41,7 @@ describe("an operation", () => {
         unitPrice: "112.4519",
         feesMinor: 99,
         label: "BUY WORLD INDEX ETF",
+        paidByEmployer: false,
       }),
     );
   });
@@ -150,5 +151,33 @@ describe("an operation", () => {
     expect(checkOperation({ ...purchase, feesMinor: -1 })).toEqual(refused("fees"));
     expect(checkOperation({ ...purchase, feesMinor: 0.5 })).toEqual(refused("fees"));
     expect(Result.isSuccess(checkOperation({ ...purchase, feesMinor: 0 }))).toBe(true);
+  });
+
+  test("is paid by the employer only when it is a deposit (#530)", () => {
+    const deposit: OperationInput = {
+      ...purchase,
+      kind: "deposit",
+      amountMinor: 12_600,
+      isin: null,
+      securityName: null,
+      quantity: null,
+      unitPrice: null,
+      feesMinor: 0,
+    };
+
+    expect(
+      Result.map(
+        checkOperation({ ...deposit, paidByEmployer: true }),
+        (each) => each.paidByEmployer,
+      ),
+    ).toEqual(Result.succeed(true));
+
+    expect(Result.map(checkOperation(deposit), (each) => each.paidByEmployer)).toEqual(
+      Result.succeed(false),
+    );
+
+    expect(checkOperation({ ...purchase, paidByEmployer: true })).toEqual(
+      refused("employer_not_deposit"),
+    );
   });
 });

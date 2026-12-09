@@ -67,6 +67,20 @@ const OWN: EnvelopeRulesProps = {
   ageShare: null,
 };
 
+/** A company PER (#530): no cap, its money locked until the retirement day the user gave. */
+const PER: EnvelopeRulesProps = {
+  name: "PER",
+  envelope: "per",
+  measure: "deposits",
+  counted: eur(50_400),
+  knownSince: null,
+  cap: null,
+  keyDate: "1 March 2050",
+  openedOn: "1 January 2027",
+  untilKey: { years: 23, months: 2, days: 0 },
+  ageShare: 0.04,
+};
+
 /** The block as the account's page shows it, in its block. */
 function InBlock(props: EnvelopeRulesProps) {
   return (
@@ -126,6 +140,9 @@ export const LifeInsurance: Story = { args: LIFE_INSURANCE };
 
 /** A Livret A over its cap, from its interest: nothing left, what is over said; no key date. */
 export const LivretAOverItsCap: Story = { args: LIVRET_A };
+
+/** A retirement savings plan (#530): no cap, locked until its retirement day. */
+export const RetirementPlan: Story = { args: PER };
 
 /** A savings account under an envelope of the user's own. */
 export const OwnEnvelope: Story = { args: OWN };

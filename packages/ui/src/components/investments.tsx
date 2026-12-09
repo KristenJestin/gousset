@@ -59,6 +59,11 @@ export type InvestmentHeadlineProps = {
   /** What was put in, net (#252): what the value is read against. */
   putIn: Money;
   /**
+   * What the employer paid in (#530), apart from `putIn`, the user's own: the value is read
+   * against both. Left out when it paid nothing.
+   */
+  employer?: Money;
+  /**
    * Its value (#251, #491): its positions at their latest price with its cash, or its latest noted
    * balance on an account kept by its balance (`notedOn`, already worded); or, without a price in
    * its currency, why not ("2 positions have no price in EUR"), with what to do about it.
@@ -95,6 +100,7 @@ export function InvestmentHeadline({
   name,
   closed,
   putIn,
+  employer,
   value,
   annualised,
   parts,
@@ -132,7 +138,17 @@ export function InvestmentHeadline({
     );
   }
 
-  const gain = { ...value.worth, minor: value.worth.minor - putIn.minor };
+  const paid = putIn.minor + (employer?.minor ?? 0);
+  const gain = { ...value.worth, minor: value.worth.minor - paid };
+
+  // What the value is read against: the user's own, and the employer's beside it (#530).
+  const against =
+    employer === undefined
+      ? { same: messages.sameAsPutIn(money(putIn)), than: messages.thanPutIn(money(putIn)) }
+      : {
+          same: messages.sameAsPutInWithEmployer(money(putIn), money(employer)),
+          than: messages.thanPutInWithEmployer(money(putIn), money(employer)),
+        };
 
   return (
     <div data-slot="investment-headline" className="flex flex-col gap-4">
@@ -143,7 +159,7 @@ export function InvestmentHeadline({
         </dd>
         <dd data-slot="investment-why" className="text-sm text-soft-foreground">
           {gain.minor === 0 ? (
-            messages.sameAsPutIn(money(putIn))
+            against.same
           ) : (
             <>
               <Strong>
@@ -151,7 +167,7 @@ export function InvestmentHeadline({
                   ? messages.gainLess(money({ ...gain, minor: -gain.minor }))
                   : messages.gainMore(money(gain))}
               </Strong>{" "}
-              {messages.thanPutIn(money(putIn))}
+              {against.than}
             </>
           )}
         </dd>
@@ -224,6 +240,8 @@ export type OverallFigures = {
   /** Their currency: amounts of two currencies are never added up. */
   currency: string;
   contributed: Money;
+  /** What the employers paid in (#530); left out when they paid nothing. */
+  employer?: Money;
   gain: { total: Money; percent: number | null };
   /** A yearly rate, as a fraction; or, already worded, why none is told. */
   annualised: { rate: number } | { missing: string };
@@ -269,6 +287,11 @@ export function InvestmentsOverall({ overall }: { overall: ReadonlyArray<Overall
             <OverallLine label={messages.contributed}>
               <Amount value={each.contributed} size="sm" locale={locale} />
             </OverallLine>
+            {each.employer === undefined ? null : (
+              <OverallLine label={messages.employerContributed}>
+                <Amount value={each.employer} size="sm" locale={locale} />
+              </OverallLine>
+            )}
             <OverallLine label={messages.gain}>
               <Amount value={each.gain.total} size="sm" sign="always" locale={locale} />
               {each.gain.percent === null ? null : (
@@ -728,6 +751,8 @@ export type InvestmentOperationRow = {
   fees: Money;
   /** A deposit or a withdrawal paired with the other account's line, as a transfer. */
   paired: boolean;
+  /** A deposit the employer paid (#530). */
+  paidByEmployer?: boolean;
 };
 
 /** A row of the folded operations as the page gives it: its fold, and its rows once read. */
@@ -787,6 +812,10 @@ function detailOf(row: InvestmentOperationRow, messages: PositionsMessages, loca
 
     case "deposit":
     case "withdrawal": {
+      if (row.paidByEmployer === true) {
+        return messages.byEmployer;
+      }
+
       return row.paired ? messages.betweenAccounts : null;
     }
   }
@@ -1080,6 +1109,8 @@ export type OperationFormValues = {
   unitPrice: string;
   /** Fees, or a dividend's withholding tax; null while empty (none). */
   feesMinor: number | null;
+  /** Who paid a deposit (#530): the user, or the employer; the user for any other kind. */
+  paidBy: "user" | "employer";
 };
 
 /** Why the server refused the form, under the field at fault, or under the form. */
@@ -1221,7 +1252,8 @@ function TradeFields({ values, errors, onChange }: TradeFieldsProps) {
 /**
  * An operation entered or corrected by hand, in a dialog (docs/design.md, "Actions and forms"):
  * its kind first, and the fields that kind takes. A deposit and a withdrawal take a day and an
- * amount; a purchase and a sale the security's ISIN and name, the quantity, the unit price, the
+ * amount, a deposit who paid it (the user, or the employer: #530); a purchase and a sale the
+ * security's ISIN and name, the quantity, the unit price, the
  * fees and the amount the cash paid or received; a dividend its ISIN, the amount paid in and the
  * tax withheld; a fee a day, an amount and, when charged on one security, its ISIN. Quantities and
  * prices are typed with a comma or a point; the amount without its sign. A refusal shows under its
@@ -1334,6 +1366,18 @@ export function OperationForm({
           maxLength={20}
         />
       )}
+      {kind === "deposit" ? (
+        <Select
+          label={messages.fields.paidBy}
+          description={messages.fields.paidByHelp}
+          items={[
+            { value: "user", label: messages.fields.paidByUser },
+            { value: "employer", label: messages.fields.paidByEmployer },
+          ]}
+          value={values.paidBy}
+          onValueChange={(next) => change({ paidBy: next === "employer" ? "employer" : "user" })}
+        />
+      ) : null}
       {isTrade(kind) ? <TradeFields values={values} errors={errors} onChange={change} /> : null}
       <MoneyField
         key={prefills}

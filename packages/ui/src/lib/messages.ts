@@ -434,7 +434,12 @@ function uiMessages(locale: Locale) {
         life_insurance: m.uiEnvelopeImpliesLifeInsurance({}, options),
         livret_a: m.uiEnvelopeImpliesLivretA({}, options),
         other: m.uiEnvelopeImpliesOther({}, options),
+        per: m.uiEnvelopeImpliesPer({}, options),
       },
+      /** A PER's key date (#530): the retirement day, before which its money is locked. */
+      retirementDay: m.uiEnvelopeRetirementDay({}, options),
+      lockedFor: (time: string) => m.uiEnvelopeLockedFor({ time }, options),
+      unlocked: m.uiEnvelopeUnlocked({}, options),
       /** The form's section, and where its values come from. */
       title: m.uiEnvelopeTitle({}, options),
       aboutLaw: m.uiEnvelopeAboutLaw({}, options),
@@ -957,6 +962,8 @@ function uiMessages(locale: Locale) {
       tax: (amount: string) => m.uiInvestmentsTax({ amount }, options),
       /** A deposit or a withdrawal paired with the other account's line. */
       betweenAccounts: m.uiInvestmentsBetweenAccounts({}, options),
+      /** A deposit the employer paid (#530). */
+      byEmployer: m.uiInvestmentsByEmployer({}, options),
       noOperation: m.uiInvestmentsNoOperation({}, options),
       correct: m.uiInvestmentsCorrect({}, options),
       delete: m.uiInvestmentsDelete({}, options),
@@ -976,6 +983,11 @@ function uiMessages(locale: Locale) {
         decimalHelp: m.uiInvestmentsFieldDecimalHelp({}, options),
         unitPrice: m.uiInvestmentsFieldUnitPrice({}, options),
         fees: m.uiInvestmentsFieldFees({}, options),
+        /** Who paid a deposit (#530): the user, or the employer. */
+        paidBy: m.uiInvestmentsFieldPaidBy({}, options),
+        paidByUser: m.uiInvestmentsPaidByUser({}, options),
+        paidByEmployer: m.uiInvestmentsPaidByEmployer({}, options),
+        paidByHelp: m.uiInvestmentsPaidByHelp({}, options),
         tax: m.uiInvestmentsFieldTax({}, options),
       },
       /** Under a trade's amount typed otherwise: what its quantity, price and fees give. */
@@ -1000,6 +1012,8 @@ function uiMessages(locale: Locale) {
       priceUnitHelp: (currency: string) => m.uiInvestmentsPriceUnitHelp({ currency }, options),
       /** The net contributions, the gain and the annualised return (#252). */
       contributed: m.uiInvestmentsContributed({}, options),
+      /** What the employer paid in (#530), apart from the user's own. */
+      employerContributed: m.uiInvestmentsEmployerContributed({}, options),
       gain: m.uiInvestmentsGain({}, options),
       annualised: m.uiInvestmentsAnnualised({}, options),
       rate: (rate: string) => m.uiInvestmentsRate({ rate }, options),
@@ -1018,6 +1032,11 @@ function uiMessages(locale: Locale) {
       gainLess: (amount: string) => m.uiInvestmentsGainLess({ amount }, options),
       thanPutIn: (amount: string) => m.uiInvestmentsThanPutIn({ amount }, options),
       sameAsPutIn: (amount: string) => m.uiInvestmentsSameAsPutIn({ amount }, options),
+      /** The same, with what the employer paid in (#530). */
+      thanPutInWithEmployer: (own: string, employer: string) =>
+        m.uiInvestmentsThanPutInWithEmployer({ own, employer }, options),
+      sameAsPutInWithEmployer: (own: string, employer: string) =>
+        m.uiInvestmentsSameAsPutInWithEmployer({ own, employer }, options),
       valueUnknown: (why: string) => m.uiInvestmentsValueUnknown({ why }, options),
       enterPrices: m.uiInvestmentsEnterPrices({}, options),
       /** The line that explains the value: its return over its period, its gain, its prices. */

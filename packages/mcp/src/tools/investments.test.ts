@@ -231,6 +231,7 @@ const FLOWS: ReadonlyArray<AccountFlows> = [
     accountId: pea.id,
     opening: { day: "2026-10-12", minor: 0 },
     contributions: [{ day: "2026-10-12", minor: 100_000 }],
+    employer: [],
     otherMinor: 0,
     noted: null,
   },
@@ -238,6 +239,7 @@ const FLOWS: ReadonlyArray<AccountFlows> = [
     accountId: kept.id,
     opening: { day: TODAY, minor: 500_000 },
     contributions: [],
+    employer: [],
     otherMinor: 0,
     noted: null,
   },
@@ -245,6 +247,7 @@ const FLOWS: ReadonlyArray<AccountFlows> = [
     accountId: life.id,
     opening: { day: TODAY, minor: 0 },
     contributions: [],
+    employer: [],
     otherMinor: 0,
     noted: null,
   },
@@ -272,6 +275,7 @@ function operation(change: Partial<OperationRead>): OperationRead {
     source: "import",
     state: "counted",
     paired: false,
+    paidByEmployer: false,
     ...change,
   };
 }
@@ -366,6 +370,7 @@ function readOf(
     source,
     state: "counted",
     paired: false,
+    paidByEmployer: checked.paidByEmployer,
   };
 }
 
@@ -891,6 +896,7 @@ const HELD_FLOWS: ReadonlyArray<AccountFlows> = [
     accountId: pea.id,
     opening: { day: "2025-09-01", minor: 0 },
     contributions: [{ day: "2025-09-01", minor: 50_000 }],
+    employer: [],
     otherMinor: 0,
     noted: null,
   },
@@ -920,6 +926,30 @@ describe("investments returns (#252)", () => {
       'Over all investment accounts in EUR: net contributions 500.00 EUR; gain 17.18 EUR (3.44%): realised 0.00 EUR, latent 17.18 EUR; annualised return 2.79% a year. Left out: Old PEA (Northbank): it is kept by a noted balance and none is noted yet: accounts {"action":"note_balance","name":"…","balance":"…"} notes one.',
     );
     expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  test("list gives what the employer paid in apart, the gain over both (#530)", async () => {
+    // The same 500.00 EUR in, 126.00 EUR of it paid by the employer.
+    const flows = HELD_FLOWS.map((each) =>
+      each.accountId === pea.id
+        ? {
+            ...each,
+            contributions: [{ day: "2025-09-01", minor: 37_400 }],
+            employer: [{ day: "2025-09-01", minor: 12_600 }],
+          }
+        : each,
+    );
+
+    const call = await connect(fake({ positions: worldAt(FETCHED), flows }), writer, HELD);
+    const { text, isError } = await call({ action: "list" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Net contributions 374.00 EUR (2025: 374.00 EUR) of the user's own; employer's contributions 126.00 EUR (the gain is over both); gain 17.18 EUR (3.44%):",
+    );
+    expect(text).toContain(
+      "Over all investment accounts in EUR: net contributions 374.00 EUR of the user's own; employer's contributions 126.00 EUR (the gain is over both); gain 17.18 EUR (3.44%)",
+    );
   });
 
   test("show gives an account's returns before its operations, and a position's", async () => {
@@ -1094,14 +1124,14 @@ describe("investments history (#399)", () => {
     const { text, isError } = await call({ action: "history", account: "Old PEA" });
 
     expect(isError, text).toBe(false);
-    expect(text).toContain("Value over time and net contributions beneath it");
+    expect(text).toContain("Value over time and what was put in beneath it");
     expect(text).toContain("Kept by a noted balance");
     expect(text).toContain(
       [
-        "- 2026-11-20: value 812.30 EUR, net contributions 750.00 EUR",
-        "- 2026-10-31: value 774.00 EUR, net contributions 750.00 EUR",
-        "- 2026-10-15: value 638.77 EUR, net contributions 750.00 EUR (value drawn between the days around it)",
-        "- 2026-09-30: value 512.00 EUR, net contributions 500.00 EUR",
+        "- 2026-11-20: value 812.30 EUR, put in 750.00 EUR",
+        "- 2026-10-31: value 774.00 EUR, put in 750.00 EUR",
+        "- 2026-10-15: value 638.77 EUR, put in 750.00 EUR (value drawn between the days around it)",
+        "- 2026-09-30: value 512.00 EUR, put in 500.00 EUR",
       ].join("\n"),
     );
     expect(text).not.toContain("Earlier days remain");
@@ -1128,13 +1158,46 @@ describe("investments history (#399)", () => {
     expect(second.text).not.toContain("2026-10-15");
   });
 
+  test("history names what was put in for both the user and the employer, apart (#530)", async () => {
+    // The same 500.00 EUR in, 126.00 EUR of it paid by the employer: the line counts both.
+    const flows = HELD_FLOWS.map((each) =>
+      each.accountId === pea.id
+        ? {
+            ...each,
+            contributions: [{ day: "2025-09-01", minor: 37_400 }],
+            employer: [{ day: "2025-09-01", minor: 12_600 }],
+          }
+        : each,
+    );
+
+    const call = await connect(
+      fake({ positions: worldAt(FETCHED), flows, histories: [PEA_HISTORY] }),
+      writer,
+      HELD,
+    );
+
+    const account = await call({ action: "history", account: "Northbank PEA" });
+
+    expect(account.isError, account.text).toBe(false);
+    expect(account.text).toContain(
+      "Put in is the user's own 374.00 EUR and the employer's 126.00 EUR, in all.",
+    );
+    expect(account.text).not.toContain("net contributions");
+
+    const overall = await call({ action: "history" });
+
+    expect(overall.text).toContain(
+      "In EUR (put in is the user's own 374.00 EUR and the employer's 126.00 EUR, in all):",
+    );
+  });
+
   test("without an account, gives every account of a currency at once", async () => {
     const { text, isError } = await (await withHistories())({ action: "history" });
 
     expect(isError, text).toBe(false);
     expect(text).toContain("Over all investment accounts of each currency");
     expect(text).toContain(
-      "In EUR:\n- 2026-11-23: value 1,812.30 EUR, net contributions 1,750.00 EUR\n- 2026-11-20:",
+      "In EUR:\n- 2026-11-23: value 1,812.30 EUR, put in 1,750.00 EUR\n- 2026-11-20:",
     );
   });
 
@@ -1428,6 +1491,29 @@ describe("investments writes", () => {
     expect(text).toContain(
       'Its operations: investments {"action":"show","account":"Northbank PEA","institution":"Northbank"}',
     );
+  });
+
+  test("adds a deposit the employer paid, said so (#530)", async () => {
+    const state = fake();
+    const call = await connect(state);
+
+    const { text, isError } = await call({
+      action: "add_operation",
+      account: "Northbank PEA",
+      kind: "deposit",
+      day: "2026-11-02",
+      amount: "126.00",
+      paid_by: "employer",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(state.operations.at(-1)).toMatchObject({ kind: "deposit", paidByEmployer: true });
+    expect(text).toContain("- 2026-11-02, deposit paid by the employer: 126.00 EUR");
+
+    const purchase = await call({ ...PURCHASE, paid_by: "employer" });
+
+    expect(purchase.isError).toBe(true);
+    expect(purchase.text).toContain("Only a deposit is paid by the employer");
   });
 
   test("edits an operation, given whole again, on its account", async () => {

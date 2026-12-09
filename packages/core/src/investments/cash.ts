@@ -27,3 +27,9 @@ export const notOperationCash = sql`not exists (select 1 from ${investmentOperat
 
 /** The opposite: a line that is a purchase's, sale's, dividend's or fee's cash. */
 export const operationCash = sql<boolean>`exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} in ('purchase', 'sale', 'dividend', 'fee'))`;
+
+/**
+ * A line of `statement_line`, as the query names it, that is no deposit the employer paid (#530): no
+ * line of the user's paid it, so it is no transfer's side.
+ */
+export const notEmployerPaid = sql`not exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.paidByEmployer})`;

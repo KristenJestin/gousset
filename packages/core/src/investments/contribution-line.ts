@@ -20,3 +20,12 @@ const unpairedMoneyIn = sql<boolean>`(${statementLine.amountMinor} > 0 and ${sta
 
 /** The line is a deposit's or a withdrawal's cash, a side of a transfer, or unpaired money in. */
 export const contributionLine = sql<boolean>`(exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.kind} in ('deposit', 'withdrawal')) or ${transferSide} or ${unpairedMoneyIn})`;
+
+/** The line is a deposit's cash that the employer paid (#530): put in, none of the user's own. */
+export const employerDeposit = sql<boolean>`exists (select 1 from ${investmentOperation} where ${investmentOperation.lineId} = ${statementLine.id} and ${investmentOperation.paidByEmployer})`;
+
+/**
+ * The line is money from the user's pocket or back to it: a contribution the employer did not pay,
+ * which the net contributions count; the room under a cap counts every contribution.
+ */
+export const ownContributionLine = sql<boolean>`(${contributionLine} and not ${employerDeposit})`;

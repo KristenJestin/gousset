@@ -10,7 +10,7 @@ import { cn } from "../lib/utils";
 import { Skeleton, SkeletonFrame } from "./skeleton";
 
 /** Which tax envelope an account is under: what it implies is written from it. */
-export type EnvelopeKind = "pea" | "life_insurance" | "livret_a" | "other";
+export type EnvelopeKind = "pea" | "life_insurance" | "livret_a" | "other" | "per";
 
 /** How long until a day: whole years, then whole months, then days. */
 export type TimeLeft = { years: number; months: number; days: number };
@@ -31,7 +31,10 @@ export type EnvelopeRulesProps = {
   knownSince: string | null;
   /** The cap; `null` for none, which leaves its row without a bar. */
   cap: Money | null;
-  /** The key date, already worded ("3 February 2031"); `null` for none, which hides its row. */
+  /**
+   * The key date, already worded ("3 February 2031"); `null` for none, which hides its row. A PER's
+   * is the retirement day (#530): its row says how long its money stays locked.
+   */
   keyDate: string | null;
   /** The opening day, already worded; `null` when unknown. */
   openedOn: string | null;
@@ -109,11 +112,12 @@ function timeLeftText(messages: EnvelopeMessages, time: TimeLeft): string {
 
 /**
  * The key date's row: the day, a bar of the time gone since the opening, the time left (or that it
- * is reached) and the opening day. No key date, no row.
+ * is reached) and the opening day. No key date, no row. A PER's is its retirement day, its money
+ * locked until then (#530).
  */
 function keyRowOf(
   messages: EnvelopeMessages,
-  facts: Pick<EnvelopeRulesProps, "keyDate" | "openedOn" | "untilKey" | "ageShare">,
+  facts: Pick<EnvelopeRulesProps, "envelope" | "keyDate" | "openedOn" | "untilKey" | "ageShare">,
 ): GaugeRow | null {
   const { keyDate, openedOn, untilKey, ageShare } = facts;
 
@@ -121,11 +125,19 @@ function keyRowOf(
     return null;
   }
 
-  const when =
-    untilKey === null ? messages.reached : messages.until(timeLeftText(messages, untilKey));
+  const retirement = facts.envelope === "per";
+  const left = untilKey === null ? null : timeLeftText(messages, untilKey);
+
+  const when = retirement
+    ? left === null
+      ? messages.unlocked
+      : messages.lockedFor(left)
+    : left === null
+      ? messages.reached
+      : messages.until(left);
 
   return {
-    label: messages.keyDate,
+    label: retirement ? messages.retirementDay : messages.keyDate,
     figure: keyDate,
     share: ageShare,
     line: openedOn === null ? when : `${when} · ${messages.openedOn(openedOn)}`,
