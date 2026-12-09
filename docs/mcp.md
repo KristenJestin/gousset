@@ -277,6 +277,22 @@ The tasks that use `investments` (#547), each in the user's words:
 
 `apps/e2e/tests/investments-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on the made-up PEA of a user of its own, with the dates relative to the server's today, and writes the same figures in the log. Its figures on `dev` before #547 and on the branch after are in the pull request.
 
+The tasks that use `planned` (#546), each in the user's words:
+
+1. "I pay Mobileco 9.99 a month for my phone, since the 1st of last month."
+2. "My salary of about 2150 comes on the last business day of each month, give or take 5%."
+3. "What is due this month?"
+4. "When is my salary expected?"
+5. "My internet goes up to 29.99 from the 5th of next month."
+6. "I will not pay the phone next month: skip it."
+7. "Pause my gym membership while I travel."
+8. "I cancelled the gym for good: stop expecting it."
+9. "The 12.50 Mobileco roaming charge last month was my phone payment: mark it paid."
+10. "I live in Belgium now: use its public holidays."
+11. "Delete the Old gym payment, I made it by mistake."
+
+`apps/e2e/tests/planned-tasks-mcp.spec.ts` replays them the same way, on made-up payments and lines of a user of its own, with every date computed from the run's own today (the door reads the server's clock), and writes the same figures in the log. Its figures on `dev` before #546 and on the branch after are in the pull request.
+
 The tasks that use `imports` (#544), each in the user's words:
 
 1. "Import my October statement, here is the file."
@@ -467,6 +483,16 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 1,915 | 1,522 |
 
    The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,690 after (−2,463). The tasks of §5 that use `investments`, replayed before and after: the figures are in the log of `investments-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
+   **`planned` done (#546).** Its description keeps what it does (the payments declared in advance and their occurrences, never lines), when to use it rather than `month` or `accounts`, one line per action with its effect, what `create` needs, its refusals in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (`show`'s states, `month`'s contents, what `create` needs and takes, how a day is set by `day_rule` and `shift`, `edit`'s `amount_from`, how lines are linked and what `link` and `unlink` do, `pause`, `resume`, `end`, `skip` and `unskip`, the holidays' country, `delete`, the examples under the action they show), and each field's description as it was, by field (`kind`, `amount`, `approx`, `category`, `merchant`, `label`, `every`, `day_rule`, `shift`, `count`, `line`), which the help of `create`, `edit` and `link` also reads in place. A field's description now says what a call needs. `planned-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `planned` | Before | After |
+   |---|---:|---:|
+   | Listed | 5,876 | 3,981 |
+   | Description | 2,886 (2,793) | 1,408 (1,358) |
+   | Input schema | 2,810 | 2,393 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 52,258 after (−1,895). The tasks of §5 that use `planned`, replayed before and after: the figures are in the log of `planned-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 
    **`imports` done (#544).** Its description keeps what it does and when to use it, one valid call of `upload` and the way through a file upload in a sentence, its refusals in a sentence, one line per action with its effect, and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction in `upload`'s and `list`'s; the file upload's commands in `create_upload`'s and `upload`'s; the refusals in `upload`'s; each action's line in its own, the line of the ISIN actions and the line of the library's in each of theirs; the examples under `upload` and `undo`), and each field's description as it was, by field, which the help of the actions that take it also reads in place (`profile_json`'s, the longest, in `test_profile`'s only). A field's description now says what a call needs, in a few words; `format`, whose values say it, has none. No argument, action or tool name changed.
 
