@@ -263,6 +263,20 @@ The tasks that use `merchants` (#389), each in the user's words:
 
 `apps/e2e/tests/merchants-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #389 and on the branch after are in the pull request.
 
+The tasks that use `month` (#549), each in the user's words:
+
+1. "How did my month go?"
+2. "What is left of last month?"
+3. "Where did my money go last month?"
+4. "Which shops did I spend the most at last month?"
+5. "What did my subjects cost last month?"
+6. "Show me my biggest shop's spending last month, day by day."
+7. "Which subscriptions do I pay, and did a price rise?"
+8. "Which of my purchases are paid in instalments?"
+9. "Am I spending more than usual?"
+
+`apps/e2e/tests/month-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own with the dates relative to the server's today, and writes the same figures in the log. `month` only reads, so the replay runs on a token that reads only. Its figures on `dev` before #549 and on the branch after are in the pull request.
+
 The tasks that use `categories` (#548), each in the user's words:
 
 1. "Which categories do I have, and what do I spend a month on each?"
@@ -503,6 +517,16 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 3,847 | 2,152 |
 
    The listing: 63,412 characters before on `dev` at `a791235d`, 59,249 after (−4,163). The tasks of §5 that use `merchants`, replayed before and after: the figures are in the log of `merchants-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+   **`month` done (#549).** Its description keeps what it does (the review in the user's currency, read only, which actions refuse a month to come), when to use it (one line per action: `summary` for "how did my month go?" and "what is left?", `spending` by category, merchant or subject, `days`, `subscriptions`, `benchmarks` for "am I spending more than usual?"), when to use `accounts` or `lines` instead, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the paragraphs of `summary`, `spending`, `subscriptions` and `benchmarks` into the help of each action (before what that help already said), the four examples into the `A call:` of each action's help, and the `by` field's description as it was, in the help about `by` and about `days`. The `by` field's description now says what a call needs. `month-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `month` | Before | After |
+   |---|---:|---:|
+   | Listed | 4,853 | 2,059 |
+   | Description | 3,982 (3,924) | 1,293 (1,245) |
+   | Input schema | 643 | 538 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 51,359 after (−2,794). The tasks of §5 that use `month`, replayed before and after: the figures are in the log of `month-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
    **`investments` done (#547).** Its description keeps what it does (the investment accounts, their positions at cost and at value, their operations and returns), when to use it rather than `accounts`, `lines` or `imports`, one line per read, the writes by name with the arguments each needs, how `amount` is signed, its refusals in a sentence, one purchase as a valid call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction, what is at cost and at value, the returns and why a figure is left out, and `list`'s, `show`'s and `history`'s lines; each write's sentence, the pairing of a deposit or a withdrawal, `amount` and what a trade needs, the refusals, the examples), and each field's description as it was, by field (`account`, `isin`, `limit`, `amount`, `paid_by`, `quantity`, `unit_price`), which the help of the actions that take it also reads in place. The `action` field already said "See the description." A field's description now says what a call needs. `investments-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
 
    | `investments` | Before | After |

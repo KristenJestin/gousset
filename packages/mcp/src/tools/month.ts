@@ -59,8 +59,7 @@ const MonthInput = Schema.Struct({
   ),
   by: Schema.optional(
     Schema.Literals(["category", "merchant", "subject"]).annotate({
-      description:
-        "spending, days: category (default), merchant or subject. By subject, an expense counts whole in each of its subjects and once in a parent: the rows never add up.",
+      description: "spending, days: category (default), merchant or subject.",
     }),
   ),
   name: Schema.optional(
@@ -86,21 +85,35 @@ const MERCHANTS_LISTED = 100;
 /** How many movements `summary` lists; the others are read with `lines`. */
 const MOVEMENTS_LISTED = 60;
 
+/** What the `by` field's description said before it shrank (#549): the help has it, word for word. */
+const FIELD_HELP = {
+  by: "spending, days: category (default), merchant or subject. By subject, an expense counts whole in each of its subjects and once in a parent: the rows never add up.",
+} as const;
+
+/** The sentences of the description that moved to the help (#549), each word for word. */
+const SUMMARY_HELP = `\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) with what benefit accounts received and paid apart, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.`;
+
+const SPENDING_HELP = `\`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.`;
+
+const SUBSCRIPTIONS_HELP = `\`subscriptions\`, with \`month\` (YYYY-MM, the current one if left out; a month to come is refused): the payments that recur (merchant, weekly, monthly or yearly, usual price, last paid day and amount, next expected day), those that stopped (the expected day that did not come) and the prices that rose (from, to). Detected on read from the user's own expenses of the three years up to the month's end (today, in the current month): one merchant paid at a steady rhythm and price, at least ${MIN_CHARGES.weekly} times weekly, ${MIN_CHARGES.monthly} monthly or ${MIN_CHARGES.yearly} yearly; a bill that varies is none. A merchant the user says is no subscription is never proposed: merchants edit with subscription false; true proposes it again. Apart, the purchases paid in monthly instalments that run in the month: each with its count, how many are paid and its end, never stopped; one whose labels number it (n/N) or name a credit intermediary (Klarna) is proposed until the user confirms it with merchants edit with paid_on and instalments.`;
+
+const BENCHMARKS_HELP = `\`benchmarks\`, with \`month\` (the current one if left out): every expense category's spending against its benchmark, the categories that drift above it first. Use it for "am I spending more than usual?" or "which categories went over?". Each category: what its expenses cost in the month, each at its net cost (payments less refunds; a split line counts its share in each category; transfers are no spending), a top-level category with its children's; then its benchmark: the monthly average of the six months before (automatic), an amount the user set (set), or none. An automatic benchmark counts only the full months from the user's first entry on, so a new user's is the average of fewer months; there is none yet for a category with nothing spent, net, in those months. A category drifts when it cost more than its benchmark, by any amount; one without a benchmark never drifts. Amounts are in the user's currency; spending on accounts of another currency is shown apart, never converted nor compared. Archived categories show only when they had spending that month. To change a benchmark, use categories edit.`;
+
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) with what benefit accounts received and paid apart, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
+\`summary\`, for "how did my month go?" or "what is left?": received, spent, set aside, left, what planned payments still bring or take, lines to review (review settles them), imports, flags.
 
-\`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
+\`spending\`, by category (default), merchant or subject: each row at net cost against its average and the previous month; a transfer is never spending.
 
 \`days\`, with by and name (a row as spending names it): its running total by day against the previous month.
 
-\`subscriptions\`, with \`month\` (YYYY-MM, the current one if left out; a month to come is refused): the payments that recur (merchant, weekly, monthly or yearly, usual price, last paid day and amount, next expected day), those that stopped (the expected day that did not come) and the prices that rose (from, to). Detected on read from the user's own expenses of the three years up to the month's end (today, in the current month): one merchant paid at a steady rhythm and price, at least ${MIN_CHARGES.weekly} times weekly, ${MIN_CHARGES.monthly} monthly or ${MIN_CHARGES.yearly} yearly; a bill that varies is none. A merchant the user says is no subscription is never proposed: merchants edit with subscription false; true proposes it again. Apart, the purchases paid in monthly instalments that run in the month: each with its count, how many are paid and its end, never stopped; one whose labels number it (n/N) or name a credit intermediary (Klarna) is proposed until the user confirms it with merchants edit with paid_on and instalments.
+\`subscriptions\`: the payments that recur, those that stopped, the prices that rose, and the purchases paid in instalments.
 
-\`benchmarks\`, with \`month\` (the current one if left out): every expense category's spending against its benchmark, the categories that drift above it first. Use it for "am I spending more than usual?" or "which categories went over?". Each category: what its expenses cost in the month, each at its net cost (payments less refunds; a split line counts its share in each category; transfers are no spending), a top-level category with its children's; then its benchmark: the monthly average of the six months before (automatic), an amount the user set (set), or none. An automatic benchmark counts only the full months from the user's first entry on, so a new user's is the average of fewer months; there is none yet for a category with nothing spent, net, in those months. A category drifts when it cost more than its benchmark, by any amount; one without a benchmark never drifts. Amounts are in the user's currency; spending on accounts of another currency is shown apart, never converted nor compared. Archived categories show only when they had spending that month. To change a benchmark, use categories edit.
+\`benchmarks\`, for "am I spending more than usual?" or "which categories went over?": every expense category against its benchmark, those that drift above it first; it reads a month to come.
 
 For balances or one payment, use accounts or lines: "how much do I have?", "what did I pay at the bakery last month?".
 
-Examples: {"action":"summary"} · {"action":"spending","by":"merchant","month":"2026-10"} · {"action":"days","name":"Groceries > Bakery"} · {"action":"benchmarks"}`;
+Each action's detail, its fields and its examples: {"action":"help","about":"spending"}. Example: {"action":"spending","by":"merchant","month":"2026-10"}`;
 
 const CADENCES = { weekly: "weekly", monthly: "monthly", yearly: "yearly" } as const;
 
@@ -943,28 +956,34 @@ export const monthTool = defineTool<
       summary: {
         line: "how the month went: received, spent, set aside, left, still to come, lines to review, imports, flags.",
         detail:
+          `${SUMMARY_HELP}\n\n` +
           "As the review's screen says it. Received leaves out a credit on a benefit account (an employer's to a meal card): it is said apart as restricted, in neither received nor left. Spent leaves out what a benefit account paid (a restaurant with a meal card): it is said apart as paid with it, in neither spent nor left, and its categories still show it. In the month under way, still to come lists by day the planned payments, the loans' instalments and the subscriptions detected and not planned, each spent or set aside (an instalment's capital is set aside, its interest and insurance spent), with the sums to spend and to set aside; 'after what is planned' is left, plus what is to receive, less those sums. A month over has nothing still to come. Imports count the accounts that still expect a statement: not one closed, nor a loan kept by its schedule.",
         example: { action: "summary" },
       },
       spending: {
         line: "where the money went, by category (default), merchant or subject, each row against its average and the previous month.",
         detail:
+          `${SPENDING_HELP}\n\n` +
           "In the month under way, each row's average and previous month count only as many days as the month has had, today's included, never whole months, and the result says so; a month over is held against whole months. A category's benchmark and drift are whole months' in both.",
         example: { action: "spending", by: "merchant", month: "2026-10" },
       },
       days: {
         line: "one row of spending, by and name, as a running total by day against the previous month.",
+        detail: `by: ${FIELD_HELP.by}`,
         example: { action: "days", name: "Groceries > Bakery" },
       },
       subscriptions: {
         line: "the payments that recur, those that stopped, the prices that rose, and the purchases paid in instalments.",
+        detail: SUBSCRIPTIONS_HELP,
         example: { action: "subscriptions" },
       },
       benchmarks: {
         line: "every expense category's spending against its benchmark, those that drift above it first.",
+        detail: BENCHMARKS_HELP,
         example: { action: "benchmarks" },
       },
     },
+    fields: FIELD_HELP,
   },
   run: (input, caller) => {
     switch (input.action) {
