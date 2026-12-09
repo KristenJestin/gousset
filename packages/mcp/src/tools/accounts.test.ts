@@ -1285,18 +1285,30 @@ describe("accounts show, instalments_from", () => {
     expect(text.length).toBeLessThan(ERROR_LIMIT);
   });
 
-  test("is listed with what it reads, in its own description", async () => {
+  test("is listed, and its help says what it reads", async () => {
     const { tools } = await (await client()).listTools();
     const schema = JSON.stringify(tools.find((each) => each.name === "accounts")?.inputSchema);
 
     expect(schema).toContain('"instalments_from"');
-    expect(schema).toContain(
+
+    const { text } = await accounts({ action: "help", about: "instalments_from" });
+
+    expect(text).toContain(
       "its instalments due on or after this day, YYYY-MM-DD, oldest first, 24 at a time",
     );
   });
 });
 
 describe("the accounts tool", () => {
+  // #387: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const { tools } = await (await client()).listTools();
+    const tool = tools.find((each) => each.name === "accounts");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
+  });
+
   test("tells an agent that show answers what expires when", async () => {
     const { tools } = await (await client()).listTools();
     const tool = tools.find((each) => each.name === "accounts");
@@ -1323,7 +1335,10 @@ describe("the accounts tool", () => {
       "planned",
     ]);
     expect(tool?.title).toBe("Accounts");
-    expect(tool?.description).toContain("it makes the day's movement line, in its `category`");
+    // In note_balance's help since #387.
+    const { text } = await accounts({ action: "help", about: "note_balance" });
+
+    expect(text).toContain("it makes the day's movement line, in its `category`");
     // A write; a repeated create makes a second account.
     expect(tool?.annotations).toEqual({
       readOnlyHint: false,
