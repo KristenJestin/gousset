@@ -79,6 +79,7 @@ export { MATCH_DAYS } from "./loans/matching";
 
 export {
   createPlannedPayment,
+  deletePlannedPayment,
   editPlannedPayment,
   endPlannedPayment,
   holidayCountry,
@@ -86,6 +87,7 @@ export {
   linkableLines,
   monthPlanned,
   pausePlannedPayment,
+  plannedDeletion,
   plannedPaymentNamed,
   plannedPaymentPage,
   plannedPayments,
@@ -104,6 +106,7 @@ export type {
   PaidLine,
   PlannedAccount,
   PlannedChange,
+  PlannedDeletion,
   PlannedList,
   PlannedOccurrence,
   PlannedPage,

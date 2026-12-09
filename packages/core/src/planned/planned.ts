@@ -974,6 +974,63 @@ export const endPlannedPayment = (owner: string, id: string, day?: string) =>
     });
   });
 
+/** What a planned payment's deletion frees: the lines that paid its occurrences, as they stay. */
+export type PlannedDeletion = {
+  readonly name: string;
+  readonly lines: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly bookedOn: string;
+    readonly amount: Money;
+  }>;
+};
+
+/** The lines a planned payment holds, by their day, as its deletion frees them (#531). */
+async function deletionOf(
+  transaction: UserTransaction,
+  payment: PlannedPayment,
+): Promise<PlannedDeletion> {
+  const matches = await matchesIn(
+    transaction,
+    eq(plannedPaymentMatch.plannedPaymentId, payment.id),
+  );
+
+  return {
+    name: payment.name,
+    lines: matches
+      .toSorted((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.lineId.localeCompare(b.lineId))
+      .map((match) => {
+        const { id, label, bookedOn, amount } = paidLineOf(payment, match);
+
+        return { id, label, bookedOn, amount };
+      }),
+  };
+}
+
+/**
+ * What deleting a planned payment frees (#531), as its page asks before it: the lines that paid its
+ * occurrences. Fails with `PlannedPaymentNotFound`.
+ */
+export const plannedDeletion = (owner: string, id: string) =>
+  onPayment(owner, id, async (transaction, payment) =>
+    Result.succeed(await deletionOf(transaction, payment)),
+  );
+
+/**
+ * Deletes a planned payment, active, paused or ended (#531): a declaration made by mistake. Its
+ * matches, skips, refused lines and earlier amounts go with it, by their foreign keys; no line,
+ * entry or category changes, and the lines it paid are paid by no one, free for the next payment
+ * that matches them. Gives the lines freed. Fails with `PlannedPaymentNotFound`.
+ */
+export const deletePlannedPayment = (owner: string, id: string) =>
+  onPayment(owner, id, async (transaction, payment) => {
+    const freed = await deletionOf(transaction, payment);
+
+    await transaction.delete(plannedPayment).where(eq(plannedPayment.id, id));
+
+    return Result.succeed(freed);
+  });
+
 /**
  * Skips the occurrence a day names (its own day or its due day), or takes the skip back (`skip`
  * false): its own day.

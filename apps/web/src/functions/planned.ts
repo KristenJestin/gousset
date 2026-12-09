@@ -3,12 +3,14 @@ import {
   MAX_EVERY,
   MAX_NAME,
   createPlannedPayment,
+  deletePlannedPayment,
   editPlannedPayment,
   endPlannedPayment,
   linkOccurrence,
   linkableLines,
   makeSubscriptionPlanned,
   pausePlannedPayment,
+  plannedDeletion,
   plannedPaymentPage,
   plannedPayments,
   previewPlanned,
@@ -216,6 +218,32 @@ export const endPlanned = createServerFn({ method: "POST" })
     runCore(
       endPlannedPayment(context.owner, data.plannedId, data.day).pipe(
         Effect.map(({ on }) => ({ ok: true as const, on })),
+        Effect.catchTags(refusals),
+      ),
+    ),
+  );
+
+/** The lines deleting a planned payment frees, which its page names before it asks (#531). */
+export const getPlannedDeletion = createServerFn({ method: "GET" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(ByIdInput))
+  .handler(({ data, context }) =>
+    runCore(
+      plannedDeletion(context.owner, data.plannedId).pipe(
+        Effect.map((deletion) => ({ ok: true as const, lines: deletion.lines.length })),
+        Effect.catchTags(refusals),
+      ),
+    ),
+  );
+
+/** Deletes a planned payment, active, paused or ended: its lines are freed, none changes (#531). */
+export const deletePlanned = createServerFn({ method: "POST" })
+  .middleware([signedIn, slowedInDevelopment])
+  .validator(Schema.toStandardSchemaV1(ByIdInput))
+  .handler(({ data, context }) =>
+    runCore(
+      deletePlannedPayment(context.owner, data.plannedId).pipe(
+        Effect.map(() => ({ ok: true as const })),
         Effect.catchTags(refusals),
       ),
     ),

@@ -5,8 +5,10 @@ import { Block, Page, ScreenBlock } from "@gousset/ui/components/app-shell";
 import { Button } from "@gousset/ui/components/button";
 import { Chip } from "@gousset/ui/components/chip";
 import { DatePicker } from "@gousset/ui/components/date-picker";
-import { Dialog } from "@gousset/ui/components/dialog";
+import { AlertDialog, Dialog } from "@gousset/ui/components/dialog";
 import { EmptyState } from "@gousset/ui/components/empty-state";
+import { IconButton } from "@gousset/ui/components/icon-button";
+import { Menu, MenuItem } from "@gousset/ui/components/menu";
 import { PlannedAmounts } from "@gousset/ui/components/planned-amounts";
 import { PlannedOccurrences } from "@gousset/ui/components/planned-occurrences";
 import type {
@@ -19,12 +21,14 @@ import { usePageLanguage } from "@gousset/ui/hooks/use-page-language";
 import { formatMoney } from "@gousset/ui/lib/money";
 import { notify } from "@gousset/ui/lib/notify";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { PlannedSheet } from "@/components/planned-sheet";
 import {
+  deletePlanned,
   endPlanned,
+  getPlannedDeletion,
   linkPlanned,
   pausePlanned,
   resumePlanned,
@@ -35,9 +39,10 @@ import type { PlannedRefusalCode } from "@/functions/planned";
 import { shortDay } from "@/lib/account-day";
 import { categoryPath } from "@/lib/categories";
 import { merchantAvatar } from "@/lib/merchant-logo";
-import { amountWords, gapWords, rhythmWords, stateWords } from "@/lib/planned-words";
+import { amountWords, deletionWords, gapWords, rhythmWords, stateWords } from "@/lib/planned-words";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidatePlanned, plannedQueries } from "@/queries/planned";
+import { plannedKeys } from "@/queries/planned-keys";
 
 /** An answer of the server, or a failure of the call itself. */
 type Answer = { ok: true } | { ok: false; code: PlannedRefusalCode | "UNKNOWN" };
@@ -87,11 +92,16 @@ function actionRefusal(code: PlannedRefusalCode | "UNKNOWN"): string | undefined
  * from a day (#449), then its occurrences, the next three to come on top, each
  * with its state, the line that paid it, its amount and what can be done with it: Skip one to come
  * or late, Link a line to a late one (a dialog of the account's lines near its day), Unlink a paid
- * one, Take back a skip. No way back: "Planned" stays current in the navigation.
+ * one, Take back a skip. A "More" menu holds Delete (#531), for any payment, active, paused or
+ * ended: its confirmation says how many linked lines it frees (they stay as they are), and the page
+ * gives way to the list, which no longer has it. No way back: "Planned" stays current in the
+ * navigation.
  *
  * Motion: none of its own. The screen fades in as any screen does (200 ms); the sheet slides in from
  * its edge (300 ms) and out (200 ms); the dialogs fade and grow from 96 % (200 ms) and leave in
- * 150 ms; an action's button is busy while it is sent; each cut under reduced motion.
+ * 150 ms; an action's button is busy while it is sent; the menu fades and grows out of its button in
+ * 150 ms; once deleted, the page gives way to the list as any screen does (200 ms fade); each cut
+ * under reduced motion.
  */
 export const Route = createFileRoute("/_authed/planned/$plannedId")({
   loader: async ({ context: { queryClient }, params }) => {
@@ -139,7 +149,13 @@ function Shown({ page }: { page: PlannedPage }) {
   const locale = usePageLanguage();
   const { payment } = page;
   const day = (value: string) => shortDay(value, locale, page.today);
+  const navigate = useNavigate();
   const [sheet, setSheet] = useState({ key: 0, open: false });
+
+  const [deletion, setDeletion] = useState<{ open: boolean; lines: number }>({
+    open: false,
+    lines: 0,
+  });
 
   const [dialog, setDialog] = useState<{ opened: Opened | null; open: boolean }>({
     opened: null,
@@ -164,6 +180,38 @@ function Shown({ page }: { page: PlannedPage }) {
     await invalidatePlanned(queryClient);
 
     return true;
+  }
+
+  // What it frees is read first, so that the question names it.
+  async function handleAskDelete() {
+    const answer = await getPlannedDeletion({ data: { plannedId: payment.id } }).catch(
+      () => UNKNOWN,
+    );
+
+    if (!answer.ok) {
+      notify.failed({ description: actionRefusal(answer.code) });
+
+      return;
+    }
+
+    setDeletion({ open: true, lines: answer.lines });
+  }
+
+  async function handleDelete() {
+    const answer = await deletePlanned({ data: { plannedId: payment.id } }).catch(() => UNKNOWN);
+
+    if (!answer.ok) {
+      notify.failed({ description: actionRefusal(answer.code) });
+      await invalidatePlanned(queryClient);
+
+      return;
+    }
+
+    await navigate({ to: "/planned" });
+    // Gone: its page is never read again, and the list and the lines' marks are.
+    queryClient.removeQueries({ queryKey: plannedKeys.detail(payment.id) });
+    notify.saved({ description: m.plannedDeleted({ name: payment.name }) });
+    await invalidatePlanned(queryClient);
   }
 
   const where = (occurrence: PlannedOccurrence) => ({
@@ -265,6 +313,7 @@ function Shown({ page }: { page: PlannedPage }) {
       onEnd={() =>
         setDialog({ opened: { kind: "end", key: (dialog.opened?.key ?? 0) + 1 }, open: true })
       }
+      onDelete={() => void handleAskDelete()}
       act={act}
     />
   );
@@ -312,6 +361,15 @@ function Shown({ page }: { page: PlannedPage }) {
           subject={{ kind: "edit", payment }}
         />
       )}
+      <AlertDialog
+        open={deletion.open}
+        onOpenChange={(open) => setDeletion({ ...deletion, open })}
+        title={m.plannedDeleteTitle({ name: payment.name })}
+        description={deletionWords(deletion.lines, locale)}
+        confirmLabel={m.plannedDeleteSubmit()}
+        destructive
+        onConfirm={handleDelete}
+      />
       {dialog.opened?.kind === "end" ? (
         <EndDialog
           key={dialog.opened.key}
@@ -349,26 +407,42 @@ function Shown({ page }: { page: PlannedPage }) {
   );
 }
 
-/** The page's own actions: Edit, then Pause or Resume and End while it is not ended. */
+/**
+ * The page's own actions: Edit, then Pause or Resume and End while it is not ended, and the menu
+ * of Delete, which any payment has.
+ */
 function HeaderActions({
   payment,
   onEdit,
   onEnd,
+  onDelete,
   act,
 }: {
   payment: PlannedPage["payment"];
   onEdit: () => void;
   onEnd: () => void;
+  onDelete: () => void;
   act: (call: Promise<Answer>, done: string) => Promise<boolean>;
 }) {
   const [busy, setBusy] = useState(false);
   const where = { data: { plannedId: payment.id } };
 
+  const more = (
+    <Menu align="end" trigger={<IconButton icon="more" label={m.plannedMore()} />}>
+      <MenuItem icon="delete" destructive onSelect={onDelete}>
+        {m.plannedDelete()}
+      </MenuItem>
+    </Menu>
+  );
+
   if (payment.endedOn !== null) {
     return (
-      <Button variant="secondary" icon="edit" onClick={onEdit}>
-        {m.plannedEdit()}
-      </Button>
+      <>
+        <Button variant="secondary" icon="edit" onClick={onEdit}>
+          {m.plannedEdit()}
+        </Button>
+        {more}
+      </>
     );
   }
 
@@ -395,6 +469,7 @@ function HeaderActions({
       <Button variant="secondary" onClick={onEnd}>
         {m.plannedEnd()}
       </Button>
+      {more}
     </>
   );
 }
