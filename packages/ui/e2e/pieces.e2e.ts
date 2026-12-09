@@ -294,7 +294,8 @@ async function framesWithTwoLabels(page: Page) {
 /**
  * Presses previous, pauses the labels' animations halfway through the slide and reads what the
  * browser draws then: each label's opacity, how far it stands from its place, and how long its
- * animations last. Then lets them end.
+ * animations last. Then lets them end. Also reads how far in they already were on their first
+ * frame.
  *
  * Not a count of the frames drawn: the slide runs on the browser's clock, so a loaded runner
  * draws fewer of its frames.
@@ -332,6 +333,7 @@ async function slideHalfway(page: Page) {
 
       return [...document.querySelectorAll('[data-slot="month-label"]')].map((label) => {
         const animations = label.getAnimations();
+        const startedAt = animations.map(({ currentTime }) => Number(currentTime));
 
         for (const animation of animations) {
           animation.pause();
@@ -342,6 +344,7 @@ async function slideHalfway(page: Page) {
 
         const read = {
           month: label.textContent,
+          startedAt,
           durations: animations.map(({ effect }) =>
             Math.round(Number(effect?.getComputedTiming().duration)),
           ),
@@ -441,6 +444,8 @@ test.describe("MonthSwitcher", () => {
 
     for (const label of [leaving, coming]) {
       expect(label?.durations).toEqual([200, 200]);
+      // Neither starts partly in.
+      expect(Math.max(...(label?.startedAt ?? []))).toBeLessThan(50);
       // Halfway, both are drawn, partly faded.
       expect(label?.opacity).toBeGreaterThan(0);
       expect(label?.opacity).toBeLessThan(1);

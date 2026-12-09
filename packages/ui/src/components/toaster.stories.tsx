@@ -212,6 +212,24 @@ function StackedFollowUpDemo() {
   return <Stage />;
 }
 
+function ChangedInPlaceDemo() {
+  useEffect(() => {
+    notify.failed({ id: "import", description: "statement.ofx could not be read." });
+  }, []);
+
+  return (
+    <Stage>
+      <Button
+        onClick={() => {
+          notify.saved({ id: "import", description: "12 lines added" });
+        }}
+      >
+        Read again
+      </Button>
+    </Stage>
+  );
+}
+
 function PageWordingDemo() {
   useEffect(() => {
     toaster.success("Changes saved successfully!");
@@ -278,6 +296,9 @@ export const Progress: Story = { render: () => <ProgressDemo /> };
 
 /** Progress resolved in place to an error, with Retry. */
 export const ProgressFailing: Story = { render: () => <ProgressFailingDemo /> };
+
+/** A press changes the toast in place: its words rise and its mark swaps, growing to its size. */
+export const ChangedInPlace: Story = { render: () => <ChangedInPlaceDemo /> };
 
 /** With an action: Undo runs its callback, then the same toast says "Undone". */
 export const Undo: Story = { render: () => <UndoDemo fails={false} /> };
