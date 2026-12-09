@@ -328,7 +328,7 @@ lose.
 
 ## 5. Where it fits
 
-After v0.7 (planned payments) and before v1.0: a milestone of its own, say **v0.8 - Fetched at
+After v0.8 (the 1.0 redesign) and before v1.0: a milestone of its own, say **v0.9 - Fetched at
 home**, with step 1 possibly earlier, in `Feedback`, since it needs no new principle. The order is
 the maintainer's ([Questions](#7-questions-for-the-maintainer)).
 
