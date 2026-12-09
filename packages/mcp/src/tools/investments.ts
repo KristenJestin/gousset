@@ -129,6 +129,12 @@ const InvestmentsInput = Schema.Struct({
   fees: Schema.optional(
     Schema.String.annotate({ description: 'Fees, or a dividend\'s tax withheld; "0" by default.' }),
   ),
+  paid_by: Schema.optional(
+    Schema.Literals(["user", "employer"]).annotate({
+      description:
+        'deposit: "employer" for what an employer paid in (a PER), an income, never a transfer; "user" by default.',
+    }),
+  ),
   quantity: Schema.optional(
     Schema.String.annotate({ description: 'purchase, sale: units, a decimal ("2.9791").' }),
   ),
@@ -396,11 +402,21 @@ function periodWords(period: Period): string {
   return period.months === 0 ? years : `${years} and ${months}`;
 }
 
+/**
+ * What the employer paid in (#530), apart from the user's own; the gain is measured against both.
+ * Nothing when it paid nothing.
+ */
+const employerText = (employer: Money): string =>
+  employer.minor === 0
+    ? ""
+    : ` of the user's own; employer's contributions ${amount(employer)} (the gain is over both)`;
+
 /** `Net contributions 1,000.00 EUR (2026: 1,000.00 EUR); gain …; annualised …`, or why not. */
 function accountReturnsText(account: InvestmentAccount): string {
-  const { contributed, byYear, figures } = account.returns;
+  const { contributed, employer, byYear, figures } = account.returns;
   const years = byYear.map((each) => `${each.year}: ${amount(each.amount)}`).join("; ");
-  const contributions = `Net contributions ${amount(contributed)}${years === "" ? "" : ` (${years})`}`;
+  const own = `Net contributions ${amount(contributed)}${years === "" ? "" : ` (${years})`}`;
+  const contributions = `${own}${employerText(employer)}`;
 
   if ("none" in figures) {
     return `${contributions}; no gain nor return: ${noAccountGainText(figures)}.`;
@@ -435,7 +451,7 @@ function overallText(overall: OverallReturns<InvestmentAccount>): string {
 
   const tail = leftOut.length === 0 ? "" : ` Left out: ${leftOut.join("; ")}.`;
 
-  return `Over all investment accounts in ${overall.currency}: net contributions ${amount(overall.contributed)}; ${gainText(overall.gain)}; ${annualisedText(overall.annualised)}.${tail}`;
+  return `Over all investment accounts in ${overall.currency}: net contributions ${amount(overall.contributed)}${employerText(overall.employer)}; ${gainText(overall.gain)}; ${annualisedText(overall.annualised)}.${tail}`;
 }
 
 /** What an operation was, in Gousset's words. */
@@ -458,7 +474,10 @@ function whatText(operation: OperationRead): string {
       return security === null ? operation.kind : `${operation.kind} of ${security}`;
     }
 
-    case "deposit":
+    case "deposit": {
+      return operation.paidByEmployer ? "deposit paid by the employer" : operation.kind;
+    }
+
     case "withdrawal": {
       return operation.kind;
     }
@@ -1025,6 +1044,10 @@ const REFUSED = {
     message: "The security's currency is no ISO 4217 code.",
     example: retry,
   }),
+  employer_not_deposit: (retry) => ({
+    message: 'Only a deposit is paid by the employer: leave paid_by out, or make it "user".',
+    example: { ...retry, paid_by: undefined },
+  }),
 } satisfies { readonly [Reason in OperationRefused["reason"]]: Refusal };
 
 /** What a write is refused for, from the errors of `@gousset/core`. */
@@ -1093,6 +1116,7 @@ const operationInputOf = (input: InvestmentsInput, found: AccountRecord, retry: 
           ? 0
           : yield* minorOf("fees", input.fees, found.currency, { ...retry, fees: "0.99" }),
       label: null,
+      paidByEmployer: input.paid_by === "employer",
     };
 
     return operation;
@@ -1404,6 +1428,8 @@ export const investmentsTool = defineTool<
       },
       add_operation: {
         line: "enters one operation by hand on an investment account kept by its lines; a repeat adds a second (writes).",
+        detail:
+          "A deposit the employer paid into a PER (paid_by \"employer\"), with no line leaving the user's accounts: an income of the month, which the user files in a category of theirs (lines), never paired as a transfer. The account counts it apart: the user's own net contributions leave it out, the employer's contributions count it, and the gain and the return are measured against both.",
         example: PURCHASE_EXAMPLE,
       },
       edit_operation: {
