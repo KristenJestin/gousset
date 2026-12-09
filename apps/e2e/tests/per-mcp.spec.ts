@@ -204,7 +204,10 @@ test("3. A deposit of 100.00 paired with a transfer from the current account: th
 
   const listed = await call("investments", { action: "list" });
 
+  // One investment account only: the list says no "over all" line (it needs two), the account's own
+  // line carries the split.
   expect(listed.text).toContain(
-    "Over all investment accounts in EUR: net contributions 100.00 EUR of the user's own; employer's contributions 126.00 EUR (the gain is over both); gain 0.00 EUR (0.00%)",
+    `Net contributions 100.00 EUR (${day.slice(0, 4)}: 100.00 EUR) of the user's own; employer's contributions 126.00 EUR (the gain is over both); gain 0.00 EUR (0.00%)`,
   );
+  expect(listed.text).not.toContain("Over all investment accounts");
 });
