@@ -303,7 +303,7 @@ test("an older month address still opens its screen", async ({ userPage }) => {
   // import (the worker's user may have imported in another test); its link is the current one.
   await visit(userPage, "/?month=2026-10");
   await expect(userPage.getByRole("main")).toContainText(
-    /October 2026|Your review starts with your first import/,
+    /October 2026|Your review starts with your first statement/,
   );
   await expect(
     userPage.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Review" }),
