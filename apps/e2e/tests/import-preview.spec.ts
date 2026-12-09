@@ -9,7 +9,7 @@ import { addUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { animationsDone, expect, fullMotion, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
-import { importedFigure, importedFile, question } from "../src/import-screen";
+import { importedFigure, importedFile, question, waitingFile } from "../src/import-screen";
 
 // Issue #19, the import screen's CSV preview: a CSV file detection could not read whole waits, its
 // card saying so with an action that opens its first lines in a side sheet (#210); there the user
@@ -366,73 +366,75 @@ test("a refused test read names the line and the column", async ({ app, user, pa
 });
 
 // Issue #210, "How to verify".
-test(
-  "a CSV of unknown columns: the card shows its state and action, the sheet holds the form, Escape cancels and the file still waits, confirming imports the lines",
-  { tag: "@quarantine", annotation: { type: "issue", description: "#524" } },
-  async ({ app, user, page }, testInfo) => {
-    test.setTimeout(120_000);
+test("a CSV of unknown columns: the card shows its state and action, the sheet holds the form, Escape cancels and the file still waits, confirming imports the lines", async ({
+  app,
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
 
-    const owner = await importer(app, user, page, "sheet");
+  const owner = await importer(app, user, page, "sheet");
 
-    await visit(page, "/import");
-    await drop(page, await frenchExport(testInfo, "sheet.csv", "07"));
-    await chooseAccount(page, "sheet.csv");
+  await visit(page, "/import");
+  await drop(page, await frenchExport(testInfo, "sheet.csv", "07"));
+  await chooseAccount(page, "sheet.csv");
 
-    // The card says where the file stands and offers the action; the form is not in the page.
-    await expect(question(page, "columns")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(confirmColumns(page)).toBeVisible();
-    await expect(page.getByRole("table", { name: "The first lines of sheet.csv" })).toHaveCount(0);
-    await expect(page.getByRole("combobox", { name: "Read with" })).toHaveCount(0);
+  // The card says where the file stands and offers the action; the form is not in the page.
+  await expect(question(page, "columns")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(confirmColumns(page)).toBeVisible();
+  await expect(page.getByRole("table", { name: "The first lines of sheet.csv" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Read with" })).toHaveCount(0);
 
-    // The sheet holds the whole form, from the right edge, along the bottom on a phone; focus goes
-    // to its first field.
-    await confirmColumns(page).click();
+  // The sheet holds the whole form, from the right edge, along the bottom on a phone; focus goes
+  // to its first field.
+  await confirmColumns(page).click();
 
-    const sheet = sheetOf(page, "sheet.csv");
+  const sheet = sheetOf(page, "sheet.csv");
 
-    await expect(sheet).toHaveAttribute("data-side", onPhone(page) ? "bottom" : "right");
-    // Its first field says what the file holds (v0.6), before the profile it is read with.
-    await expect(sheet.getByRole("combobox", { name: "The file holds" })).toBeFocused();
-    await expect(sheet.getByRole("combobox", { name: "Read with" })).toBeVisible();
-    await expect(sheet.getByRole("table", { name: "The first lines of sheet.csv" })).toBeVisible();
-    await expect(sheet.getByRole("heading", { name: "Test read" })).toBeVisible();
-    await expect(sheet.getByRole("textbox", { name: "Name of the profile" })).toBeVisible();
-    await expect(
-      sheet.getByRole("button", { name: /^(Cancel|Read the file this way)$/ }),
-    ).toHaveText(["Cancel", "Read the file this way"]);
+  await expect(sheet).toHaveAttribute("data-side", onPhone(page) ? "bottom" : "right");
+  // Its first field says what the file holds (v0.6), before the profile it is read with.
+  await expect(sheet.getByRole("combobox", { name: "The file holds" })).toBeFocused();
+  await expect(sheet.getByRole("combobox", { name: "Read with" })).toBeVisible();
+  await expect(sheet.getByRole("table", { name: "The first lines of sheet.csv" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Test read" })).toBeVisible();
+  await expect(sheet.getByRole("textbox", { name: "Name of the profile" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^(Cancel|Read the file this way)$/ })).toHaveText(
+    ["Cancel", "Read the file this way"],
+  );
 
-    // Escape cancels: the sheet closes, focus goes back to the action, and the file still waits.
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
-    await expect(confirmColumns(page)).toBeFocused();
-    await expect(question(page, "columns")).toBeVisible();
+  // Escape cancels: the sheet closes, focus goes back to the action, and the file still waits.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(confirmColumns(page)).toBeFocused();
+  await expect(question(page, "columns")).toBeVisible();
 
-    // Mapped, named and confirmed: the profile is saved, the sheet closes, the lines are imported.
-    // The card's action is gone with the question: focus goes to the file's row.
-    await confirmColumns(page).click();
-    await choose(page, "Date format", "DD/MM/YYYY, as in 03/10/2026");
-    await expect(testRead(page)).toContainText("CB MARCHÉ DES HALLES");
-    await sheet.getByRole("textbox", { name: "Name of the profile" }).fill("Halles bank");
-    await sheet.getByRole("button", { name: "Read the file this way" }).click();
-    await expect(sheet).toBeHidden();
-    await expect(
-      page
-        .locator('[data-slot="import-waiting-file"] [data-file]')
-        .filter({ hasText: "sheet.csv" }),
-    ).toBeFocused();
-    await expect(importedFile(page, "sheet.csv")).toBeVisible({ timeout: 30_000 });
-    await expect(importedFigure(page, "sheet.csv", "added")).toHaveText("2 new");
+  // Mapped, named and confirmed: the profile is saved, the sheet closes, the lines are imported.
+  // The card's action is gone with the question, and the file's waiting row goes as soon as it is
+  // imported (#524): focus goes to the drop zone's button, which stays.
+  await confirmColumns(page).click();
+  await choose(page, "Date format", "DD/MM/YYYY, as in 03/10/2026");
+  await expect(testRead(page)).toContainText("CB MARCHÉ DES HALLES");
+  await sheet.getByRole("textbox", { name: "Name of the profile" }).fill("Halles bank");
+  await sheet.getByRole("button", { name: "Read the file this way" }).click();
+  await expect(sheet).toBeHidden();
 
-    expect(await profileOfImport(app.database, owner, "sheet.csv")).toEqual({
-      profile: "Halles bank",
-      shipped: null,
-    });
+  const chooseFiles = page.getByRole("button", { name: "Choose files" });
 
-    await animationsDone(page);
-  },
-);
+  await expect(chooseFiles).toBeFocused();
+  await expect(importedFile(page, "sheet.csv")).toBeVisible({ timeout: 30_000 });
+  await expect(importedFigure(page, "sheet.csv", "added")).toHaveText("2 new");
+  await expect(waitingFile(page, "sheet.csv")).toHaveCount(0);
+  await expect(chooseFiles).toBeFocused();
+
+  expect(await profileOfImport(app.database, owner, "sheet.csv")).toEqual({
+    profile: "Halles bank",
+    shipped: null,
+  });
+
+  await animationsDone(page);
+});
 
 test("the columns' sheet slides in from its edge in 300 ms, and is there at once under reduced motion", async ({
   app,

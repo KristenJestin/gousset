@@ -32,6 +32,9 @@ export type FileDropStep = {
   text: string;
 };
 
+/** The zone's button, as a selector: where focus goes when what asked for a file is gone. */
+export const FILE_DROP_ACTION = '[data-slot="file-drop"] button';
+
 /** Whether what is dragged holds files (and not a link or text from the page). */
 function carriesFiles(event: DragEvent<HTMLElement>) {
   return event.dataTransfer.types.includes("Files");

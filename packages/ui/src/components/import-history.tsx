@@ -91,13 +91,7 @@ export function ImportWaiting({
             <span className="flex h-5 items-center text-muted-foreground">
               <Icon name="file" />
             </span>
-            {/* Focus comes here from code once the file's question is answered over the page
-                (`lib/file-cell`): the keyboard stays on the file whose import goes on. */}
-            <div
-              data-file={row.id}
-              tabIndex={-1}
-              className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-            >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <FileName name={row.file} />
               {row.facts === null ? null : (
                 <span data-slot="import-file-facts" className="text-xs text-soft-foreground">
