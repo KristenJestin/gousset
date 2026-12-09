@@ -51,6 +51,11 @@ export type AccountRowProps = AnchorProps & {
   /** The envelope's words, already translated ("PEA", "Life insurance", "Livret A"). */
   envelope?: string;
   /**
+   * Its money locked, already worded ("Locked until 1 Mar 2050"): a PER before its retirement day
+   * (#530), a chip after its envelope's.
+   */
+  locked?: string;
+  /**
    * Its bank (#209): its avatar (24 px) before the name, and its name in a column of its own on a
    * wide screen. Left out, neither: the column stays empty. Inside a `BankGroup`, neither shows.
    */
@@ -82,7 +87,8 @@ export type AccountRowProps = AnchorProps & {
 
 /**
  * One account, a single link to its page (the app wraps it with its router's link, as
- * `app-shell`'s `NavLink`): its bank's avatar and its name, its envelope when it has one, its
+ * `app-shell`'s `NavLink`): its bank's avatar and its name, its envelope when it has one (and its
+ * money locked, a PER before its retirement day), its
  * bank's name, how it is tracked, how far its statements go, and its balance. Inside a
  * `BankGroup`, no avatar nor bank column: its chip is its envelope, else its `use`.
  *
@@ -94,6 +100,7 @@ export type AccountRowProps = AnchorProps & {
 export function AccountRow({
   name,
   envelope,
+  locked,
   bank,
   use,
   tracking,
@@ -138,6 +145,7 @@ export function AccountRow({
             {name}
           </span>
           {chip === undefined ? null : <Chip>{chip}</Chip>}
+          {locked === undefined ? null : <Chip>{locked}</Chip>}
         </span>
         {inBankGroup ? null : (
           <span className="hidden w-32 shrink-0 truncate text-sm text-muted-foreground sm:block">
