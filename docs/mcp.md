@@ -278,6 +278,20 @@ The tasks that use `imports` (#544), each in the user's words:
 
 `apps/e2e/tests/imports-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up files of a user of its own, and writes the same figures in the log. Its figures on `dev` before #544 and on the branch after are in the pull request.
 
+The tasks that use `rules` (#550), each in the user's words:
+
+1. "Every SILVERLINE line is Leisure > Culture from now on."
+2. "Only the GREENMARKET lines over 50 on my Everyday account are Groceries > Market."
+3. "Fuelstop is always Transport > Fuel."
+4. "Everything I pay Fuelstop goes in the garden shed, under House."
+5. "What would my Greenmarket rule change on the lines I already have?"
+6. "Put the Fuelstop rule with the garden shed first."
+7. "Apply my Greenmarket rule to the lines I already have."
+8. "Turn off my Silverline rule for now."
+9. "Delete my Silverline rule."
+
+`apps/e2e/tests/rules-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #550 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -454,4 +468,13 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 4,173 | 1,844 |
 
    The listing: 59,249 characters before on `dev` at `80fbae8b`, 54,853 after (−4,396). The tasks of §5 that use `imports`, replayed before and after: the figures are in the log of `imports-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+   **`rules` done (#550).** Its description keeps what it does (conditions a line must all meet, what a rule sets, the first that applies wins; new lines only, the lines already there with `apply_to_past`), when to use it (`lines` `classify` proposes the call), `list` and `show` in a sentence, one line per write with its arguments, what a condition is and what is refused in a sentence, one example call and the two calls that read a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (the introduction, what a new line and a line already there get, and what `list` and `show` give in `list`'s; the subject a rule attaches in `list`'s, `show`'s, `create`'s and `edit`'s; each write's paragraph in its own; the grammar of a condition and the refusals in `create`'s and `edit`'s), and the descriptions of the fields that had one, as they were: `conditions` (the condition grammar and the text of a merchant condition, which the `field` of a condition said), `subject` and `transfer`, each also read in place in the help of `create` and `edit`. A field's description now says what a call needs; `rule`, `category`, `place`, `from_correction` and `include_by_hand` gained a few words, the listing was not their place before. `rules-help-mcp.spec.ts` reads each moved text in its help. No argument, action or tool name changed. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `rules` | Before | After |
+   |---|---:|---:|
+   | Listed | 4,468 | 3,389 |
+   | Description | 2,120 (2,044) | 1,471 (1,391) |
+   | Input schema | 2,181 | 1,751 |
+
+   The listing: 49,757 characters before on `dev` at `47127739`, 48,678 after (−1,079). The tasks of §5 that use `rules`, replayed before and after: the figures are in the log of `rules-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
