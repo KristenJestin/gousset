@@ -625,7 +625,7 @@ async function houseMonths(owner: string) {
   return { lines, house, shed };
 }
 
-const spending = (page: Page) => block(page, "Where the money goes");
+const spending = (page: Page) => block(page, "Where the money went");
 
 test("the review's Subjects tab counts an expense on House and Garden shed once in House, compares with the previous month, and links to the filtered operations", async ({
   page,

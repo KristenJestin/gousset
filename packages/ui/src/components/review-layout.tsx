@@ -4,29 +4,80 @@ import { cn } from "../lib/utils";
 import { Icon } from "./icon";
 import { Skeleton } from "./skeleton";
 
-// The monthly review's pieces (docs/wireframes, screens 1 and 11): the state line under the
-// page's title, then its blocks on a grid, in the order the screen reads them. The page itself is
-// the frame's `Page`, the month switcher beside its title.
+// The monthly review's pieces (#508, docs/prototypes/1.0/01-overview.html): the status line under
+// the page's title, the month across the page, then two columns of matching weight (3:2), which a
+// phone reads as one column in an order of its own. The page itself is the frame's `Page`, the
+// month switcher beside its title.
 
 export type ReviewStatusProps = {
-  /** How far the month's statements are imported, and the link to the lines to review. */
-  status: ReactNode;
+  /** How far the month has gone: "Day 7 of 31"; none for a month over. */
+  day?: string;
+  /**
+   * How far the statements go. `behind` marks the fact to act on with the warning's fill ("2 of 5
+   * accounts imported to Dec 7"), the rest of the sentence after it plain.
+   */
+  imports?: { text: string; behind: boolean; rest?: string };
+  /** What else waits for a look, each on the warning's fill: a benefit credit expiring (#515). */
+  warnings?: ReadonlyArray<string>;
+  /** At the end of the line: the link to import. */
+  action?: ReactNode;
   /** Under it, what the screen shows when it is not the user's own data: "Made-up data…". */
   notice?: string;
 };
 
 /**
- * The review's state line (screen 1, the header): the state of the imports and the link down to
- * the lines to review, `StatusPiece`s separated by dots; under it, a notice when the data is not
- * the user's own. It holds the height of one line on a wide screen and of two on a phone, where
- * its pieces wrap, so that the blocks under it stay where they are while its data loads.
+ * The review's status line (#508, decision 1): how complete the month is, said once, under the
+ * title: the day, then which statements are behind, the fact to heed on the warning's fill
+ * (docs/design.md, "States": a fill, never amber text), what benefit credits expire (#515), and
+ * the link to import. It holds the height of one line on a wide screen and of two on a phone,
+ * where its pieces wrap, so that the blocks under it stay where they are while its data loads; a
+ * credit that expires may add a line. No motion.
  */
-export function ReviewStatus({ status, notice }: ReviewStatusProps) {
+export function ReviewStatus({ day, imports, warnings = [], action, notice }: ReviewStatusProps) {
   return (
     <div className="-mt-3 flex flex-col gap-1.5">
-      <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground md:min-h-5">
-        {status}
-      </div>
+      <p
+        data-slot="review-status"
+        className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground md:min-h-5"
+      >
+        {day === undefined ? null : (
+          <span data-slot="review-day" className="inline-flex items-center gap-1.5">
+            <Icon name="calendar" size="sm" />
+            {day}
+          </span>
+        )}
+        {imports === undefined ? null : (
+          <span data-slot="review-imports" className="inline-flex min-w-0 items-center gap-1.5">
+            <Icon name={imports.behind ? "importBehind" : "import"} size="sm" />
+            <span>
+              {imports.behind ? (
+                <span
+                  data-slot="warn-mark"
+                  className="rounded-sm bg-warning px-1.5 py-px font-medium text-warning-foreground"
+                >
+                  {imports.text}
+                </span>
+              ) : (
+                imports.text
+              )}
+              {imports.rest === undefined ? null : <> · {imports.rest}</>}
+            </span>
+          </span>
+        )}
+        {warnings.map((warning) => (
+          <span
+            key={warning}
+            data-slot="review-warning"
+            className="inline-flex min-w-0 items-center gap-1.5"
+          >
+            <Icon name="expiring" size="sm" />
+            <span className="rounded-sm bg-warning px-1.5 py-px font-medium text-warning-foreground">
+              {warning}
+            </span>
+          </span>
+        ))}
+        {action}
+      </p>
       {notice === undefined ? null : (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Icon name="info" size="sm" />
@@ -37,61 +88,58 @@ export function ReviewStatus({ status, notice }: ReviewStatusProps) {
   );
 }
 
-/** One piece of the header's state line; a small dot separates it from the one before. */
-export function StatusPiece({ children }: { children: ReactNode }) {
-  return (
-    <span className="group/status inline-flex items-center gap-2">
-      <span
-        aria-hidden="true"
-        className="size-1 rounded-full bg-muted-foreground group-first/status:hidden"
-      />
-      {children}
-    </span>
-  );
-}
-
-/** A link down the page, to a block's `anchor`: "6 lines to review ↓". */
-export function JumpLink({ to, children }: { to: string; children: ReactNode }) {
-  return (
-    <a
-      href={`#${to}`}
-      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
-      {children}
-      <Icon name="expand" size="sm" />
-    </a>
-  );
-}
-
-/** The review's blocks under the month bar: two columns on a wide screen, one on a phone. */
+/**
+ * The review's blocks under the month: one column on a phone and a tablet, two columns of matching
+ * weight (3:2) from 1024 px. Its `ReviewColumn`s give way on a narrow screen, so that their blocks
+ * follow the phone's order (`ReviewCell`'s `order`).
+ */
 export function ReviewGrid({ children }: { children: ReactNode }) {
-  return <div className="grid items-start gap-4 md:gap-5 lg:grid-cols-11">{children}</div>;
+  return (
+    <div className="flex flex-col gap-4 md:gap-5 lg:grid lg:grid-cols-5 lg:items-start">
+      {children}
+    </div>
+  );
 }
 
-export type ReviewCellProps = {
-  /** `main`: the wider left column; `side`: the right one, its blocks stacked. */
+export type ReviewColumnProps = {
+  /** `main`: the wider left column (3 of 5); `side`: the right one (2 of 5). */
   column: "main" | "side";
-  /** On a phone, after every other block: the lines to review come last there. */
-  lastOnPhone?: boolean;
   children: ReactNode;
 };
 
-/**
- * A cell of `ReviewGrid`: one block, or the side's stacked blocks. A side cell keeps to the right
- * column even when no main cell sits beside it (a month with nothing to review).
- */
-export function ReviewCell({ column, lastOnPhone = false, children }: ReviewCellProps) {
+/** A column of `ReviewGrid`, its blocks stacked; below 1024 px it gives way to the one column. */
+export function ReviewColumn({ column, children }: ReviewColumnProps) {
   return (
     <div
+      data-slot="review-column"
+      data-column={column}
       className={cn(
-        "flex min-w-0 flex-col gap-4 md:gap-5",
-        column === "main" ? "lg:col-span-6" : "lg:col-span-5 lg:col-start-7",
-        lastOnPhone && "max-lg:order-last",
+        "contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5",
+        column === "main" ? "lg:col-span-3" : "lg:col-span-2",
       )}
     >
       {children}
     </div>
   );
+}
+
+/** Where a block stands in the one column of a phone: 1 first. */
+const PHONE_ORDER = {
+  1: "max-lg:order-1",
+  2: "max-lg:order-2",
+  3: "max-lg:order-3",
+  4: "max-lg:order-4",
+} as const;
+
+export type ReviewCellProps = {
+  /** Its place in the phone's one column (#508): to review, still to come, where, money in. */
+  order: keyof typeof PHONE_ORDER;
+  children: ReactNode;
+};
+
+/** One block of a `ReviewColumn`, with its place on a phone. */
+export function ReviewCell({ order, children }: ReviewCellProps) {
+  return <div className={cn("flex min-w-0 flex-col", PHONE_ORDER[order])}>{children}</div>;
 }
 
 /** `CountChip` while its count loads: the same size, so the block's title line keeps its height. */

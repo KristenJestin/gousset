@@ -194,6 +194,11 @@ export async function monthRowsIn(
     .from(statementLine)
     .where(eq(statementLine.source, "manual"));
 
+  // The loans with a schedule: their instalments are read from it, no statement comes (#508).
+  const scheduled = await transaction
+    .selectDistinct({ accountId: loanInstalment.accountId })
+    .from(loanInstalment);
+
   // The subjects (#37), and those of the entries the scope reads, for "by subject".
   const subjects = await subjectNodesIn(transaction);
 
@@ -290,16 +295,13 @@ export async function monthRowsIn(
     return { ...row, since: before.reduce<string | null>(laterDay, null) };
   });
 
-  const importedOf = new Map(imported.map((row) => [row.accountId, row.to]));
-  const statementOf = new Map(statements.map((row) => [row.accountId, row.to]));
-  const byHand = new Set(manual.map((row) => row.accountId));
-
-  const reach = accounts.map((each): StatementReach => ({
-    accountId: each.id,
-    importedTo: importedOf.get(each.id) ?? null,
-    statementTo: statementOf.get(each.id) ?? null,
-    keptByHand: byHand.has(each.id) && !importedOf.has(each.id) && !statementOf.has(each.id),
-  }));
+  const reach = statementReachOf({
+    accountIds: accounts.map((each) => each.id),
+    imported,
+    statements,
+    manual: manual.map((row) => row.accountId),
+    scheduled: scheduled.map((row) => row.accountId),
+  });
 
   return {
     accounts,
@@ -320,4 +322,42 @@ export async function monthRowsIn(
     valueLines,
     loanCapital,
   };
+}
+
+type ReachFacts = {
+  readonly accountIds: ReadonlyArray<string>;
+  /** The latest end of each account's done imports. */
+  readonly imported: ReadonlyArray<{
+    readonly accountId: string | null;
+    readonly to: string | null;
+  }>;
+  /** The latest statement balance of each account. */
+  readonly statements: ReadonlyArray<{ readonly accountId: string; readonly to: string | null }>;
+  /** The accounts with lines entered by hand. */
+  readonly manual: ReadonlyArray<string>;
+  /** The loans with a schedule. */
+  readonly scheduled: ReadonlyArray<string>;
+};
+
+/**
+ * How far each account's statements reach. One kept by hand (#235) or a loan kept by its schedule
+ * (#508) expects no statement, unless one was ever imported or read for it: then it still does.
+ */
+export function statementReachOf(facts: ReachFacts): ReadonlyArray<StatementReach> {
+  const importedOf = new Map(facts.imported.map((row) => [row.accountId, row.to]));
+  const statementOf = new Map(facts.statements.map((row) => [row.accountId, row.to]));
+  const byHand = new Set(facts.manual);
+  const bySchedule = new Set(facts.scheduled);
+
+  return facts.accountIds.map((id): StatementReach => {
+    const never = !importedOf.has(id) && !statementOf.has(id);
+
+    return {
+      accountId: id,
+      importedTo: importedOf.get(id) ?? null,
+      statementTo: statementOf.get(id) ?? null,
+      keptByHand: byHand.has(id) && never,
+      keptBySchedule: bySchedule.has(id) && never,
+    };
+  });
 }

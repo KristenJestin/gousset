@@ -31,6 +31,7 @@ import type {
   MonthPart,
   MonthRows,
   MonthValueLine,
+  PlannedRows,
 } from "@gousset/core";
 import { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
@@ -122,6 +123,8 @@ type Connection = {
   readonly asked?: Array<Range>;
   readonly month?: Month;
   readonly lines?: MemoryLineRows;
+  /** The planned rows: none unless given. */
+  readonly planned?: PlannedRows;
 };
 
 /** A client of the server on the charges and the month's rows given. */
@@ -180,16 +183,18 @@ function connect(given: Connection = {}) {
                           ),
                   }),
               }),
-              // No planned payment: the summary says nothing is still to come (#281).
+              // No planned payment unless given: the summary says nothing is still to come (#281).
               Layer.succeed(PlannedFacts, {
                 read: () =>
-                  Effect.succeed({
-                    country: "FR",
-                    payments: [],
-                    skips: [],
-                    matches: [],
-                    instalments: [],
-                  }),
+                  Effect.succeed(
+                    given.planned ?? {
+                      country: "FR",
+                      payments: [],
+                      skips: [],
+                      matches: [],
+                      instalments: [],
+                    },
+                  ),
               }),
               Layer.mock(Investments, {}),
               Layer.mock(HandPrices, {}),
@@ -372,6 +377,9 @@ function spend(
   });
 }
 
+/** The summary's spent, as it says it. */
+const spentIn = (said: string) => /Spent [^ ]+ EUR/.exec(said)?.[0];
+
 /**
  * Ada's months: a salary, groceries at Greenmarket and a bakery under them, a purchase through
  * PayPal, a transfer to her savings; September for the month before, her data from April on.
@@ -416,8 +424,20 @@ function ada() {
   });
 
   rows.reach.push(
-    { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-    { accountId: savings.id, importedTo: null, statementTo: "2026-10-15", keptByHand: false },
+    {
+      accountId: current.id,
+      importedTo: "2026-10-31",
+      statementTo: null,
+      keptByHand: false,
+      keptBySchedule: false,
+    },
+    {
+      accountId: savings.id,
+      importedTo: null,
+      statementTo: "2026-10-15",
+      keptByHand: false,
+      keptBySchedule: false,
+    },
   );
 
   return { rows, current, groceries };
@@ -484,7 +504,7 @@ describe("month summary", () => {
     expect(text).toContain("Spent 345.00 EUR; average 33.33 EUR; previous month 200.00 EUR.");
     expect(text).toContain("Set aside 500.00 EUR (net, onto savings and investment accounts).");
     expect(text).toContain("Left 1,655.00 EUR.");
-    expect(text).toContain("Nothing planned is still to come in 2026-10.");
+    expect(text).toContain("Nothing is still to come in 2026-10: the month is over.");
     expect(text).toContain(
       "- 2026-10-01, income: ACME PAYROLL → Current account, 2,500.00 EUR (Salary)",
     );
@@ -504,6 +524,49 @@ describe("month summary", () => {
     expect(text).toContain("- Savings book: its statements reach 2026-10-15 only.");
     expect(text).not.toMatch(/[\da-f]{8}-[\da-f]{4}-/);
     expect(text.length).toBeLessThan(RESULT_LIMIT);
+  });
+
+  // Issue #508, decisions 2 and 7: what the screen's "Still to come" and its fifth figure say.
+  test("still to come in the month under way: spent or set aside, its sums, and what is left after", async () => {
+    const { rows, current } = ada();
+    const pay = category(rows, "income", "Pay");
+
+    spend(rows, { category: pay, account: current }, "2026-11-02", 250_000, "ACME", "income");
+
+    const { text, isError } = await month(
+      { action: "summary" },
+      {
+        month: rows,
+        planned: {
+          country: "FR",
+          payments: [],
+          skips: [],
+          matches: [],
+          instalments: [
+            {
+              id: "december",
+              loanAccountId: memoryId(),
+              loan: "Mortgage",
+              dueOn: "2026-11-28",
+              amount: { minor: 102_328, currency: "EUR" },
+              capital: { minor: 59_686, currency: "EUR" },
+              paidBy: null,
+            },
+          ],
+        },
+      },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Still to come until 2026-11-30 (planned payments, loans' instalments and subscriptions detected, not planned; a late one is flagged, not counted): to spend 426.42 EUR, to set aside 596.86 EUR.",
+    );
+    expect(text).toContain(
+      "- 2026-11-28: Mortgage, -1,023.28 EUR: 426.42 EUR spent, 596.86 EUR set aside (a loan's instalment)",
+    );
+    expect(text).toContain(
+      "After what is planned: about 1,476.72 EUR left, once 426.42 EUR is spent and 596.86 EUR set aside.",
+    );
   });
 
   test("the capital a loan's instalment repaid is set aside, and said so", async () => {
@@ -579,12 +642,78 @@ describe("month summary", () => {
     expect(text).not.toContain("maybe a refund");
   });
 
+  // Issue #508, decision 4: what the screen says apart, MCP says apart, in the same words.
+  test("a credit on a benefit account is restricted, neither received nor income", async () => {
+    const { rows, current } = ada();
+    const meals = account(rows, "MealCard", "benefit");
+    const perks = category(rows, "income", "Meal vouchers");
+
+    spend(
+      rows,
+      { category: perks, account: meals },
+      "2026-10-02",
+      22_000,
+      "EMPLOYER CREDIT",
+      "income",
+    );
+
+    const { text, isError } = await month(
+      { action: "summary", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Received 2,500.00 EUR, from Salary 2,500.00 EUR.");
+    expect(text).toContain(
+      "Also +220.00 EUR restricted to MealCard: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.",
+    );
+    expect(text).toContain("restricted credit, not income: EMPLOYER CREDIT → MealCard, 220.00 EUR");
+  });
+
+  // Issue #508, the maintainer's decision (2026-12-08): what a benefit card paid leaves spent, said
+  // apart in the screen's words; its category still shows it.
+  test("spending paid with a benefit card is said apart, neither spent nor left", async () => {
+    const { rows, current } = ada();
+    const meals = account(rows, "MealCard", "benefit");
+    const restaurants = category(rows, "expense", "Restaurants");
+
+    spend(rows, { category: restaurants, account: meals }, "2026-10-05", 20_000, "CB BISTRO");
+
+    const plain = await month({ action: "summary", month: "2026-10" }, { month: ada().rows });
+
+    const { text, isError } = await month(
+      { action: "summary", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Also 200.00 EUR paid with MealCard: not in spent nor left; its categories still show it.",
+    );
+
+    expect(spentIn(text)).toBe(spentIn(plain.text));
+
+    const spending = await month(
+      { action: "spending", month: "2026-10" },
+      { month: rows, lines: toReview(current) },
+    );
+
+    expect(spending.text).toContain("Restaurants");
+    expect(spending.text).toContain("200.00 EUR");
+  });
+
   // Issue #235: a benefit account kept by lines entered by hand, never imported, expects no file.
   test("an account kept by hand, never imported, is neither counted nor flagged as not imported", async () => {
     const { rows, current } = ada();
     const perks = account(rows, "PerksHub", "benefit");
 
-    rows.reach.push({ accountId: perks.id, importedTo: null, statementTo: null, keptByHand: true });
+    rows.reach.push({
+      accountId: perks.id,
+      importedTo: null,
+      statementTo: null,
+      keptByHand: true,
+      keptBySchedule: false,
+    });
 
     const { text, isError } = await month(
       { action: "summary", month: "2026-10" },

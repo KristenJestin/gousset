@@ -125,6 +125,15 @@ export { PlannedFacts, plannedFactsLayer, plannedInMonth } from "./planned/month
 
 export { withPlannedFlags } from "./planned/flags";
 
+export { stillToComeOf } from "./planned/still-to-come";
+
+export type {
+  ComingPayment,
+  MissedPayment,
+  PaidPayment,
+  StillToCome,
+} from "./planned/still-to-come";
+
 export type {
   AccountToCome,
   MonthOccurrence,
@@ -217,6 +226,7 @@ export type {
   MonthSpending,
   MonthSubject,
   MonthSummary,
+  OnBenefitAccount,
   MonthTransfer,
   MonthValueLine,
   Movement,

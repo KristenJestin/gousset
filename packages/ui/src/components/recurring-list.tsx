@@ -39,8 +39,10 @@ export type RecurringRow = {
   line: string;
   /** What one payment costs. */
   amount: Money;
-  /** After its name: "Proposed", "Stopped", "Not a plan". */
+  /** After its name: "Proposed", "Not a plan". */
   chip?: string;
+  /** After its name, on the warning's fill (#515): "Stopped", "Up from €9.99". */
+  warning?: string;
   /** Its menu, in order; none, no menu. */
   actions: ReadonlyArray<RecurringAction>;
 };
@@ -80,7 +82,8 @@ function idsOf(groups: ReadonlyArray<RecurringGroup>): ReadonlySet<string> {
  * The month's subscriptions and instalment plans (#324), in groups: each row the merchant's face,
  * its name and a chip, a line the page writes, what one payment costs, and a menu of what the user
  * can say of it ("Not a subscription", "Paid in instalments…"). An answer that takes the row out
- * of its group folds it away at once; it comes back if the answer is refused.
+ * of its group folds it away at once; it comes back if the answer is refused. A subscription that
+ * stopped or whose price rose says so on the warning's fill (#515).
  *
  * Motion: a row that leaves folds away (height and opacity, 200 ms, ease-out); one that comes
  * fades in (200 ms); the first paint does not move. The menu is `Menu`'s. Cut under reduced
@@ -207,6 +210,14 @@ function Row({
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium">{row.name}</span>
           {row.chip === undefined ? null : <Chip>{row.chip}</Chip>}
+          {row.warning === undefined ? null : (
+            <span
+              data-slot="warn-mark"
+              className="shrink-0 rounded-sm bg-warning px-1 text-xs font-medium text-warning-foreground"
+            >
+              {row.warning}
+            </span>
+          )}
         </span>
         <span className="truncate text-xs text-muted-foreground">{row.line}</span>
       </div>

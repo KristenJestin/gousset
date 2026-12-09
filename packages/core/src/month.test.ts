@@ -509,8 +509,9 @@ describe("monthSummary", () => {
     expect(newcomer.previousSpent).toBeNull();
   });
 
-  test("the restricted part of left is what sits on benefit accounts, never more than left", async () => {
-    const { rows, current, salary, groceries } = household();
+  // Issue #508, decision 4: an employer's credit to a meal card is restricted money, said apart.
+  test("a credit on a benefit account is restricted, apart from received and left", async () => {
+    const { rows, current, salary } = household();
     const meals = account(rows, "Meal card", "benefit");
 
     entry(rows, {
@@ -518,7 +519,7 @@ describe("monthSummary", () => {
       category: salary,
       account: current,
       day: "2026-10-01",
-      minor: 10_000,
+      minor: 100_000,
     });
 
     entry(rows, {
@@ -526,36 +527,32 @@ describe("monthSummary", () => {
       category: salary,
       account: meals,
       day: "2026-10-02",
-      minor: 15_000,
+      minor: 22_000,
     });
 
-    rows.benefitLines.push({
-      accountId: meals.id,
-      id: "credit",
-      bookedOn: "2026-10-02",
-      amountMinor: 15_000,
-      label: "MEAL CREDIT",
-      expiresOn: null,
-    });
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
 
-    entry(rows, { category: groceries, account: current, day: "2026-10-05", minor: 20_000 });
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.receivedFrom.map((from) => from.amount.minor)).toEqual([100_000]);
+    expect(summary.left.minor).toBe(100_000);
+    expect(summary.restrictedIn).toEqual([
+      { accountId: meals.id, account: "Meal card", amount: { minor: 22_000, currency: "EUR" } },
+    ]);
 
-    const clamped = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+    const { movements } = await run(monthMovements("ada", "2026-10", "EUR"), rows);
 
-    expect(clamped.left.minor).toBe(5000);
-    expect(clamped.restricted.minor).toBe(5000);
-
-    entry(rows, { category: groceries, account: current, day: "2026-10-06", minor: 9000 });
-
-    const overspent = await run(monthSummary("ada", "2026-10", "EUR"), rows);
-
-    expect(overspent.left.minor).toBe(-4000);
-    expect(overspent.restricted.minor).toBe(0);
+    expect(movements.map((each) => [each.kind, each.to, each.amount.minor])).toEqual([
+      ["income", "Current account", 100_000],
+      ["restricted", "Meal card", 22_000],
+    ]);
   });
 
-  test("a maybe refund on a benefit card is no more restricted than it is received", async () => {
+  // Issue #508, the maintainer's decision (2026-12-08): what a benefit card pays leaves spent as its
+  // credit left received, said apart; left counts only free money.
+  test("spending paid with a benefit card is said apart, out of spent and left", async () => {
     const { rows, current, salary, groceries } = household();
-    const meals = account(rows, "Meal card", "benefit");
+    const meals = account(rows, "MealCard", "benefit");
+    const restaurants = category(rows, "expense", "Restaurants");
 
     entry(rows, {
       kind: "income",
@@ -569,7 +566,83 @@ describe("monthSummary", () => {
       category: salary,
       account: meals,
       day: "2026-10-02",
-      minor: 10_000,
+      minor: 22_000,
+    });
+    entry(rows, { category: restaurants, account: meals, day: "2026-10-05", minor: 20_000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-06", minor: 5000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.spent.minor).toBe(5000);
+    expect(summary.left.minor).toBe(95_000);
+    expect(summary.paidWith).toEqual([
+      { accountId: meals.id, account: "MealCard", amount: { minor: 20_000, currency: "EUR" } },
+    ]);
+
+    // The restaurant category still shows what the card paid.
+    const read = await run(monthSpending("ada", "2026-10", "EUR", "category"), rows);
+    const shown = read.by === "category" ? read.rows : [];
+
+    expect(shown.map((row) => [row.name, row.spent.minor])).toEqual([
+      ["Restaurants", 20_000],
+      ["Groceries", 5000],
+    ]);
+  });
+
+  test("spent is held against months spent from free money too", async () => {
+    const { rows, current, groceries } = household();
+    const meals = account(rows, "MealCard", "benefit");
+
+    entry(rows, { category: groceries, account: current, day: "2026-09-04", minor: 9000 });
+    entry(rows, { category: groceries, account: meals, day: "2026-09-05", minor: 4000 });
+    entry(rows, { category: groceries, account: current, day: "2026-10-04", minor: 3000 });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.previousSpent).toEqual({ minor: 9000, currency: "EUR" });
+  });
+
+  // Issue #508, review: a credit on a benefit account in another currency is not lost.
+  test("a restricted credit in another currency is said apart in its own currency", async () => {
+    const { rows, salary } = household();
+    const meals = account(rows, "Meal card", "benefit");
+    const abroad = account(rows, "Lunch pass", "benefit", { currency: "CHF" });
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: meals,
+      day: "2026-10-02",
+      minor: 22_000,
+    });
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: abroad,
+      day: "2026-10-03",
+      minor: 9000,
+    });
+
+    const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
+
+    expect(summary.restrictedIn).toEqual([
+      { accountId: meals.id, account: "Meal card", amount: { minor: 22_000, currency: "EUR" } },
+      { accountId: abroad.id, account: "Lunch pass", amount: { minor: 9000, currency: "CHF" } },
+    ]);
+    expect(summary.elsewhere).toEqual([]);
+  });
+
+  test("a maybe refund on a benefit card is neither received nor restricted", async () => {
+    const { rows, current, salary, groceries } = household();
+    const meals = account(rows, "Meal card", "benefit");
+
+    entry(rows, {
+      kind: "income",
+      category: salary,
+      account: current,
+      day: "2026-10-01",
+      minor: 100_000,
     });
     entry(rows, {
       category: groceries,
@@ -590,26 +663,11 @@ describe("monthSummary", () => {
 
     rows.maybeRefunds.push(back);
 
-    for (const [id, bookedOn, amountMinor] of [
-      ["credit", "2026-10-02", 10_000],
-      ["meal", "2026-10-03", -3000],
-      [back, "2026-10-04", 3000],
-    ] as const) {
-      rows.benefitLines.push({
-        accountId: meals.id,
-        id,
-        bookedOn,
-        amountMinor,
-        label: "MEALS",
-        expiresOn: null,
-      });
-    }
-
     const summary = await run(monthSummary("ada", "2026-10", "EUR"), rows);
 
-    // Left counts 107,000, of which 7,000 sits on the card: the 30.00 back waits apart.
-    expect(summary.left.minor).toBe(107_000);
-    expect(summary.restricted.minor).toBe(7000);
+    expect(summary.received.minor).toBe(100_000);
+    expect(summary.maybeRefunds.amount.minor).toBe(3000);
+    expect(summary.restrictedIn).toEqual([]);
   });
 
   test("a month to come is refused", async () => {
@@ -833,6 +891,11 @@ describe("monthMovements", () => {
   });
 });
 
+/** How far an account's statements reach, imported to a day or never. */
+function reachOf(accountId: string, importedTo: string | null, keptBySchedule = false) {
+  return { accountId, importedTo, statementTo: null, keptByHand: false, keptBySchedule };
+}
+
 describe("monthImportState", () => {
   test("the open accounts kept by lines, those whose statements reach the month's end, how far the others go", async () => {
     const rows = draft();
@@ -845,9 +908,27 @@ describe("monthImportState", () => {
     account(rows, "Later account", "current", { openedOn: "2026-11-02" });
 
     rows.reach.push(
-      { accountId: current.id, importedTo: "2026-11-03", statementTo: null, keptByHand: false },
-      { accountId: card.id, importedTo: null, statementTo: "2026-10-20", keptByHand: false },
-      { accountId: fresh.id, importedTo: null, statementTo: null, keptByHand: false },
+      {
+        accountId: current.id,
+        importedTo: "2026-11-03",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: card.id,
+        importedTo: null,
+        statementTo: "2026-10-20",
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: fresh.id,
+        importedTo: null,
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -869,6 +950,7 @@ describe("monthImportState", () => {
       importedTo: TODAY,
       statementTo: null,
       keptByHand: false,
+      keptBySchedule: false,
     });
 
     const underway = await run(monthImportState("ada", "2026-11", "EUR"), rows);
@@ -890,6 +972,7 @@ describe("monthImportState", () => {
       importedTo: "2026-10-15",
       statementTo: null,
       keptByHand: false,
+      keptBySchedule: false,
     });
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -907,6 +990,7 @@ describe("monthImportState", () => {
       importedTo: "2026-10-14",
       statementTo: null,
       keptByHand: false,
+      keptBySchedule: false,
     });
 
     const short = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -914,6 +998,39 @@ describe("monthImportState", () => {
     expect(short.partial).toEqual([
       { accountId: closing.id, account: "Closed account", reached: "2026-10-14" },
     ]);
+  });
+
+  // Issue #508: the status line counts the accounts that still expect a statement.
+  test("a closed account asks for nothing after its closing month, a scheduled loan never", async () => {
+    const rows = draft();
+    const current = account(rows, "Current account", "current");
+    const closing = account(rows, "Closed account", "current", { closedOn: "2026-10-15" });
+    const gone = account(rows, "Closed before", "current", { closedOn: "2026-09-20" });
+    const mortgage = account(rows, "Mortgage", "loan");
+    const later = account(rows, "Closed later", "current", { closedOn: "2026-11-02" });
+
+    rows.reach.push(
+      reachOf(current.id, "2026-10-31"),
+      reachOf(closing.id, "2026-09-30"),
+      reachOf(gone.id, "2026-08-31"),
+      reachOf(mortgage.id, null, true),
+      reachOf(later.id, "2026-10-20"),
+    );
+
+    const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
+
+    // Closed on Oct 15 with imports to Sep 30, October is still due up to its closing day; closed
+    // in September, October asks nothing of it.
+    expect(state).toEqual({
+      month: "2026-10",
+      expected: "2026-10-31",
+      accounts: 3,
+      imported: 1,
+      partial: [
+        { accountId: closing.id, account: "Closed account", reached: "2026-09-30" },
+        { accountId: later.id, account: "Closed later", reached: "2026-10-20" },
+      ],
+    });
   });
 
   // Issue #235: a benefit account without a file is kept by lines entered by hand; no file will
@@ -925,10 +1042,28 @@ describe("monthImportState", () => {
     const current = account(rows, "Current account", "current");
 
     rows.reach.push(
-      { accountId: perks.id, importedTo: null, statementTo: null, keptByHand: true },
+      {
+        accountId: perks.id,
+        importedTo: null,
+        statementTo: null,
+        keptByHand: true,
+        keptBySchedule: false,
+      },
       // Imported once, then kept by hand too: it still expects its statements.
-      { accountId: meals.id, importedTo: "2026-09-30", statementTo: null, keptByHand: false },
-      { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
+      {
+        accountId: meals.id,
+        importedTo: "2026-09-30",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: current.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const state = await run(monthImportState("ada", "2026-10", "EUR"), rows);
@@ -1000,9 +1135,27 @@ describe("monthFlags", () => {
     );
 
     rows.reach.push(
-      { accountId: current.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-      { accountId: meals.id, importedTo: "2026-10-31", statementTo: null, keptByHand: false },
-      { accountId: savings.id, importedTo: null, statementTo: "2026-10-15", keptByHand: false },
+      {
+        accountId: current.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: meals.id,
+        importedTo: "2026-10-31",
+        statementTo: null,
+        keptByHand: false,
+        keptBySchedule: false,
+      },
+      {
+        accountId: savings.id,
+        importedTo: null,
+        statementTo: "2026-10-15",
+        keptByHand: false,
+        keptBySchedule: false,
+      },
     );
 
     const asked: Array<MonthScope> = [];
@@ -1087,6 +1240,28 @@ describe("monthFlags", () => {
 });
 
 describe("monthReview", () => {
+  // Issue #515: one detection gives both the flags and the rows they are about.
+  test("the month's detected payments carry the id of the subscription its flag names", async () => {
+    const { rows } = household();
+
+    rows.charges.push(
+      ...["2026-07-08", "2026-08-08", "2026-09-08"].map((day) => charge("Streamly", day, 949)),
+      charge("Streamly", "2026-10-08", 1099),
+    );
+
+    const { flags, recurring } = await run(monthReview("ada", "2026-10", "EUR"), rows, TODAY, []);
+    const rise = flags.flags.find((flag) => flag.kind === "price-rise");
+
+    expect(recurring).toEqual([
+      expect.objectContaining({
+        day: "2026-10-08",
+        kind: "paid",
+        subscriptionId: rise?.subscriptionId,
+        priceRise: { beforeMinor: 949 },
+      }),
+    ]);
+  });
+
   test("every block at once, from one read of the month's rows", async () => {
     const { rows, current, salary, groceries } = household();
 

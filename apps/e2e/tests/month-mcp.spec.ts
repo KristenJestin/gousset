@@ -334,7 +334,7 @@ test("month spending on the MCP door agrees with the screen", async ({
 
   await visit(page, `/?month=${thisMonth}`);
 
-  const spending = block(page, "Where the money goes");
+  const spending = block(page, "Where the money went");
 
   await spending.getByRole("button", { name: /^Groceries/ }).click();
 

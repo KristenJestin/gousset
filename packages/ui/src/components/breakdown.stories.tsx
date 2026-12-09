@@ -140,8 +140,9 @@ function SwitchingMonths() {
 /**
  * Where the money goes (screen 1, block 2): one row per category, merchant or subject, with its
  * icon, its name, a bar and its amount in whole units. Every bar is on one scale, the largest
- * amount or benchmark of the list. The dark mark is the row's benchmark (its 6-month average);
- * once the month passes it, a ⚠ (labelled for screen readers) sits after the name. `limit` cuts
+ * amount or benchmark of the list. The dark mark is the row's benchmark (its 6-month average),
+ * said in words under the row's amount ("about €280 a month", #508); once the month passes it, a ⚠
+ * on the warning's fill (labelled for screen readers) sits after the name, never red. `limit` cuts
  * the list with "+ N more", or with `onMore` a button "Show the other N" (never "more" in a
  * button's name: the frame's menu is "More"); with `onSelect`, each row is a button. A row of a
  * tree (`depth`, a subject's, #37) has its name indented under its parent's.
@@ -150,7 +151,8 @@ function SwitchingMonths() {
  * A category's row draws its icon and its bar in the category's colour (its own, else its
  * parent's, #205); a row with none (a merchant) has a muted icon and spent's bar.
  *
- * Loading: `BreakdownSkeleton`, as many rows as the block shows, same heights.
+ * Loading: `BreakdownSkeleton`, as many rows as the block shows, same heights (`benchmarks`:
+ * the taller rows that say their benchmark).
  *
  * Motion: when the month changes, each bar grows or shrinks to its new length and its mark
  * slides, in 200 ms (ease-out), and the amounts roll; a row's background fades in 150 ms on
@@ -343,7 +345,7 @@ export const French: Story = {
 };
 
 /** Loading: five rows and the "+ N more" line, shaped like `Default`. */
-export const Loading: Story = { render: () => <BreakdownSkeleton rows={5} more /> };
+export const Loading: Story = { render: () => <BreakdownSkeleton rows={5} more benchmarks /> };
 
 export const Phone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },

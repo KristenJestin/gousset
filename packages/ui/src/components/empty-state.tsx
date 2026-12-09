@@ -30,12 +30,39 @@ export type EmptyStateProps = {
   links?: ReactNode;
   /** `block` fills a block, centred; `compact` is one row, inside a list or a small block. */
   size?: StateSize;
+  /**
+   * The first steps, numbered, between the help and the links (#508, the review's first): "Add
+   * your accounts", "Import a statement", "Review the month", each with a line of its own.
+   */
+  steps?: ReadonlyArray<{ title: string; description: string }>;
 };
+
+/** The numbered first steps of an empty screen: side by side on a wide one, stacked on a phone. */
+function Steps({ steps }: { steps: NonNullable<EmptyStateProps["steps"]> }) {
+  return (
+    <ol
+      data-slot="empty-steps"
+      className="grid w-full max-w-2xl gap-3 pt-2 text-left md:grid-cols-3"
+    >
+      {steps.map((step, index) => (
+        <li key={step.title} className="flex gap-3 rounded-lg border p-3">
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
+            {index + 1}
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium">{step.title}</span>
+            <span className="text-xs text-muted-foreground">{step.description}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /**
  * What a block shows when it has nothing to show: an icon, a title, a line of help and maybe one
- * action, or links to the pages where it is filled. It sits inside a block and draws no block of
- * its own. No illustration.
+ * action, or links to the pages where it is filled; with `steps`, the numbered first steps before
+ * the links. It sits inside a block and draws no block of its own. No illustration.
  */
 export function EmptyState({
   title,
@@ -44,6 +71,7 @@ export function EmptyState({
   action,
   links,
   size = "block",
+  steps,
 }: EmptyStateProps) {
   return (
     <StateLayout
@@ -58,6 +86,7 @@ export function EmptyState({
           )}
         </>
       }
+      steps={steps === undefined ? null : <Steps steps={steps} />}
       action={
         links === undefined ? (
           action === undefined ? null : (
@@ -84,12 +113,15 @@ export function StateLayout({
   icon,
   tone,
   text,
+  steps = null,
   action,
 }: {
   size: StateSize;
   icon: IconName;
   tone: "neutral" | "error";
   text: ReactNode;
+  /** Between the text and the action: `EmptyState`'s steps. */
+  steps?: ReactNode;
   action: ReactNode;
 }) {
   const compact = size === "compact";
@@ -115,6 +147,7 @@ export function StateLayout({
         <Icon name={icon} size={compact ? "md" : "lg"} />
       </span>
       <div className={cn("flex min-w-0 flex-col gap-1", compact && "flex-1")}>{text}</div>
+      {steps}
       {action === null ? null : <div className={cn("flex", !compact && "pt-1")}>{action}</div>}
     </div>
   );

@@ -265,10 +265,13 @@ export const DatabaseCategoryStore = Layer.effect(
 
           // Money coming back that may be a refund is no income until the user answers (#208), as
           // the month reads it: the range's incomes of one line, weighed as `maybeRefundsAmong` does.
+          // Nor is a credit on a benefit account: restricted money (#508).
           const incomes = await transaction
-            .select({ lineId: entryPart.lineId })
+            .select({ lineId: entryPart.lineId, accountKind: account.kind })
             .from(entry)
             .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+            .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
+            .innerJoin(account, eq(account.id, statementLine.accountId))
             .where(and(inRange, eq(entry.kind, "income"), eq(entryPart.role, "payment")));
 
           const waiting = await maybeRefundsAmong(
@@ -276,10 +279,15 @@ export const DatabaseCategoryStore = Layer.effect(
             incomes.map((each) => each.lineId),
           );
 
+          const leaving = new Set([
+            ...waiting,
+            ...incomes.flatMap((each) => (each.accountKind === "benefit" ? [each.lineId] : [])),
+          ]);
+
           const leftOf = await leftToUserIn(transaction, range.today);
           const sums = new Map<string, { categoryId: string; currency: string; minor: number }>();
 
-          for (const each of await entryNetsIn(transaction, range, undefined, waiting)) {
+          for (const each of await entryNetsIn(transaction, range, undefined, leaving)) {
             const key = JSON.stringify([each.categoryId, each.currency]);
 
             const minor =

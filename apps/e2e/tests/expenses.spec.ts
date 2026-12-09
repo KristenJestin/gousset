@@ -211,7 +211,7 @@ test("a 75 expense paid 25 + 50 on two accounts counts 75 once", async () => {
   expect(fromCard.expenses.map((expense) => expense.id)).toEqual([linked.expense.id]);
   expect(fromCard.expenses[0]?.category.name).toBe("Kitchen seventy-five");
 
-  // Where the money goes counts it once, at 75: one entry, and 75 over the six months averaged.
+  // Where the money went counts it once, at 75: one entry, and 75 over the six months averaged.
   const counted = await categoryNamed("Kitchen seventy-five");
 
   expect(counted.entries).toBe(1);

@@ -11,6 +11,7 @@ import {
   monthSubscriptions,
   pathOf as subjectPathOf,
   spendingDays,
+  stillToComeOf,
   withPlannedFlags,
 } from "@gousset/core";
 import type {
@@ -33,8 +34,10 @@ import type {
   MonthSpending,
   MonthSubscriptionsRead,
   Money,
+  Movement,
   PlannedFacts,
   SpendingDays,
+  StillToCome,
   SubjectSpending,
   SubjectSpendingRead,
   Subscriptions,
@@ -46,7 +49,6 @@ import { ToolRefusal, defineTool } from "../tool";
 import { amount } from "./accounts";
 import { benchmarkCurrency } from "./categories";
 import { MAYBE_REFUND } from "./lines";
-import { toComeText } from "./planned-month";
 
 const MonthInput = Schema.Struct({
   action: Schema.Literals(["summary", "spending", "days", "subscriptions", "benchmarks"]).annotate({
@@ -86,7 +88,7 @@ const MOVEMENTS_LISTED = 60;
 
 const DESCRIPTION = `The user's own monthly review, in their currency (others apart, never converted). Read only. month: YYYY-MM, the current one if left out; summary, spending, days and subscriptions refuse a month to come.
 
-\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) and its part restricted to benefit accounts, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
+\`summary\`, for "how did my month go?" or "what is left?": received (a line coming back that may be a refund is left out and counted apart until the user answers), spent against the average and the previous month, set aside (net transfers onto savings and investments), left (received less spent and set aside) with what benefit accounts received and paid apart, what planned payments still bring or take and each available account's expected end of month (planned month), incomes and transfers, lines to review (review settles them), imports, flags. Changes in value of investment accounts and in debt of loans kept by their balance are given apart, never received nor spent.
 
 \`spending\`, by category (default) or merchant: each row at net cost, on the day it happened, against its average and the previous month; a transfer is never spending. Categories with children, benchmark and drift. A merchant is who was paid, else a payment intermediary (PayPal) when nothing better is known; "${NO_MERCHANT}" holds expenses naming several or none, last. By subject: each subject with an expense in the month, by path, a parent with its children's expenses, each once; an expense counts whole in each of its subjects, so rows never add up.
 
@@ -398,10 +400,17 @@ function figuresOf(summary: MonthReview["summary"]): string {
   // A month under way is held against as many days of the others, never whole months (#492).
   const against = summary.partial === null ? ";" : underWay(summary.partial);
 
+  // A credit on a benefit account is restricted money, said apart as the screen says it (#508).
   const restricted =
-    summary.restricted.minor === 0
+    summary.restrictedIn.length === 0
       ? ""
-      : `, of which ${amount(summary.restricted)} restricted, on benefit accounts`;
+      : `Also ${summary.restrictedIn.map((each) => `+${amount(each.amount)} restricted to ${each.account}`).join(", ")}: not in received nor left; the benefit accounts' balances (accounts) say what is restricted.`;
+
+  // What a benefit account paid leaves spent as its credit leaves received (#508).
+  const paidWith =
+    summary.paidWith.length === 0
+      ? ""
+      : `Also ${summary.paidWith.map((each) => `${amount(each.amount)} paid with ${each.account}`).join(", ")}: not in spent nor left; its categories still show it.`;
 
   const elsewhere =
     summary.elsewhere.length === 0
@@ -439,11 +448,32 @@ function figuresOf(summary: MonthReview["summary"]): string {
     apart,
     `Spent ${amount(summary.spent)}${against} ${average}; ${previous}.`,
     `Set aside ${amount(summary.setAside)} (net, onto savings and investment accounts${repaid}).`,
-    `Left ${amount(summary.left)}${restricted}.`,
+    `Left ${amount(summary.left)}.`,
+    restricted,
+    paidWith,
     values,
     debts,
     elsewhere,
   ]).join("\n");
+}
+
+/**
+ * A movement's kind in words: a payback (#217) and a credit on a benefit account (#508) are no
+ * income, and say so.
+ */
+function movementKind(movement: Movement): string {
+  switch (movement.kind) {
+    case "payback":
+      return `payback of ${movement.subject?.name ?? movement.note ?? "a subject"}, not income`;
+    case "restricted":
+      return "restricted credit, not income";
+    case "income":
+    case "maybe-refund":
+    case "transfer":
+    case "value":
+    case "debt":
+      return movement.kind;
+  }
 }
 
 function movementsOf(review: MonthReview): string {
@@ -466,6 +496,7 @@ function movementsOf(review: MonthReview): string {
   // Paybacks of subjects (#217) and lines that may be refunds (#208) are named when listed.
   const apart = [
     ...(movements.some((each) => each.kind === "payback") ? ["paybacks of subjects"] : []),
+    ...(movements.some((each) => each.kind === "restricted") ? ["restricted credits"] : []),
     ...(movements.some((each) => each.kind === "maybe-refund")
       ? ["lines that may be refunds"]
       : []),
@@ -479,10 +510,7 @@ function movementsOf(review: MonthReview): string {
     `Incomes and transfers in${alsoIn} (${movements.length}, oldest first):`,
     ...shown.map((each) => {
       // A payback (#217) is no income: it pays back its subject, which it names in place of a note.
-      const kind =
-        each.kind === "payback"
-          ? `payback of ${each.subject?.name ?? each.note ?? "a subject"}, not income`
-          : each.kind;
+      const kind = movementKind(each);
 
       const note = each.note === null || each.kind === "payback" ? "" : ` (${each.note})`;
 
@@ -543,7 +571,95 @@ function importedOf(review: MonthReview): string {
   ].join("\n");
 }
 
-function summaryText(review: MonthReview, planned: PlannedInMonth): string {
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** What a payment to come will be: spent, set aside, or both for a loan's instalment (#508). */
+function comingSplit(each: StillToCome["payments"][number]): string {
+  if (each.kind === "income") {
+    return "received";
+  }
+
+  return each.setAside.minor === 0
+    ? "spent"
+    : `${amount(each.spent)} spent, ${amount(each.setAside)} set aside`;
+}
+
+/** Where a payment to come comes from: its account, a loan's schedule, or a detection. */
+function comingSource(each: StillToCome["payments"][number]): string {
+  switch (each.source) {
+    case "planned":
+      return `planned, ${each.account ?? "no account"}`;
+    case "loan":
+      return "a loan's instalment";
+    case "detected":
+      return "detected, not planned";
+  }
+}
+
+/**
+ * What is still to come, as the review's block says it (#508): one list by day, each spent or set
+ * aside, its sums; what was paid; each account's expected end of month.
+ */
+function stillToComeText(coming: StillToCome): string {
+  if (coming.afterPlanned === null) {
+    return `Nothing is still to come in ${coming.month}: the month is over.`;
+  }
+
+  const paid =
+    coming.paid.length === 0
+      ? []
+      : [`Paid this month: ${coming.paid.map((each) => `${each.name} ${each.day}`).join(", ")}.`];
+
+  const accounts =
+    coming.accounts.length === 0
+      ? []
+      : [
+          "Expected at the month's end, today's balance plus what is planned on it:",
+          ...coming.accounts.map(
+            (each) =>
+              `- ${each.account}: ${amount(each.balance)} today, ${amount(each.expected)} expected at the month's end`,
+          ),
+        ];
+
+  if (coming.payments.length === 0) {
+    return [
+      `Nothing planned nor detected is still to come in ${coming.month}.`,
+      ...paid,
+      ...accounts,
+    ].join("\n");
+  }
+
+  const receive = coming.toReceive.minor === 0 ? "" : `, to receive ${amount(coming.toReceive)}`;
+
+  return [
+    `Still to come until ${lastDayOf(coming.month)} (planned payments, loans' instalments and subscriptions detected, not planned; a late one is flagged, not counted): to spend ${amount(coming.toSpend)}, to set aside ${amount(coming.toSetAside)}${receive}.`,
+    ...coming.payments.map(
+      (each) =>
+        `- ${each.dueOn}: ${each.name}, ${each.kind === "income" ? "+" : "-"}${amount(each.amount)}: ${comingSplit(each)} (${comingSource(each)})`,
+    ),
+    ...paid,
+    ...accounts,
+  ].join("\n");
+}
+
+/** The fifth figure of the month (#508): what is left once the planned is paid. */
+function afterPlannedText(coming: StillToCome): string {
+  if (coming.afterPlanned === null) {
+    return "";
+  }
+
+  const parts = nonEmpty([
+    coming.toSpend.minor === 0 ? "" : `${amount(coming.toSpend)} is spent`,
+    coming.toSetAside.minor === 0 ? "" : `${amount(coming.toSetAside)} set aside`,
+    coming.toReceive.minor === 0 ? "" : `${amount(coming.toReceive)} received`,
+  ]);
+
+  const once = parts.length === 0 ? "nothing planned is to come" : `once ${LIST.format(parts)}`;
+
+  return `After what is planned: about ${amount(coming.afterPlanned)} left, ${once}.`;
+}
+
+function summaryText(review: MonthReview, planned: PlannedInMonth, coming: StillToCome): string {
   // The late planned payments and the amounts changed after the subscriptions' (#281).
   const { flags } = withPlannedFlags(review.flags, planned.flags);
 
@@ -554,8 +670,8 @@ function summaryText(review: MonthReview, planned: PlannedInMonth): string {
 
   return [
     `The month ${review.month}, in ${review.currency}, read on ${review.today}: ${againstText(review.summary)}.`,
-    figuresOf(review.summary),
-    toComeText(planned),
+    nonEmpty([figuresOf(review.summary), afterPlannedText(coming)]).join("\n"),
+    stillToComeText(coming),
     movementsOf(review),
     toReviewOf(review),
     importedOf(review),
@@ -727,9 +843,25 @@ const summary = (input: MonthInput, owner: string, currency: string) =>
   Effect.gen(function* () {
     const month = input.month ?? (yield* currentMonth);
 
+    // Two reads apart, at once, as the Overview's loader runs them.
+    const { review, planned } = yield* Effect.all(
+      {
+        review: monthReview(owner, month, currency),
+        planned: plannedInMonth(owner, month, currency),
+      },
+      { concurrency: "unbounded" },
+    );
+
     return summaryText(
-      yield* monthReview(owner, month, currency),
-      yield* plannedInMonth(owner, month, currency),
+      review,
+      planned,
+      stillToComeOf(
+        planned,
+        review.recurring,
+        [...review.flags.flags, ...planned.flags],
+        review.summary.left,
+        currency,
+      ),
     );
   }).pipe(Effect.catchTags({ FutureMonthRefused: toCome(input), QueryFailed: Effect.die }));
 
@@ -810,6 +942,8 @@ export const monthTool = defineTool<
     actions: {
       summary: {
         line: "how the month went: received, spent, set aside, left, still to come, lines to review, imports, flags.",
+        detail:
+          "As the review's screen says it. Received leaves out a credit on a benefit account (an employer's to a meal card): it is said apart as restricted, in neither received nor left. Spent leaves out what a benefit account paid (a restaurant with a meal card): it is said apart as paid with it, in neither spent nor left, and its categories still show it. In the month under way, still to come lists by day the planned payments, the loans' instalments and the subscriptions detected and not planned, each spent or set aside (an instalment's capital is set aside, its interest and insurance spent), with the sums to spend and to set aside; 'after what is planned' is left, plus what is to receive, less those sums. A month over has nothing still to come. Imports count the accounts that still expect a statement: not one closed, nor a loan kept by its schedule.",
         example: { action: "summary" },
       },
       spending: {

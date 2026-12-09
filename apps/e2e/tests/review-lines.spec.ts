@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import type { TestUser } from "../src/auth";
 import { onPhone } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { openBlock } from "../src/review";
+import { block } from "../src/review";
 import {
   addUser,
   animationsDone,
@@ -556,9 +556,10 @@ test("on a phone, the month's lines are reviewed from the home, one press each, 
   // The home's folded block, opened in its sheet, leads into the review mode, on the month.
   await visit(page, "/?month=2026-10");
 
-  const toReview = await openBlock(page, "To review");
+  // Open on a phone too since #508, its one action in the primary.
+  const toReview = block(page, "To review");
 
-  await toReview.getByRole("link", { name: "Review the month's lines" }).click();
+  await toReview.getByRole("link", { name: "Review the 5 lines" }).click();
   await expect(page).toHaveURL(/\/operations\?.*review=true/);
   await expect(count(page)).toHaveText("5 lines");
 

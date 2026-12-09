@@ -113,6 +113,8 @@ export type MemoryCategoryRows = {
     /** It pays back a subject (#217). */
     readonly paidBack?: boolean;
     readonly maybeRefund?: boolean;
+    /** On a benefit account: a credit there is restricted money, no income (#508). */
+    readonly onBenefit?: boolean;
   }>;
   /** The merchants; none when left out. */
   merchants?: Array<MemoryMerchant>;
@@ -242,9 +244,14 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
 
     use: (owner, range) =>
       Effect.sync(() => {
-        // Money coming back that may be a refund is no income until the user answers (#208).
+        // Money coming back that may be a refund is no income until the user answers (#208), nor a
+        // credit on a benefit account, restricted money (#508).
         const waiting = new Set(
           of(owner).lines.flatMap((line) => (line.maybeRefund === true ? [line.id] : [])),
+        );
+
+        const restricted = new Set(
+          of(owner).lines.flatMap((line) => (line.onBenefit === true ? [line.id] : [])),
         );
 
         return of(owner).categories.flatMap((category): ReadonlyArray<CategoryUse> => {
@@ -257,7 +264,10 @@ export function memoryCategoryStore(rows: Map<string, MemoryCategoryRows> = new 
             }
 
             for (const part of each.parts) {
-              if (each.kind === "income" && waiting.has(part.lineId)) {
+              if (
+                each.kind === "income" &&
+                (waiting.has(part.lineId) || restricted.has(part.lineId))
+              ) {
                 continue;
               }
 

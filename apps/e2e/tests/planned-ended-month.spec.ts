@@ -7,9 +7,9 @@ import { openBlock } from "../src/review";
 import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
-// Issue #493, "How to verify": the review's "Subscriptions and instalments" lists, under
-// "Planned", only the payments that had not ended before the month, and says of a paused one what
-// the Planned page says. Against the built app and a real Postgres; the planned payments and the
+// Issue #493, "How to verify": "Subscriptions and instalments" (the review's until #508, the
+// planned payments' page's since) lists, under "Planned", only the payments that had not ended
+// before the month, and says of a paused one what the Planned page's list says. Against the built app and a real Postgres; the planned payments and the
 // lines that paid them are written as the app writes them. Every name and amount is invented. The
 // browser and the server read a fixed day (`fixDay`), 7 December 2026.
 
@@ -117,9 +117,12 @@ async function signedInWith(
   await fixDay(page, TODAY);
 }
 
-/** The review's planned rows of a month, today's when none is given. */
+/**
+ * The planned rows of a month's "Subscriptions and instalments", today's when none is given: the
+ * planned payments' page's since #508.
+ */
 async function plannedOf(page: Page, month?: string): Promise<Locator> {
-  await visit(page, month === undefined ? "/" : `/?month=${month}`);
+  await visit(page, month === undefined ? "/planned" : `/planned?month=${month}`);
 
   const recurring = await openBlock(page, BLOCK);
 

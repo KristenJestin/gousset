@@ -17,7 +17,7 @@ import {
 import { withPlannedFlags } from "./flags";
 import type { MonthOccurrence, PlannedRows } from "./month";
 import { occurrencesOf } from "./planned";
-import type { MatchRow, PlannedOccurrence, PlannedPayment } from "./planned";
+import type { MatchRow, PlannedAccount, PlannedOccurrence, PlannedPayment } from "./planned";
 
 // The planned payments in the monthly review (#281; docs/data-model.md, "v0.7: Planned payments",
 // "In the monthly review"). The invented March of #277, read on 2026-03-20: the salary still to
@@ -27,7 +27,13 @@ import type { MatchRow, PlannedOccurrence, PlannedPayment } from "./planned";
 const TODAY = "2026-03-20";
 const eur = (minor: number) => ({ minor, currency: "EUR" });
 
-const CURRENT = { id: "current", name: "Everyday account", institution: null, currency: "EUR" };
+const CURRENT: PlannedAccount = {
+  id: "current",
+  name: "Everyday account",
+  institution: null,
+  currency: "EUR",
+  kind: "current",
+};
 
 function payment(
   id: string,
@@ -120,10 +126,11 @@ describe("plannedOccurrenceOf", () => {
       plannedPaymentId: "salary",
       name: "Salary - Example Corp",
       kind: "income",
-      account: { id: "current", name: "Everyday account" },
+      account: { id: "current", name: "Everyday account", kind: "current" },
       occursOn: "2026-03-31",
       dueOn: "2026-03-31",
       amount: eur(215_000),
+      setAside: eur(0),
       state: "to_come",
       paidBy: null,
     });
@@ -221,7 +228,7 @@ describe("toComeOf", () => {
   test("an expense to come lowers its account's end of month, on any account it is on", () => {
     const rent: MonthOccurrence = {
       ...plannedOccurrenceOf(PHONE, { ...phoneOccurrence, state: "to_come" }),
-      account: { id: "savings", name: "Rainy day savings" },
+      account: { id: "savings", name: "Rainy day savings", kind: "savings" },
       amount: eur(30_000),
     };
 
@@ -239,7 +246,7 @@ describe("toComeOf", () => {
     const dollars: MonthOccurrence = {
       ...plannedOccurrenceOf(SALARY, salaryOccurrence),
       id: "planned:freelance:2026-03-25",
-      account: { id: "usd", name: "Dollar account" },
+      account: { id: "usd", name: "Dollar account", kind: "current" },
       amount: { minor: 50_000, currency: "USD" },
     };
 
@@ -281,6 +288,7 @@ describe("toComeOf", () => {
         loan: "Home loan",
         dueOn: "2026-03-25",
         amount: eur(61_240),
+        capital: eur(48_000),
         paidBy: null,
       },
       TODAY,
@@ -290,6 +298,8 @@ describe("toComeOf", () => {
 
     expect(toCome.expenses).toEqual(eur(61_240));
     expect(toCome.accounts[0]?.expected).toEqual(eur(149_370));
+    // Its capital is set aside, not spent (#508).
+    expect(instalment.setAside).toEqual(eur(48_000));
   });
 });
 
@@ -300,6 +310,7 @@ describe("instalmentOccurrenceOf", () => {
     loan: "Home loan",
     dueOn: "2026-03-10",
     amount: eur(61_240),
+    capital: eur(48_000),
     paidBy: null,
   };
 

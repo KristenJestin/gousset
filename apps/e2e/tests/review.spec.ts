@@ -6,11 +6,11 @@ import { onPhone } from "../src/frame";
 import {
   block,
   closeBlock,
-  monthBarKey,
+  monthBlock,
+  monthFigure,
   monthSwitcher,
   openBlock,
   seedReviewMonths,
-  seedTwoStoppedPlans,
   seedYearlyTax,
 } from "../src/review";
 import {
@@ -71,9 +71,9 @@ async function signedInWithMonths(
   return person;
 }
 
-/** A row of "Where the money goes", by its name: a button that opens its detail. */
+/** A row of "Where the money went", by its name: a button that opens its detail. */
 const spendingRow = (page: Page, name: string) =>
-  block(page, "Where the money goes").getByRole("button", { name: new RegExp(`^${name}`) });
+  block(page, "Where the money went").getByRole("button", { name: new RegExp(`^${name}`) });
 
 /** A digit's roll as the browser was given it: how long it lasts, and whether it moves the digit. */
 type Roll = { duration: number; moves: boolean };
@@ -170,50 +170,59 @@ async function rollsTo(page: Page, month: string) {
   return rolls;
 }
 
-test("the month bar reads received, spent, set aside and left", async ({ page, app, user }) => {
+test("the month reads received, spent, set aside and left, against the average in words", async ({
+  page,
+  app,
+  user,
+}) => {
   await signedInWithMonths(page, app, user, "albane");
   await visit(page, OCTOBER);
 
   await expect(page.getByRole("heading", { level: 1, name: "Monthly review" })).toBeVisible();
   await expect(monthSwitcher(page)).toContainText("October 2026");
 
-  // The state line: the everyday account's statements stop in September (the two others are kept by
-  // hand, and expect none), the line to review.
-  await expect(page.getByText("0 of 1 account imported")).toBeVisible();
-  await expect(page.getByRole("link", { name: "1 line to review" })).toHaveAttribute(
-    "href",
-    "#to-review",
+  // The status line (#508): the everyday account's statements stop in September (the two others
+  // are kept by hand, and expect none). A month over has no day of its own.
+  const status = page.locator('[data-slot="review-status"]');
+
+  await expect(status.locator('[data-slot="warn-mark"]')).toHaveText(
+    "0 of 1 account imported to Oct 31",
   );
+  await expect(status).toContainText("Everyday account to Sep 30");
+  await expect(status).not.toContainText("Day ");
 
-  const month = block(page, "The month");
+  const month = monthBlock(page);
 
-  await expect(month).toContainText("€2,000");
-  await expect(month).toContainText("received");
+  // A month over is titled by its name, with no figure after what is planned.
+  await expect(month.getByRole("heading", { name: "October" })).toBeVisible();
+  await expect(monthFigure(page, "received")).toContainText("€2,000.00");
   // Where it came from: its categories.
-  await expect(month).toContainText("Salary");
-  await expect(monthBarKey(page, "spent")).toContainText("€155");
-  await expect(monthBarKey(page, "saved")).toContainText("€500");
-  await expect(monthBarKey(page, "saved")).toContainText("set aside");
-  await expect(monthBarKey(page, "left")).toContainText("€1,345");
+  await expect(monthFigure(page, "received")).toContainText("Salary");
+  await expect(monthFigure(page, "spent")).toContainText("€155.00");
+  await expect(monthFigure(page, "saved")).toContainText("€500.00");
+  await expect(monthFigure(page, "saved")).toContainText("Set aside");
+  await expect(monthFigure(page, "left")).toContainText("€1,345.00");
+  await expect(monthFigure(page, "after-planned")).toHaveCount(0);
 
-  // Spent against the average (September alone, €120) and against September.
-  const deltas = month.locator('[data-slot="delta"]');
+  // Spent against the average (September alone, €120), in words: no percentage (#508, decision 3,
+  // the whole month once it is over).
+  const pace = month.locator('[data-slot="month-pace"]');
 
-  await expect(deltas).toHaveCount(2);
-  await expect(deltas.nth(0)).toContainText("+29%");
-  await expect(deltas.nth(0)).toContainText("more than your average");
-  await expect(deltas.nth(1)).toContainText("more than September");
+  await expect(pace).toContainText("Spent: €155.00");
+  await expect(pace).toContainText("On average: €120.00");
+  await expect(pace).toContainText("(the last month)");
+  await expect(month).not.toContainText("%");
 
   // The dollar account's month, apart, never converted.
   await expect(month).toContainText("In USD: received $0, spent $25, set aside $0, left −$25");
   await animationsDone(page);
 });
 
-test("where the money goes by category against the benchmark", async ({ page, app, user }) => {
+test("where the money went by category against the benchmark", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "basile");
   await visit(page, OCTOBER);
 
-  const spending = block(page, "Where the money goes");
+  const spending = block(page, "Where the money went");
 
   await expect(spending.getByRole("tab", { name: "Categories" })).toHaveAttribute(
     "aria-selected",
@@ -222,25 +231,27 @@ test("where the money goes by category against the benchmark", async ({ page, ap
   // Categories, merchants and subjects (#37, subjects-operations.spec.ts).
   await expect(spending.getByRole("tab")).toHaveText(["Categories", "Merchants", "Subjects"]);
 
-  // The largest first; Leisure passed the €40 the user set: ⚠, and read as set.
+  // The largest first, only those with spending (#508); Leisure passed the €40 the user set: ⚠ on
+  // the warning's fill, and its benchmark read as set, in words beside its tick.
   const rows = spending.getByRole("tabpanel").getByRole("button");
 
+  await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("Groceries");
   await expect(rows.nth(0)).toContainText("€80");
-  await expect(rows.nth(0)).toContainText("benchmark €120");
+  await expect(rows.nth(0)).toContainText("about €120 a month");
   await expect(rows.nth(1)).toContainText("Leisure");
-  await expect(rows.nth(1)).toContainText("benchmark €40, set");
+  await expect(rows.nth(1)).toContainText("€40 a month, set");
   await expect(rows.nth(1).locator('[data-slot="breakdown-over"]')).toBeVisible();
   await expect(rows.nth(0).locator('[data-slot="breakdown-over"]')).toHaveCount(0);
   await expect(rows.nth(2)).toContainText("Other");
   await animationsDone(page);
 });
 
-test("where the money goes by merchant", async ({ page, app, user }) => {
+test("where the money went by merchant", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "capucine");
   await visit(page, OCTOBER);
 
-  const spending = block(page, "Where the money goes");
+  const spending = block(page, "Where the money went");
 
   await spending.getByRole("tab", { name: "Merchants" }).click();
 
@@ -263,7 +274,7 @@ test("a row's detail compares with the previous month", async ({ page, app, user
 
   await spendingRow(page, "Groceries").click();
 
-  const panel = block(page, "Where the money goes").getByRole("group", { name: "Groceries" });
+  const panel = block(page, "Where the money went").getByRole("group", { name: "Groceries" });
 
   await expect(panel).toBeVisible();
 
@@ -301,7 +312,7 @@ test("a test that closes a shared-layout panel and checks accessibility at once 
 
   await spendingRow(page, "Groceries").click();
 
-  const panel = block(page, "Where the money goes").getByRole("group", { name: "Groceries" });
+  const panel = block(page, "Where the money went").getByRole("group", { name: "Groceries" });
 
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
@@ -309,45 +320,51 @@ test("a test that closes a shared-layout panel and checks accessibility at once 
   await expectAccessible(page);
 });
 
-test("the movements of the month", async ({ page, app, user }) => {
+test("money in, and between your accounts", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "eloise");
   await visit(page, OCTOBER);
 
-  const movements = await openBlock(page, "Movements");
-  const rows = movements.getByRole("list", { name: "Movements" }).getByRole("listitem");
+  const moneyIn = await openBlock(page, "Money in");
+  const rows = moneyIn.getByRole("list", { name: "Money in" }).getByRole("listitem");
 
   // Oldest first: the salary, then the transfer to savings.
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("ACME PAYROLL");
   await expect(rows.nth(0)).toContainText("Everyday account");
   await expect(rows.nth(0)).toContainText("Salary");
-  await expect(rows.nth(0)).toContainText("€2,000");
+  await expect(rows.nth(0)).toContainText("+€2,000.00");
   await expect(rows.nth(1)).toContainText("Everyday account");
   await expect(rows.nth(1)).toContainText("Rainy-day savings");
-  await expect(rows.nth(1)).toContainText("€500");
+  await expect(rows.nth(1)).toContainText("€500.00");
   await closeBlock(page);
 
-  // What it holds, said truthfully beside its title: the money that came in too.
+  // What it holds, said beside its title: the transfers between the accounts too.
   if (!onPhone(page)) {
-    await expect(block(page, "Movements")).toContainText("money in, and between your accounts");
+    await expect(block(page, "Money in")).toContainText("and between your accounts");
   }
 
   await animationsDone(page);
 });
 
-test("what is flagged", async ({ page, app, user }) => {
+// Before #508 a "Flagged" block repeated these; each is now said beside what it is about.
+test("what was flagged is said beside what it is about", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "fabien");
   await visit(page, OCTOBER);
 
-  const flagged = await openBlock(page, "Flagged");
-  const flags = flagged.getByRole("list", { name: "Flagged" });
+  await expect(block(page, "Flagged")).toHaveCount(0);
 
-  // Leisure drifts above the €40 the user set; the everyday account is imported up to September.
-  await expect(flags).toContainText("Leisure: €60 spent, above its benchmark of €40");
-  await expect(flags).toContainText("Everyday account is imported only up to");
-  await closeBlock(page);
+  // Leisure drifts above the €40 the user set: in its row.
+  await expect(spendingRow(page, "Leisure").locator('[data-slot="breakdown-over"]')).toBeVisible();
 
-  // The recurring payments' calendar, under the flags.
+  // The everyday account is imported up to September: in the status line.
+  await expect(page.locator('[data-slot="review-status"]')).toContainText(
+    "Everyday account to Sep 30",
+  );
+
+  // The recurring payments' calendar is the planned payments' page's.
+  await expect(block(page, "Recurring payments")).toHaveCount(0);
+  await visit(page, "/planned");
+
   const calendar = await openBlock(page, "Recurring payments");
 
   await expect(calendar.locator('[data-slot="recurring-calendar"]')).toBeVisible();
@@ -357,11 +374,7 @@ test("what is flagged", async ({ page, app, user }) => {
 
 // Issue #235, "How to verify": a benefit account without a file, kept by lines entered by hand,
 // expects no statement; the everyday account, imported once, still does.
-test("a benefit account kept by hand is never flagged as not imported", async ({
-  page,
-  app,
-  user,
-}) => {
+test("a benefit account kept by hand is never said not imported", async ({ page, app, user }) => {
   const person = await signedInWithMonths(page, app, user, "perrine");
   const owner = await data.ownerOf(person.email);
 
@@ -385,60 +398,13 @@ test("a benefit account kept by hand is never flagged as not imported", async ({
 
   await visit(page, OCTOBER);
 
-  // Counted: the everyday account alone.
-  await expect(page.getByText("0 of 1 account imported")).toBeVisible();
+  // Counted: the everyday account alone, behind; PerksHub never named (#508: the status line says
+  // what the "Flagged" block said).
+  const status = page.locator('[data-slot="review-status"]');
 
-  const flagged = await openBlock(page, "Flagged");
-  const flags = flagged.getByRole("list", { name: "Flagged" });
-
-  await expect(flags).toContainText("Everyday account is imported only up to");
-  await expect(flags).not.toContainText("PerksHub");
-  await closeBlock(page);
-  await animationsDone(page);
-});
-
-// Issue #234: one merchant's subscriptions are flagged each on its own row, kept apart when the
-// list changes.
-test("two stopped plans of one merchant are two flags", async ({ page, app, user }) => {
-  const person = await signedInWithMonths(page, app, user, "leonie", true);
-
-  await seedTwoStoppedPlans(data, await data.ownerOf(person.email));
-  await visit(page, OCTOBER);
-
-  const stopped = async () => {
-    const flagged = await openBlock(page, "Flagged");
-
-    return flagged
-      .getByRole("list", { name: "Flagged" })
-      .getByRole("listitem")
-      .filter({ hasText: "Streamly was expected on" });
-  };
-
-  const october = await stopped();
-
-  await expect(october).toHaveCount(2);
-  await expect(october.filter({ hasText: "last paid €9.99" })).toHaveCount(1);
-  await expect(october.filter({ hasText: "last paid €4.99" })).toHaveCount(1);
-  await closeBlock(page);
-
-  // September flags none; back to October, both rows again, neither dropped nor repeated.
-  await monthSwitcher(page).getByRole("button", { name: "Previous month" }).click();
-  await expect(monthSwitcher(page)).toContainText("September 2026");
-  await expect(await stopped()).toHaveCount(0);
-  // The list stays on screen: the account, imported up to May, is still flagged.
-  await expect(page.getByRole("list", { name: "Flagged" })).toContainText(
-    "Everyday account is imported only up to",
-  );
-  await closeBlock(page);
-  await monthSwitcher(page).getByRole("button", { name: "Next month" }).click();
-  await expect(monthSwitcher(page)).toContainText("October 2026");
-
-  const again = await stopped();
-
-  await expect(again).toHaveCount(2);
-  await expect(again.filter({ hasText: "last paid €9.99" })).toHaveCount(1);
-  await expect(again.filter({ hasText: "last paid €4.99" })).toHaveCount(1);
-  await closeBlock(page);
+  await expect(status).toContainText("0 of 1 account imported to Oct 31");
+  await expect(status).toContainText("Everyday account to Sep 30");
+  await expect(status).not.toContainText("PerksHub");
   await animationsDone(page);
 });
 
@@ -450,26 +416,16 @@ test("a yearly payment made some weeks early is no stopped plan", async ({ page,
   await seedYearlyTax(data, await data.ownerOf(person.email));
   await page.context().addCookies([...person.cookies]);
   await fixDay(page, "2026-11-20");
-  await visit(page, OCTOBER);
 
-  // October's payment is the yearly plan's: paid, on the calendar; no payment missed.
-  const calendar = await openBlock(page, "Recurring payments");
+  // The subscriptions of November, today's month, on the planned payments' page since #508: the
+  // yearly plan recurs, its October payment the one expected; no stop.
+  await visit(page, "/planned");
 
-  const paid = calendar
-    .locator('[data-slot="recurring-agenda"] [data-slot="recurring-item"][data-kind="paid"]')
-    .filter({ hasText: "City tax office" });
+  const subscriptions = await openBlock(page, "Subscriptions and instalments");
 
-  await expect(paid).toHaveCount(1);
-  await expect(calendar.locator('[data-kind="stopped"]')).toHaveCount(0);
-  await closeBlock(page);
-
-  // November, today's month, flags no stop.
-  await visit(page, "/?month=2026-11");
-  await expect(monthSwitcher(page)).toContainText("November 2026");
-
-  const flagged = await openBlock(page, "Flagged");
-
-  await expect(flagged).not.toContainText("City tax office");
+  await expect(subscriptions).toContainText("City tax office");
+  await expect(subscriptions).toContainText("Yearly");
+  await expect(subscriptions).not.toContainText("did not come");
   await closeBlock(page);
   await animationsDone(page);
 });
@@ -478,19 +434,18 @@ test("the lines to review lead into the review mode", async ({ page, app, user }
   await signedInWithMonths(page, app, user, "gaspard");
   await visit(page, OCTOBER);
 
-  // Last in the page, with its count; the line read only: no approval here.
+  // First of its column (#508), open on a phone too, with its count; the line read only: no
+  // approval here.
   const toReview = block(page, "To review");
 
   await expect(toReview.locator('[data-slot="count"]').first()).toContainText("1");
+  await expect(toReview).toContainText("in October");
+  await expect(toReview.locator('[data-slot="review-line"]')).toHaveCount(1);
+  await expect(toReview).toContainText("CARD 4417 KIOSK");
+  await expect(toReview).toContainText("€15.00");
+  await expect(toReview.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
 
-  const lines = await openBlock(page, "To review");
-
-  await expect(lines.locator('[data-slot="review-line"]')).toHaveCount(1);
-  await expect(lines).toContainText("CARD 4417 KIOSK");
-  await expect(lines).toContainText("€15.00");
-  await expect(lines.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
-
-  await lines.getByRole("link", { name: "Review the month's lines" }).click();
+  await toReview.getByRole("link", { name: "Review the line" }).click();
   await expect(page).toHaveURL(/\/operations\?.*review=true/);
   await expect(page).toHaveURL(/month=2026-10/);
   await expect(page.getByRole("heading", { level: 1, name: "Operations" })).toBeVisible();
@@ -498,9 +453,9 @@ test("the lines to review lead into the review mode", async ({ page, app, user }
   // A month with nothing to review has no such block: November is empty.
   await visit(page, "/?month=2026-11");
   await expect(monthSwitcher(page)).toContainText("November 2026");
-  await expect(block(page, "Where the money goes")).toBeVisible();
+  await expect(block(page, "Where the money went")).toBeVisible();
   await expect(block(page, "To review")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /to review/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Review the/ })).toHaveCount(0);
 });
 
 test("changing month keeps the page and moves the figures", async ({ page, app, user }) => {
@@ -517,7 +472,7 @@ test("changing month keeps the page and moves the figures", async ({ page, app, 
   await slowServerFunctions(page, SLOW_MONTH_MS);
   await visit(page, OCTOBER);
 
-  const spent = monthBarKey(page, "spent");
+  const spent = monthFigure(page, "spent");
 
   await expect(spent).toContainText("€155");
 
@@ -546,7 +501,7 @@ test("under reduced motion, changing month changes the figures without rolling t
   await visit(page, OCTOBER);
 
   expect(await rollsTo(page, "September 2026")).toEqual([]);
-  await expect(monthBarKey(page, "spent")).toContainText("€120");
+  await expect(monthFigure(page, "spent")).toContainText("€120");
   await animationsDone(page);
 });
 
@@ -557,12 +512,18 @@ test("a new user is led to the first import", async ({ page, app, user }) => {
   const main = page.getByRole("main");
 
   await expect(main.getByRole("heading", { level: 1, name: "Monthly review" })).toBeVisible();
-  await expect(main.getByText("Your review starts with your first import")).toBeVisible();
+  await expect(main.getByText("Your review starts with your first statement")).toBeVisible();
+  // Its three first steps, numbered (#508).
+  await expect(main.locator('[data-slot="empty-steps"] li')).toHaveText([
+    /^1Add your accounts/,
+    /^2Import a statement/,
+    /^3Review the month/,
+  ]);
 
   // One empty state, not a page of zeros.
-  await expect(block(page, "The month")).toHaveCount(0);
+  await expect(monthBlock(page)).toHaveCount(0);
   await expect(main).not.toContainText("€");
-  await expect(main.getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
+  await expect(main.getByRole("link", { name: "Add an account", exact: true })).toHaveAttribute(
     "href",
     "/accounts",
   );
@@ -576,22 +537,18 @@ test("the review reads on a phone", async ({ page, app, user }) => {
   await signedInWithMonths(page, app, user, "kenza");
   await visit(page, OCTOBER);
 
-  // The month bar and where the money goes, as they are; the other blocks folded, one line each.
-  await expect(block(page, "The month")).toContainText("€155");
+  // The month, to review and where the money went, open; money in alone folded, one line (#508).
+  await expect(monthFigure(page, "spent")).toContainText("€155.00");
+  await expect(block(page, "To review")).toContainText("CARD 4417 KIOSK");
   await expect(spendingRow(page, "Groceries")).toBeVisible();
-
-  for (const title of ["Movements", "Flagged", "Recurring payments", "To review"]) {
-    await expect(
-      block(page, title).getByRole("button", { name: new RegExp(`^${title}`) }),
-    ).toBeVisible();
-  }
+  await expect(block(page, "Money in").getByRole("button", { name: /^Money in/ })).toBeVisible();
 
   // A folded block opens in a sheet.
   expect(onPhone(page)).toBe(true);
 
-  const movements = await openBlock(page, "Movements");
+  const moneyIn = await openBlock(page, "Money in");
 
-  await expect(movements).toContainText("Rainy-day savings");
+  await expect(moneyIn).toContainText("Rainy-day savings");
   await closeBlock(page);
 
   // Nothing is wider than the screen.

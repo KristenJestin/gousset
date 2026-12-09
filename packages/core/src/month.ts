@@ -18,7 +18,8 @@ import { subtreeOf, treeOrder } from "./subjects/counting";
 import type { SubjectName } from "./subjects/counting";
 import { leftToUserOf } from "./subjects/payback-share";
 import type { PaidBackSubject } from "./subjects/payback-share";
-import { subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import { calendarDays, subscriptionId, subscriptionsOfMonth } from "./subscriptions/detection";
+import type { CalendarItem, Subscription } from "./subscriptions/detection";
 import { recurringOf } from "./subscriptions/instalments";
 import type { InstalmentCharge } from "./subscriptions/instalments";
 import {
@@ -125,6 +126,11 @@ export type StatementReach = {
    * account without a file, #235). It expects no statement.
    */
   readonly keptByHand: boolean;
+  /**
+   * A loan kept by its schedule, no import ever done and no statement balance (#508): its
+   * instalments are read from it, it expects no statement.
+   */
+  readonly keptBySchedule: boolean;
 };
 
 /** What one read of the month asks for, every range decided by the logic. */
@@ -278,7 +284,7 @@ export type MonthSummary = Against & {
   readonly currency: string;
   /**
    * The income entries that happened in the month, each at its net; a line that may be a refund,
-   * not answered yet, is not among them (#208).
+   * not answered yet, is not among them (#208), nor a credit on a benefit account (#508).
    */
   readonly received: Money;
   /** The lines coming back that may be refunds, waiting for the user's answer: apart (#208). */
@@ -290,11 +296,20 @@ export type MonthSummary = Against & {
     readonly name: string;
     readonly amount: Money;
   }>;
-  /** The expense entries, each at its net cost (a works council's funding does not lower it). */
+  /**
+   * The expense entries, each at its net cost (a works council's funding does not lower it), but
+   * those a benefit account paid (#508): they are said apart, in `paidWith`.
+   */
   readonly spent: Money;
-  /** The monthly mean of the months averaged (their first `partial.day` days); null when none counts. */
+  /**
+   * The monthly mean of the months averaged (their first `partial.day` days), as spent counts
+   * them, without what benefit accounts paid; null when none counts.
+   */
   readonly averageSpent: Money | null;
-  /** The month before's (its first `partial.day` days); null before the user's first entry. */
+  /**
+   * The month before's (its first `partial.day` days), as spent counts it; null before the user's
+   * first entry.
+   */
   readonly previousSpent: Money | null;
   /**
    * What moved, net, onto savings and investment accounts from accounts of any other kind, and the
@@ -305,8 +320,18 @@ export type MonthSummary = Against & {
   readonly capitalRepaid: Money;
   /** Received less spent less set aside; negative when the month cost more than it brought. */
   readonly left: Money;
-  /** The part of left on benefit accounts: never more than left, never less than nothing. */
-  readonly restricted: Money;
+  /**
+   * The month's credits on benefit accounts (an employer's to a meal card), by account (#508):
+   * restricted money, in neither received nor left, each in its account's currency, never summed.
+   * The accounts' balances say what is restricted.
+   */
+  readonly restrictedIn: ReadonlyArray<OnBenefitAccount>;
+  /**
+   * What benefit accounts paid in the month (a restaurant with a meal card), by account (#508): in
+   * neither spent nor left, each in its account's currency, never summed. Its categories still
+   * show it.
+   */
+  readonly paidWith: ReadonlyArray<OnBenefitAccount>;
   /**
    * The investment accounts kept by their balance whose value changed in the month, by name (#270):
    * apart, in no figure above.
@@ -326,6 +351,14 @@ export type MonthSummary = Against & {
     readonly setAside: Money;
     readonly left: Money;
   }>;
+};
+
+/** A sum on one benefit account (#508). */
+export type OnBenefitAccount = {
+  readonly accountId: string;
+  /** The name, the institution too when two share a name. */
+  readonly account: string;
+  readonly amount: Money;
 };
 
 /** A row of "where the money goes", against the average and the month before. */
@@ -427,11 +460,19 @@ export type SpendingDays = {
 /**
  * Money that came in from outside, or moved from one account of the user's to another; or a line
  * coming back that may be a refund, not answered yet (`maybe-refund`, #208): shown apart, it is no
- * income until answered; or a balance noted on an investment account (`value`, #270): a change in
+ * income until answered; or a credit on a benefit account (`restricted`, #508): restricted money, no
+ * income; or a balance noted on an investment account (`value`, #270): a change in
  * value, no income; or on a loan (`debt`, #285): the debt changing, no income.
  */
 export type Movement = {
-  readonly kind: "income" | "maybe-refund" | "transfer" | "payback" | "value" | "debt";
+  readonly kind:
+    | "income"
+    | "restricted"
+    | "maybe-refund"
+    | "transfer"
+    | "payback"
+    | "value"
+    | "debt";
   /**
    * An income's day, the day the side in was booked, a payback line's (#217), or the day a balance
    * was noted (#270, #285).
@@ -506,7 +547,11 @@ export type ImportState = {
   readonly month: string;
   /** The day they should reach: the month's last, or today in the month under way. */
   readonly expected: string;
-  /** The open accounts kept by their lines that existed in the month, but those kept by hand. */
+  /**
+   * The accounts kept by their lines that existed in the month and expect a statement: not those
+   * kept by hand, nor a loan kept by its schedule (#508). One closed in the month is due up to its
+   * closing day.
+   */
   readonly accounts: number;
   /** Those whose statements reach `expected`. */
   readonly imported: number;
@@ -606,6 +651,11 @@ export type MonthReview = {
   readonly linesToReview: MonthLinesToReview;
   readonly importState: ImportState;
   readonly flags: MonthFlags;
+  /**
+   * The month's detected payments, paid, due or stopped (#34), from the detection the flags come
+   * from: the rows the subscriptions' flags are about (#515).
+   */
+  readonly recurring: ReadonlyArray<CalendarItem>;
 };
 
 /** How many lines to review the month lists. */
@@ -844,9 +894,26 @@ function accountName(reading: Reading, id: string): string {
   return shared && found.institution !== null ? `${found.name} (${found.institution})` : found.name;
 }
 
+const onBenefit = (reading: Reading, entry: Pick<EntryNet, "accountId">) =>
+  reading.accounts.get(entry.accountId)?.kind === "benefit";
+
+/** An income on a benefit account: restricted money, never received (#508). */
+const restricted = (reading: Reading, entry: Pick<EntryNet, "kind" | "accountId">) =>
+  entry.kind === "income" && onBenefit(reading, entry);
+
+/**
+ * An expense paid with a benefit account: out of spent as its credit is out of received (#508, the
+ * maintainer's decision of 2026-12-08), so that left counts free money only; its category still
+ * shows it.
+ */
+const paidWithBenefit = (reading: Reading, entry: Pick<EntryNet, "kind" | "accountId">) =>
+  entry.kind === "expense" && onBenefit(reading, entry);
+
 /**
  * What the month's figures need from what was read: spent and received by currency, a line that
- * may be a refund left out of received (#208); or those lines alone (`maybe-refund`).
+ * may be a refund (#208) or a credit on a benefit account (#508) left out of received, what a
+ * benefit account paid left out of spent (#508); or the lines that may be refunds alone
+ * (`maybe-refund`).
  */
 function sumsOf(
   reading: Reading,
@@ -859,7 +926,9 @@ function sumsOf(
     const counted =
       kind === "maybe-refund"
         ? entry.maybeRefund
-        : entry.kind === kind && !(kind === "income" && entry.maybeRefund);
+        : entry.kind === kind &&
+          !(kind === "income" && (entry.maybeRefund || restricted(reading, entry))) &&
+          !paidWithBenefit(reading, entry);
 
     if (counted && entry.month === month) {
       add(sums, entry.currency, entry.minor);
@@ -971,6 +1040,34 @@ function valueChangesOf(reading: Reading, kind: AccountKind): ReadonlyArray<Valu
     .toSorted((a, b) => a.account.localeCompare(b.account));
 }
 
+/** Sums by benefit account, each in its currency: the user's first, then each the largest first. */
+function byBenefitAccount(
+  reading: Reading,
+  sums: ReadonlyMap<string, number>,
+): ReadonlyArray<OnBenefitAccount> {
+  const { currency } = reading;
+
+  return [...sums]
+    .flatMap(([accountId, minor]) =>
+      minor === 0
+        ? []
+        : [
+            {
+              accountId,
+              account: accountName(reading, accountId),
+              amount: money(minor, reading.accounts.get(accountId)?.currency ?? currency),
+            },
+          ],
+    )
+    .toSorted(
+      (a, b) =>
+        Number(b.amount.currency === currency) - Number(a.amount.currency === currency) ||
+        a.amount.currency.localeCompare(b.amount.currency) ||
+        b.amount.minor - a.amount.minor ||
+        a.account.localeCompare(b.account),
+    );
+}
+
 function summaryOf(reading: Reading): MonthSummary {
   const { month, currency } = reading;
   const received = sumsOf(reading, "income", month);
@@ -979,30 +1076,24 @@ function summaryOf(reading: Reading): MonthSummary {
   const setAside = setAsideOf(reading);
   const own = (sums: ReadonlyMap<string, number>) => sums.get(currency) ?? 0;
   const left = own(received) - own(spent) - own(setAside);
-  let onBenefit = 0;
-  // A line that may be a refund is not in left (#208): nor is it in its restricted part.
-  const waitingLines = new Set(reading.rows.maybeRefunds);
-
-  for (const line of reading.rows.benefitLines) {
-    if (
-      !waitingLines.has(line.id) &&
-      line.bookedOn.slice(0, 7) === month &&
-      reading.accounts.get(line.accountId)?.currency === currency
-    ) {
-      onBenefit += line.amountMinor;
-    }
-  }
-
   const sources = new Map<string, number>();
+  const creditedTo = new Map<string, number>();
+  const paidFrom = new Map<string, number>();
 
   for (const entry of reading.entries) {
-    if (
-      entry.kind === "income" &&
-      !entry.maybeRefund &&
-      entry.month === month &&
-      entry.currency === currency
-    ) {
-      add(sources, entry.categoryId, entry.minor);
+    if (entry.month !== month) {
+      continue;
+    }
+
+    // What a benefit account received or paid is said in its currency, whichever: never summed.
+    if (entry.kind === "income" && !entry.maybeRefund) {
+      if (restricted(reading, entry)) {
+        add(creditedTo, entry.accountId, entry.minor);
+      } else if (entry.currency === currency) {
+        add(sources, entry.categoryId, entry.minor);
+      }
+    } else if (paidWithBenefit(reading, entry)) {
+      add(paidFrom, entry.accountId, entry.minor);
     }
   }
 
@@ -1016,7 +1107,8 @@ function summaryOf(reading: Reading): MonthSummary {
     })
     .toSorted((a, b) => b.amount.minor - a.amount.minor || a.name.localeCompare(b.name));
 
-  const against = againstFigures(reading, () => true);
+  // Spent is held against what the other months spent from free money: like with like.
+  const against = againstFigures(reading, (entry) => !paidWithBenefit(reading, entry));
 
   const others = [
     ...new Set([...received.keys(), ...maybeRefunds.keys(), ...spent.keys(), ...setAside.keys()]),
@@ -1041,7 +1133,8 @@ function summaryOf(reading: Reading): MonthSummary {
     setAside: money(own(setAside), currency),
     capitalRepaid: money(own(capitalRepaidOf(reading)), currency),
     left: money(left, currency),
-    restricted: money(Math.max(0, Math.min(left, onBenefit)), currency),
+    restrictedIn: byBenefitAccount(reading, creditedTo),
+    paidWith: byBenefitAccount(reading, paidFrom),
     valueChanges: valueChangesOf(reading, "investment"),
     debtChanges: valueChangesOf(reading, "loan"),
     elsewhere: others.flatMap((other) => {
@@ -1367,7 +1460,11 @@ function movementsOf(reading: Reading): MonthMovements {
 
     return [
       {
-        kind: entry.maybeRefund ? "maybe-refund" : "income",
+        kind: entry.maybeRefund
+          ? "maybe-refund"
+          : restricted(reading, entry)
+            ? "restricted"
+            : "income",
         day: entry.happenedOn,
         from: merchant?.name ?? entry.counterpartyName ?? entry.label,
         to: accountName(reading, entry.accountId),
@@ -1444,12 +1541,13 @@ function importStateOf(reading: Reading): ImportState {
   const expected = earlier(last, reading.today);
   const reach = new Map(reading.rows.reach.map((row) => [row.accountId, row]));
 
-  // The open accounts kept by their lines, opened by the month's end and not closed before it;
-  // one kept by hand, never imported, expects no file (#235).
+  // The accounts kept by their lines, opened by the month's end and not closed before it; one kept
+  // by hand, never imported, expects no file (#235), nor a loan kept by its schedule (#508).
   const counted = reading.rows.accounts.filter(
     (account) =>
       account.mode === "lines" &&
       reach.get(account.id)?.keptByHand !== true &&
+      reach.get(account.id)?.keptBySchedule !== true &&
       (account.openedOn === null || account.openedOn <= last) &&
       (account.closedOn === null || account.closedOn >= first),
   );
@@ -1484,10 +1582,17 @@ function importStateOf(reading: Reading): ImportState {
   };
 }
 
+/** The day the month's subscriptions are detected from: its last, or today in the one under way. */
+const detectedOn = (reading: Reading) => earlier(lastDayOf(reading.month), reading.today);
+
+const subscriptionsIn = (reading: Reading) =>
+  recurringOf(reading.rows.charges, detectedOn(reading)).subscriptions;
+
 function flagsOf(
   reading: Reading,
   drifting: ReadonlyArray<CategoryInMonth>,
   importState: ImportState,
+  subscriptions: ReadonlyArray<Subscription>,
 ): MonthFlags {
   const drifts = drifting.flatMap((row): ReadonlyArray<MonthFlag> => {
     const mark = row.benchmark.mode === "none" ? null : row.benchmark.amount;
@@ -1505,13 +1610,7 @@ function flagsOf(
         ];
   });
 
-  const asOf = earlier(lastDayOf(reading.month), reading.today);
-
-  const detected = subscriptionsOfMonth(
-    recurringOf(reading.rows.charges, asOf).subscriptions,
-    reading.month,
-    asOf,
-  );
+  const detected = subscriptionsOfMonth(subscriptions, reading.month, detectedOn(reading));
 
   const rises = detected.rises.flatMap((each): ReadonlyArray<MonthFlag> =>
     each.priceRise === null
@@ -1685,7 +1784,12 @@ export const monthImportState = (owner: string, month: string, currency: string)
  */
 export const monthFlags = (owner: string, month: string, currency: string) =>
   Effect.map(readMonth(owner, month, currency, true), (reading) =>
-    flagsOf(reading, categorySpendingOf(reading).drifting, importStateOf(reading)),
+    flagsOf(
+      reading,
+      categorySpendingOf(reading).drifting,
+      importStateOf(reading),
+      subscriptionsIn(reading),
+    ),
   );
 
 /**
@@ -1698,6 +1802,7 @@ export const monthReview = (owner: string, month: string, currency: string) =>
     const linesToReview = yield* monthLinesToReview(owner, month);
     const categories = categorySpendingOf(reading);
     const importState = importStateOf(reading);
+    const subscriptions = subscriptionsIn(reading);
 
     const review: MonthReview = {
       month,
@@ -1710,7 +1815,8 @@ export const monthReview = (owner: string, month: string, currency: string) =>
       movements: movementsOf(reading),
       linesToReview,
       importState,
-      flags: flagsOf(reading, categories.drifting, importState),
+      flags: flagsOf(reading, categories.drifting, importState, subscriptions),
+      recurring: calendarDays(subscriptions, `${month}-01`, lastDayOf(month), detectedOn(reading)),
     };
 
     return review;

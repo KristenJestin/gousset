@@ -221,7 +221,7 @@ overrides:
 
 patchedDependencies:
   '@ui-sdk/core@0.1.0-beta.24': f67d7daca1b3fa494be0a6e2ddac918c8d150b9471bd69376218310e05b8575b
-  motion-dom@14.14.0: acc06f4f655afb276c67f1fe09e0581b9136a7e4db5607ec94f3e4c79b8b14c5
+  motion-dom@14.14.0: db8a9b07ddf6b799999fde8694b5c59ef56c8d5a92a55f987524d22aa38f699f
 
 importers:
 
@@ -10119,7 +10119,7 @@ snapshots:
 
   framer-motion@14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
-      motion-dom: 14.14.0(patch_hash=acc06f4f655afb276c67f1fe09e0581b9136a7e4db5607ec94f3e4c79b8b14c5)
+      motion-dom: 14.14.0(patch_hash=db8a9b07ddf6b799999fde8694b5c59ef56c8d5a92a55f987524d22aa38f699f)
       motion-utils: 14.7.0
       tslib: 2.9.1
     optionalDependencies:
@@ -10471,7 +10471,7 @@ snapshots:
 
   moment@2.31.0: {}
 
-  motion-dom@14.14.0(patch_hash=acc06f4f655afb276c67f1fe09e0581b9136a7e4db5607ec94f3e4c79b8b14c5):
+  motion-dom@14.14.0(patch_hash=db8a9b07ddf6b799999fde8694b5c59ef56c8d5a92a55f987524d22aa38f699f):
     dependencies:
       motion-utils: 14.7.0
 

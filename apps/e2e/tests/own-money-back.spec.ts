@@ -11,7 +11,7 @@ import { addUser } from "../src/auth";
 import type { TestUser } from "../src/auth";
 import { detailAtRest, lineDetail } from "../src/frame";
 import { importsOn, statementFile } from "../src/imports";
-import { openBlock } from "../src/review";
+import { block } from "../src/review";
 import { expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -283,7 +283,8 @@ test("a line paired as a transfer, or whose other side is one of the user's acco
   // Nor among the lines to review.
   await visit(page, "/?month=2026-10");
 
-  const toReview = await openBlock(page, "To review");
+  // Open on a phone too since #508.
+  const toReview = block(page, "To review");
 
   const reviewLines = toReview.locator('[data-slot="review-line"]');
 

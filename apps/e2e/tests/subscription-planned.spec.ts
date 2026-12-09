@@ -175,7 +175,7 @@ test("a monthly series of 9.99 detected for Mobileco is made planned; the subscr
   user,
 }) => {
   await signedInWithPhone(page, app, user, "philemon");
-  await visit(page, "/");
+  await visit(page, "/planned");
 
   const recurring = await openBlock(page, BLOCK);
 
@@ -204,7 +204,7 @@ test("a monthly series of 9.99 detected for Mobileco is made planned; the subscr
   await expect(recurring.getByRole("listitem").filter({ hasText: "Mobileco" })).toHaveCount(1);
 
   // Read again from the server: the same.
-  await visit(page, "/");
+  await visit(page, "/planned");
 
   const again = await openBlock(page, BLOCK);
 
@@ -326,7 +326,7 @@ for (const reduced of [false, true]) {
   }) => {
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     await signedInWithPhone(page, app, user, reduced ? "clemence" : "barnabe");
-    await visit(page, "/");
+    await visit(page, "/planned");
     await expect(page.locator("html")).toHaveAttribute("data-motion", motion);
 
     const recurring = await openBlock(page, BLOCK);

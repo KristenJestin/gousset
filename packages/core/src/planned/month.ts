@@ -9,6 +9,7 @@ import type { QueryFailed } from "@gousset/db/user-data";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
+import type { AccountKind } from "../account-values";
 import { listAccounts } from "../accounts";
 import { addDays } from "../balances";
 import { lastDayOf } from "../benchmarks";
@@ -44,12 +45,21 @@ export type MonthOccurrence = {
    * The account it is paid from or into; null for a loan's instalment, which its schedule does not
    * say who pays.
    */
-  readonly account: { readonly id: string; readonly name: string } | null;
+  readonly account: {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: AccountKind;
+  } | null;
   /** Its own day; a loan's instalment's is its due day. */
   readonly occursOn: string;
   readonly dueOn: string;
   /** What is planned, positive, in its account's currency (the loan's for an instalment). */
   readonly amount: Money;
+  /**
+   * Of `amount`, what is set aside rather than spent (#508): a loan's instalment's capital, which
+   * the month counts as set aside (#286); nothing for a planned payment.
+   */
+  readonly setAside: Money;
   readonly state: OccurrenceState;
   readonly paidBy: PaidLine | null;
 };
@@ -113,6 +123,8 @@ export type ScheduledDue = {
   readonly dueOn: string;
   /** Interest, insurance and capital: what the bank takes, positive. */
   readonly amount: Money;
+  /** Of `amount`, the capital it repays. */
+  readonly capital: Money;
   readonly paidBy: PaidLine | null;
 };
 
@@ -127,10 +139,11 @@ export function plannedOccurrenceOf(
     plannedPaymentId: payment.id,
     name: payment.name,
     kind: payment.kind,
-    account: { id: payment.account.id, name: payment.account.name },
+    account: { id: payment.account.id, name: payment.account.name, kind: payment.account.kind },
     occursOn: occurrence.occursOn,
     dueOn: occurrence.dueOn,
     amount: occurrence.amount,
+    setAside: { minor: 0, currency: occurrence.amount.currency },
     state: occurrence.state,
     paidBy: occurrence.paidBy,
   };
@@ -158,6 +171,7 @@ export function instalmentOccurrenceOf(instalment: ScheduledDue, day: string): M
     occursOn: instalment.dueOn,
     dueOn: instalment.dueOn,
     amount: instalment.amount,
+    setAside: instalment.capital,
     state,
     paidBy: instalment.paidBy,
   };
@@ -366,6 +380,7 @@ export const plannedFactsLayer = Layer.effect(
                 loan: row.loan,
                 dueOn: row.dueOn,
                 amount: { minor: total, currency: row.currency },
+                capital: { minor: row.capitalMinor, currency: row.currency },
                 paidBy:
                   row.lineId === null ||
                   row.label === null ||

@@ -196,22 +196,36 @@ test.describe("RuleEditor", () => {
   }) => {
     // A phone: the message of an incomplete rule runs over two lines, the longest of the three.
     await page.setViewportSize({ width: 390, height: 844 });
+    // The sheet is in its place at once: measured while it rises, the box is read at a position
+    // that depends on when the read lands, and so is the rounding of its height (#518).
+    await page.emulateMedia({ reducedMotion: "reduce" });
 
     const heights: Array<number> = [];
 
     for (const name of ["new", "new-reading-effect", "new-with-effect"]) {
       await page.goto(story("ruleeditor", name));
 
-      const box = await page.locator('[data-slot="rule-effect"]').boundingBox();
+      const effect = page.locator('[data-slot="rule-effect"]');
+
+      await expect(effect).toBeVisible();
+      // The message wraps as the theme's font draws it, not as its fallback does.
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+
+      const box = await effect.boundingBox();
 
       heights.push(box?.height ?? 0);
     }
 
-    const [incomplete, reading, known] = heights;
+    const [incomplete = 0, reading = 0, known = 0] = heights;
+    // Half a pixel: Firefox may round one height two ways at two places on the screen (#518). A
+    // box a pixel shorter still fails.
+    const shortest = incomplete - 0.5;
 
     expect(incomplete).toBeGreaterThan(0);
-    expect(reading).toBeGreaterThanOrEqual(incomplete ?? 0);
-    expect(known).toBeGreaterThanOrEqual(incomplete ?? 0);
+    expect(reading).toBeGreaterThanOrEqual(shortest);
+    expect(known).toBeGreaterThanOrEqual(shortest);
   });
 
   test("an archived category is named, and kept", async ({ page }) => {

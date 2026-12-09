@@ -64,8 +64,12 @@ test("import the invented savings OFX; the review of the month before the import
   await visit(page, "/?month=2026-10");
 
   await expect(page.getByRole("heading", { level: 1, name: "Monthly review" })).toBeVisible();
-  await expect(page.getByText("1 of 1 account imported")).toBeVisible();
-  await expect(page.getByText("Savings book is imported only up to")).toHaveCount(0);
+  // The status line (#508): imported, so nothing behind, no fill.
+  const status = page.locator('[data-slot="review-status"]');
+
+  await expect(status).toContainText("1 of 1 account imported to Oct 31");
+  await expect(status.locator('[data-slot="warn-mark"]')).toHaveCount(0);
+  await expect(status).not.toContainText("Savings book");
 });
 
 /** The month `offset` months from the current one, `YYYY-MM`, as the server's clock reads it. */
