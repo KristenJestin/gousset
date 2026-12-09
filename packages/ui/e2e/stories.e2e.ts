@@ -562,6 +562,16 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
 
+      // Bklit uncovers a chart's lines through a clip that starts with no width, even under reduced
+      // motion: a screenshot taken before it opens holds the grid and the axes alone.
+      const reveals = page.locator('clipPath[id^="chart-grow-clip"] rect');
+
+      await expect
+        .poll(() =>
+          reveals.evaluateAll((rects) => rects.map((rect) => getComputedStyle(rect).width)),
+        )
+        .not.toContain("0px");
+
       await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
         fullPage: shot.fullPage === true,
       });
