@@ -62,7 +62,7 @@ import type { FoldRead } from "@/lib/fold-reads";
 import { formValuesOf, operationOf, refusalField, tradeAmountOf } from "@/lib/investment-form";
 import type { OperationRefusal } from "@/lib/investment-form";
 import { positionRowOf, pricesOf, shareOf, valueOf } from "@/lib/position-prices";
-import { accountReturnsOf, overallOf, valueDaysOf } from "@/lib/returns";
+import { accountReturnsOf, employerPaid, overallOf, valueDaysOf } from "@/lib/returns";
 import { whileBusy } from "@/lib/while-busy";
 import { invalidateAccounts } from "@/queries/accounts";
 import { invalidateCategories } from "@/queries/categories";
@@ -448,6 +448,7 @@ function AccountInvestments({
                   quantity: "",
                   unitPrice: "",
                   feesMinor: null,
+                  paidBy: "user",
                 })
               }
             >
@@ -633,6 +634,7 @@ function Glance({
             : m.investmentsClosedOn({ day: shortDay(account.closedOn, locale, day) })
         }
         putIn={account.returns.contributed}
+        employer={employerPaid(account.returns.employer)}
         value={value}
         prices={
           known && account.mode === "lines" ? pricesOf(account.positions, locale, day) : undefined
@@ -675,6 +677,7 @@ function rowOf(operation: OperationRead, locale: string, today: string): Investm
     quantity: operation.quantity,
     fees: operation.fees,
     paired: operation.paired,
+    paidByEmployer: operation.paidByEmployer,
   };
 }
 

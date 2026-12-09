@@ -12,6 +12,7 @@ const purchase = {
   quantity: "2,2",
   unitPrice: "152.05",
   feesMinor: 99,
+  paidBy: "user" as const,
 };
 
 describe("the operation the form sends", () => {
@@ -37,7 +38,16 @@ describe("the operation the form sends", () => {
       quantity: "2,2",
       unitPrice: "152.05",
       feesMinor: 99,
+      paidByEmployer: false,
     });
+  });
+
+  test("a deposit says who paid it; no other kind is the employer's (#530)", () => {
+    expect(operationOf({ ...purchase, kind: "deposit", paidBy: "employer" })).toMatchObject({
+      kind: "deposit",
+      paidByEmployer: true,
+    });
+    expect(operationOf({ ...purchase, paidBy: "employer" }).paidByEmployer).toBe(false);
   });
 
   test("each kind sends only the fields it takes", () => {
@@ -80,6 +90,7 @@ describe("an operation read back into the form", () => {
         quantity: "2.2",
         unitPrice: { value: "152.05", currency: "EUR" },
         security: { id: "s", isin: "XX0000000002", name: "World Index ETF", currency: "EUR" },
+        paidByEmployer: false,
       }),
     ).toEqual({
       ...purchase,

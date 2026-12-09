@@ -48,7 +48,8 @@ export type OperationRefusalCode =
   | "QUANTITY_NOT_ALLOWED"
   | "SECURITY_REQUIRED"
   | "SECURITY_NOT_ALLOWED"
-  | "CURRENCY";
+  | "CURRENCY"
+  | "EMPLOYER_NOT_DEPOSIT";
 
 const refused = (code: OperationRefusalCode, text?: string) =>
   Effect.succeed({ ok: false as const, code, text });
@@ -63,6 +64,7 @@ const REASON_CODES = {
   security_required: "SECURITY_REQUIRED",
   security_not_allowed: "SECURITY_NOT_ALLOWED",
   currency: "CURRENCY",
+  employer_not_deposit: "EMPLOYER_NOT_DEPOSIT",
 } as const;
 
 const ACCOUNT_CODES = { kind: "NOT_AN_INVESTMENT_ACCOUNT", balance: "KEPT_BY_BALANCE" } as const;
@@ -81,6 +83,8 @@ const OperationFields = Schema.Struct({
   quantity: Schema.NullOr(Schema.String),
   unitPrice: Schema.NullOr(Schema.String),
   feesMinor: Schema.Number,
+  /** A deposit the employer paid (#530). */
+  paidByEmployer: Schema.Boolean,
 });
 
 type OperationFields = typeof OperationFields.Type;
@@ -121,6 +125,8 @@ export type ShownInvestmentAccount = InvestmentAccount & {
 export type ShownOverall = {
   readonly currency: string;
   readonly contributed: Money;
+  /** What the employers paid in (#530). */
+  readonly employer: Money;
   readonly gain: Gain;
   readonly annualised: Annualised;
   /** The names of the accounts of the currency whose gain is not told. */
@@ -158,6 +164,7 @@ export const getInvestments = createServerFn({ method: "GET" })
         const overall = overview.overall.map((each): ShownOverall => ({
           currency: each.currency,
           contributed: each.contributed,
+          employer: each.employer,
           gain: each.gain,
           annualised: each.annualised,
           leftOut: each.leftOut.map((account) => account.name),

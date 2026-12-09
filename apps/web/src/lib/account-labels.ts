@@ -1,6 +1,8 @@
-import type { AccountList, LineAccount } from "@gousset/core";
+import type { AccountList, EnvelopeFigures, LineAccount } from "@gousset/core";
 import type { AccountChoice, AccountGroup } from "@gousset/core/account-values";
 import { m } from "@gousset/i18n/messages";
+
+import { shortDay } from "./account-day";
 
 // The words for an account's name, choice and group, kept apart from the components so that a page
 // composes them without writing text of its own (AGENTS.md, "Pages only compose packages/ui
@@ -14,6 +16,7 @@ const CHOICE_LABELS = {
   securities: m.accountChoiceSecurities,
   pea: m.accountChoicePea,
   life_insurance: m.accountChoiceLifeInsurance,
+  per: m.accountChoicePer,
   loan: m.accountChoiceLoan,
   benefit: m.accountChoiceBenefit,
 } satisfies { readonly [Choice in AccountChoice]: () => string };
@@ -40,6 +43,11 @@ const ENVELOPE_CHOICES: ReadonlySet<AccountChoice> = new Set(["livret_a", "pea",
 
 /** The envelope's words for a row's chip ("Livret A", "PEA"); `undefined` for a choice with none. */
 export function accountEnvelopeLabel(choice: AccountChoice): string | undefined {
+  // A PER's choice says what it is in full; its chip, its short name (#530).
+  if (choice === "per") {
+    return m.accountEnvelopePer();
+  }
+
   return ENVELOPE_CHOICES.has(choice) ? accountChoiceLabel(choice) : undefined;
 }
 
@@ -58,4 +66,25 @@ export function accountNames(list: AccountList | undefined) {
     (counts.get(account.name) ?? 0) > 1 && account.institution !== null
       ? m.operationsAccountWithInstitution({ name: account.name, institution: account.institution })
       : account.name;
+}
+
+/**
+ * A PER's money locked until its retirement day (#530), "Locked until Mar 1, 2050"; unlocked once
+ * it is past; locked until retirement while the day is not given. Null for any other envelope.
+ */
+export function lockedWords(
+  figures: Pick<EnvelopeFigures, "envelope" | "keyDate" | "keyReached"> | null,
+  locale: string,
+): string | null {
+  if (figures?.envelope !== "per") {
+    return null;
+  }
+
+  if (figures.keyDate === null) {
+    return m.accountsLockedRetirement();
+  }
+
+  return figures.keyReached
+    ? m.uiEnvelopeUnlocked()
+    : m.accountsLockedUntil({ day: shortDay(figures.keyDate, locale, "") });
 }

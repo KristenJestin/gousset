@@ -72,14 +72,14 @@ import { accountRefusalMessage } from "@/i18n/messages";
 import { longDay, shortDay } from "@/lib/account-day";
 import { accountFolds } from "@/lib/account-folds";
 import type { AccountFoldPeriod } from "@/lib/account-folds";
-import { accountChoiceLabel } from "@/lib/account-labels";
+import { accountChoiceLabel, lockedWords } from "@/lib/account-labels";
 import { benefitCreditsOf, creditOrderLabel, expiringFigure } from "@/lib/benefit-credits";
 import { shownPath } from "@/lib/categories";
 import { categoryPath } from "@/lib/categories";
 import { avatarOf, readingOf } from "@/lib/line-reading";
 import { amountWords, markOfPlanned, stateWords } from "@/lib/planned-words";
 import { positionRowOf, pricesOf, shareOf, valueOf } from "@/lib/position-prices";
-import { accountReturnsOf } from "@/lib/returns";
+import { accountReturnsOf, employerPaid } from "@/lib/returns";
 import { cashMoveReading, tradeReading } from "@/lib/trade-words";
 import { whileBusy } from "@/lib/while-busy";
 import { accountKeys } from "@/queries/account-keys";
@@ -712,6 +712,7 @@ const IMPLIES = {
   life_insurance: m.uiEnvelopeImpliesLifeInsurance,
   livret_a: m.uiEnvelopeImpliesLivretA,
   other: m.uiEnvelopeImpliesOther,
+  per: m.uiEnvelopeImpliesPer,
 } satisfies { readonly [Envelope in EnvelopeFigures["envelope"]]: () => string };
 
 /** How long until a key date, its two largest parts: "4 years and 3 months". */
@@ -790,15 +791,21 @@ function Envelope({
     figures.openedOn === null
       ? null
       : m.accountOpenedOn({ day: dayWithYear(figures.openedOn, locale) }),
-    figures.keyDate === null
-      ? null
-      : m.accountEnvelopeKeyDay({ day: dayWithYear(figures.keyDate, locale) }),
+    figures.envelope === "per"
+      ? lockedWords(figures, locale)
+      : figures.keyDate === null
+        ? null
+        : m.accountEnvelopeKeyDay({ day: dayWithYear(figures.keyDate, locale) }),
     until === null ? null : m.accountEnvelopeUntil({ time: until }),
   ].filter((part) => part !== null);
 
-  // A rule counted from the day it opened, with no such day: ask for it, state no rule.
+  // A rule counted from the day it opened, with no such day: ask for it, state no rule. A PER's
+  // key date is the retirement day the user gives, never counted from the opening.
   const asks =
-    figures.openedOn === null && figures.keyDate === null && figures.envelope !== "livret_a";
+    figures.openedOn === null &&
+    figures.keyDate === null &&
+    figures.envelope !== "livret_a" &&
+    figures.envelope !== "per";
 
   return (
     <AccountEnvelope
@@ -1291,6 +1298,7 @@ function InvestmentFirst({ detail, onEdit }: { detail: Detail; onEdit: () => voi
       <InvestmentHeadline
         name={shown.name}
         putIn={shown.returns.contributed}
+        employer={employerPaid(shown.returns.employer)}
         value={value}
         prices={
           known && shown.mode === "lines" ? pricesOf(shown.positions, locale, data.day) : undefined

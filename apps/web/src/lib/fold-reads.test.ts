@@ -23,6 +23,7 @@ const deposit = (id: string, minor = 10_000): OperationRead => ({
   unitPrice: null,
   fees: { minor: 0, currency: "EUR" },
   paired: false,
+  paidByEmployer: false,
 });
 
 /** Lets the store take an answer in. */
