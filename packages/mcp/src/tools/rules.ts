@@ -58,8 +58,7 @@ const Scalar = Schema.Union([Schema.String, Schema.Number]);
 /** A condition as a caller writes it: an account or a merchant by its name, not its id. */
 const WrittenCondition = Schema.Struct({
   field: Schema.Literals(CONDITION_FIELDS).annotate({
-    description:
-      'merchant: the line\'s merchant, eq and its name as merchants lists it: {"field":"merchant","operator":"eq","value":"Fuelstop"}. The others: see the description.',
+    description: "merchant: eq, and its name as merchants lists it. See help about conditions.",
   }),
   operator: Schema.Literals(OPERATORS),
   value: Schema.Union([Scalar, Schema.Array(Scalar)]),
@@ -70,27 +69,31 @@ export type WrittenCondition = typeof WrittenCondition.Type;
 
 const RulesInput = Schema.Struct({
   action: Schema.Literals(["list", "show", "create", "edit", "disable", "delete", "apply_to_past"]),
-  // The description says what each field is for; its fields repeat none of it (docs/mcp.md's
-  // listing budget). The subject and the merchant condition (#37) carry their own example call
-  // here: the description is held within 2,048 characters.
-  rule: Schema.optional(Schema.String),
+  // The description says what the tool is for; each field's detail is in the help (#550), the
+  // fields here say what a call needs.
+  rule: Schema.optional(
+    Schema.String.annotate({ description: "The rule's id, after Id: in list." }),
+  ),
   conditions: Schema.optional(
     Schema.Array(WrittenCondition).check(Schema.isMaxLength(MAX_CONDITIONS)),
   ),
   merchant: Schema.optional(Schema.NullOr(Schema.String)),
-  category: Schema.optional(Schema.NullOr(Schema.String)),
+  category: Schema.optional(
+    Schema.NullOr(Schema.String.annotate({ description: '"Parent > Child"; null clears.' })),
+  ),
   kind: Schema.optional(Schema.Literals(["expense", "income"])),
   subject: Schema.optional(
     Schema.NullOr(
       Schema.String.annotate({
-        description: `create, edit: the subject it attaches, by its path or its own name, not archived; null clears. Example: ${JSON.stringify({ action: "create", conditions: [{ field: "merchant", operator: "eq", value: "Fuelstop" }], subject: "House > Garden shed" })}`,
+        description: "create, edit: its path or name, not archived; null clears.",
       }),
     ),
   ),
   transfer: Schema.optional(
     Schema.NullOr(
       Schema.String.annotate({
-        description: `create, edit: in place of merchant, category and subject, the account kept by its balance (a PEA) its lines are transfers with: Gousset makes its side, as lines pair does. By name as accounts lists it; null clears. Example: ${JSON.stringify({ action: "create", conditions: [{ field: "label", operator: "contains", value: "TRANSFER TO NORTHBROKER" }], transfer: "PEA (NorthBroker)" })}`,
+        description:
+          "create, edit: in place of merchant, category and subject, the account kept by its balance its lines are transfers with, by name; null clears.",
       }),
     ),
   ),
@@ -117,17 +120,50 @@ const CREATE_EXAMPLE = {
   category: "Groceries",
 } as const satisfies Encoded;
 
-const DESCRIPTION = `Rules classify lines by themselves: conditions a line must all meet, and a merchant, a category or both to set; tried in order, the first that applies wins. They classify each new line; lines already there change only with \`apply_to_past\`, which leaves earlier rules' lines, and hand-classified ones unless \`include_by_hand: true\`. \`list\`: in order, each a sentence ending with its id; \`show\`: one, with its effect on the lines already there.
+/** The sentences of the description that moved to the help (#550), each word for word. */
+const INTRO_HELP =
+  "Rules classify lines by themselves: conditions a line must all meet, and a merchant, a category or both to set; tried in order, the first that applies wins.";
 
-A rule may also match the line's merchant (a \`merchant\` condition) and attach a \`subject\`, both by name: every rule a line meets attaches its subject.
+const NEW_LINES_HELP =
+  "They classify each new line; lines already there change only with `apply_to_past`, which leaves earlier rules' lines, and hand-classified ones unless `include_by_hand: true`.";
+
+const READS_HELP =
+  "`list`: in order, each a sentence ending with its id; `show`: one, with its effect on the lines already there.";
+
+const SUBJECT_HELP =
+  "A rule may also match the line's merchant (a `merchant` condition) and attach a `subject`, both by name: every rule a line meets attaches its subject.";
+
+const WRITES_HELP = "Writes (write scope):";
+
+const CREATE_HELP =
+  '`create` (`conditions`; `merchant`, `category` ("Parent > Child"; `kind` when both kinds have the name) or both, by name; `from_correction: true` after a correction)';
+
+const EDIT_HELP =
+  "`edit` one by `rule` (its id): `conditions` (replaced whole), `merchant` or `category` (null clears), `enabled`, `place` (from 1)";
+
+const DISABLE_HELP = "`disable` turns one off";
+
+const APPLY_HELP = "`apply_to_past` waits up to 15 s and answers how many lines changed";
+
+const CONDITION_HELP = `A condition is {"field","operator","value"}: label (contains, startsWith, endsWith, eq, notContains; any case); account (eq, neq; by name as \`accounts\` lists it, with "institution" when two share it); amount (eq, neq, gte, lte, gt, lt, between; no sign, in the account's currency: 12.5 for 12.50); direction (eq: "out", "in"); day of the month (eq, gte, lte, between; 1 to 31); date (eq, gte, lte, between; YYYY-MM-DD). between takes [low, high], both included. At most ${MAX_CONDITIONS}.`;
+
+const REFUSED_HELP = `Refused, saying what to do: no or too many conditions, a malformed value, an unknown or ambiguous name, nothing set, an archived category, an unknown id, ${MAX_RULES} rules.`;
+
+/** What each field's description said before it shrank to what a call needs (#550). */
+const MERCHANT_CONDITION_HELP =
+  'merchant: the line\'s merchant, eq and its name as merchants lists it: {"field":"merchant","operator":"eq","value":"Fuelstop"}. The others: see the description.';
+
+const SUBJECT_FIELD_HELP = `create, edit: the subject it attaches, by its path or its own name, not archived; null clears. Example: ${JSON.stringify({ action: "create", conditions: [{ field: "merchant", operator: "eq", value: "Fuelstop" }], subject: "House > Garden shed" })}`;
+
+const TRANSFER_FIELD_HELP = `create, edit: in place of merchant, category and subject, the account kept by its balance (a PEA) its lines are transfers with: Gousset makes its side, as lines pair does. By name as accounts lists it; null clears. Example: ${JSON.stringify({ action: "create", conditions: [{ field: "label", operator: "contains", value: "TRANSFER TO NORTHBROKER" }], transfer: "PEA (NorthBroker)" })}`;
+
+const DESCRIPTION = `Rules classify lines by themselves: conditions a line must all meet, and what to set (a merchant, a category, a subject or a transfer), tried in order, the first that applies wins. They classify each new line; lines already there change only with \`apply_to_past\`.
 
 Use it so lines like one are classified alike from now on: \`lines\` \`classify\` proposes the exact create call.
 
-Writes (write scope): \`create\` (\`conditions\`; \`merchant\`, \`category\` ("Parent > Child"; \`kind\` when both kinds have the name) or both, by name; \`from_correction: true\` after a correction); \`edit\` one by \`rule\` (its id): \`conditions\` (replaced whole), \`merchant\` or \`category\` (null clears), \`enabled\`, \`place\` (from 1); \`disable\` turns one off; \`delete\`; \`apply_to_past\` waits up to 15 s and answers how many lines changed.
+\`list\` gives the rules in order, each ending with its id; \`show\` one, with its effect on the lines already there. Writes need the write scope: \`create\` (\`conditions\`, and \`merchant\`, \`category\`, \`subject\` or \`transfer\`, by name), \`edit\` one by its id \`rule\` (\`conditions\` replaced whole), \`disable\`, \`delete\`, \`apply_to_past\` (how many lines changed).
 
-A condition is {"field","operator","value"}: label (contains, startsWith, endsWith, eq, notContains; any case); account (eq, neq; by name as \`accounts\` lists it, with "institution" when two share it); amount (eq, neq, gte, lte, gt, lt, between; no sign, in the account's currency: 12.5 for 12.50); direction (eq: "out", "in"); day of the month (eq, gte, lte, between; 1 to 31); date (eq, gte, lte, between; YYYY-MM-DD). between takes [low, high], both included. At most ${MAX_CONDITIONS}.
-
-Refused, saying what to do: no or too many conditions, a malformed value, an unknown or ambiguous name, nothing set, an archived category, an unknown id, ${MAX_RULES} rules.
+A condition is {"field","operator","value"} on label, merchant, account, amount, direction, day or date, at most ${MAX_CONDITIONS}; each field's operators and values: {"action":"help","about":"conditions"}. Refused, saying what to do: no or too many conditions, a malformed value, an unknown or ambiguous name, nothing set, an unknown id, ${MAX_RULES} rules. Detail and fields: {"action":"help","about":"create"}.
 
 Example: ${JSON.stringify(CREATE_EXAMPLE)}`;
 
@@ -1000,22 +1036,43 @@ export const rulesTool = defineTool<
     actions: {
       list: {
         line: "the rules in order, each a sentence ending with its id (reads).",
+        detail: [INTRO_HELP, NEW_LINES_HELP, READS_HELP, SUBJECT_HELP].join("\n\n"),
         example: LIST_CALL,
       },
       show: {
         line: "one rule, with its effect on the lines already there (reads).",
+        detail: [READS_HELP, SUBJECT_HELP].join("\n\n"),
         example: { action: "show", rule: "<an id list gave>" },
       },
       create: {
         line: "a rule: conditions, and a merchant, a category, a subject or a transfer to set (writes).",
+        detail: [
+          `${WRITES_HELP} ${CREATE_HELP}.`,
+          SUBJECT_HELP,
+          CONDITION_HELP,
+          REFUSED_HELP,
+          `conditions: ${MERCHANT_CONDITION_HELP}`,
+          `subject: ${SUBJECT_FIELD_HELP}`,
+          `transfer: ${TRANSFER_FIELD_HELP}`,
+        ].join("\n\n"),
         example: CREATE_EXAMPLE,
       },
       edit: {
         line: "changes one rule by its id: conditions, what it sets, enabled, place (writes).",
+        detail: [
+          `${WRITES_HELP} ${EDIT_HELP}.`,
+          SUBJECT_HELP,
+          CONDITION_HELP,
+          REFUSED_HELP,
+          `conditions: ${MERCHANT_CONDITION_HELP}`,
+          `subject: ${SUBJECT_FIELD_HELP}`,
+          `transfer: ${TRANSFER_FIELD_HELP}`,
+        ].join("\n\n"),
         example: { action: "edit", rule: "<an id list gave>", place: 1 },
       },
       disable: {
         line: "turns one rule off (writes).",
+        detail: `${WRITES_HELP} ${DISABLE_HELP}.`,
         example: { action: "disable", rule: "<an id list gave>" },
       },
       delete: {
@@ -1024,8 +1081,14 @@ export const rulesTool = defineTool<
       },
       apply_to_past: {
         line: "applies a rule to the lines already there, and answers how many changed (writes).",
+        detail: [`${WRITES_HELP} ${APPLY_HELP}.`, NEW_LINES_HELP].join("\n\n"),
         example: { action: "apply_to_past", rule: "<an id list gave>" },
       },
+    },
+    fields: {
+      conditions: [CONDITION_HELP, MERCHANT_CONDITION_HELP].join("\n\n"),
+      subject: SUBJECT_FIELD_HELP,
+      transfer: TRANSFER_FIELD_HELP,
     },
   },
   run: (input, caller) => {
