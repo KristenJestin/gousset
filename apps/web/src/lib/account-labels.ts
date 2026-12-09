@@ -70,21 +70,27 @@ export function accountNames(list: AccountList | undefined) {
 
 /**
  * A PER's money locked until its retirement day (#530), "Locked until Mar 1, 2050"; unlocked once
- * it is past; locked until retirement while the day is not given. Null for any other envelope.
+ * it is past; locked until retirement while the day is not given. Null for any other envelope. In a
+ * line among lowercase parts (the account page's), the same words in lowercase.
  */
 export function lockedWords(
   figures: Pick<EnvelopeFigures, "envelope" | "keyDate" | "keyReached"> | null,
   locale: string,
+  inLine = false,
 ): string | null {
   if (figures?.envelope !== "per") {
     return null;
   }
 
   if (figures.keyDate === null) {
-    return m.accountsLockedRetirement();
+    return inLine ? m.accountEnvelopeLockedRetirement() : m.accountsLockedRetirement();
   }
 
-  return figures.keyReached
-    ? m.uiEnvelopeUnlocked()
-    : m.accountsLockedUntil({ day: shortDay(figures.keyDate, locale, "") });
+  const day = shortDay(figures.keyDate, locale, "");
+
+  if (figures.keyReached) {
+    return inLine ? m.accountEnvelopeUnlocked() : m.uiEnvelopeUnlocked();
+  }
+
+  return inLine ? m.accountEnvelopeLockedUntil({ day }) : m.accountsLockedUntil({ day });
 }

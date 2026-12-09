@@ -792,7 +792,7 @@ function Envelope({
       ? null
       : m.accountOpenedOn({ day: dayWithYear(figures.openedOn, locale) }),
     figures.envelope === "per"
-      ? lockedWords(figures, locale)
+      ? lockedWords(figures, locale, true)
       : figures.keyDate === null
         ? null
         : m.accountEnvelopeKeyDay({ day: dayWithYear(figures.keyDate, locale) }),

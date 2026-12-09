@@ -106,7 +106,7 @@ test("1. Create a PER account with a retirement day: the accounts page shows it 
   const envelope = page.locator('[data-slot="account-envelope"]');
 
   await expect(envelope).toContainText("No cap");
-  await expect(envelope).toContainText("Locked until Mar 1, 2050");
+  await expect(envelope).toContainText("locked until Mar 1, 2050");
   await expect(envelope).toContainText("Locked until your retirement day");
 });
 
