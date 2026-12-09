@@ -1,6 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { openStory } from "./story";
+
 const story = (name: string) => `/iframe.html?id=feedback-toaster--${name}&viewMode=story`;
 
 const toasts = (page: Page) => page.locator('[data-slot="toast"]');
@@ -230,4 +232,84 @@ test("the stack moves in 300 ms, and not under reduced motion", async ({ page })
   await expect(toast).toHaveCSS("transition-duration", "0s");
   await expect(region(page)).toHaveCSS("transition-duration", "0s");
   await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
+});
+
+/**
+ * Waits 500 ms, presses the button, and reads Motion's transform animations inside the toasts on
+ * the first frame that has them: where each starts from, and how far in it already is.
+ *
+ * Nothing moves during the wait, and Firefox's animation timeline stays at the last frame drawn:
+ * an animation started on it then began that far in, or was over before it was drawn (#522).
+ */
+async function transformsAfterAPause(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true }).evaluate(async (button) => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 500);
+    });
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    // A move that never starts, or is over before the first frame, leaves the loop after 30.
+    for (let waited = 0; waited < 30; waited += 1) {
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
+
+      const animations = [...document.querySelectorAll('[data-slot="toast"]')]
+        .flatMap((toast) => toast.getAnimations({ subtree: true }))
+        .filter(
+          (animation): animation is Animation & { effect: KeyframeEffect } =>
+            animation.effect !== null && "getKeyframes" in animation.effect,
+        );
+
+      const moving: Array<{ from: string; startedAt: number }> = [];
+
+      // Motion's moves are `transform`s; the stack's CSS ones are `translate` and `scale`.
+      for (const { effect, currentTime } of animations) {
+        const from = effect.getKeyframes()[0]?.["transform"];
+
+        if (from !== undefined) {
+          moving.push({ from: String(from).trim(), startedAt: Number(currentTime) });
+        }
+      }
+
+      if (moving.length > 0) {
+        return moving;
+      }
+    }
+
+    return [];
+  });
+}
+
+test("a toast appearing after the page sat still for 500 ms starts its rise at its beginning", async ({
+  page,
+}) => {
+  await openStory(page, "feedback-toaster--failed");
+  await expect(toasts(page)).toHaveCount(1);
+
+  const moving = await transformsAfterAPause(page, "Fail again");
+
+  expect(moving.map(({ from }) => from)).toContain("translateY(4px)");
+
+  for (const { startedAt } of moving) {
+    expect(startedAt).toBeLessThan(50);
+  }
+});
+
+// A new toast's mark stands still: it scales when the toast changes in place.
+test("a toast changing after the page sat still for 500 ms starts its rise and scale at their beginning", async ({
+  page,
+}) => {
+  await openStory(page, "feedback-toaster--changed-in-place");
+  await expect(toasts(page)).toHaveCount(1);
+
+  const moving = await transformsAfterAPause(page, "Read again");
+
+  expect(moving.map(({ from }) => from)).toEqual(
+    expect.arrayContaining(["translateY(4px)", "scale(0.5)"]),
+  );
+
+  for (const { startedAt } of moving) {
+    expect(startedAt).toBeLessThan(50);
+  }
 });
