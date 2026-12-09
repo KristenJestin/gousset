@@ -101,6 +101,17 @@ describe("planned", () => {
     });
   });
 
+  // #546: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const { client } = await connect(reader);
+    const { tools } = await client.listTools();
+    const planned = tools.find((tool) => tool.name === "planned");
+
+    expect(JSON.stringify(planned).length).toBeLessThan(4000);
+    expect(planned?.description?.length ?? 0).toBeGreaterThan(0);
+    expect(planned?.description?.length ?? 0).toBeLessThan(2000);
+  });
+
   test("help lists every action, one line each", async () => {
     const { client } = await connect(reader);
     const { text, isError } = await callText(client, "planned", { action: "help" });
