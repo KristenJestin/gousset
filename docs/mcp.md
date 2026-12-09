@@ -263,6 +263,22 @@ The tasks that use `merchants` (#389), each in the user's words:
 
 `apps/e2e/tests/merchants-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up lines of a user of its own, and writes the same figures in the log. Its figures on `dev` before #389 and on the branch after are in the pull request.
 
+The tasks that use `planned` (#546), each in the user's words:
+
+1. "I pay Mobileco 9.99 a month for my phone, since the 1st of last month."
+2. "My salary of about 2150 comes on the last business day of each month, give or take 5%."
+3. "What is due this month?"
+4. "When is my salary expected?"
+5. "My internet goes up to 29.99 from the 5th of next month."
+6. "I will not pay the phone next month: skip it."
+7. "Pause my gym membership while I travel."
+8. "I cancelled the gym for good: stop expecting it."
+9. "The 12.50 Mobileco roaming charge last month was my phone payment: mark it paid."
+10. "I live in Belgium now: use its public holidays."
+11. "Delete the Old gym payment, I made it by mistake."
+
+`apps/e2e/tests/planned-tasks-mcp.spec.ts` replays them the same way, on made-up payments and lines of a user of its own, with every date computed from the run's own today (the door reads the server's clock), and writes the same figures in the log. Its figures on `dev` before #546 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -429,4 +445,14 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 3,847 | 2,152 |
 
    The listing: 63,412 characters before on `dev` at `a791235d`, 59,249 after (−4,163). The tasks of §5 that use `merchants`, replayed before and after: the figures are in the log of `merchants-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
+
+   **`planned` done (#546).** Its description keeps what it does (the payments declared in advance and their occurrences, never lines), when to use it rather than `month` or `accounts`, one line per action with its effect, what `create` needs, its refusals in a sentence, one example call and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (`show`'s states, `month`'s contents, what `create` needs and takes, how a day is set by `day_rule` and `shift`, `edit`'s `amount_from`, how lines are linked and what `link` and `unlink` do, `pause`, `resume`, `end`, `skip` and `unskip`, the holidays' country, `delete`, the examples under the action they show), and each field's description as it was, by field (`kind`, `amount`, `approx`, `category`, `merchant`, `label`, `every`, `day_rule`, `shift`, `count`, `line`), which the help of `create`, `edit` and `link` also reads in place. A field's description now says what a call needs. `planned-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `planned` | Before | After |
+   |---|---:|---:|
+   | Listed | 5,876 | 3,981 |
+   | Description | 2,886 (2,793) | 1,408 (1,358) |
+   | Input schema | 2,810 | 2,393 |
+
+   The listing: 54,153 characters before on `dev` at `c71c58fb`, 52,258 after (−1,895). The tasks of §5 that use `planned`, replayed before and after: the figures are in the log of `planned-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
