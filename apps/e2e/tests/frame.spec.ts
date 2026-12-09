@@ -344,7 +344,7 @@ test.describe("in French", () => {
     await expect(userPage.getByRole("heading", { level: 1, name: "Bilan du mois" })).toBeVisible();
     // The screen's own words too, not only the frame's: its month by locale, or its empty state.
     await expect(userPage.getByRole("main")).toContainText(
-      /novembre 2026|Votre bilan commence avec votre premier import/i,
+      /novembre 2026|Votre bilan commence avec votre premier relevé/i,
     );
     // Following the browser saves nothing: the browser's next language still wins.
     expect(await languageCookie(userPage)).toBeUndefined();
