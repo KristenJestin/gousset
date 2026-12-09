@@ -1059,6 +1059,15 @@ describe("month", () => {
     expect(text).toContain('month {"action":"subscriptions"}');
   });
 
+  // #549: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const { tools } = await (await connect()).listTools();
+    const tool = tools.find((each) => each.name === "month");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
+  });
+
   test("reads only, says so, and comes first in the fixed order", async () => {
     const { tools } = await (await connect()).listTools();
     const [first] = tools;
