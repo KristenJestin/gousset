@@ -217,6 +217,21 @@ The tasks that use `lines` (#329), each in the user's words:
 
 `apps/e2e/tests/lines-tasks-mcp.spec.ts` replays them in CI, through the official client, on made-up lines of a user of its own: for each task, the calls an agent makes, reading the `lines` listing first and, when the listing does not say what a call needs, that action's `help`, which must say it. It writes in the log, per task, the calls, the errors and the characters read (the listing and every answer; tokens estimated at four characters each, no tokenizer run), so that a change of a tool's texts compares them before and after. **Its limit: a script is no model.** It makes the calls a careful agent makes; the wrong calls a real model would make, reading a shorter description, are not measured. That needs a session of an agent (Claude Code, for one) on a test installation with the made-up data, given the prompts above; no merge waits for it.
 
+The tasks that use `accounts` (#387), each in the user's words:
+
+1. "How much do I have, and where?"
+2. "Does my Everyday account's balance match my bank's?"
+3. "What expires when on my meal vouchers?"
+4. "Add my deferred debit card at Riverside Bank: it is taken from my Everyday account each month, and starts at -120.40."
+5. "Open my company retirement plan (a PER) at Northbank Retirement: its money is locked until 2050-03-01."
+6. "My Everyday account's IBAN is FR7699999000010001234567809: my bank's files go to it."
+7. "My mortgage stands at -149,500.00 today."
+8. "Here is my car loan's amortization table from the bank: set it."
+9. "Northbank and NorthBank are the same bank: keep Northbank."
+10. "Delete the Old savings account, I made it by mistake."
+
+`apps/e2e/tests/accounts-tasks-mcp.spec.ts` replays them the same way as the `lines` ones, on made-up accounts of a user of its own, and writes the same figures in the log. Its figures on `dev` before #387 and on the branch after are in the pull request.
+
 ## 6. A surface that grows without raising its caps
 
 The study of #260 (2026-11-30). Each feature added a tool, an action or a sentence, and the caps rose with it: the listing from 30,000 to 56,000 characters, the instructions from 600 to 750 words. The question: how a feature fits without growing what every client reads on connecting.
@@ -355,4 +370,13 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 4,860 | 2,166 |
 
    The listing: 58,819 characters before on `dev` at `fbacd153`, 53,604 after (−5,215). The tasks of §5 that use `lines`, replayed before and after: 16 calls then 21 (five reads of `help`: `search`, `link` twice, `pair`, `refuse_refund`; `classify` and `split` find what they need in their fields), no error either time, 79,849 characters read then 43,699 (about 19,960 tokens then 10,930, estimated). Wrong calls of a real model are not measured (§5).
+   **`accounts` done (#387).** Its description keeps what it does, when to use it (`list`, `show`, and `lines` for the lines), the writes by name with the arguments each needs, how an account is named and its refusals in a sentence, and the call that reads a help. Everything else moved to its help word for word, nothing dropped: the description's sentences by action (`list`, `show`, the writes, how an account is named and what is refused, the examples), what the `action` field said of each action from `list` and `show`'s envelope to `institution_delete`, and each field's description as it was, by field, which the help of `create`, `edit`, `show`, `note_balance`, `set_expiry`, `schedule` also reads in place. A field's description now says what a call needs; the fields whose name and values say it (`opening_balance`, `settles_into_institution`, `credit_order`, `top_up_cap`, `contribution_cap`, `envelope_key_date`, `borrowed`, `category_kind`, `new_institution`, `number`, `color`, `into`, `line`, `expires_on`, `top_up_days`, `issuer_aliases`) have none. `accounts-help-mcp.spec.ts` reads each moved text in its help. Measured by a temporary print of the guard's figures, never committed; a figure is a length in the listing's JSON, a description's raw length is in brackets:
+
+   | `accounts` | Before | After |
+   |---|---:|---:|
+   | Listed | 12,441 | 3,951 |
+   | Description | 2,100 (2,034) | 1,010 (990) |
+   | Input schema | 10,168 | 2,768 |
+
+   The listing: 71,902 characters before on `dev` at `313e0095`, 63,412 after (−8,490). The tasks of §5 that use `accounts`, replayed before and after: the figures are in the log of `accounts-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
 5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.

@@ -1069,30 +1069,38 @@ describe("the lines a schedule set again freed, in words", () => {
 });
 
 describe("the accounts tool, writing", () => {
-  test("says it writes, that a repeat is not harmless, and shows how to create", () => {
+  test("says it writes, that a repeat is not harmless, and shows how to create", async () => {
     expect(accountsTool.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     });
-    expect(accountsTool.description).toContain('{"action":"create",');
-    expect(accountsTool.description.length).toBeLessThan(2048);
+    expect(accountsTool.description).toContain("a repeat makes a second account: list first");
+    expect(accountsTool.description.length).toBeLessThan(2000);
+
+    // The examples moved to create's help (#387).
+    const call = await connectBanks(reader);
+    const { text } = await call({ action: "help", about: "create" });
+
+    expect(text).toContain('{"action":"create",');
   });
 
-  test("says the schedule action and its table where its arguments are: the description is at its cap", () => {
-    const schema = JSON.stringify(accountsTool.inputSchema);
+  // Since #387 the schedule's detail is in its help, which says it where the description cannot.
+  test("says the schedule action and its table in its help", async () => {
+    expect(JSON.stringify(accountsTool.inputSchema)).toContain('"schedule"');
 
-    expect(schema).toContain('"schedule"');
-    expect(schema).toContain(
-      "schedule (a write): a loan's amortization schedule, the bank's table",
-    );
-    expect(schema).toContain("capital left (capital restant dû)");
-    expect(schema).toContain("At most 600 rows.");
+    const call = await connectBanks(reader);
+    const { text } = await call({ action: "help", about: "schedule" });
+
+    expect(text).toContain("schedule (a write): a loan's amortization schedule, the bank's table");
+    expect(text).toContain("capital left (capital restant dû)");
+    expect(text).toContain("At most 600 rows.");
   });
 
-  test("says in the schedule field what setting one does and what refuses it, and its size", () => {
-    const schema = JSON.stringify(accountsTool.inputSchema);
+  test("says in the schedule help what setting one does and what refuses it, and its size", async () => {
+    const call = await connectBanks(reader);
+    const { text: schema } = await call({ action: "help", about: "schedule" });
 
     expect(schema).toContain("The text holds at most 200,000 characters.");
     expect(schema).toContain(
@@ -1569,7 +1577,8 @@ describe("accounts institution_delete (#209)", () => {
 });
 
 describe("the accounts tool, its banks", () => {
-  test("says the bank actions where its arguments are: the description is at its cap", () => {
+  // Since #387 each bank action's sentence is in its help, not in the action field.
+  test("says the bank actions in the schema, and each in its help", async () => {
     const schema = JSON.stringify(accountsTool.inputSchema);
 
     for (const action of [
@@ -1581,10 +1590,14 @@ describe("the accounts tool, its banks", () => {
       expect(schema).toContain(`"${action}"`);
     }
 
-    expect(schema).toContain(
+    const call = await connectBanks(reader);
+    const merge = await call({ action: "help", about: "institution_merge" });
+    const remove = await call({ action: "help", about: "institution_delete" });
+
+    expect(merge.text).toContain(
       "institution_merge (a write): moves the accounts of institution to into",
     );
-    expect(schema).toContain(
+    expect(remove.text).toContain(
       "institution_delete (a write): a bank no account is at, open or closed.",
     );
   });
@@ -1636,9 +1649,10 @@ describe("the accounts tool's help, its banks", () => {
     const call = await connectBanks(reader);
     const wrong = await call({ action: "help", about: "banks" });
 
+    // The actions come first, then the fields with help (#387).
     expectRefusal(
       wrong,
-      `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}.`,
+      `about takes one of: list, show, create, edit, close, reopen, note_balance, set_expiry, schedule, delete, ${BANK_ACTIONS.join(", ")}, name,`,
     );
   });
 });
