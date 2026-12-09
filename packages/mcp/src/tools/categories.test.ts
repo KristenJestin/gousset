@@ -719,6 +719,41 @@ describe("categories icon and colour", () => {
 });
 
 describe("the categories tool", () => {
+  // #548: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, §6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const client = await connectInProcess(
+      goussetServer,
+      { run: onToday(new Map()) },
+      reader,
+      "2026-07-28",
+    );
+
+    const { tools } = await client.listTools();
+    const tool = tools.find((each) => each.name === "categories");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
+  });
+
+  test("says in its help what its description no longer does", async () => {
+    const edit = await categories({ action: "help", about: "edit" }, undefined, reader);
+
+    expect(edit.isError, edit.text).toBe(false);
+    expect(edit.text).toContain("`operation` (the bank's lines it takes)");
+    expect(edit.text).toContain("Refused, with what to do: a third level");
+    expect(edit.text).toContain(
+      '{"action":"edit","category":"Groceries > Bakery","parent":"Eating out","benchmark":"40"}',
+    );
+
+    const merge = await categories({ action: "help", about: "merge" }, undefined, reader);
+
+    expect(merge.text).toContain("its children go under `into`, or into `into`'s child");
+
+    const field = await categories({ action: "help", about: "benchmark" }, undefined, reader);
+
+    expect(field.text).toContain("the six-month average; the default");
+  });
+
   test("refuses a write to a read-only token, saying how to get write", async () => {
     const { text, isError, rows } = await categories(
       { action: "create", name: "Water", parent: "Housing" },
