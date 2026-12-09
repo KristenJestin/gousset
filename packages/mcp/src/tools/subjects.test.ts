@@ -117,21 +117,43 @@ describe("the subjects tool", () => {
     expect(description.length).toBeLessThan(4000);
 
     for (const said of [
-      "counts whole in each, and once in a parent",
       "never attach one without their yes",
       '`month` `spending` with `by: "subject"`',
       "`lines` `search` with `subject`",
       "`lines` `split` with each share's `subjects`",
-      "`attach_past: true`",
-      "`decline: true` declines proposals, remembered",
-      '{"action":"create","name":"Van","merchants":["Fuelstop"],"attach_past":true}',
-      '{"action":"edit","subject":"Garden shed","parent":null}',
-      "`list` with `waiting: true`",
-      "`attach_payback` `lines`",
-      '{"action":"attach_payback","subject":"Riverton trip","lines":["<a handle show gave>"]}',
+      '{"action":"help","about":"create"}',
     ]) {
       expect(description, said).toContain(said);
     }
+
+    // Moved to the help of #388, word for word: the action it is about answers it.
+    for (const [about, said] of [
+      ["list", "counts whole in each, and once in a parent"],
+      ["list", "`list` with `waiting: true`"],
+      ["create", "`attach_past: true`"],
+      ["create", '{"action":"create","name":"Van","merchants":["Fuelstop"],"attach_past":true}'],
+      ["create", '{"action":"edit","subject":"Garden shed","parent":null}'],
+      ["attach", "`decline: true` declines proposals, remembered"],
+      ["attach_payback", "`attach_payback` `lines`"],
+      [
+        "create",
+        '{"action":"attach_payback","subject":"Riverton trip","lines":["<a handle show gave>"]}',
+      ],
+    ] as const) {
+      const { text } = await subjects({ action: "help", about });
+
+      expect(text, `${about}: ${said}`).toContain(said);
+    }
+  });
+
+  // #388: the detail is in the help, so the tool lists in what a call needs (docs/mcp.md, section 6).
+  test("lists under 4,000 characters, its description under 2,000", async () => {
+    const client = await connectInProcess(goussetServer, { run: onToday() }, reader, "2026-07-28");
+    const { tools } = await client.listTools();
+    const tool = tools.find((each) => each.name === "subjects");
+
+    expect(JSON.stringify(tool).length).toBeLessThan(4000);
+    expect(tool?.description?.length ?? 0).toBeLessThan(2000);
   });
 
   test("refuses every write to a token allowed to read only, and says how to get write", async () => {
