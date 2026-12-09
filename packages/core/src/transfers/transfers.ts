@@ -13,6 +13,7 @@ import type { AccountKind } from "../account-values";
 import { isId } from "../imports/rows";
 import { institutionNameOf } from "../institutions/columns";
 import { operationCash } from "../investments/cash";
+import { employerDeposit } from "../investments/contribution-line";
 import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
 import type { Money } from "../month";
@@ -138,6 +139,7 @@ const lineColumns = {
   kind: account.kind,
   currency: account.currency,
   operationCash,
+  employerDeposit,
 };
 
 type ReadLine = {
@@ -155,6 +157,8 @@ type ReadLine = {
   readonly currency: string;
   /** A purchase's, sale's, dividend's or fee's cash (v0.6): never a transfer's side. */
   readonly operationCash: boolean;
+  /** A deposit the employer paid (#530): no line of the user's paid it, so no transfer's side. */
+  readonly employerDeposit: boolean;
 };
 
 /** The user's counted or held lines among `lineIds` booked on or before `day`. */
@@ -218,7 +222,8 @@ async function candidatesOfLine(
     line.state !== "counted" ||
     line.source === "balance" ||
     line.amountMinor === 0 ||
-    line.operationCash
+    line.operationCash ||
+    line.employerDeposit
   ) {
     return [];
   }
@@ -314,6 +319,13 @@ function refusalOf(
     return { reason: "investment_operation", lineId: inside.id };
   }
 
+  // A deposit the employer paid (#530): the money left no account of the user's.
+  const employer = [line, other].find((each) => each.employerDeposit);
+
+  if (employer !== undefined) {
+    return { reason: "employer_deposit", lineId: employer.id };
+  }
+
   const held = [line, other].find((each) => each.state !== "counted");
 
   if (held !== undefined) {
@@ -366,6 +378,11 @@ async function pairInTransaction(
   let other: ReadLine | undefined;
 
   if (otherId === null) {
+    // Said at once: it has no candidate by nature, which "no candidate" would not tell.
+    if (line.employerDeposit) {
+      return { refused: "employer_deposit", lineId };
+    }
+
     const candidates = await candidatesOfLine(transaction, line, day);
     const [only, ...others] = candidates;
 
@@ -445,6 +462,10 @@ function accountRefusalOf(
 
   if (line.operationCash) {
     return "investment_operation";
+  }
+
+  if (line.employerDeposit) {
+    return "employer_deposit";
   }
 
   if (line.state !== "counted") {

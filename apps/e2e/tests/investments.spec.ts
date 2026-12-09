@@ -32,6 +32,7 @@ import {
   monthSummary,
   operationDedupKeys,
   pairEveryLine,
+  pairLineWithAccount,
   pairLines,
   recogniseMerchants,
   reviewQueue,
@@ -426,6 +427,38 @@ test("an operation's cash is never paired as a transfer, nor offered as a side",
 
   expect(deposit.paired).toBe(true);
   expect((await run(lineTransferOf(owner, out))).paired?.other.id).toBe(deposit.lineId);
+});
+
+test("a deposit the employer paid is never paired by hand, with a refusal of its own (#530)", async () => {
+  const current = await newAccount("Employer current", "current");
+  const wallet = await newAccount("Employer wallet", "savings", "balance");
+  const per = await newAccount("Employer PER", "investment");
+
+  // A line out of the current account of the deposit's amount, the same day: a candidate that
+  // would pair it were it the user's own money.
+  const out = await importLine(current, "employer-current", {
+    bookedOn: "2026-10-12",
+    amountMinor: -12_600,
+    label: "SEPA TRF TO MY PER",
+  });
+
+  const employer = await enter(per, {
+    kind: "deposit",
+    bookedOn: "2026-10-12",
+    amountMinor: 12_600,
+    paidByEmployer: true,
+  });
+
+  expect(employer.paired).toBe(false);
+
+  const refused = new TransferRefused({ reason: "employer_deposit", lineId: employer.lineId });
+
+  expect(await failure(pairLines(owner, out, employer.lineId))).toEqual(refused);
+  expect(await failure(pairLines(owner, employer.lineId, out))).toEqual(refused);
+  expect(await failure(pairLines(owner, employer.lineId, null))).toEqual(refused);
+  expect(await failure(pairLineWithAccount(owner, employer.lineId, wallet))).toEqual(refused);
+  expect((await run(lineTransferOf(owner, out))).paired).toBeNull();
+  expect((await run(lineTransferOf(owner, employer.lineId))).paired).toBeNull();
 });
 
 test("a deposit or a withdrawal entered by hand is paired at once with its only candidate", async () => {
