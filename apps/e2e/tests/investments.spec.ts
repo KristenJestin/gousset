@@ -537,6 +537,69 @@ test("a deposit or a withdrawal entered by hand is paired at once with its only 
   expect((await run(lineTransferOf(owner, back))).paired?.other.id).toBe(fee.lineId);
 });
 
+test("a deposit is unpaired only when it becomes the employer's, and an employer's deposit corrected stays as it is (#530)", async () => {
+  const current = await newAccount("Correct current", "current");
+  const per = await newAccount("Correct PER", "investment");
+
+  const out = await importLine(current, "correct-current", {
+    bookedOn: "2026-10-12",
+    amountMinor: -10_000,
+    label: "SEPA TRF TO MY PER",
+  });
+
+  // The user's own deposit, paired at once with the line out of the current account.
+  const own = await enter(per, { kind: "deposit", bookedOn: "2026-10-12", amountMinor: 10_000 });
+
+  expect(own.paired).toBe(true);
+
+  // A correction that keeps it the user's keeps the transfer.
+  await run(
+    correctInvestmentOperation(
+      owner,
+      own.id,
+      operation({ kind: "deposit", bookedOn: "2026-10-12", amountMinor: 10_000, label: "kept" }),
+    ),
+  );
+
+  expect((await run(lineTransferOf(owner, out))).paired?.other.id).toBe(own.lineId);
+
+  // Corrected into the employer's: no transfer any more, the line out back to the review.
+  const employer = await run(
+    correctInvestmentOperation(
+      owner,
+      own.id,
+      operation({
+        kind: "deposit",
+        bookedOn: "2026-10-12",
+        amountMinor: 10_000,
+        paidByEmployer: true,
+      }),
+    ),
+  );
+
+  expect(employer.paired).toBe(false);
+  expect((await run(lineTransferOf(owner, out))).paired).toBeNull();
+
+  // Corrected again, still the employer's: it stays unpaired, with no candidate offered.
+  const again = await run(
+    correctInvestmentOperation(
+      owner,
+      own.id,
+      operation({
+        kind: "deposit",
+        bookedOn: "2026-10-12",
+        amountMinor: 10_000,
+        label: "again",
+        paidByEmployer: true,
+      }),
+    ),
+  );
+
+  expect(again.paired).toBe(false);
+  expect((await run(lineTransferOf(owner, out))).paired).toBeNull();
+  expect((await run(lineTransferOf(owner, own.lineId))).candidates).toEqual([]);
+});
+
 test("a purchase's label names no merchant", async () => {
   const pea = await newAccount("Merchants PEA", "investment");
 

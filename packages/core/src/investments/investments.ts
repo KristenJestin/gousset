@@ -406,13 +406,15 @@ async function correctIn(
 
   const wasCash = !movesInside(current.kind);
   const nowCash = !movesInside(checked.kind);
-  const nowEmployer = checked.paidByEmployer;
+  // Only a deposit that becomes the employer's is unpaired for it: one the employer paid already
+  // cannot be paired (#530).
+  const becomesEmployer = checked.paidByEmployer && !current.paidByEmployer;
 
   // A deposit or a withdrawal paired as a transfer and moved in its day or its amount, or that is
   // no deposit nor withdrawal any more, is unpaired first: its other side back to review. A
   // correction is no "Not a transfer": both sides stay pairable, and a deposit or a withdrawal is
   // paired again below when it has a clear candidate. One the employer now pays is no transfer.
-  if ((moved || !nowCash || nowEmployer) && (await pairedLine(transaction, current.lineId))) {
+  if ((moved || !nowCash || becomesEmployer) && (await pairedLine(transaction, current.lineId))) {
     await unpairInTransaction(transaction, owner, current.lineId, "9999-12-31", "change");
   }
 
