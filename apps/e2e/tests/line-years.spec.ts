@@ -3,7 +3,7 @@ import { account, statementLine } from "@gousset/db/schema/ledger";
 import type { Locator, Page } from "@playwright/test";
 
 import type { TestUser } from "../src/auth";
-import { addUser, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
+import { addUser, expect, fixDay, personOfItsOwn, test, unfoldLines, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
 // Issue #288, "How to verify": a line's date shows its year when it is not the current one, so that
@@ -87,7 +87,7 @@ const operationRow = (page: Page, label: string) =>
   page.locator('[data-slot="operation-row"]').filter({ hasText: label });
 
 const accountLine = (page: Page, label: string) =>
-  page.locator('[data-slot="account-lines"] li').filter({ hasText: label });
+  page.locator('[data-slot="account-months"] li').filter({ hasText: label });
 
 /** The date of a row: on one line, never cut, whatever the width. */
 async function expectDay(day: Locator, text: string): Promise<void> {
@@ -121,11 +121,12 @@ test("lines of 2026 and 2024 in one list on 2026-11-27: the 2024 ones show 2024,
   await expect(operationRow(page, "SAVINGS DEPOSIT WINTER")).not.toContainText("2026");
   await expect(operationRow(page, "SAVINGS DEPOSIT FIRST")).toContainText("2024");
 
-  // An account's lines, the same.
+  // An account's lines, the same (#509: a savings account's are folded by year, 2024's opened).
   await visit(page, `/accounts/${accountId}`);
+  await unfoldLines(page);
 
   const lineDay = (label: string) =>
-    accountLine(page, label).locator('[data-slot="account-line-day"]');
+    accountLine(page, label).locator('[data-slot="account-month-day"]');
 
   await expectDay(lineDay("SAVINGS DEPOSIT AUTUMN"), "Nov 8");
   await expectDay(lineDay("SAVINGS DEPOSIT WINTER"), "Jan 23");
@@ -151,14 +152,9 @@ test("a separator drawn by the server says where a list enters 2024", async ({ p
   await expect(firstOf2024.locator('[data-slot="month-separator"]')).toHaveText("December 2024");
   await expect(page.locator('[data-slot="operation-row"]')).toHaveCount(LINES.length);
 
+  // An account's page (#509, decision 5): a savings account's lines fold by year, each saying it.
   await visit(page, `/accounts/${accountId}`);
-
-  const firstLineOf2024 = accountLine(page, "SAVINGS INTEREST YEAR END");
-
-  await expect(separators).toHaveText(SEPARATORS);
-  await expect(firstLineOf2024.locator('[data-slot="month-separator"]')).toHaveText(
-    "December 2024",
-  );
+  await expect(page.locator('[data-slot="account-month"] h3')).toHaveText([/^2026/u, /^2024/u]);
 });
 
 test("in French, a day of another year shows its year", async ({ page, app }) => {

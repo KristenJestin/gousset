@@ -128,5 +128,13 @@ export const showAccountAtValue = (owner: string, accountId: string, view: Accou
     const held = yield* investments.positions(owner, detail.day);
     const worth = worthOf({ ...detail.account, balance: detail.balance }, held);
 
-    return { ...detail, worth } satisfies AccountDetail & { readonly worth: AccountWorth };
+    // A closed investment account still holding positions: what is left on it is their value too.
+    const closing =
+      detail.closing === null || !("value" in worth)
+        ? detail.closing
+        : { ...detail.closing, left: worth.value };
+
+    return { ...detail, closing, worth } satisfies AccountDetail & {
+      readonly worth: AccountWorth;
+    };
   });

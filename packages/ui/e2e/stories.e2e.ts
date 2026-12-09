@@ -274,6 +274,20 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "accounts-accountsettings--benefit-account" },
   { id: "accounts-benefitcredits--default" },
   { id: "accounts-benefitcredits--uncovered" },
+  // The 1.0 account page (#509): a first block per kind, the charts with their axes, the lines
+  // folded by month, the details folded at the bottom.
+  { id: "accounts-accountheadline--current" },
+  { id: "accounts-accountheadline--loan" },
+  { id: "accounts-accountheadline--benefit" },
+  { id: "accounts-accountheadline--savings" },
+  { id: "accounts-accountheadline--closed" },
+  { id: "accounts-accountheadline--phone", width: 390 },
+  { id: "accounts-balancechart--last-twelve-months" },
+  { id: "accounts-balancechart--under-its-cap" },
+  { id: "accounts-balancechart--capital-owed" },
+  { id: "accounts-accountmonths--default" },
+  { id: "accounts-accountmonths--phone", width: 390 },
+  { id: "accounts-accountdetails--default" },
   // A loan's schedule on its page (#286): its summary and its instalments folded around today, a
   // table on a desktop and a list on a phone; the sheet that takes it, a table read and one refused.
   { id: "accounts-loanschedule--default" },
@@ -567,6 +581,16 @@ for (const scheme of ["light", "dark"] as const) {
       if (shot.field !== undefined) {
         await page.getByLabel(shot.field, { exact: true }).focus();
       }
+
+      // Bklit uncovers a chart's lines through a clip that starts with no width, even under reduced
+      // motion: a screenshot taken before it opens holds the grid and the axes alone.
+      const reveals = page.locator('clipPath[id^="chart-grow-clip"] rect');
+
+      await expect
+        .poll(() =>
+          reveals.evaluateAll((rects) => rects.map((rect) => getComputedStyle(rect).width)),
+        )
+        .not.toContain("0px");
 
       await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, {
         fullPage: shot.fullPage === true,

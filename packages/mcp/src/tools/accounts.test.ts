@@ -42,7 +42,7 @@ import type { GoussetServices } from "../gousset";
 import { ERROR_LIMIT, RESULT_LIMIT } from "../results";
 import { connectInProcess } from "../test-client";
 import type { Runner } from "../tool";
-import { aroundText, instalmentsText, scheduleText } from "./accounts";
+import { aroundText, capitalOwedText, instalmentsText, scheduleText } from "./accounts";
 
 // The accounts tool through the official client, on an in-memory store of made-up accounts.
 
@@ -343,6 +343,19 @@ describe("an investment account's value", () => {
       `Value at the end of ${TODAY}: 9,148.81 EUR, its positions at their latest prices with its cash of 52.14 EUR; no statement yet.`,
     );
     expect(text).not.toContain("Balance at the end of");
+  });
+
+  test("a closed PEA leaves on it its positions' value with its cash (#509)", async () => {
+    const closedPea = { ...pea, closedOn: "2026-11-07" };
+
+    const { text, isError } = await accounts(
+      { action: "show", name: "Northbank PEA" },
+      { accounts: [savings, closedPea] },
+      [world, emerging],
+    );
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Left on it: 9,148.81 EUR, and no transfer out of it was found");
   });
 
   test("show says the value is unknown, as list does, when a position has no price", async () => {
@@ -1016,6 +1029,7 @@ const SCHEDULE: LoanSchedule = {
   writtenOff: null,
   capitalLeft: EUR(11_796_000),
   paid: { count: 5, interest: EUR(103_500), insurance: EUR(12_500), capital: EUR(204_000) },
+  repaid: { amount: EUR(204_000), sinceTableStart: false },
   matched: 3,
   next: INSTALMENTS[5] ?? null,
   instalments: INSTALMENTS,
@@ -1075,6 +1089,20 @@ describe("a loan's schedule, in words", () => {
       "capital left on 2025-12-10: 120,000.00 EUR; borrowed 150,000.00 EUR.\nThe schedule starts mid-loan",
     );
     expect(entered).not.toContain("not known yet");
+  });
+
+  test("heads with the capital owed, what was borrowed and what was repaid, as the page (#509)", () => {
+    expect(capitalOwedText(SCHEDULE)).toBe(
+      "Capital owed: 117,960.00 EUR, of 120,000.00 EUR borrowed; 2,040.00 EUR repaid.",
+    );
+
+    expect(
+      capitalOwedText({
+        ...SCHEDULE,
+        borrowed: null,
+        repaid: { amount: EUR(204_000), sinceTableStart: true },
+      }),
+    ).toBe("Capital owed: 117,960.00 EUR; 2,040.00 EUR repaid since the table's start.");
   });
 
   test("says a repaid loan has no next instalment, and every line found says nothing missing", () => {
@@ -1303,5 +1331,130 @@ describe("the accounts tool", () => {
       idempotentHint: false,
       openWorldHint: false,
     });
+  });
+});
+
+// The 1.0 account page (#509): show heads with what the page's first block says, by kind.
+describe("accounts show, the kind's own first block (#509)", () => {
+  test("a current account: its balance, its month in and out, and its lines by month", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Current account",
+      institution: "Riverside Bank",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(`Balance at the end of ${TODAY}: 4,277.24 EUR`);
+    expect(text).toContain("Money in this month so far: 0.00 EUR; out: 23.80 EUR.");
+    expect(text).toContain(
+      "Lines by month, newest first (how many, their sum): 2026-11: 1 line, -23.80 EUR; 2026-10: 2 lines, +2,458.54 EUR.",
+    );
+  });
+
+  test("a savings account says no month in and out: money does not move through it", async () => {
+    const { text, isError } = await accounts({
+      action: "show",
+      name: "Livret A",
+      institution: "Riverside Bank",
+    });
+
+    expect(isError, text).toBe(false);
+    expect(text).not.toContain("Money in this month so far");
+  });
+
+  test("a deferred card: what its current account will debit, and its last debits", async () => {
+    const card = account("Deferred card", {
+      kind: "card",
+      settlesIntoAccountId: current.id,
+      openingBalanceMinor: -49_873,
+    });
+
+    // Its debits are transfers in from the current account.
+    const debit = (bookedOn: string, amountMinor: number) => ({
+      ...line(card.id, bookedOn, amountMinor, "DEBIT CARD"),
+      otherSideAccountId: current.id,
+    });
+
+    const rows: MemoryRows = {
+      accounts: [current, card],
+      lines: [
+        debit("2026-09-30", 49_873),
+        line(card.id, "2026-10-12", -44_035, "CB GREENMARKET"),
+        debit("2026-10-31", 44_035),
+        line(card.id, "2026-11-03", -4280, "CB CORNER GROCER"),
+        line(card.id, "2026-11-20", -2491, "CB FUELSTOP"),
+      ],
+    };
+
+    const { text, isError } = await accounts({ action: "show", name: "Deferred card" }, rows);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "To be debited: 67.71 EUR from Current account, for 2 purchases since 2026-11-01.",
+    );
+    expect(text).toContain(
+      "Its purchases this month so far, net of its refunds: -67.71 EUR. Its last debits: 2026-10-31, 440.35 EUR; 2026-09-30, 498.73 EUR.",
+    );
+    // Headed as the page heads it: what will be debited before its balance.
+    expect(text.indexOf("To be debited")).toBeLessThan(text.indexOf("Balance at the end of"));
+  });
+
+  test("a closed account: what is left on it, and that no transfer took it out", async () => {
+    const { text, isError } = await accounts({ action: "show", name: "Old savings" });
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Left on it: 12.34 EUR, and no transfer out of it was found from a week before it closed on: if it went to another of the user's accounts, its transfer is missing.",
+    );
+  });
+
+  test("a closed account: the transfer that took its money out, booked after it closed", async () => {
+    const old = account("Old livret", { kind: "savings", closedOn: "2026-11-07" });
+
+    const rows: MemoryRows = {
+      accounts: [current, old],
+      lines: [
+        line(old.id, "2026-10-20", 120_000, "VIR DEPUIS COMPTE COURANT"),
+        {
+          ...line(old.id, "2026-11-09", -120_000, "CLOTURE LIVRET"),
+          otherSideAccountId: current.id,
+        },
+      ],
+    };
+
+    const { text, isError } = await accounts({ action: "show", name: "Old livret" }, rows);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain(
+      "Its money went to Current account on 2026-11-09: 1,200.00 EUR. Nothing is left on it.",
+    );
+  });
+
+  test("a closed account left owing reads as owed, one kept by its balance by its balance", async () => {
+    const overdrawn = account("Old current", { kind: "current", closedOn: "2026-11-07" });
+
+    const kept = account("Old gift card", {
+      kind: "savings",
+      mode: "balance",
+      closedOn: "2026-11-07",
+    });
+
+    const rows: MemoryRows = {
+      accounts: [overdrawn, kept],
+      lines: [line(overdrawn.id, "2026-10-20", -3000, "F COTISATION CARTE")],
+      balances: [{ accountId: kept.id, day: "2026-11-01", minor: 4200, source: "noted" }],
+    };
+
+    const owing = await accounts({ action: "show", name: "Old current" }, rows);
+
+    expect(owing.text).toContain(
+      "Owed on it: 30.00 EUR: if one of the user's accounts paid it, its transfer is missing.",
+    );
+
+    const noted = await accounts({ action: "show", name: "Old gift card" }, rows);
+
+    expect(noted.text).toContain(
+      "Its last balance noted: 42.00 EUR. If its money went to another of the user's accounts, note its balance of 0 on the day it left.",
+    );
   });
 });

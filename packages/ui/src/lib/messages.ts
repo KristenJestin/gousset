@@ -314,6 +314,8 @@ function uiMessages(locale: Locale) {
       creditsTitle: m.uiAccountsCreditsTitle({}, options),
       creditsExpiring: m.uiAccountsCreditsExpiring({}, options),
       creditsExpiredOn: (day: string) => m.uiAccountsCreditsExpiredOn({ day }, options),
+      creditsExpiresOn: (day: string) => m.uiAccountsCreditsExpiresOn({ day }, options),
+      creditsNeverExpires: m.uiAccountsCreditsNeverExpires({}, options),
       /** A credit's chip: "expires 31 Dec." */
       creditsExpires: (day: string) => m.uiAccountsCreditsExpires({ day }, options),
       /** After what is left of a credit: "of €200.00". */
@@ -323,6 +325,12 @@ function uiMessages(locale: Locale) {
       creditsEditExpiryOf: (label: string) => m.uiAccountsCreditsEditExpiryOf({ label }, options),
       creditsUncovered: (amount: string) => m.uiAccountsCreditsUncovered({ amount }, options),
       creditsEmpty: m.uiAccountsCreditsEmpty({}, options),
+      /** The credits' table (#509): its columns, and a credit that never expires. */
+      creditsCredited: m.uiAccountsCreditsCredited({}, options),
+      creditsAmount: m.uiAccountsCreditsAmount({}, options),
+      creditsLeft: m.uiAccountsCreditsLeft({}, options),
+      creditsExpiresColumn: m.uiAccountsCreditsExpiresColumn({}, options),
+      creditsNoExpiry: m.uiAccountsCreditsNoExpiry({}, options),
       /** The accounts page's choice of grouping (#209): by use, or by bank. */
       grouping: m.uiAccountsGrouping({}, options),
       byUse: m.uiAccountsByUse({}, options),

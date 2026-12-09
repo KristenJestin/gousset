@@ -20,6 +20,12 @@ export const lineKeys = {
    * lines again (a category, a merchant, a rule, an import) reads it again too.
    */
   merchant: (lineId: string) => [...lineKeys.all, "merchant", lineId] as const,
+  /**
+   * One account's lines from one day to another, its first `pages` pages, as its page folds them by
+   * month (#509).
+   */
+  ofAccount: (accountId: string, from: string, to: string, pages: number) =>
+    [...lineKeys.all, "account", accountId, from, to, pages] as const,
   /** The lines a line may be linked to, as its dialog searches them (#27). */
   linkCandidates: (lineId: string, text: string) =>
     [...lineKeys.all, "link-candidates", lineId, text] as const,

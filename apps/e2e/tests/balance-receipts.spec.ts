@@ -25,6 +25,7 @@ import {
   personOfItsOwn,
   test,
   visit,
+  editTheAccount,
 } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -239,7 +240,7 @@ test("keeping the account by its lines while its movement holds a receipt is ref
 
   await attachedBefore(owner, lineId);
   await visit(page, `/accounts/${accountId}`);
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await editTheAccount(page);
 
   const form = page.getByRole("dialog", { name: "Edit the account" });
 

@@ -24,4 +24,9 @@ export const accountQueries = {
       queryKey: accountKeys.detail(accountId, view),
       queryFn: () => getAccount({ data: { accountId, ...view } }),
     }),
+  /**
+   * An account's page as the 1.0 screen reads it (#509): no line page, since it reads its lines by
+   * month (`lineQueries.ofAccount`), the months' counts given with the rest.
+   */
+  page: (accountId: string) => accountQueries.detail(accountId, { limit: 0 }),
 };

@@ -98,7 +98,7 @@ import { amountWords, markOfPlanned } from "@/lib/planned-words";
 import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
-import { institutionAvatar } from "@/lib/institution-logo";
+import { avatarOf, bankAvatarOf, lineLabel, readingOf } from "@/lib/line-reading";
 import { cashMoveReading, tradeReading } from "@/lib/trade-words";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import {
@@ -740,41 +740,6 @@ function filterSubjects(list: SubjectList | undefined) {
   return subjectChoices(list, false).map((each) => ({ value: each.id, label: each.name }));
 }
 
-/** What a row reads by, and the bank's label to put under it, when it has a name of its own. */
-type Reading = { readonly label: string; readonly bankLabel?: string };
-
-/**
- * What a line reads by (#413): its merchant's name, with the bank's label to put under it; a line
- * that names no one (an instalment, a fee, interest) by its bank, or "Instalment of <loan>" (#418),
- * the same way; any other line with no merchant (a transfer), or the movement a noted balance makes,
- * by its label alone.
- */
-function readingOf(line: LineRow): Reading {
-  if (line.fromBalance) {
-    return { label: lineLabel(line) };
-  }
-
-  if (line.merchant !== null) {
-    return { label: line.merchant.name, bankLabel: line.label };
-  }
-
-  const name =
-    line.bank === null
-      ? undefined
-      : line.bank.loan === null
-        ? line.bank.institution?.name
-        : m.operationsInstalmentOf({ loan: line.bank.loan });
-
-  return name === undefined ? { label: lineLabel(line) } : { label: name, bankLabel: line.label };
-}
-
-/** The bank of a line that names no one (#418), by logo or initials, when its account has one. */
-function bankAvatarOf(line: LineRow) {
-  const bank = line.bank?.institution;
-
-  return bank === null || bank === undefined ? undefined : institutionAvatar(bank);
-}
-
 /**
  * What a trade's cash line puts in its detail (#455): the trade's words as the title, its security,
  * its broker, and the way to its position, on the investments page of its account.
@@ -834,11 +799,6 @@ function cashMoveDetailOf(line: Line, nameOf: (account: LineAccount) => string) 
   };
 }
 
-/** Who a line paid, by logo or initials: its merchant's, else its bank's (#418). */
-function avatarOf(line: LineRow) {
-  return line.merchant === null ? bankAvatarOf(line) : merchantAvatar(line.merchant);
-}
-
 /** The purchase a meal card's top-up paid the rest of (#417): "Rest of Riverside Market, May 6". */
 function restOfText(restOf: RestOf, dayOf: (day: string) => string): string {
   const day = dayOf(restOf.bookedOn);
@@ -846,11 +806,6 @@ function restOfText(restOf: RestOf, dayOf: (day: string) => string): string {
   return restOf.merchant === null
     ? m.operationsRestOfPurchase({ day })
     : m.operationsRestOf({ merchant: restOf.merchant.name, day });
-}
-
-/** A line's label; the movement a noted balance makes has none of its own: the app names it. */
-function lineLabel(line: LineRow): string {
-  return line.fromBalance ? m.lineFromBalance() : line.label;
 }
 
 /**

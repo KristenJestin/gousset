@@ -1,10 +1,11 @@
 import type { Money, NoValue, PositionRead } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
-import type { PositionRow } from "@gousset/ui/components/investments";
+import type { InvestmentHeadlineProps, PositionRow } from "@gousset/ui/components/investments";
 import { formatCount } from "@gousset/ui/lib/count";
 
 import { shortDay } from "@/lib/account-day";
 import { positionGainOf } from "@/lib/returns";
+import type { ShownInvestmentAccount } from "@/functions/investments";
 
 // A position's value at its latest price (#251; docs/data-model.md, v0.6, "A position's value") as
 // the investments page shows it: why it has none, how old a stale price is, and what keeps the
@@ -104,4 +105,58 @@ export function missingPricesText(count: number, currency: string, locale: strin
   return isOne(count, locale)
     ? m.investmentsValueMissingOne({ count: written, currency })
     : m.investmentsValueMissingOther({ count: written, currency });
+}
+
+/** The day of the account's prices, the oldest of its positions', and how they came. */
+export function pricesOf(
+  positions: ReadonlyArray<PositionRead>,
+  locale: string,
+  day: string,
+): InvestmentHeadlineProps["prices"] {
+  const priced = positions.flatMap((each) => ("none" in each.value ? [] : [each.value]));
+  const oldest = priced.map((each) => each.day).toSorted()[0];
+
+  if (oldest === undefined) {
+    return undefined;
+  }
+
+  const entered = priced.filter((each) => each.origin === "entered").length;
+
+  return {
+    day: shortDay(oldest, locale, day),
+    origin: entered === priced.length ? "entered" : entered === 0 ? "fetched" : "both",
+  };
+}
+
+/** What the headline says of the value: known, or why not and what to do about it. */
+export function valueOf(
+  account: ShownInvestmentAccount,
+  locale: string,
+  day: string,
+  onEnterPrice: (securityId: string) => void,
+): InvestmentHeadlineProps["value"] {
+  const { total } = account;
+  const { figures } = account.returns;
+
+  if (!("missing" in total)) {
+    return {
+      worth: total.withCash,
+      notedOn:
+        account.mode === "balance" && !("none" in figures)
+          ? shortDay(figures.valuedOn, locale, day)
+          : undefined,
+    };
+  }
+
+  const unpriced = account.positions.find((each) => "none" in each.value);
+
+  const fetchingOff = account.positions.some(
+    (each) => "none" in each.value && each.value.none === "fetchingOff",
+  );
+
+  return {
+    missing: missingPricesText(total.missing.length, account.currency, locale),
+    onEnterPrices: unpriced === undefined ? undefined : () => onEnterPrice(unpriced.security.id),
+    fetchHint: fetchingOff ? m.investmentsFetchHint() : undefined,
+  };
 }

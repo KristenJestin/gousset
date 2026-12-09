@@ -180,24 +180,15 @@ test('e2e: the invented purchase reads "Purchase · 20 units" with the broker\'s
   await expect(page).toHaveURL(new RegExp(`/investments\\?account=${accountId}`));
   await expect(page.getByRole("heading", { name: "Investments", level: 1 })).toBeVisible();
 
-  // The account's own list of lines reads them the same way.
+  // An investment account's page shows its positions and sends its operations to Investments
+  // (#509, decision 10): no list of lines of its own.
   await visit(page, `/accounts/${accountId}`);
-
-  const lines = page.locator('[data-slot="account-lines"] li');
-  const purchase = lines.filter({ hasText: "Purchase · 20 units" });
-
-  await expect(purchase).toContainText(FUND);
-  await expect(lines.filter({ hasText: "Sale · 5 units" })).toContainText(FUND);
-  await expect(lines.filter({ hasText: "Dividend" })).toContainText(FUND);
-
-  // A phone gives up the broker's avatar and the word, for the label's room.
-  if ((page.viewportSize()?.width ?? 0) >= 640) {
-    await expect(purchase.locator('[data-slot="account-line-avatar"] img')).toHaveAttribute(
-      "src",
-      logo,
-    );
-    await expect(purchase.getByRole("img", { name: MARK, exact: true })).toBeVisible();
-  }
+  await expect(page.getByRole("region", { name: "Positions", exact: true })).toContainText(FUND);
+  await expect(page.locator('[data-slot="account-months"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "On Investments" })).toHaveAttribute(
+    "href",
+    new RegExp(`/investments\\?account=${accountId}`),
+  );
 });
 
 test("e2e (MCP): `lines search` on the PEA names the operation", async ({

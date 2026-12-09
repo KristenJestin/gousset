@@ -34,6 +34,8 @@ import type {
   AccountMode,
   CreditOrder,
 } from "./account-values";
+import { cardDebitsOf, closingOf, monthsOf } from "./account-blocks";
+import type { AccountClosing, AccountMonth, CardDebits } from "./account-blocks";
 import { MovementHoldsReceipts } from "./attachments/errors";
 import {
   addDays,
@@ -258,15 +260,21 @@ export type AccountDetail = {
    * first, which its page corrects or removes (#274); none for an account kept by its lines.
    */
   readonly noted: ReadonlyArray<DayBalance>;
+  /** Every month with a counted line up to today, newest first: how many and their sum (#509). */
+  readonly months: ReadonlyArray<AccountMonth>;
+  /** A deferred card (#509): what its next debit pays, and its last debits; null for another. */
+  readonly card: CardDebits | null;
+  /** A closed account (#509): what was on it when it closed; null for an open one. */
+  readonly closing: AccountClosing | null;
 };
 
 /** What an account's page reads beyond its settings. */
 export type AccountView = {
   /** Read lines older than this line (the id a page gave in `olderBefore`). */
   readonly before?: string;
-  /** How many lines, newest first: 50 by default, 200 at most. */
+  /** How many lines, newest first: 50 by default, 200 at most; 0 reads none. */
   readonly limit?: number;
-  /** The chart's days, both included: the last 90 days to today by default, 366 at most. */
+  /** The chart's days, both included: the last 365 days to today by default, 366 at most. */
   readonly from?: string;
   readonly to?: string;
 };
@@ -498,8 +506,14 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
     }
 
     const range = yield* Effect.fromResult(chartRange(day, view));
-    const limit = Math.min(Math.max(Math.trunc(view.limit ?? DEFAULT_LINES), 1), MAX_LINES);
-    const page = yield* store.lines(owner, accountId, { before: view.before, limit, day });
+    const limit = Math.min(Math.max(Math.trunc(view.limit ?? DEFAULT_LINES), 0), MAX_LINES);
+
+    // No line asked (the web page reads its lines by month): none read.
+    const page =
+      limit === 0
+        ? { lines: [], olderMinor: 0, more: false }
+        : yield* store.lines(owner, accountId, { before: view.before, limit, day });
+
     const moves = yield* store.moves(owner, accountId, range);
     const monthFrom = `${day.slice(0, 7)}-01`;
     const monthInOut = yield* store.inOut(owner, accountId, { from: monthFrom, to: day });
@@ -514,6 +528,12 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
 
     // A day after today too: a balance noted ahead must still be corrected or removed (#274).
     const noted = byLines ? [] : yield* store.notedBalances(owner, accountId);
+    // Its months' counts and sums, in one grouped read: what the page's folds head with.
+    const months = yield* store.months(owner, accountId, day);
+
+    const balanceMinor = balanceAt(account, found.countedMinor, found.noted, day, found.schedule);
+
+    const closedOn = account.closedOn;
 
     const detail: AccountDetail = {
       account: {
@@ -538,10 +558,7 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
         number: account.number,
       },
       day,
-      balance: money(
-        balanceAt(account, found.countedMinor, found.noted, day, found.schedule),
-        account.currency,
-      ),
+      balance: money(balanceMinor, account.currency),
       monthIn: money(monthInOut.inMinor, account.currency),
       monthOut: money(monthInOut.outMinor, account.currency),
       lines: page.lines.map((line, index) => ({
@@ -575,6 +592,26 @@ export const showAccount = (owner: string, accountId: string, view: AccountView 
       check: checkOf(found),
       credits,
       noted,
+      months: monthsOf(months, account.currency),
+      card:
+        account.kind === "card"
+          ? cardDebitsOf(
+              yield* store.sidedLines(owner, accountId, day),
+              account,
+              balanceMinor,
+              monthFrom,
+            )
+          : null,
+      closing:
+        closedOn === null
+          ? null
+          : closingOf(
+              yield* store.sidedLines(owner, accountId, day),
+              closedOn,
+              balanceMinor,
+              account.currency,
+              facts.map((each) => each.account),
+            ),
     };
 
     return detail;

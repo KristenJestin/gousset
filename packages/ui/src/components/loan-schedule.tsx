@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useUiMessages } from "../hooks/use-ui-messages";
 import { usePageLanguage } from "../hooks/use-page-language";
@@ -15,7 +16,10 @@ export const INSTALMENTS_AROUND_TODAY = 3;
 /** A figure of the schedule's summary: its label, its amount and a line under it, worded. */
 export type LoanFigure = { label: string; value: Money; line: string };
 
-/** One instalment of the schedule, its day worded; `paidBy` the label of the line that paid it. */
+/**
+ * One instalment of the schedule, its day worded; `paidBy` what paid it: the line's label, or the
+ * account that paid it, linked to its line (#509).
+ */
 export type LoanInstalmentRow = {
   /** Its day, `YYYY-MM-DD`: the row's key. */
   dueOn: string;
@@ -26,7 +30,7 @@ export type LoanInstalmentRow = {
   capital: Money;
   capitalLeft: Money;
   /** The line that paid it; null while none did, or while it is to come (`due` false). */
-  paidBy: string | null;
+  paidBy: ReactNode;
   /** Due by today. */
   due: boolean;
 };
@@ -34,8 +38,11 @@ export type LoanInstalmentRow = {
 export type LoanScheduleProps = {
   /** The table in one line: how many instalments and their span, worded. */
   summary: string;
-  /** Borrowed, capital left, interest and insurance paid, the next instalment. */
-  figures: ReadonlyArray<LoanFigure>;
+  /**
+   * Borrowed, capital left, interest and insurance paid, the next instalment; left out where the
+   * page heads with them (#509: the account's first block).
+   */
+  figures?: ReadonlyArray<LoanFigure>;
   /** Every instalment, oldest first. */
   instalments: ReadonlyArray<LoanInstalmentRow>;
   /** Where today falls in the table, worded ("Today, 30 Nov. 2026"). */
@@ -44,8 +51,9 @@ export type LoanScheduleProps = {
   note: string;
   /** The rounding gap the last row writes off, worded, under the table; none without one. */
   writtenOff?: string;
-  replaceLabel: string;
-  onReplace: () => void;
+  /** The button that replaces the schedule; left out where the page's header has it (#509). */
+  replaceLabel?: string;
+  onReplace?: () => void;
 };
 
 /** Whether a line paid the instalment: the line's label, none matched yet, or still to come. */
@@ -56,7 +64,7 @@ function Mark({ row }: { row: LoanInstalmentRow }) {
     return <span className="text-muted-foreground">{messages.toCome}</span>;
   }
 
-  if (row.paidBy === null) {
+  if (row.paidBy === null || row.paidBy === undefined) {
     return (
       <span className="inline-flex items-center gap-1 text-muted-foreground">
         <Icon name="warning" size="sm" />
@@ -156,7 +164,7 @@ function Unfold({ label, onUnfold }: { label: string; onUnfold: () => void }) {
  */
 export function LoanSchedule({
   summary,
-  figures,
+  figures = [],
   instalments,
   today,
   note,
@@ -181,15 +189,19 @@ export function LoanSchedule({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-sm text-muted-foreground">{summary}</p>
-        <Button variant="secondary" size="sm" onClick={onReplace}>
-          {replaceLabel}
-        </Button>
+        {onReplace === undefined ? null : (
+          <Button variant="secondary" size="sm" onClick={onReplace}>
+            {replaceLabel}
+          </Button>
+        )}
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {figures.map((figure) => (
-          <Figure key={figure.label} figure={figure} />
-        ))}
-      </div>
+      {figures.length === 0 ? null : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {figures.map((figure) => (
+            <Figure key={figure.label} figure={figure} />
+          ))}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         {from === 0 ? null : (
           <Unfold label={messages.showEarlier(from)} onUnfold={() => setAllEarlier(true)} />

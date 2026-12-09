@@ -360,6 +360,14 @@ export type {
   StatementsUntil,
 } from "./accounts";
 
+export type {
+  AccountClosing,
+  AccountMonth,
+  CardDebit,
+  CardDebits,
+  ClosingTransfer,
+} from "./account-blocks";
+
 export { AccountStore } from "./account-store";
 
 export type {
