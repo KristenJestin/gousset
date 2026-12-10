@@ -6,7 +6,7 @@ export const DEMO_EMAIL = "demo@example.com";
 
 /**
  * Runs `demo [password]` against a worker's database, as whoever runs an installation does on the
- * server (docs/releases.md, "Trying Gousset with invented data"; `src/image-command.ts`).
+ * server (docs/install.md, "Trying Gousset with invented data"; `src/image-command.ts`).
  */
 export function createDemoUser(database: string, password?: string): Promise<CommandRun> {
   return runImageCommand("demo", database, password === undefined ? [] : [password]);

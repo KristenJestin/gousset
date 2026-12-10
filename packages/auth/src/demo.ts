@@ -1,4 +1,4 @@
-// The image's `demo` command (docs/releases.md, "Trying Gousset with invented data"): makes the
+// The image's `demo` command (docs/install.md, "Trying Gousset with invented data"): makes the
 // demonstration user, `demo@example.com`, filled with the invented data of `packages/fixture`, so
 // that someone who installs Gousset can try it before importing their own statements. Run on the
 // server by whoever runs the installation, through the image's entry point, which reads the

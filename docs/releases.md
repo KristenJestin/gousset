@@ -23,9 +23,9 @@ One `Dockerfile`, at the root of the repository, makes one image for everything 
   as the tables' owner, then lets the app's role `gousset_app` log in, and exits. It is safe to
   run again: what is applied is not applied twice.
 - **`recover-admin <e-mail>`**: gives the administrator who forgot their password a temporary
-  one (below, "Recovering the administrator"), as the tables' owner, and exits.
-- **`demo [password]`**: makes the demonstration user, filled with invented data (below, "Trying
-  Gousset with invented data"), and exits.
+  one ([`install.md`](install.md#the-administrator-forgot-their-password)), as the tables' owner, and exits.
+- **`demo [password]`**: makes the demonstration user, filled with invented data
+  ([`install.md`](install.md#trying-gousset-with-invented-data)), and exits.
 - **The app logs in to the database as `gousset_app`**, never as the owner `DATABASE_URL` names
   (`docs/data-model.md`, "Ownership and isolation"): no superuser, it owns no table and cannot
   step past row-level security. Its password is derived from the owner's, so `migrate` and the app
@@ -72,249 +72,28 @@ it on every image it builds (`ci.yml`, `image`), so on every beta before it is p
 
 ## Installing
 
-`docker-compose.yml` is the installation: Postgres 18, then `migrate`, then the app, which waits
-for `migrate` to have succeeded (`service_completed_successfully`). Postgres is published on no
-port of the host; only the app is.
+The steps of the person who installs, updates and backs up an installation are in
+[`install.md`](install.md): the compose file and its secrets, the variables, the first user, HTTPS,
+connecting an agent, updating, backing up, restoring, going back, changing the database password,
+recovering the administrator and turning price fetching off. They moved there from this file; this
+one keeps how releases are made.
 
-```sh
-mkdir gousset && cd gousset
-curl -fsSLO https://raw.githubusercontent.com/KristenJestin/gousset/main/docker-compose.yml
-mkdir -p secrets
-openssl rand -base64 32 > secrets/postgres_password
-openssl rand -base64 32 > secrets/better_auth_secret
-docker compose up -d
-```
+What the maintainer needs from them:
 
-Both secrets are required: without either file Compose refuses to start, and nothing falls back
-to a default password. `migrate` and the app get the database password from the same file as
-Postgres (`DATABASE_PASSWORD_FILE`), never written into a URL.
-
-**The database's roles** are made by the migrations, not by hand: Postgres's image makes its user
-`gousset` (`POSTGRES_USER`), a superuser, which owns the tables and runs `migrate`; the migrations
-make `gousset_app`, the role the app logs in with, and `gousset_user`, which a user's transaction
-acts as. `migrate` gives `gousset_app` a password derived from `gousset`'s, and the app derives
-the same one from the URL it is given: the installation keeps one secret. A database of your own
-works the same way when `DATABASE_URL` names a superuser; a role that is none needs the right to
-create and grant these roles and to take on `gousset_app` (this is not tested). The owner's
-password is read from `DATABASE_URL` (or `DATABASE_PASSWORD`) only, never from `PGPASSWORD` or a
-password file: a URL without one leaves `gousset_app` without a password, which only a socket's
-trust lets in. Roles belong to the whole Postgres server, so one server holds one Gousset: two
-installations on one server, each with its own owner, would each give `gousset_app` a password of
-their own and lock the other out.
-
-Variables, from the shell or a `.env` file beside `docker-compose.yml`:
-
-| Variable                      | What                                                       | Default                 |
-| ----------------------------- | ---------------------------------------------------------- | ----------------------- |
-| `GOUSSET_VERSION`             | the image tag: `latest`, `beta`, or a version              | `latest`                |
-| `BETTER_AUTH_URL`             | the address the app is reached at                          | `http://localhost:3001` |
-| `GOUSSET_PORT`                | the port it is published on (`127.0.0.1:3001` for loopback) | `3001`                 |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | a collector of yours                                       | unset: no telemetry     |
-| `RECEIPT_MAX_MB`              | the largest receipt a user may attach, in megabytes (a million bytes) | `50`         |
-| `RECEIPT_TYPES`               | the kinds a receipt may be, among `pdf,jpeg,png,heic`      | all four                |
-| `RECEIPT_QUOTA_COUNT`         | how many receipts one user may keep (#394)                 | `2000`                  |
-| `RECEIPT_QUOTA_MB`            | how many megabytes of receipts one user may keep (#394)    | `2000` (2 GB)           |
-
-**Receipts are files** (#217): the photos and PDFs users attach to lines are kept on disk, in the
-image's `/var/lib/gousset/receipts` (`RECEIPTS_DIRECTORY`), which `docker-compose.yml` mounts as
-the volume `gousset_receipts`; never in the database, so a dump alone does not hold them
-([Backing up and restoring](#backing-up-and-restoring)). The limits are read when the app starts:
-change one, then `docker compose up -d` again. A file's kind is read from its first bytes, never
-from its name; a word of `RECEIPT_TYPES` that is none of the four stops the app at its start.
-**A user's quota** (#394) is the two `RECEIPT_QUOTA_*` variables: one unset, empty or `0` takes its
-default, never "unlimited", so one user, or an agent that loops, cannot fill the volume the others
-share. Lowering a quota deletes nothing: a user over it keeps their receipts and attaches no more
-until they delete enough ([`data-model.md`](data-model.md#receipts)).
-
-**Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set** (`docs/architecture.md`,
-"Telemetry"): Compose passes it to the app only when it is set. The image also turns off the usage
-statistics of Varlock's command line (`VARLOCK_TELEMETRY_DISABLED`): nothing leaves an
-installation unless its owner wants it to.
-
-**Updating**: back up first ([Backing up and restoring](#backing-up-and-restoring): a dump, the
-receipts' volume and `secrets/`), then `docker compose pull && docker compose up -d`; `migrate` runs again before the
-app. Migrations only go forward: an update is undone by restoring that dump under the previous
-image ([Going back](#going-back)), never by running the previous image on the updated database.
-**The release that brings receipts (#217) asks for the new `docker-compose.yml` once**, which
-mounts the volume `receipts`: fetch it again before `up` (`curl -fsSLO …/docker-compose.yml`, as
-when installing, keeping your `.env`). With the older file, the image declares the directory a
-volume of its own, which Docker keeps when `up` recreates the container, but not past a
-`docker compose down`: receipts attached then would be left in a volume no container uses.
-An installation made before the app had a role of its own (#66) needs nothing more: its next
-`migrate` makes `gousset_app`, hands
-pg-boss's schema over to it and lets it log in, and the app then logs in as it, with the same
-`docker-compose.yml` and the same secret.
-
-**Changing the database password.** Postgres takes `secrets/postgres_password` when its volume is
-first made, and never reads it again: changing the file alone leaves the database on the old
-password, `migrate` fails and `/health` answers 503. Change it in the database first, then in the
-file, then restart:
-
-```sh
-docker compose exec postgres psql -U gousset -d gousset -c "ALTER USER gousset PASSWORD 'the new one'"
-# write the new one into secrets/postgres_password
-docker compose up -d --force-recreate
-```
-
-`migrate` runs again first, and gives `gousset_app` the password derived from the new one.
-
-(or start over on a fresh volume, `docker compose down --volumes`, which deletes all the data).
-
-**Recovering the administrator.** In the app, the administrator resets any user's password but
-their own. If the administrator forgets it, whoever runs the installation gives them a temporary
-one from the server, in the running app's container:
-
-```sh
-docker compose exec web gousset recover-admin admin@example.com
-```
-
-The command (`packages/auth/src/recover-admin.ts`) does what the administrator's reset of a user
-does (#70): the password becomes a temporary one, drawn at random and printed once on its output,
-which the administrator must replace with their own at the next sign-in, before anything else;
-every session of theirs ends, and every MCP client they allowed loses its access. The old password
-no longer works. It is refused, changing nothing, for any e-mail but the administrator's, and then
-names the administrator's. `gousset` is the image's entry point: called this way, it reads the
-database password from its secret, as the app does, and the command logs in as the tables' owner,
-like `migrate`. It logs nothing: the temporary password stays in the terminal it was run from,
-and is kept nowhere but as its hash. Without Compose, `docker run --rm` the image with the same
-`DATABASE_URL` and password, and `recover-admin <e-mail>` as its command.
-
-**Trying Gousset with invented data.** To try Gousset before importing statements of your own,
-make the demonstration user from the running app's container:
-
-```sh
-docker compose exec web gousset demo            # a password is drawn and printed once
-docker compose exec web gousset demo my-password # or one of your choice (8 to 128 characters)
-```
-
-The command (`packages/auth/src/demo.ts`) makes the user `demo@example.com`, an ordinary user (not
-the administrator) who signs in at once with that password, and fills them with the invented data
-of `packages/fixture`, the same that `pnpm db:seed` gives in development: the four accounts and
-their lines for the last six months up to today, the categories, the transfers, the merchants and
-the PEA's investments. It is made the way the app makes a user (the same tables, better-auth's
-password hashing, the rows written under the user's own row-level security), with nothing
-installed beside the image. It is safe to run again: a demonstration user who has accounts is left
-as they are, with a message, and no row changes; one without accounts (a run cut short, or their
-data deleted) is filled, their password unchanged. A password drawn is printed once, on the
-output, and kept nowhere but as its hash; one given as an argument is not printed, and stays in
-the shell's history and in the process list while the command runs. Deleting the demonstration
-user from Settings, Users removes their data as for any user, and the command can then make it
-again. Without Compose, `docker run --rm` the image with the same `DATABASE_URL` and password, and
-`demo` as its command. User administration has no MCP tool (`docs/mcp.md`), so this has none.
-
-In a clone, `docker compose up --build` builds the image instead of pulling it. The database of
-development is another file, `docker-compose.dev.yml` (`pnpm db:start`): another Compose project
-(`gousset-dev`) with its own volume, on `127.0.0.1:5432`, so that it never shares a database, and
-so a password, with an installation.
+- `docker-compose.yml` is the installation: Postgres 18, then `migrate`, then the app, which waits
+  for `migrate` to have succeeded (`service_completed_successfully`). Postgres is published on no
+  port of the host; only the app is, on every interface unless `GOUSSET_PORT` says otherwise.
+- An update is `docker compose pull && docker compose up -d`; `migrate` runs again before the app.
+  It is what `tools/check-upgrade.sh` does on every push ([Every release is an
+  upgrade](#every-release-is-an-upgrade)).
+- Migrations only go forward, so going back is restoring the dump made before the update, under
+  the image that made it, never running the previous image on the updated database.
 
 ## Backing up and restoring
 
-An installation is its database, its receipts' files and its two secrets. Each user takes their own data away from
-Settings, Data: an archive of JSON and CSV files, readable without Gousset, which a backup does
-not replace and which Gousset does not import back. The administrator backs up the whole
-installation, every user's data, password and connected MCP clients, from the folder of
-`docker-compose.yml`.
-
-**The secrets**: keep `secrets/` with every backup, away from the machine. `better_auth_secret`
-signs the sessions, and better-auth encrypts with it the keys the MCP door signs its tokens with:
-a database restored beside another secret keeps its users and passwords, but nobody's session or
-MCP client works until they sign in and connect again. `postgres_password` is the password of the
-tables' owner (`gousset`), from which `migrate` derives `gousset_app`'s.
-
-**A dump** (`pg_dump`), made while the app serves (it reads one consistent snapshot):
-
-```sh
-docker compose exec -T postgres pg_dump -U gousset -d gousset --format=custom > gousset-$(date +%F).dump
-```
-
-`-T` gives no terminal, so that the binary dump comes out whole. A dump holds the tables, their
-rows, pg-boss's jobs and the grants, never the roles: `gousset_app` and `gousset_user` belong to
-the Postgres server, not to one database, and the restore makes them first.
-
-**The receipts' files** (#217), in the volume `gousset_receipts`, copied right after the dump,
-while the app serves, with Postgres's image, which is already there:
-
-```sh
-docker run --rm -v gousset_receipts:/data:ro -v "$PWD":/backup postgres:18.7 tar -czf /backup/gousset-receipts-$(date +%F).tgz -C /data .
-```
-
-A file is written whole before its row, so a copy made after the dump holds every receipt the
-dump names; one attached in between is a file no row names, which the hourly sweep deletes once
-restored. A restore puts them back into the volume before the app starts (after `pg_restore`
-below): `docker run --rm -v gousset_receipts:/data -v "$PWD":/backup postgres:18.7 tar -xzf
-/backup/gousset-receipts-2026-11-23.tgz -C /data`. Restoring the dump without them leaves every
-receipt's row without its file: its download answers that it no longer exists. This copy is not
-tested.
-
-**Restoring a dump** into an empty installation (a new machine, or a lost volume): the same
-`docker-compose.yml`, the same `secrets/`, and the `GOUSSET_VERSION` the dump was made with
-(update afterwards, as always).
-
-```sh
-docker compose up -d postgres
-docker compose run --rm migrate                  # makes the roles gousset_app and gousset_user
-docker compose exec -T postgres dropdb -U gousset gousset
-docker compose exec -T postgres createdb -U gousset gousset
-docker compose exec -T postgres pg_restore -U gousset -d gousset --exit-on-error --single-transaction < gousset-2026-11-23.dump
-docker compose up -d                             # migrate again (it lets gousset_app log in), then the app
-```
-
-`migrate` makes the roles on the new server, then the database it filled gives way to an empty one,
-so that the dump comes in whole, in one transaction: a restore that fails leaves the database
-empty, never half restored. Over an installation that still has its volume, `docker compose down`
-first: the same steps then replace its database, and every row in it, with the dump's.
-
-The end-to-end test `apps/e2e/tests/backup.spec.ts` runs these `pg_dump` and `pg_restore` options
-against a database the migrations' roles already exist for, starts an app on it, signs a user in
-with their password and finds their export unchanged.
-
-**A copy of the volume**, the other way: stop the installation, so that Postgres writes nothing
-during the copy, then copy the volume `gousset_postgres` with Postgres's image, which is already
-there:
-
-```sh
-docker compose stop
-docker run --rm -v gousset_postgres:/data:ro -v "$PWD":/backup postgres:18.7 tar -czf /backup/gousset-volume.tgz -C /data .
-docker compose start
-```
-
-It restores into an empty volume of the same name (`tar -xzf … -C /data`, the installation
-stopped), on the same major version of Postgres only (18): a dump is the one that moves to a later
-Postgres. This copy is not tested.
-
-### Going back
-
-An update that goes wrong is undone with the dump made just before it, under the image that made
-it. The previous image never runs on a database a later `migrate` changed: its code does not know
-the new columns and tables, and nothing removes them (`docs/data-model.md`, "Migrations").
-
-One line at a time, stopping at the first that fails; `<dump>` is the file of that dump, as
-`gousset-$(date +%F).dump` named it, and `<version>` the version it was made with:
-
-```sh
-test -s <dump> && echo found                     # the dump is there and not empty: go on only then
-docker compose down                              # the app and migrate stop; the volume stays
-echo GOUSSET_VERSION=<version> >> .env           # the previous image, as 0.1.1
-docker compose up -d postgres
-docker compose exec -T postgres dropdb -U gousset gousset
-docker compose exec -T postgres createdb -U gousset gousset
-docker compose exec -T postgres pg_restore -U gousset -d gousset --exit-on-error --single-transaction < <dump>
-```
-
-Only once `pg_restore` ended without an error, start the previous image's `migrate` (nothing to
-apply) and its app:
-
-```sh
-docker compose up -d
-```
-
-If `pg_restore` failed, the database is empty: do not start the app, which would offer `/setup` to
-whoever reaches it first. Mend what failed and run the last three lines again.
-
-The roles are there already: the same server keeps them. What was written after the dump, under
-the new version, is lost with it. Take `GOUSSET_VERSION` out of `.env` to follow `latest` again
-once a fixed release is out. These are the restore's steps above, on a server that has its roles;
-the end-to-end test of the restore runs them, not this way back as a whole.
+In [`install.md`](install.md#backing-up) (the dump, the receipts' volume and the secrets),
+[its restore](install.md#restoring) and [going back](install.md#going-back). The end-to-end test
+`apps/e2e/tests/backup.spec.ts` runs the `pg_dump` and `pg_restore` options it gives.
 
 ## The version
 

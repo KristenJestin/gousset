@@ -48,7 +48,7 @@ const fillWithInventedData = (owner: string, today: string) =>
 /**
  * Makes the demonstration user, `demo@example.com`, and fills it with the invented data of
  * `packages/fixture`, the same that `pnpm db:seed` gives in development. Run on the server by
- * whoever runs the installation (docs/releases.md, "Trying Gousset with invented data").
+ * whoever runs the installation (docs/install.md, "Trying Gousset with invented data").
  *
  * The user is an ordinary one, made as the app makes them: the same tables, better-auth's own
  * password hashing, its data written under its own row-level security (`UserData`). It signs in
