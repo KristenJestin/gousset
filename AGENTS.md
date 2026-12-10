@@ -197,9 +197,11 @@ The app serves MCP at `/mcp` (`docs/mcp.md`). For every change to its tools:
   actions, one line each; `{"action":"help","about":"<action or field>"}` answers that one's
   examples, edge cases and details, with the call to make. The framework answers it, a read for any
   token; a wrong argument's error names it.
-- **The guards**: at most 15 tools. The tool listing stays under 72,000 characters (Kris,
-  2026-12-01), so that v0.6 joins `dev`, until the per-tool guards of `docs/mcp.md` (section 6)
-  replace it. Every description under 4,000 characters. The server instructions under 3,500
+- **The guards**: at most 15 tools. Each listed tool, as `tools/list` gives it, under 4,000
+  characters (Kris, 2026-11-30), so that a feature is paid within its own family. Every
+  description under 2,000 characters (Kris, 2026-11-30), so that every version of Claude Code reads
+  it whole. The tool listing under 45,000 characters in all (Kris, 2026-12-10), lowered from 72,000
+  once these per-tool guards were in place. The server instructions under 3,500
   characters, an index with one line per tool, within the 4,096 Claude Code keeps. A guard that
   fails goes to the maintainer; **no description is trimmed to make room for another**. **Moved,
   never lost** (Kris, 2026-11-30): a text of a description may move to the tool's `help` or to the
