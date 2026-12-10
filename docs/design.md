@@ -113,7 +113,7 @@ A palette colour is a name's, never a money role nor a state, and never on an am
 
 ### Nothing cut where there is room
 
-At 1440 and 1024 px, in either language, a text of these is never cut (#494). The operations' **filter bar** keeps its search at least as wide as its placeholder and its account and subject fields as wide as their choice (up to 240 px); what one row cannot hold goes to a second. A **category** in the operations list wraps onto a second line, its column 192 px on a list of 1,024 px or more, the row keeping its height. A **security's name** in an investment account's positions wraps, on a phone too, its row growing. Motion: none, all of it is static.
+At 1440 and 1024 px, in either language, a text of these is never cut (#494). The operations' **filter bar** keeps its search at least as wide as its placeholder and its account and subject fields as wide as their choice (up to 240 px); what one row cannot hold goes to a second. A **category** in the operations list stays on one line (#558, which reverses #494 here): a name too long for its column, 192 px on a list of 1,024 px or more, is cut at its start, "…ing out › Takeaway", so that the child category stays whole; its whole name is its `title`, and the row keeps its height. A **security's name** in an investment account's positions wraps, on a phone too, its row growing. Motion: none, all of it is static.
 
 ### An investment account on the accounts page
 

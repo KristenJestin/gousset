@@ -4,7 +4,8 @@ import type { Locator, Page } from "@playwright/test";
 import { openStory } from "./story";
 
 // Nothing is cut where there is room (#494): the filter bar's placeholder and choices, the
-// operations' category column, the investments' securities. No motion: all of it is static.
+// operations' category column (cut at its start, on one line, since #558), the investments'
+// securities. No motion: all of it is static.
 // Planned payments' names and chips are `planned-list.e2e.ts`'s (#485).
 
 /** Nothing of an element's text is cut: it overflows neither its width nor its height. */
@@ -114,7 +115,7 @@ for (const scheme of SCHEMES) {
     }
 
     for (const { id, what, badge } of LISTS) {
-      test(`at ${width} px, ${scheme}, ${what}, no category is cut and no badge is cut inside a word`, async ({
+      test(`at ${width} px, ${scheme}, ${what}, no category takes a second line and no badge is cut inside a word`, async ({
         page,
       }) => {
         await show(page, id, width, scheme);
@@ -128,9 +129,10 @@ for (const scheme of SCHEMES) {
         // Under 768 px of list there is no category column.
         await expect(categories).toHaveCount(width === 1440 ? 7 : 0);
 
+        // A category stays on one line, cut at its start when too long (#558, `category-cut.e2e.ts`).
         for (const category of await categories.all()) {
-          await expectWhole(category);
-          expect(await linesOf(category)).toBeLessThanOrEqual(2);
+          await expect(category).toBeVisible();
+          expect(await linesOf(category)).toBe(1);
         }
 
         for (const row of await list.getByRole("listitem").all()) {

@@ -338,6 +338,18 @@
   height: 1em;
 }
 
+/* One line cut at its START, "…ing out › Takeaway" (#558): the box reads right to left, so that
+   its text overflows on the left and the ellipsis comes there; the text inside is isolated
+   (`dir="ltr"` on a span), so that it still reads left to right and "›" and punctuation keep their
+   place. `truncate`'s one-line cut, from the other end. */
+@utility truncate-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
 /* Restricted money (docs/design.md, "Hatching for money apart"): a diagonal hatch over a faint
    tint of `--money-restricted`, never a colour of its own, so it reads as "yours, but not the
    same" without being mistaken for a `--money-*` role. */
