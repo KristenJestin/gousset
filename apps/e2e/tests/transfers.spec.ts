@@ -645,8 +645,8 @@ test("an MCP client shows a transfer, unpairs it, pairs it again and pairs every
 
   expect(paired.isError, paired.text).toBe(false);
   expect(paired.text).toContain("Transfer to Livret A (Riverside Bank), paired by the user");
-  expect((await callLines(session.client, { action: "show", line })).text).not.toContain(
-    "Category:",
+  expect((await callLines(session.client, { action: "show", line })).text).toContain(
+    "Category: transfer to Livret A (Riverside Bank)",
   );
 
   const again = await callLines(session.client, { action: "pair", line });
