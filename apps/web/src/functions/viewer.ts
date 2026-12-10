@@ -29,8 +29,9 @@ export const getViewer = createServerFn({ method: "GET" }).handler(() =>
 
         // A user made before #195, or by the administrator: the defaults they never touched take
         // the language of this page, once (packages/core, `settleDefaultNames`). A failure leaves
-        // them as they are, for the next page to try again; the page itself opens.
-        if (user.defaultCategoriesSettled !== true) {
+        // them as they are, for the next page to try again; the page itself opens. A session held
+        // for a password change writes nothing: the settling waits for the user's own password.
+        if (user.defaultCategoriesSettled !== true && user.mustChangePassword !== true) {
           yield* Effect.promise(() =>
             runCore(settleDefaultNames(user.id, getLocale())).catch(() => undefined),
           );
