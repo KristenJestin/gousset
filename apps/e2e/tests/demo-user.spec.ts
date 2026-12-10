@@ -1,7 +1,6 @@
 import { madeUpAccounts } from "@gousset/fixture";
 import { Schema } from "effect";
 
-import { signInStatus } from "../src/auth";
 import { createDemoUser, DEMO_EMAIL, passwordIn } from "../src/demo-user";
 import { expect, test, visit } from "../src/test";
 import { keysOf, openUserData, USER_TABLES } from "../src/user-data";
@@ -11,8 +10,11 @@ import { keysOf, openUserData, USER_TABLES } from "../src/user-data";
 // the built image's database (the built command, or `E2E_APP_IMAGE`'s through its entry point);
 // the user signs in and finds the fixture's accounts; running the command again changes no row.
 //
-// The demonstration user's address is fixed, so each describe runs in a worker of its own (a
-// variable no other spec gives the app, which ignores it), its tests one after the other.
+// The demonstration user's address is fixed, so this file runs in a worker of its own (a variable
+// no other spec gives the app, which ignores it), its tests one after the other; the password
+// given is tried in `demo-user-given.spec.ts`, on a database of its own.
+test.use({ appEnvironment: { GOUSSET_E2E_WORKER: "demo-user-drawn" } });
+
 test.describe.configure({ mode: "serial" });
 
 const SessionUser = Schema.Struct({
@@ -44,106 +46,75 @@ async function rowsOf(owner: string) {
   return rows;
 }
 
-test.describe("with a password drawn by the command", () => {
-  test.use({ appEnvironment: { GOUSSET_E2E_WORKER: "demo-user-drawn" } });
+test("the command makes the demonstration user, who signs in and finds the fixture's accounts", async ({
+  app,
+  user,
+  browser,
+}) => {
+  // The image's command, seeding six months, then a sign-in: more than the default 30 s on CI.
+  test.setTimeout(90_000);
+  expect(user.email).not.toBe(DEMO_EMAIL);
 
-  test("the command makes the demonstration user, who signs in and finds the fixture's accounts", async ({
-    app,
-    user,
-    browser,
-  }) => {
-    // The image's command, seeding six months, then a sign-in: more than the default 30 s on CI.
-    test.setTimeout(90_000);
-    expect(user.email).not.toBe(DEMO_EMAIL);
+  const made = await createDemoUser(app.database);
 
-    const made = await createDemoUser(app.database);
+  expect(made.code).toBe(0);
+  expect(made.stderr).toBe("");
 
-    expect(made.code).toBe(0);
-    expect(made.stderr).toBe("");
+  const password = passwordIn(made.stdout);
 
-    const password = passwordIn(made.stdout);
+  // Printed once, and nothing else of a secret: the database's own password stays out.
+  expect(made.stdout.split(password)).toHaveLength(2);
+  expect(made.stdout).not.toContain("postgres");
 
-    // Printed once, and nothing else of a secret: the database's own password stays out.
-    expect(made.stdout.split(password)).toHaveLength(2);
-    expect(made.stdout).not.toContain("postgres");
+  const context = await browser.newContext({ baseURL: app.baseURL });
+  const page = await context.newPage();
 
-    const context = await browser.newContext({ baseURL: app.baseURL });
-    const page = await context.newPage();
+  try {
+    await visit(page, "/sign-in");
+    await page.getByLabel("E-mail").fill(DEMO_EMAIL);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
 
-    try {
-      await visit(page, "/sign-in");
-      await page.getByLabel("E-mail").fill(DEMO_EMAIL);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByRole("button", { name: "Sign in" }).click();
+    // An ordinary user, who signs in at once: no temporary password to replace first.
+    await expect(page.getByRole("heading", { level: 1, name: "Monthly review" })).toBeVisible();
 
-      // An ordinary user, who signs in at once: no temporary password to replace first.
-      await expect(page.getByRole("heading", { level: 1, name: "Monthly review" })).toBeVisible();
+    const { user: signedIn } = Schema.decodeUnknownSync(SessionUser)(
+      await (await page.request.get("/api/auth/get-session")).json(),
+    );
 
-      const { user: signedIn } = Schema.decodeUnknownSync(SessionUser)(
-        await (await page.request.get("/api/auth/get-session")).json(),
-      );
+    expect(signedIn.email).toBe(DEMO_EMAIL);
+    expect(signedIn.role).toBe("user");
+    expect(signedIn.mustChangePassword).toBe(false);
 
-      expect(signedIn.email).toBe(DEMO_EMAIL);
-      expect(signedIn.role).toBe("user");
-      expect(signedIn.mustChangePassword).toBe(false);
+    // The fixture's accounts, and only those.
+    await visit(page, "/accounts");
 
-      // The fixture's accounts, and only those.
-      await visit(page, "/accounts");
-
-      for (const made of madeUpAccounts) {
-        await expect(
-          page.getByRole("link", { name: new RegExp(`^${made.name}( |$)`) }),
-        ).toBeVisible();
-      }
-    } finally {
-      await context.close();
+    for (const made of madeUpAccounts) {
+      await expect(
+        page.getByRole("link", { name: new RegExp(`^${made.name}( |$)`) }),
+      ).toBeVisible();
     }
-  });
-
-  test("running it a second time changes no row, and keeps the password", async ({ app }) => {
-    test.setTimeout(90_000);
-
-    const owner = await data.ownerOf(DEMO_EMAIL);
-    const before = await rowsOf(owner);
-
-    expect(before.get("account")).toHaveLength(madeUpAccounts.length);
-    expect(before.get("statement_line")?.length).toBeGreaterThan(0);
-    expect(before.get("category")?.length).toBeGreaterThan(0);
-
-    const again = await createDemoUser(app.database);
-
-    expect(again.code).toBe(0);
-    expect(again.stderr).toBe("");
-    expect(again.stdout).toContain(`${DEMO_EMAIL} already exists with data; nothing was changed`);
-
-    expect(await rowsOf(owner)).toEqual(before);
-    expect(await data.ownerOf(DEMO_EMAIL)).toBe(owner);
-  });
+  } finally {
+    await context.close();
+  }
 });
 
-test.describe("with a password given", () => {
-  test.use({ appEnvironment: { GOUSSET_E2E_WORKER: "demo-user-given" } });
+test("running it a second time changes no row, and keeps the password", async ({ app }) => {
+  test.setTimeout(90_000);
 
-  test("a password that is too short is refused, and nothing is made", async ({ app, user }) => {
-    expect(user.email).not.toBe(DEMO_EMAIL);
+  const owner = await data.ownerOf(DEMO_EMAIL);
+  const before = await rowsOf(owner);
 
-    const refused = await createDemoUser(app.database, "short");
+  expect(before.get("account")).toHaveLength(madeUpAccounts.length);
+  expect(before.get("statement_line")?.length).toBeGreaterThan(0);
+  expect(before.get("category")?.length).toBeGreaterThan(0);
 
-    expect(refused.code).toBe(1);
-    expect(refused.stdout).toBe("");
-    expect(refused.stderr).toContain("the password must have 8 to 128 characters");
-    expect(await signInStatus(app.baseURL, { email: DEMO_EMAIL, password: "short" })).toBe(401);
-  });
+  const again = await createDemoUser(app.database);
 
-  test("the password given is the one that signs in, and is not printed", async ({ app }) => {
-    test.setTimeout(90_000);
+  expect(again.code).toBe(0);
+  expect(again.stderr).toBe("");
+  expect(again.stdout).toContain(`${DEMO_EMAIL} already exists with data; nothing was changed`);
 
-    const given = "demo-given-password-e2e";
-    const made = await createDemoUser(app.database, given);
-
-    expect(made.code).toBe(0);
-    expect(made.stdout).not.toContain(given);
-    expect(made.stderr).toBe("");
-    expect(await signInStatus(app.baseURL, { email: DEMO_EMAIL, password: given })).toBe(200);
-  });
+  expect(await rowsOf(owner)).toEqual(before);
+  expect(await data.ownerOf(DEMO_EMAIL)).toBe(owner);
 });
