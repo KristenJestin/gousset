@@ -3,6 +3,7 @@ import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 
 import { conditionMerchantsIn } from "../rules/rules";
+import { refundMerchantsIn } from "./refund-merchants";
 import { compactOf, merchantName } from "./labels";
 import { sureShopsOfLines } from "./towns";
 
@@ -196,7 +197,13 @@ export async function mergeTownMerchantsIn(transaction: UserTransaction): Promis
   // A condition names a merchant by its id inside the rule's JSON, which no foreign key follows
   // (#37): one a condition names is the user's, never merged away.
   const conditioned = await conditionMerchantsIn(transaction);
-  const named = new Set([...[...ruled, ...paid].map((row) => row.id), ...conditioned]);
+
+  const named = new Set([
+    ...[...ruled, ...paid].map((row) => row.id),
+    ...conditioned,
+    ...(await refundMerchantsIn(transaction)),
+  ]);
+
   const aliasesOf = new Map<string, Array<AliasRow>>();
 
   for (const row of aliases) {

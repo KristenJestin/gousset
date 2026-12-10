@@ -396,6 +396,12 @@ export const ENTRY_PARTS: ExportTable = {
       holds:
         "how much of the line, positive (0 for a loan's instalment of capital alone), in minor units of its account's currency",
     },
+    // Added after the others (#560): the database keeps it last.
+    {
+      name: "merchant_id",
+      holds:
+        "on a refund of a line linked into another line's expense, who paid it back: the merchant its line had before (merchants.id); empty otherwise",
+    },
   ],
 };
 
