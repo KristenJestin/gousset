@@ -6,6 +6,7 @@ import type { CategoryPreset } from "../default-categories";
 import { conditionMerchantsIn } from "../rules/rules";
 import { compactOf, nameKey } from "./labels";
 import type { MerchantKey } from "./labels";
+import { refundMerchantsIn } from "./refund-merchants";
 import { isUntouched } from "./town-merge";
 import type { AliasRow } from "./town-merge";
 
@@ -334,6 +335,7 @@ export async function giveKnownDefaultsIn(
   const named = new Set([
     ...[...ruled, ...paid].flatMap((row) => (row.id === null ? [] : [row.id])),
     ...(await conditionMerchantsIn(transaction)),
+    ...(await refundMerchantsIn(transaction, ids)),
   ]);
 
   const aliasesOf = new Map<string, Array<AliasRow>>();

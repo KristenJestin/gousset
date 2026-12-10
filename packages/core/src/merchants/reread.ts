@@ -14,6 +14,7 @@ import { formerMerchantKey, keyBeforeCardForms, merchantKey, merchantName } from
 import type { MerchantKey } from "./labels";
 import { recogniseIn } from "./merchants";
 import type { Recognised } from "./merchants";
+import { refundMerchantsIn } from "./refund-merchants";
 import { isUntouched, mergeTownMerchantsIn } from "./town-merge";
 import type { AliasRow, MerchantRow } from "./town-merge";
 import { shopsOfLines } from "./towns";
@@ -185,7 +186,12 @@ async function forgetStaleIn(
       .from(entry)
       .where(inArray(entry.merchantId, ids));
 
-    const named = new Set([...[...ruled, ...paid].map((row) => row.id), ...conditioned]);
+    const named = new Set([
+      ...[...ruled, ...paid].map((row) => row.id),
+      ...conditioned,
+      ...(await refundMerchantsIn(transaction, ids)),
+    ]);
+
     const aliasesOf = new Map<string, Array<AliasRow>>();
 
     for (const row of aliases) {

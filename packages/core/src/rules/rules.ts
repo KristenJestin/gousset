@@ -1038,10 +1038,33 @@ function addChanged(
  * every enabled rule its line meets attaches its subject to it, an expense; a rule's transfer makes
  * the line a transfer with its account (#214). How many lines the rules classified or paired.
  */
-export async function applyRulesToImport(
+export function applyRulesToImport(
   transaction: UserTransaction,
   owner: string,
   importId: string,
+): Promise<number> {
+  return applyRulesWhere(transaction, owner, eq(statementLine.importId, importId));
+}
+
+/**
+ * Applies the user's rules to the entries of the lines `lineIds` as an import would today
+ * (`applyRulesToImport`), in the caller's transaction: a line unlinked is its own again (#560).
+ */
+export function applyRulesToLines(
+  transaction: UserTransaction,
+  owner: string,
+  lineIds: ReadonlyArray<string>,
+): Promise<number> {
+  return lineIds.length === 0
+    ? Promise.resolve(0)
+    : applyRulesWhere(transaction, owner, inArray(statementLine.id, [...lineIds]));
+}
+
+/** `applyRulesToImport`, on the counted lines `selected` selects. */
+async function applyRulesWhere(
+  transaction: UserTransaction,
+  owner: string,
+  selected: SQL,
 ): Promise<number> {
   const rules = await transaction
     .select()
@@ -1085,7 +1108,7 @@ export async function applyRulesToImport(
     .innerJoin(account, eq(account.id, statementLine.accountId))
     .innerJoin(entryPart, eq(entryPart.lineId, statementLine.id))
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
-    .where(and(eq(statementLine.importId, importId), eq(statementLine.state, "counted")));
+    .where(and(selected, eq(statementLine.state, "counted")));
 
   const merchantOf = tried.some((each) => readsMerchant(each.conditions))
     ? await merchantReader(transaction)

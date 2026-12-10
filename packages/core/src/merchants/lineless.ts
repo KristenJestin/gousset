@@ -11,6 +11,7 @@ import type { UserTransaction } from "@gousset/db/user-data";
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { conditionMerchantsIn } from "../rules/rules";
+import { refundMerchantsIn } from "./refund-merchants";
 import { merchantKey, merchantName } from "./labels";
 
 // The merchants no line names (#403; docs/data-model.md, v0.3, "Merchants no line names"): a
@@ -69,6 +70,8 @@ export async function linelessMerchantsIn(
   const named = new Set([
     ...aliases.flatMap((row) => (keys.has(row.alias) ? [row.merchantId] : [])),
     ...given.flatMap((row) => (row.id === null ? [] : [row.id])),
+    // A refund it paid back is a line of its (#560).
+    ...(await refundMerchantsIn(transaction)),
   ]);
 
   const merchants = await transaction.select({ id: merchant.id }).from(merchant);
@@ -120,7 +123,12 @@ export async function forgetLinelessIn(transaction: UserTransaction): Promise<nu
       .from(entry)
       .where(inArray(entry.merchantId, ids));
 
-    const named = new Set([...[...ruled, ...paid].map((row) => row.id), ...conditioned]);
+    const named = new Set([
+      ...[...ruled, ...paid].map((row) => row.id),
+      ...conditioned,
+      ...(await refundMerchantsIn(transaction, ids)),
+    ]);
+
     const namesOf = new Map<string, Array<string>>();
 
     for (const row of aliases) {

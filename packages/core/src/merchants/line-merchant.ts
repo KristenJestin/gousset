@@ -8,7 +8,7 @@ import {
   statementLine,
 } from "@gousset/db/schema/ledger";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Result } from "effect";
 
@@ -253,8 +253,9 @@ export async function restLinesOf(
 /** Who a line paid, and through whom. */
 export type LineMerchant = {
   /**
-   * Who was paid: its entry's merchant (a rule's or the user's), else its label's when that is no
-   * intermediary; null for none known.
+   * Who was paid: who paid back its refund linked into another line's expense (#560), else its
+   * entry's merchant (a rule's or the user's), else its label's when that is no intermediary; null
+   * for none known.
    */
   readonly merchant: NamedMerchant | null;
   /** The intermediary its label names, when it names one. */
@@ -305,6 +306,40 @@ const entryLook = {
   merchantColor: entryMerchant.color,
   merchantLogoSha: logoShaOf(entryMerchant.id),
 };
+
+/** Who paid back a refund linked into another line's expense (#560): its part's merchant. */
+const refundMerchant = alias(merchant, "refund_merchant");
+
+const refundLook = {
+  refundId: refundMerchant.id,
+  refundName: refundMerchant.name,
+  refundIntermediary: refundMerchant.isIntermediary,
+  refundColor: refundMerchant.color,
+  refundLogoSha: logoShaOf(refundMerchant.id),
+};
+
+/** A part's merchant, as `refundLook` reads it. */
+type RefundRead = {
+  readonly refundId: string | null;
+  readonly refundName: string | null;
+  readonly refundIntermediary: boolean | null;
+  readonly refundColor: string | null;
+  readonly refundLogoSha: string | null;
+};
+
+/**
+ * Who paid back a refund (#560): the merchant its line's own entry had before the link took it,
+ * kept on its part; undefined for none, or for an intermediary, as an entry's merchant is read.
+ */
+function refundMerchantOf(part: RefundRead): NamedMerchant | undefined {
+  return part.refundId === null || part.refundName === null || part.refundIntermediary !== false
+    ? undefined
+    : {
+        id: part.refundId,
+        name: part.refundName,
+        look: lookOf(part.refundColor, part.refundLogoSha),
+      };
+}
 
 /** What a line's merchant is read from; undefined for no line of the user's. */
 async function factsOf(
@@ -365,6 +400,7 @@ async function factsOf(
       merchantName: entryMerchant.name,
       merchantIntermediary: entryMerchant.isIntermediary,
       ...entryLook,
+      ...refundLook,
       classifiedBy: entry.classifiedBy,
       ruleId: entry.ruleId,
       role: entryPart.role,
@@ -376,6 +412,7 @@ async function factsOf(
     .from(entryPart)
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
     .leftJoin(entryMerchant, eq(entryMerchant.id, entry.merchantId))
+    .leftJoin(refundMerchant, eq(refundMerchant.id, entryPart.merchantId))
     .where(eq(entryPart.lineId, line.id));
 
   const entries = lock ? await query.for("update", { of: entry }) : await query;
@@ -385,16 +422,18 @@ async function factsOf(
   return {
     labelMerchant: named,
     entryMerchant:
-      one?.merchantId === null ||
-      one?.merchantId === undefined ||
-      one.merchantName === null ||
-      one.merchantIntermediary !== false
+      one === undefined
         ? null
-        : {
-            id: one.merchantId,
-            name: one.merchantName,
-            look: lookOf(one.merchantColor, one.merchantLogoSha),
-          },
+        : (refundMerchantOf(one) ??
+          (one.merchantId === null ||
+          one.merchantName === null ||
+          one.merchantIntermediary !== false
+            ? null
+            : {
+                id: one.merchantId,
+                name: one.merchantName,
+                look: lookOf(one.merchantColor, one.merchantLogoSha),
+              })),
     whole:
       line.state === "counted" && one !== undefined && one.parts === 1 && one.role === "payment"
         ? one
@@ -489,10 +528,12 @@ export async function merchantsOfLines(
       merchantName: entryMerchant.name,
       merchantIntermediary: entryMerchant.isIntermediary,
       ...entryLook,
+      ...refundLook,
     })
     .from(entryPart)
     .innerJoin(entry, eq(entry.id, entryPart.entryId))
     .leftJoin(entryMerchant, eq(entryMerchant.id, entry.merchantId))
+    .leftJoin(refundMerchant, eq(refundMerchant.id, entryPart.merchantId))
     .where(
       inArray(
         entryPart.lineId,
@@ -519,19 +560,21 @@ export async function merchantsOfLines(
     const key = keyOf.get(line.id);
     const label = key === null || key === undefined ? undefined : byAlias.get(key);
 
-    // Its one entry's merchant, when it is no intermediary, as `factsOf` reads it.
+    // Who paid back its refund (#560), else its one entry's merchant, when it is no intermediary, as
+    // `factsOf` reads it.
     const own =
-      only === undefined ||
-      others.length > 0 ||
-      only.merchantId === null ||
-      only.merchantName === null ||
-      only.merchantIntermediary !== false
+      only === undefined || others.length > 0
         ? undefined
-        : {
-            id: only.merchantId,
-            name: only.merchantName,
-            look: lookOf(only.merchantColor, only.merchantLogoSha),
-          };
+        : (refundMerchantOf(only) ??
+          (only.merchantId === null ||
+          only.merchantName === null ||
+          only.merchantIntermediary !== false
+            ? undefined
+            : {
+                id: only.merchantId,
+                name: only.merchantName,
+                look: lookOf(only.merchantColor, only.merchantLogoSha),
+              }));
 
     const rest = rests.get(line.id);
 
@@ -604,11 +647,12 @@ export async function linesOfMerchant(
 
   const names = new Set(aliases.map((row) => row.alias));
 
+  // Those whose entry was given it, and the refunds it paid back (#560).
   const given = await transaction
     .selectDistinct({ lineId: entryPart.lineId })
     .from(entry)
     .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
-    .where(eq(entry.merchantId, merchantId));
+    .where(or(eq(entry.merchantId, merchantId), eq(entryPart.merchantId, merchantId)));
 
   // A line's cleaned label is not stored: the distinct raw labels are read (a few thousand, however
   // many lines), and only the lines of those whose key is one of the merchant's are read again.

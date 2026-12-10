@@ -34,7 +34,7 @@ import { Context, Effect, Layer, Result } from "effect";
 import { lineCategoryOf } from "../category-store";
 import type { LineCategory } from "../category-store";
 import { takeCategoryTurn } from "../category-turn";
-import { entriesForLines, settleEntries } from "../entries";
+import { entriesForLines, giveMerchantsBack, settleEntries } from "../entries";
 import {
   CategoryNotFound,
   FundRefused,
@@ -53,6 +53,7 @@ import type { LineAccount } from "../lines";
 import { releaseInstalmentLines } from "../loans/loans";
 import { merchantKey } from "../merchants/labels";
 import type { Money } from "../month";
+import { applyRulesToLines } from "../rules/rules";
 import { today } from "../today";
 import { transferCandidatesOf } from "../transfers/pair-lines";
 import { shiftDay } from "../transfers/pairing";
@@ -1369,6 +1370,16 @@ export async function linkIn(
   // funded it fund that expense now (#29); an income is funded by none, and they fund nothing.
   const ownIds = await entryIdsOf(transaction, line.id);
 
+  // A refund keeps who paid it back, the merchant its own entry had (#560): the expense keeps its own.
+  // `own.length > 1` is refused above, so this has one entry at most: the first row is the only one.
+  const [ownMerchant] =
+    role === "refund" && ownIds.length > 0
+      ? await transaction
+          .select({ id: entry.merchantId })
+          .from(entry)
+          .where(inArray(entry.id, [...ownIds]))
+      : [];
+
   if (ownIds.length > 0) {
     if (expense.kind === "expense") {
       await transaction
@@ -1386,6 +1397,7 @@ export async function linkIn(
     lineId: line.id,
     role,
     amountMinor,
+    merchantId: ownMerchant?.id ?? null,
   });
 
   if (role === "payment" && line.bookedOn < expense.happenedOn) {
@@ -1474,6 +1486,9 @@ async function unlinkIn(
   lineId: string,
   day: string,
 ): Promise<Result.Result<LineExpenses, LineNotFound | NotLinked>> {
+  // Its turn among the changes of the categories, before any row lock: the rules it applies to the
+  // line freed (#560) read the categories as they are until it commits.
+  await takeCategoryTurn(transaction, owner);
   await lockLines(transaction, [lineId]);
 
   const line = await readLine(transaction, lineId, day);
@@ -1493,9 +1508,10 @@ async function unlinkIn(
     return Result.fail(new NotLinked({ lineId }));
   }
 
-  await transaction
+  const taken = await transaction
     .delete(entryPart)
-    .where(and(eq(entryPart.entryId, expense.id), eq(entryPart.lineId, line.id)));
+    .where(and(eq(entryPart.entryId, expense.id), eq(entryPart.lineId, line.id)))
+    .returning({ lineId: entryPart.lineId, merchantId: entryPart.merchantId });
 
   // The user's "not one expense" holds: the matching of top-ups never links the line again (#28),
   // and a refund taken out is no refund to propose again (#208).
@@ -1517,6 +1533,10 @@ async function unlinkIn(
     leaving ? [{ entryId: expense.id, bookedOn: line.bookedOn }] : [],
   );
   await entriesForLines(transaction, owner, [line.id]);
+
+  // Its own again, as an import would make it today (#560): who paid it back, then the rules.
+  await giveMerchantsBack(transaction, taken);
+  await applyRulesToLines(transaction, owner, [line.id]);
 
   return Result.succeed(await lineExpenses(transaction, line));
 }

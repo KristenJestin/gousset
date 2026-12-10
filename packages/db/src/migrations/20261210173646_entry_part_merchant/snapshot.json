@@ -1,0 +1,71 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3371211b-083b-4176-a378-d5738bb7e91e",
+  "prevIds": ["2a0b5ab5-9ed2-4b31-9386-a25a88e82dc8"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "entry_part", "merchant_id"],
+      "writes": [
+        "s|col|public.entry_part.merchant_id",
+        "n|col|public.entry_part.merchant_id",
+        "e|col|public.entry_part.merchant_id"
+      ],
+      "reads": ["n|tbl|public.entry_part", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "entry_part", "entry_part_merchant_id_idx"],
+      "writes": [
+        "s|idx|public.entry_part_merchant_id_idx",
+        "n|idx|public.entry_part_merchant_id_idx",
+        "e|idx|public.entry_part_merchant_id_idx",
+        "n|rel|public.entry_part_merchant_id_idx"
+      ],
+      "reads": ["n|tbl|public.entry_part", "n|sch|public", "n|col|public.entry_part.merchant_id"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "entry_part",
+        "name": "merchant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "entry_part",
+        "name": "entry_part_merchant_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "merchant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
