@@ -161,7 +161,7 @@ test("a rule on the invented label, through MCP; the next import's line is a tra
   expect(shown.text).toContain(
     "Transfer to PEA (NorthBroker), paired by a rule: never counted as spending. Set aside: money moved to savings or investments.",
   );
-  expect(shown.text).not.toContain("Category:");
+  expect(shown.text).toContain("Category: transfer to PEA (NorthBroker)");
 
   const month = await call("month", { action: "summary", month: "2026-11" });
 
