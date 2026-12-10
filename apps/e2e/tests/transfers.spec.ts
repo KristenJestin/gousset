@@ -625,8 +625,8 @@ test("an MCP client shows a transfer, unpairs it, pairs it again and pairs every
   expect(shown.text).toContain(
     "Transfer to Livret A (Riverside Bank), paired by Gousset: never counted as spending. Set aside: money moved to savings or investments.",
   );
-  // A transfer is no expense: it has no category.
-  expect(shown.text).not.toContain("Category:");
+  // A transfer is no expense: the line reads as a transfer where its category would be (#557).
+  expect(shown.text).toContain("Category: transfer to Livret A (Riverside Bank)");
 
   const unpaired = await callLines(session.client, { action: "unpair", line });
 

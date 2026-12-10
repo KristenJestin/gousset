@@ -72,12 +72,16 @@ export async function transferSidesOf(
 
   const asked = new Set(ids);
 
-  // Each asked line with the id of its other side, and the way the money went from the line.
-  const sides = pairs.map((pair) =>
-    asked.has(pair.outLineId)
-      ? { lineId: pair.outLineId, otherId: pair.inLineId, direction: "to" as const }
-      : { lineId: pair.inLineId, otherId: pair.outLineId, direction: "from" as const },
-  );
+  // Each asked line with the id of its other side, and the way the money went from the line. Both
+  // lines of a pair may be asked at once: each gets its own side.
+  const sides = pairs.flatMap((pair) => [
+    ...(asked.has(pair.outLineId)
+      ? [{ lineId: pair.outLineId, otherId: pair.inLineId, direction: "to" as const }]
+      : []),
+    ...(asked.has(pair.inLineId)
+      ? [{ lineId: pair.inLineId, otherId: pair.outLineId, direction: "from" as const }]
+      : []),
+  ]);
 
   const rows = await transaction
     .select({
