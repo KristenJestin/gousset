@@ -38,8 +38,16 @@ const wordAt = (name: Locator, word: string) =>
     return { left: word.left - box.left, right: word.right - box.left, width: box.width };
   }, word);
 
+/** How many lines an element's box holds. */
+const lineCount = (name: Locator) =>
+  name.evaluate((node) =>
+    Math.round(
+      node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight),
+    ),
+  );
+
 test.describe("OperationsList, a long category", () => {
-  test('a line in "Eating out › Takeaway", a list 1,024 px wide: one line, cut at its start, "Takeaway" whole', async ({
+  test('a line in "Eating out › Takeaway", a list 1,024 px wide: one line, reading left to right, "Takeaway" whole', async ({
     page,
   }) => {
     await show(page);
@@ -48,39 +56,22 @@ test.describe("OperationsList, a long category", () => {
 
     await expect(name).toBeVisible();
 
-    // One line, ellipsis at the start: text-overflow on a box that reads right to left, its text
-    // isolated so that it still reads left to right.
-    await expect(name).toHaveCSS("text-overflow", "ellipsis");
-    await expect(name).toHaveCSS("direction", "rtl");
-    await expect(name).toHaveCSS("white-space", "nowrap");
-    await expect(name.locator("[dir]")).toHaveCSS("direction", "ltr");
-
-    expect(
-      await name.evaluate((node) => ({
-        // Measured on the text's own box: browsers differ on the `scrollWidth` of a box that
-        // overflows on the left.
-        cut:
-          (node.querySelector("[dir]")?.getBoundingClientRect().width ?? 0) >
-          node.getBoundingClientRect().width,
-        lines: Math.round(
-          node.getBoundingClientRect().height /
-            Number.parseFloat(getComputedStyle(node).lineHeight),
-        ),
-      })),
-    ).toEqual({ cut: true, lines: 1 });
+    // One line, whether the name fits or not: how much room a name takes is the font's business, and
+    // this one sits at the edge of the column (Firefox sets it a few pixels narrower than Chromium
+    // does), so the cut itself is asserted on a name that is long in every browser, below.
+    expect(await lineCount(name)).toBe(1);
 
     const eating = await wordAt(name, "Eating");
     const arrow = await wordAt(name, "›");
     const takeaway = await wordAt(name, "Takeaway");
 
-    // The start is cut off to the left of the box, the end is whole inside it.
-    expect(eating.left, '"Eating" runs past the box on the left').toBeLessThan(0);
+    // The end is whole inside the box.
     expect(takeaway.left, '"Takeaway" starts inside the box').toBeGreaterThanOrEqual(0);
     expect(takeaway.right, '"Takeaway" ends inside the box').toBeLessThanOrEqual(
       takeaway.width + 1,
     );
 
-    // It still reads left to right: the child's name after the parent's, the arrow between.
+    // It reads left to right: the child's name after the parent's, the arrow between.
     expect(eating.left).toBeLessThan(arrow.left);
     expect(arrow.left).toBeLessThan(takeaway.left);
 
@@ -95,6 +86,44 @@ test.describe("OperationsList, a long category", () => {
 
     // The column keeps its width.
     expect((await name.boundingBox())?.width).toBeLessThanOrEqual(192);
+  });
+
+  test('a name too long for its column ("Subscriptions › Phone and internet") is cut at its start, its end whole', async ({
+    page,
+  }) => {
+    await show(page);
+
+    const name = nameOf(page, "Subscriptions › Phone and internet");
+
+    await expect(name).toBeVisible();
+
+    // Ellipsis at the start: text-overflow on a box that reads right to left, its text isolated so
+    // that it still reads left to right.
+    await expect(name).toHaveCSS("text-overflow", "ellipsis");
+    await expect(name).toHaveCSS("direction", "rtl");
+    await expect(name).toHaveCSS("white-space", "nowrap");
+    await expect(name.locator("[dir]")).toHaveCSS("direction", "ltr");
+
+    expect(await lineCount(name)).toBe(1);
+
+    const subscriptions = await wordAt(name, "Subscriptions");
+    const arrow = await wordAt(name, "›");
+    const phone = await wordAt(name, "Phone");
+    const internet = await wordAt(name, "internet");
+
+    // The start runs past the box on the left (the browser draws the ellipsis there), the end is
+    // whole inside it. Measured on the words' own boxes: browsers differ on the `scrollWidth` of a
+    // box that overflows on the left.
+    expect(subscriptions.left, '"Subscriptions" runs past the box on the left').toBeLessThan(0);
+    expect(phone.left, '"Phone" starts inside the box').toBeGreaterThanOrEqual(0);
+    expect(internet.right, '"internet" ends inside the box').toBeLessThanOrEqual(
+      internet.width + 1,
+    );
+
+    // It still reads left to right.
+    expect(subscriptions.left).toBeLessThan(arrow.left);
+    expect(arrow.left).toBeLessThan(phone.left);
+    expect(phone.left).toBeLessThan(internet.left);
   });
 
   test('hovering the cut name shows "Eating out › Takeaway" whole', async ({ page }) => {
