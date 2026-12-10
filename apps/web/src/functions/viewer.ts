@@ -1,3 +1,4 @@
+import { isHeldForPasswordChange } from "@gousset/auth";
 import { settleDefaultNames } from "@gousset/core/default-categories";
 import { getLocale } from "@gousset/i18n/runtime";
 import { createServerFn } from "@tanstack/react-start";
@@ -29,8 +30,9 @@ export const getViewer = createServerFn({ method: "GET" }).handler(() =>
 
         // A user made before #195, or by the administrator: the defaults they never touched take
         // the language of this page, once (packages/core, `settleDefaultNames`). A failure leaves
-        // them as they are, for the next page to try again; the page itself opens.
-        if (user.defaultCategoriesSettled !== true) {
+        // them as they are, for the next page to try again; the page itself opens. A session held
+        // for a password change writes nothing: the settling waits for the user's own password.
+        if (user.defaultCategoriesSettled !== true && !isHeldForPasswordChange(session)) {
           yield* Effect.promise(() =>
             runCore(settleDefaultNames(user.id, getLocale())).catch(() => undefined),
           );

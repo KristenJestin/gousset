@@ -14,8 +14,8 @@ const refused = (code: string, status: number) =>
 
 /**
  * The signed-in user's whole export (#22): a zip of their rows as JSON and CSV, the files they
- * imported, their receipts' files (#217), and a manifest, sent as it is made. A page of another site can make the browser download it, never read
- * it: it answers no CORS request, and the file lands on the user's own machine. Past what a zip
+ * imported, their receipts' files (#217), and a manifest, sent as it is made. Only Gousset's own pages
+ * start it (`Sec-Fetch-Site`), and no other site can read it: it answers no CORS request. Past what a zip
  * holds it leaves the receipts' files out, the manifest saying so; one that would pass it even
  * without them is refused before it is written, with a sentence the browser shows in place of the
  * download.
@@ -24,6 +24,15 @@ export const Route = createFileRoute("/api/export")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        // Started from another site, by a link or a navigation, the export would still be built
+        // and land in the user's downloads: only Gousset's own pages start it. A client that is
+        // no browser sends no such header, and an address typed by the user sends `none`.
+        const site = request.headers.get("sec-fetch-site");
+
+        if (site === "cross-site" || site === "same-site") {
+          return refused("CROSS_SITE_REQUEST", 403);
+        }
+
         const { session, refusal } = await usableSession(request.headers);
 
         // A temporary password exports nothing: someone else chose it (#70, #79).

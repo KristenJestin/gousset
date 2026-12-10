@@ -409,3 +409,70 @@ test("a default renamed by hand to the other language's name is kept", async ({
   expect(await categoriesOf(person.id)).toEqual(sameOrder(expected));
   expect(await settled(person.email)).toBe(true);
 });
+
+// Issue #565, "How to verify": a session held for a password change writes nothing.
+test("signed in with a temporary password, the default categories keep their names", async ({
+  app,
+  user,
+  browser,
+}) => {
+  const person = personOfItsOwn("ilona");
+  const temporary = `${person.password}-temporary`;
+
+  // Created by an administrator whose browser speaks English: the English set, not settled.
+  const asAdmin = await request.newContext({
+    baseURL: app.baseURL,
+    extraHTTPHeaders: { Origin: app.baseURL, "Accept-Language": "en-US,en;q=0.9" },
+    storageState: { cookies: [...user.cookies], origins: [] },
+  });
+
+  try {
+    const answer = await asAdmin.post(CREATE_USER_PATH, {
+      data: { ...person, password: temporary, data: { mustChangePassword: true } },
+    });
+
+    expect(answer.ok(), await answer.text()).toBe(true);
+  } finally {
+    await asAdmin.dispose();
+  }
+
+  // Signed in with the temporary password, never changed: the session is held for the change.
+  const asHeld = await request.newContext({
+    baseURL: app.baseURL,
+    extraHTTPHeaders: { Origin: app.baseURL },
+  });
+
+  let held: TestUser;
+
+  try {
+    const signedIn = await asHeld.post(SIGN_IN_PATH, {
+      data: { email: person.email, password: temporary },
+    });
+
+    expect(signedIn.ok(), await signedIn.text()).toBe(true);
+
+    const { cookies } = await asHeld.storageState();
+
+    held = { ...person, password: temporary, cookies };
+  } finally {
+    await asHeld.dispose();
+  }
+
+  const owner = await data.ownerOf(person.email);
+
+  // A page in French opens only the password change, and renames nothing.
+  const context = await browserOf(browser, app.baseURL, held, "fr-FR", "fr");
+
+  try {
+    const page = await context.newPage();
+
+    await page.goto("/settings/categories");
+    await expect(page).toHaveURL(/\/change-password/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  } finally {
+    await context.close();
+  }
+
+  expect(await categoriesOf(owner)).toEqual(sameOrder(defaultRows("en")));
+  expect(await settled(person.email)).toBe(false);
+});

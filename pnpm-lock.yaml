@@ -731,9 +731,6 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
-      shadcn:
-        specifier: ^4.23.0
-        version: 4.23.0
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
@@ -768,6 +765,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.3
+      shadcn:
+        specifier: ^4.23.0
+        version: 4.23.0
       storybook:
         specifier: 'catalog:'
         version: 10.6.8(@types/react@19.3.0)(prettier@3.10.1)(react@19.3.1)(vite-plus@1.7.0(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1))

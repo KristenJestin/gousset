@@ -17,6 +17,14 @@ export function withReadForWrite(scope: string | undefined): string | undefined 
     : scope;
 }
 
+/**
+ * Whether `prompt` asks for a silent authorization. The OAuth provider trims each token it reads,
+ * so a `none` padded with any whitespace counts as `none` here too: the guard must not see less.
+ */
+export function asksSilentAuthorization(prompt: string): boolean {
+  return prompt.split(/\s+/).includes("none");
+}
+
 /** A client identified by its metadata document (CIMD): its client ID is an HTTPS URL. */
 export function isMetadataDocumentClient(clientId: string): boolean {
   return URL.canParse(clientId) && new URL(clientId).protocol === "https:";

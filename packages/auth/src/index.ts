@@ -18,7 +18,12 @@ import { cimdOptions } from "./cimd";
 import { CLIENT_ADDRESS_HEADER } from "./client-address";
 import { CONSENT_PATH, ISSUED_AT_MS_CLAIM, McpScope, SIGN_IN_PATH, mcpResourceOf } from "./mcp";
 import { alignTokensWithConsents, currentGrant, revokeAllClients } from "./mcp-door";
-import { isMetadataDocumentClient, redirectBoundToClient, withReadForWrite } from "./mcp-guards";
+import {
+  asksSilentAuthorization,
+  isMetadataDocumentClient,
+  redirectBoundToClient,
+  withReadForWrite,
+} from "./mcp-guards";
 import { PASSWORD_LENGTH } from "./password";
 import { clearTemporaryPassword } from "./password-reset";
 
@@ -31,6 +36,8 @@ export {
 } from "./client-address";
 
 export { createSignInLimits } from "./sign-in-attempts";
+
+export { signInEmailOf } from "./sign-in-body";
 
 export type AuthConfig = {
   BETTER_AUTH_URL: string;
@@ -72,6 +79,19 @@ const newUserPasswordOf = Schema.decodeUnknownOption(Schema.Struct({ password: S
 const authorizeQueryOf = Schema.decodeUnknownOption(
   Schema.Struct({
     client_id: Schema.String,
+    redirect_uri: Schema.optional(Schema.String),
+    prompt: Schema.optional(Schema.String),
+    scope: Schema.optional(Schema.String),
+  }),
+);
+
+/**
+ * The parameters the authorize guard reads, each given at most once: one given twice arrives as
+ * an array, which the guard could not read.
+ */
+const guardedParametersOnceOf = Schema.decodeUnknownOption(
+  Schema.Struct({
+    client_id: Schema.optional(Schema.String),
     redirect_uri: Schema.optional(Schema.String),
     prompt: Schema.optional(Schema.String),
     scope: Schema.optional(Schema.String),
@@ -146,6 +166,8 @@ export function createAuth(env: AuthConfig, database: Database) {
       schema: tables,
     }),
     trustedOrigins: [env.BETTER_AUTH_URL],
+    // Gousset never calls it, and it would check a password outside the failed-attempt limit.
+    disabledPaths: ["/verify-password"],
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     emailAndPassword: {
@@ -277,6 +299,15 @@ export function createAuth(env: AuthConfig, database: Database) {
         }
 
         if (ctx.path === "/oauth2/authorize") {
+          // A parameter given twice would slip past the guards below: refused, not skipped.
+          if (Option.isNone(guardedParametersOnceOf(ctx.query ?? {}))) {
+            throw new APIError("BAD_REQUEST", {
+              error: "invalid_request",
+              error_description:
+                "client_id, redirect_uri, prompt and scope must each be given once",
+            });
+          }
+
           const query = authorizeQueryOf(ctx.query);
 
           if (Option.isSome(query)) {
@@ -302,7 +333,7 @@ export function createAuth(env: AuthConfig, database: Database) {
 
             // A silent authorization redirects without showing anything: only for a signed-in user
             // who already allowed this client, never as a redirect from Gousset to anyone.
-            if (prompt.split(" ").includes("none")) {
+            if (asksSilentAuthorization(prompt)) {
               const session = await getSessionFromCtx(ctx);
 
               const allowed =
