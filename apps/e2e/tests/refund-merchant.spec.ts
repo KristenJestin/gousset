@@ -279,6 +279,61 @@ test("Perksclub's page counts both lines, and merchants show for Perksclub too",
   expect(found).not.toContain(`line: ${perks.gymLine}`);
 });
 
+test("a gym's expense with a merchant of its own counts its debit alone, and Perksclub both", async ({
+  page,
+  app,
+  user,
+  baseURL,
+  mcpClientId,
+}) => {
+  const perks = await perksUser(page, app, user, "perks.counts");
+
+  // The gym's expense is named by a rule or by hand: the merchant the import recognised.
+  const gym = await data.asUser(perks.owner, async (transaction) => {
+    const [named] = await transaction
+      .select({ id: merchant.id })
+      .from(merchant)
+      .where(and(eq(merchant.userId, perks.owner), eq(merchant.name, GYM_NAME)));
+
+    const [gymEntry] = await transaction
+      .select({ id: entry.id })
+      .from(entryPart)
+      .innerJoin(entry, eq(entry.id, entryPart.entryId))
+      .where(eq(entryPart.lineId, perks.gymLine));
+
+    if (named === undefined || gymEntry === undefined) {
+      throw new Error("No gym merchant or entry.");
+    }
+
+    await transaction.update(entry).set({ merchantId: named.id }).where(eq(entry.id, gymEntry.id));
+
+    return named.id;
+  });
+
+  const { client } = await connectMcp({
+    baseURL: baseURL ?? "",
+    page,
+    consent: allowReadAndWrite,
+    scope: "read write",
+    clientId: mcpClientId,
+  });
+
+  // The refund counts for Perksclub alone: the count agrees with the list of its lines.
+  const shown = await callTool(client, "merchants", { action: "show", merchant: GYM_NAME });
+
+  expect(shown).toContain("1 line(s) in all are its own.");
+
+  await visit(page, `/settings/merchants/${gym}`);
+  await page.getByRole("link", { name: "Show its lines" }).click();
+
+  await expect(rowsNamed(page, new RegExp(GYM_NAME))).toHaveCount(1);
+  await expect(rowsNamed(page, new RegExp(PERKS_NAME))).toHaveCount(0);
+
+  const perksShown = await callTool(client, "merchants", { action: "show", merchant: PERKS_NAME });
+
+  expect(perksShown).toContain("2 line(s) in all are its own.");
+});
+
 test("unlinking the refund makes it Perksclub's income again, in the rule's category", async ({
   page,
   app,
