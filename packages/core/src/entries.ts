@@ -2,7 +2,7 @@ import { insertDefaultEntries } from "@gousset/db/entries";
 import { category, entry, entryPart, statementLine } from "@gousset/db/schema/ledger";
 import { transfer } from "@gousset/db/schema/transfers";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, exists, inArray, notExists, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -47,6 +47,42 @@ export async function entriesForLines(
 
   await insertDefaultEntries(transaction, owner, lineIds);
   await classifyByMerchants(transaction, { lineIds });
+}
+
+/** A line taken out of an entry, and who paid it back when it was one of its refunds (#560). */
+export type PartTaken = { readonly lineId: string; readonly merchantId: string | null };
+
+/**
+ * Gives the lines `taken` out of an entry, each given its own entry again just before, the merchant
+ * their refund kept (#560): the one their own entry had before they were linked, a rule's or the
+ * user's. Only the entry the line pays is given it: a line still a refund of an entry that stays (one
+ * paid again meanwhile) gives that entry nothing. An entry that has a merchant already, or that is
+ * classified, keeps what it has.
+ */
+export async function giveMerchantsBack(
+  transaction: UserTransaction,
+  taken: ReadonlyArray<PartTaken>,
+): Promise<void> {
+  for (const part of taken) {
+    if (part.merchantId !== null) {
+      await transaction
+        .update(entry)
+        .set({ merchantId: part.merchantId })
+        .where(
+          and(
+            isNull(entry.merchantId),
+            eq(entry.classifiedBy, "default"),
+            inArray(
+              entry.id,
+              transaction
+                .select({ id: entryPart.entryId })
+                .from(entryPart)
+                .where(and(eq(entryPart.lineId, part.lineId), eq(entryPart.role, "payment"))),
+            ),
+          ),
+        );
+    }
+  }
 }
 
 /** `= any(…)` of these ids as one array parameter, however many (uuids hold no comma). */
@@ -172,7 +208,7 @@ export async function settleEntries(
               sql`${entryPart.entryId} = any(array(${stillOverRefunded}))`,
             ),
           )
-          .returning({ lineId: entryPart.lineId });
+          .returning({ lineId: entryPart.lineId, merchantId: entryPart.merchantId });
 
   // The entries with no payment, found by a set difference rather than an anti-join: row-level
   // security makes Postgres expect one row of the user's, and it walked every part of theirs for
@@ -197,7 +233,7 @@ export async function settleEntries(
     unpaidIds.length === 0
       ? []
       : await transaction
-          .select({ lineId: entryPart.lineId })
+          .select({ lineId: entryPart.lineId, merchantId: entryPart.merchantId })
           .from(entryPart)
           .where(sql`${entryPart.entryId} = ${among}`);
 
@@ -232,6 +268,8 @@ export async function settleEntries(
     ...refundsOff.map((part) => part.lineId),
     ...freed.map((part) => part.lineId),
   ]);
+
+  await giveMerchantsBack(transaction, [...refundsOff, ...freed]);
 
   return dropped.length;
 }

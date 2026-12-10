@@ -24,6 +24,8 @@ One `Dockerfile`, at the root of the repository, makes one image for everything 
   run again: what is applied is not applied twice.
 - **`recover-admin <e-mail>`**: gives the administrator who forgot their password a temporary
   one ([`install.md`](install.md#the-administrator-forgot-their-password)), as the tables' owner, and exits.
+- **`demo [password]`**: makes the demonstration user, filled with invented data
+  ([`install.md`](install.md#trying-gousset-with-invented-data)), and exits.
 - **The app logs in to the database as `gousset_app`**, never as the owner `DATABASE_URL` names
   (`docs/data-model.md`, "Ownership and isolation"): no superuser, it owns no table and cannot
   step past row-level security. Its password is derived from the owner's, so `migrate` and the app

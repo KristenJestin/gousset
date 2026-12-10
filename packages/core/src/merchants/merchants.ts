@@ -747,7 +747,20 @@ async function linesOf(
     .from(entry)
     .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
-    .where(and(eq(entry.merchantId, merchantId), ne(statementLine.state, "discarded")));
+    .where(
+      and(
+        // A refund it paid back is its own too (#560), whatever expense it joined; a part naming
+        // another merchant is that one's, not the entry's, as the lines list reads it.
+        or(
+          and(
+            eq(entry.merchantId, merchantId),
+            or(isNull(entryPart.merchantId), eq(entryPart.merchantId, merchantId)),
+          ),
+          eq(entryPart.merchantId, merchantId),
+        ),
+        ne(statementLine.state, "discarded"),
+      ),
+    );
 
   // The top-ups of its purchases (#417) are its own too, read as paid to it.
   const rests = await restLinesOf(transaction, aliases);
@@ -1478,6 +1491,12 @@ export const merchantsLayer = Layer.effect(
                 .update(entry)
                 .set({ merchantId: into.id })
                 .where(eq(entry.merchantId, from.id));
+
+              // So do the refunds it paid back (#560).
+              await transaction
+                .update(entryPart)
+                .set({ merchantId: into.id })
+                .where(eq(entryPart.merchantId, from.id));
 
               // A planned payment's merchant too (#278): its deletion would clear it.
               await transaction

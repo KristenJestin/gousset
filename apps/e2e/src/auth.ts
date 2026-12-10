@@ -100,6 +100,32 @@ export async function signInStatus(
   }
 }
 
+/**
+ * Tries to sign in with a body of a given kind, as a client other than the app's own pages may
+ * send it: `form` is `application/x-www-form-urlencoded`, `text` is `text/plain`. Gives the status.
+ */
+export async function signInStatusAs(
+  baseURL: string,
+  kind: "form" | "text",
+  credentials: { email: string; password: string },
+): Promise<number> {
+  const context = await appRequest(baseURL);
+
+  try {
+    const response =
+      kind === "form"
+        ? await context.post(SIGN_IN_PATH, { form: credentials })
+        : await context.post(SIGN_IN_PATH, {
+            headers: { "Content-Type": "text/plain" },
+            data: JSON.stringify(credentials),
+          });
+
+    return response.status();
+  } finally {
+    await context.dispose();
+  }
+}
+
 /** The first user of an installation, through sign-up: the administrator. */
 export async function signUp(baseURL: string, person: Person): Promise<TestUser> {
   const context = await appRequest(baseURL);

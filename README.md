@@ -79,6 +79,9 @@ is in [`docs/releases.md`](docs/releases.md).
 
 How to work in this repository, for people and agents alike, is in [`AGENTS.md`](AGENTS.md).
 
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to propose a change. To report a vulnerability, follow
+[`SECURITY.md`](SECURITY.md): privately, never in a public issue.
+
 ## Licence
 
 [AGPL-3.0-only](LICENSE).
