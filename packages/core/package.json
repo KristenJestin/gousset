@@ -11,6 +11,7 @@
     "./decimal": "./src/investments/decimal.ts",
     "./look": "./src/look.ts",
     "./default-categories": "./src/default-categories.ts",
+    "./merchants": "./src/merchants/merchants.ts",
     "./category-looks": "./src/category-looks.ts",
     "./imports": "./src/imports/summary.ts",
     "./attachments": "./src/attachments/media.ts",

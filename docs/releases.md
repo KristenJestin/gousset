@@ -24,6 +24,8 @@ One `Dockerfile`, at the root of the repository, makes one image for everything 
   run again: what is applied is not applied twice.
 - **`recover-admin <e-mail>`**: gives the administrator who forgot their password a temporary
   one (below, "Recovering the administrator"), as the tables' owner, and exits.
+- **`demo [password]`**: makes the demonstration user, filled with invented data (below, "Trying
+  Gousset with invented data"), and exits.
 - **The app logs in to the database as `gousset_app`**, never as the owner `DATABASE_URL` names
   (`docs/data-model.md`, "Ownership and isolation"): no superuser, it owns no table and cannot
   step past row-level security. Its password is derived from the owner's, so `migrate` and the app
@@ -176,6 +178,29 @@ database password from its secret, as the app does, and the command logs in as t
 like `migrate`. It logs nothing: the temporary password stays in the terminal it was run from,
 and is kept nowhere but as its hash. Without Compose, `docker run --rm` the image with the same
 `DATABASE_URL` and password, and `recover-admin <e-mail>` as its command.
+
+**Trying Gousset with invented data.** To try Gousset before importing statements of your own,
+make the demonstration user from the running app's container:
+
+```sh
+docker compose exec web gousset demo            # a password is drawn and printed once
+docker compose exec web gousset demo my-password # or one of your choice (8 to 128 characters)
+```
+
+The command (`packages/auth/src/demo.ts`) makes the user `demo@example.com`, an ordinary user (not
+the administrator) who signs in at once with that password, and fills them with the invented data
+of `packages/fixture`, the same that `pnpm db:seed` gives in development: the four accounts and
+their lines for the last six months up to today, the categories, the transfers, the merchants and
+the PEA's investments. It is made the way the app makes a user (the same tables, better-auth's
+password hashing, the rows written under the user's own row-level security), with nothing
+installed beside the image. It is safe to run again: a demonstration user who has accounts is left
+as they are, with a message, and no row changes; one without accounts (a run cut short, or their
+data deleted) is filled, their password unchanged. A password drawn is printed once, on the
+output, and kept nowhere but as its hash; one given as an argument is not printed, and stays in
+the shell's history and in the process list while the command runs. Deleting the demonstration
+user from Settings, Users removes their data as for any user, and the command can then make it
+again. Without Compose, `docker run --rm` the image with the same `DATABASE_URL` and password, and
+`demo` as its command. User administration has no MCP tool (`docs/mcp.md`), so this has none.
 
 In a clone, `docker compose up --build` builds the image instead of pulling it. The database of
 development is another file, `docker-compose.dev.yml` (`pnpm db:start`): another Compose project
