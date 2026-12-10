@@ -6,7 +6,7 @@ import type { LineCategory } from "./category-store";
 import type { LineBank } from "./merchants/bank-lines";
 import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import { LineNotFound, LineSearchRefused, NoteTooLong } from "./errors";
-import type { LineCashMove, LineTrade } from "./investments/line-trades";
+import type { LineCashMove, LineTrade, LineTransferSide } from "./investments/line-trades";
 import { MAX_NOTE, noteLength, noteOf } from "./line-note";
 import type { LineKey } from "./line-order";
 import { LineStore } from "./line-store";
@@ -152,6 +152,13 @@ export type LineRow = {
    * other line.
    */
   readonly cashMove?: LineCashMove | null;
+  /**
+   * The transfer it is a side of, paired (#557), on any account but an investment's deposit or
+   * withdrawal (`cashMove` says that one): the other account and which way the money went, so that
+   * the interface says "to Stock savings plan" in place of a category; null for every other line,
+   * one proposed as a transfer and not paired yet included.
+   */
+  readonly transfer?: LineTransferSide | null;
   /** The user's own words on this line (#457); null for most. */
   readonly note?: string | null;
 };
@@ -388,6 +395,7 @@ export function rowOf(line: FoundLine, reviewing = false): LineRow {
     planned: line.planned ?? null,
     trade: line.trade ?? null,
     cashMove: line.cashMove ?? null,
+    transfer: line.transfer ?? null,
     note: line.note ?? null,
   };
 }

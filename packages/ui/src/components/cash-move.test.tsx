@@ -27,6 +27,15 @@ const ROWS = [
     avatar: { name: "Northbroker" },
     cashMove: { transfer: "from Everyday account", paired: true },
   },
+  {
+    id: "current-side",
+    day: "Mar 2",
+    label: "VIR S/ PEA 0000000000",
+    account: "Everyday account",
+    amount: { minor: -30_000, currency: "EUR" },
+    // #557: a transfer's side on a current account reads the same, with its own label.
+    cashMove: { transfer: "to PEA", paired: true },
+  },
 ];
 
 /** The words of each `data-slot="operation-transfer"` or alike, in order. */
@@ -50,9 +59,12 @@ describe("a deposit's or a withdrawal's cash line", () => {
     expect(wordsOf(markup, "operation-transfer")).toEqual([
       "No transfer paired yet",
       "from Everyday account",
+      "to PEA",
     ]);
-    // Only the paired one: the other keeps its category, as it counts in its month.
-    expect(wordsOf(markup, "operation-transfer-mark")).toEqual(["Transfer"]);
+    // Only the paired ones: the other keeps its category, as it counts in its month, and each mark
+    // has the transfer icon.
+    expect(wordsOf(markup, "operation-transfer-mark")).toEqual(["Transfer", "Transfer"]);
+    expect(markup.match(/data-slot="operation-transfer-icon"/g)).toHaveLength(2);
     expect(markup).toContain("Other");
   });
 
@@ -62,7 +74,8 @@ describe("a deposit's or a withdrawal's cash line", () => {
     expect(wordsOf(markup, "account-line-transfer")).toEqual([
       "No transfer paired yet",
       "from Everyday account",
+      "to PEA",
     ]);
-    expect(wordsOf(markup, "account-line-transfer-mark")).toEqual(["Transfer"]);
+    expect(wordsOf(markup, "account-line-transfer-mark")).toEqual(["Transfer", "Transfer"]);
   });
 });

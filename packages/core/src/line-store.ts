@@ -6,7 +6,7 @@ import type { Receipt } from "./attachments/attachments";
 import type { LineCategory } from "./category-store";
 import type { ImportFormat } from "./imports/summary";
 import type { LineKey } from "./line-order";
-import type { LineCashMove, LineTrade } from "./investments/line-trades";
+import type { LineCashMove, LineTrade, LineTransferSide } from "./investments/line-trades";
 import type { LineInstalment } from "./loans/loans";
 import type { LineBank } from "./merchants/bank-lines";
 import type { LinePlanned } from "./planned/paying";
@@ -121,6 +121,8 @@ export type FoundLine = {
   readonly trade?: LineTrade | null;
   /** The deposit or withdrawal it is the cash of (#482); none when left out. */
   readonly cashMove?: LineCashMove | null;
+  /** The other side of the transfer it is paired in (#557), unless a cash move; none when left out. */
+  readonly transfer?: LineTransferSide | null;
   /** The user's own words on this line (#457); none when left out. */
   readonly note?: string | null;
 };

@@ -118,6 +118,9 @@ export type OperationRow = {
    * A deposit's or a withdrawal's cash line (#482), which `label` words ("Deposit") and `avatar`
    * shows the broker of: `transfer` under it says the other account ("from Everyday account") or
    * that none is paired yet. Once `paired`, "Transfer" stands in place of its category.
+   *
+   * A paired transfer's side on any other account (#557) has it too, with its own label: only
+   * `transfer` ("to Stock savings plan") and `paired` are given.
    */
   cashMove?: { transfer: string; paired: boolean };
   /**
@@ -384,8 +387,9 @@ const COLUMN = {
  * motion: both are static and come and go with their row.
  *
  * A deposit's or a withdrawal's cash line (#482) says under its name the other account of its
- * transfer, or that none is paired yet; paired, "Transfer" stands in the category's column. No
- * motion: both are static and come and go with their row.
+ * transfer, or that none is paired yet; paired, "Transfer" stands in the category's column, muted,
+ * with the transfer icon, and no filter. A paired transfer's side on any other account (#557) reads
+ * the same. No motion: all of it is static and comes and goes with its row.
  *
  * The user's note on a line (#457) is muted under its name, on one line, cut, in their words. A
  * row that already says a second line (the bank's label) grows to 64 px to hold it. No motion of
@@ -948,9 +952,14 @@ function RowButton({
             <InvestmentMark />
           ) : row.cashMove?.paired === true ? (
             // A transfer's side has no category of the user's (#482).
-            <span data-slot="operation-transfer-mark" className="truncate">
-              {messages.transfer}
-            </span>
+            <>
+              <span data-slot="operation-transfer-icon" className="flex shrink-0">
+                <Icon name="transfer" size="sm" />
+              </span>
+              <span data-slot="operation-transfer-mark" className="truncate">
+                {messages.transfer}
+              </span>
+            </>
           ) : row.categoryId === undefined ||
             row.category === undefined ||
             row.maybeRefund === true ? (
