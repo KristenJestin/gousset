@@ -319,7 +319,10 @@ const SHOTS: ReadonlyArray<Shot> = [
   { id: "operations-operationsfilters--with-merchant-and-category" },
   { id: "operations-operationsfilters--phone-with-merchant-and-category", width: 390 },
   { id: "operations-operationsfilters--french" },
-  // On their screen (#494): the French bar on two rows, long categories and securities whole.
+  // A long category on one line, cut at its start (#558).
+  { id: "operations-operationslist--long-category", width: 1024 },
+  // On their screen (#494): the French bar on two rows, long categories cut at their start (#558)
+  // and securities whole.
   { id: "operations-operationsfilters--on-the-screen-french", width: 1440 },
   { id: "operations-operationslist--on-the-screen-french", width: 1440 },
   { id: "investments-investmentfigures--split-on-the-screen", width: 390, fullPage: true },

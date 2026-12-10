@@ -191,6 +191,33 @@ export const WithCategory: Story = {
   },
 };
 
+/**
+ * A category too long for its column (192 px on a list of 1,024 px) stays on one line, cut at its
+ * start, "…ing out › Takeaway", its end whole; a short one ("Groceries") shows whole (#558). The
+ * whole name is its `title`. No motion: the cut is static.
+ */
+export const LongCategory: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <div className="w-5xl">
+      <Frame>
+        <OperationsList
+          rows={ROWS.slice(0, 3).map((row, index) => ({
+            ...row,
+            category: ["Eating out › Takeaway", "Groceries", "Subscriptions › Phone and internet"][
+              index
+            ],
+          }))}
+          total={3}
+          onOpen={() => undefined}
+          label="Operations"
+          withCategory
+        />
+      </Frame>
+    </div>
+  ),
+};
+
 /** What each line's expense is for (#37): two chips at most, "+N" for the others; most have none. */
 const SUBJECTS = [
   [{ id: "van", name: "Van" }],
