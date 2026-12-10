@@ -2,7 +2,7 @@
 
 Gousset serves MCP so that each user can reach their own data from an AI agent (Claude Code, claude.ai, any MCP client). This file records what the protocol and the main client do today, and the rules Gousset's server follows because of it. Every ticket that adds or changes a tool follows it, and the lead reviews every change to the tools against it before merging ([Review of every tool change](#review-of-every-tool-change)).
 
-Adapted from the public MCP reference of the Flottille project (`docs/reference/mcp.md` in its repository), for a web app served over HTTP. Protocol facts checked on 2026-11-22; Claude Code's figures as recorded there in October 2026.
+Adapted from the public MCP reference of the Flottille project (`docs/reference/mcp.md` in its repository), for a web app served over HTTP. Protocol facts checked on 2026-11-22; Claude Code's figures as recorded there in October 2026. Corrected on 2026-12-10 (#556) against the specification of 2026-07-28 and Claude Code's MCP documentation (undated, covering versions up to 2.1.331): rule 10, the cut of a description, tool search and annotations. Each corrected fact names its source.
 
 ## 1. The protocol
 
@@ -21,7 +21,8 @@ Adapted from the public MCP reference of the Flottille project (`docs/reference/
   - **Streamable HTTP**:
     - POST requests carry `Mcp-Method` and `Mcp-Name` headers;
     - there is no stream resumability any more: a broken stream means the client re-issues the request.
-  - **Deprecated**: Roots, Sampling, Logging, and the old HTTP+SSE transport.
+  - **Deprecated** (a window of 12 months at least): Roots, Sampling and Logging (SEP-2577), the old HTTP+SSE transport, and dynamic client registration (changelog 2026-07-28, "Deprecated").
+  - **Elicitation is not deprecated.** Only the server's own request, `elicitation/create`, is gone: a server asks for input by returning `input_required`, and the client answers on a retry. Forms and URL mode live on through it (changelog 2026-07-28, "Major changes" and "Minor changes").
 - **Clients speak both revisions**, and many still use 2025-11-25 with `initialize`. Claude Code, for one, has a runtime on TypeScript SDK 1.x (2025-11-25) and one on SDK 2.x (adding 2026-07-28), and still uses the first in many sessions. **Gousset's server accepts both.**
 - **The official TypeScript SDK** is `@modelcontextprotocol/server` (2.4.0 on 2026-11-22). It handles both revisions and takes input schemas as Standard Schema. Use the latest 2.x.
 - **Authorization** (the 2026-07-28 profile): OAuth 2.1, protected resource metadata (RFC 9728) so a client finds the authorization server from a 401, tokens bound to the resource, and **Client ID Metadata Documents** (CIMD) to identify clients. Dynamic client registration is not required and stays off.
@@ -30,16 +31,16 @@ Sources: [changelog 2026-07-28](https://modelcontextprotocol.io/specification/20
 
 ## 2. What the main client does with a server's tools
 
-Claude Code, the main client, as documented:
+Claude Code, the main client, as documented on [code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp) (undated; read on 2026-12-10, it covers versions up to 2.1.331):
 
 | Behaviour | Value |
 |---|---|
-| Tool search | On by default: MCP tools are **deferred** and found through a search step. `ENABLE_TOOL_SEARCH=false` loads them upfront; `ENABLE_TOOL_SEARCH=auto` (or `auto:N`) loads them upfront while their definitions total under 10 % of the context window (N percent). `_meta["anthropic/alwaysLoad"]: true` on a tool loads that tool upfront. |
-| Description cut | 4,096 characters for an upfront tool and for server instructions (2,048 in older versions); 16,384 for a deferred tool. Only the text before the cut is seen. |
+| Tool search | On by default: MCP tools are **deferred**. At the start of a session only the **tool names and the server instructions** load; a tool's definition loads when a search finds it. `ENABLE_TOOL_SEARCH=false` loads every definition upfront. `ENABLE_TOOL_SEARCH=auto` (or `auto:N`) loads them upfront while their definitions total under 10 % of the context window (N percent), and turns tool search on from 10 %. Gousset's listing, 39,835 characters on 2026-12-10 (about 10,000 tokens at 4 characters a token, estimated), is under 10 % of a 200,000-token window: in `auto`, it loads upfront. `_meta["anthropic/alwaysLoad"]: true` on a tool loads that tool upfront (2.1.285 and later). |
+| Description cut | 4,096 characters for an upfront tool and for server instructions; 16,384 for a deferred tool. Only the text before the cut is seen. `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` changes both. **The 2,048 cut is gone**: it applied before 2.1.296 (and, before 2.1.295, to a deferred tool too). |
 | Tool name | the full name `mcp__<server>__<tool>` must stay under 128 characters, or the tool is dropped |
 | Text result kept in context | up to 50,000 characters, and 25,000 tokens (`MAX_MCP_OUTPUT_TOKENS`, warning at 10,000). Above that, the result is saved to a file and replaced by its path. `_meta["anthropic/maxResultSizeChars"]` on a tool raises its threshold, up to 500,000. |
 | Error result (`isError`) | over about 11,000 characters, only the first and last 5,000 are kept |
-| `readOnlyHint` | read-only calls run in parallel |
+| `readOnlyHint` | read-only calls run in parallel. The documentation does not mention `destructiveHint`, nor `structuredContent`. |
 | `idempotentHint` / `readOnlyHint` | a call pending when a connection closed may be repeated once |
 | Long calls | a call still running after 2 minutes moves to a background task |
 | `_meta["anthropic/requiresUserInteraction"]: true` | shows the tool's permission prompt on every call |
@@ -148,8 +149,10 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
    - `idempotentHint` where a repeat is harmless;
    - `destructiveHint` on writes;
    - `openWorldHint: false`: a tool touches only Gousset's own data.
+
+   **A family tool's annotations state its worst case, per tool.** The specification sets the four hints per tool, and gives no way to say that one action of a tool only reads: SEP-1862, per-call annotations (`tools/resolve`), was closed unmerged on 2026-09-02 ([pull request #1862](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/1862)). So a tool that has a write is annotated as a write (`destructiveHint`), and `readOnlyHint` is kept for a tool that only reads. The annotations are a hint to the client, which must treat them as untrusted ([tools, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)): **the token's read or write scope is the safety boundary, not the annotations** (rule 5).
 9. **The tool list comes in a fixed order**, the same for both revisions.
-10. **No deprecated feature**: no roots, sampling, logging or elicitation. A tool never asks for input mid-call.
+10. **No roots, sampling, logging or elicitation.** Roots, Sampling and Logging are deprecated in 2026-07-28 (SEP-2577); **elicitation is not**: only the server's own `elicitation/create` is gone, and forms and URL mode live on through `input_required` ([changelog 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)). Gousset uses none of the four: its tools take everything in their arguments, and a tool never asks for input mid-call.
 
 **Every family tool answers `help`** (#328, [§6](#6-a-surface-that-grows-without-raising-its-caps), lead 2): `{"action":"help"}` lists its actions, one line each; `{"action":"help","about":"<action or field>"}` answers that action's or field's examples, edge cases and details, with the call to make. A tool declares the texts in `defineTool` (`help`: a line per action, its detail and a valid call, and a text per field where it has one); the framework answers them, with no logic of its own. `help` is a read whatever the tool's other actions: a token with the read scope calls it, and the tool's annotations, which are per tool, do not change. It answers as any result (rule 13: under 20,000 characters, paged, the next call written); an unknown `about` is refused with the names it takes and a valid call (rule 14). The error of a wrong argument names the `help` call of the action it names, or the tool's when it names none of its actions. Telemetry records `help` as an action like any other (rule 16). The listing grows only by `help` among each tool's actions and an `about` field listed without a description, like `cursor`: the instructions say it once, in their last paragraph.
 
@@ -159,7 +162,7 @@ These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
 - the tool listing stays under 72,000 characters (Kris, 2026-12-03), so that `planned` joins v0.7, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, from 56,000, from 60,000, [below](#decision-kris-2026-12-01), and from 66,000, [below](#decision-kris-2026-12-03));
-- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool. An older version cuts at 2,048: the important part comes first, so that what it keeps still says what the tool does, with an example call when an argument is easy to get wrong;
+- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool (16,384 for a deferred one, §2). No current version cuts at 2,048 any more (before 2.1.296): the 4,000 stays as decided, and #330 revisits it. The important part comes first, so that a client that cuts still reads what the tool does, with an example call when an argument is easy to get wrong;
 - the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
@@ -386,6 +389,8 @@ On `next/0.6`, not run with that test: `investments` adds a tool of about 3,900 
 - **An upfront client** (Claude Code with `ENABLE_TOOL_SEARCH=false`, or with `auto` while the tools stay under its threshold, and a client without tool search) reads the instructions and the whole listing, about 57,500 characters, in every request of a session, whether it calls a tool or not.
 - **Claude Code by default** (tool search, §2) reads the instructions and the tools' names (67 characters) on connecting, as its documentation describes it (not checked in a session), and a tool's whole definition when its search loads it: from 1,441 characters (`data`) to 9,141 (`lines`).
 
+Since this study, Claude Code's documentation (read on 2026-12-10) says more than it did, and two premises of the figures above have moved. The cut that the 2,000 per description was set for (2,048) is gone. And with tool search on by default, only the names and the instructions load at the start: the instructions are what matters most, and a tool's own size is what a search pays when it loads it. The total still matters for `auto` mode and for clients without tool search (not checked for claude.ai's connectors). The figures of this section stay as decided; #330 revisits them.
+
 The instructions are the one part every client reads on connecting; the listing's cap protects the upfront clients. Of a tool, choosing it needs what it does and when to use it rather than another, its description's first sentences; the rest (each action's arguments, the examples, the edge cases) serves only once it is called.
 
 ### The leads
@@ -432,7 +437,7 @@ The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters
 
 - **At most 15 tools**, as today: the comfortable ceiling for one agent (§3).
 - **Each tool under 4,000 characters in the listing** (name, title, description, schema, annotations). With 15 tools, the listing can never pass 60,000, about what v0.6 needs today, whatever features come; a feature in a family is paid in that family's budget. The largest tool after its move, `lines`, comes to about 3,900 (estimated: a description of 1,500, field descriptions a third of today's).
-- **Each description under 2,000 characters**: the cut of Claude Code's older versions (2,048, §2), so that every version reads it whole.
+- **Each description under 2,000 characters**: set on 2026-11-30 for the 2,048 cut of Claude Code's versions before 2.1.296. That cut is gone (§2): no current version loses text between 2,000 and 4,000, so the reason is weaker, and a shorter description stays cheaper to load. The figure stays as decided; #330 revisits it.
 - **The instructions under 3,500 characters**, in place of 750 words: under Claude Code's cut of 4,096 characters, with room for a line per tool up to 15. In characters, because the cut is.
 - **`help` answers as any result**: under 20,000 characters, paged (rule 13).
 - The listing's 72,000 (2026-12-03, above) holds until every tool meets its budget, then goes: the two guards above bound it.
