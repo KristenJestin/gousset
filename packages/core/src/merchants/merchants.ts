@@ -749,8 +749,15 @@ async function linesOf(
     .innerJoin(statementLine, eq(statementLine.id, entryPart.lineId))
     .where(
       and(
-        // A refund it paid back is its own too (#560), whatever expense it joined.
-        or(eq(entry.merchantId, merchantId), eq(entryPart.merchantId, merchantId)),
+        // A refund it paid back is its own too (#560), whatever expense it joined; a part naming
+        // another merchant is that one's, not the entry's, as the lines list reads it.
+        or(
+          and(
+            eq(entry.merchantId, merchantId),
+            or(isNull(entryPart.merchantId), eq(entryPart.merchantId, merchantId)),
+          ),
+          eq(entryPart.merchantId, merchantId),
+        ),
         ne(statementLine.state, "discarded"),
       ),
     );

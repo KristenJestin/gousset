@@ -1371,6 +1371,7 @@ export async function linkIn(
   const ownIds = await entryIdsOf(transaction, line.id);
 
   // A refund keeps who paid it back, the merchant its own entry had (#560): the expense keeps its own.
+  // `own.length > 1` is refused above, so this has one entry at most: the first row is the only one.
   const [ownMerchant] =
     role === "refund" && ownIds.length > 0
       ? await transaction
