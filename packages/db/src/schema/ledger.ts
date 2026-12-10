@@ -834,6 +834,12 @@ export const entryPart = pgTable.withRLS(
     lineId: uuid("line_id").notNull(),
     role: entryPartRole("role").notNull(),
     amountMinor: minor("amount_minor").notNull(),
+    // Added with #560, after the others: who paid back, on a refund of a line linked into another
+    // line's expense: the merchant its own entry had (a rule's or the user's), which the link took
+    // away, given back to its own entry when it is unlinked. Null on a payment, and on a refund
+    // whose entry had none. Its key (`on delete set null (merchant_id)`, which Drizzle cannot
+    // write) is in the custom migration `*_entry_part_merchant_isolation`.
+    merchantId: uuid("merchant_id"),
   },
   (table) => [
     unique("entry_part_entry_id_line_id_role_key").on(table.entryId, table.lineId, table.role),
@@ -848,6 +854,8 @@ export const entryPart = pgTable.withRLS(
       foreignColumns: [statementLine.userId, statementLine.id],
     }).onDelete("cascade"),
     index("entry_part_line_id_idx").on(table.lineId),
+    // The merges and the deletions of merchants.
+    index("entry_part_merchant_id_idx").on(table.merchantId),
     check("entry_part_amount_not_negative", sql`${table.amountMinor} >= 0`),
     ownRowsOnly("entry_part"),
   ],
