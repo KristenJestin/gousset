@@ -224,6 +224,10 @@ const headline = (page: Page) => page.locator('[data-slot="account-headline"]').
 const headlineLabel = (page: Page) => headline(page).locator("dt").first();
 
 test("1 · a first block per kind, its headline first", async ({ page, app, user }) => {
+  // Seven account pages in one test: on the slowest project (firefox-phone) they come close to the
+  // default 30 seconds, which a full run once passed (#574).
+  test.setTimeout(60_000);
+
   const owner = await signedIn(page, app, user, "account-509-kinds");
   const current = await currentOf(owner);
   const card = await cardOf(owner, current);
