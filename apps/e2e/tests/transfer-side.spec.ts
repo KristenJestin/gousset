@@ -12,6 +12,7 @@ import type { UserData } from "@gousset/db/user-data";
 import { Effect, Layer } from "effect";
 
 import type { TestUser } from "../src/auth";
+import { onPhone } from "../src/frame";
 import { addUser, connectMcp, expect, fixDay, personOfItsOwn, test, visit } from "../src/test";
 import { openUserData } from "../src/user-data";
 
@@ -151,7 +152,12 @@ test("e2e: a paired transfer of 200.00 between two current accounts reads as a t
 
   await expect(out.locator('[data-slot="operation-transfer"]')).toHaveText(`to ${B}`);
   await expect(out.locator('[data-slot="operation-transfer-mark"]')).toHaveText("Transfer");
-  await expect(out.locator('[data-slot="operation-transfer-icon"]')).toBeVisible();
+  // The category column, with the mark and its icon, shows from a width up; on a phone only
+  // "to Account B" under the label does (#557).
+  await expect(out.locator('[data-slot="operation-transfer"]')).toBeVisible();
+  await expect(out.locator('[data-slot="operation-transfer-icon"]')).toBeVisible({
+    visible: !onPhone(page),
+  });
   // It is no filter link, and no category.
   await expect(
     out.locator('[data-slot="operation-transfer-mark"]').locator("xpath=ancestor::a"),
@@ -161,7 +167,12 @@ test("e2e: a paired transfer of 200.00 between two current accounts reads as a t
 
   await expect(into.locator('[data-slot="operation-transfer"]')).toHaveText(`from ${A}`);
   await expect(into.locator('[data-slot="operation-transfer-mark"]')).toHaveText("Transfer");
-  await expect(into.locator('[data-slot="operation-transfer-icon"]')).toBeVisible();
+  // The category column, with the mark and its icon, shows from a width up; on a phone only
+  // "to Account B" under the label does (#557).
+  await expect(into.locator('[data-slot="operation-transfer"]')).toBeVisible();
+  await expect(into.locator('[data-slot="operation-transfer-icon"]')).toBeVisible({
+    visible: !onPhone(page),
+  });
   await expect(into).toContainText("200.00");
 });
 
@@ -197,7 +208,12 @@ test("e2e: a transfer to an investment account reads as #482 says there, and as 
 
   await expect(side.locator('[data-slot="operation-transfer"]')).toHaveText(`to ${PEA}`);
   await expect(side.locator('[data-slot="operation-transfer-mark"]')).toHaveText("Transfer");
-  await expect(side.locator('[data-slot="operation-transfer-icon"]')).toBeVisible();
+  // The category column, with the mark and its icon, shows from a width up; on a phone only
+  // "to Account B" under the label does (#557).
+  await expect(side.locator('[data-slot="operation-transfer"]')).toBeVisible();
+  await expect(side.locator('[data-slot="operation-transfer-icon"]')).toBeVisible({
+    visible: !onPhone(page),
+  });
 });
 
 test("e2e: a line proposed as a transfer and not paired yet reads as before", async ({
