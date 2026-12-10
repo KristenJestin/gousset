@@ -8,7 +8,9 @@ import {
   expect,
   expectAccessible,
   fullMotion,
+  personOfItsOwn,
   signInStatus,
+  signInStatusAs,
   test,
   visit,
 } from "../src/test";
@@ -377,6 +379,29 @@ test("too many failed attempts are refused for a while", async ({ page, app, use
   await expect(page).toHaveURL(/\/sign-in$/);
 
   // Only that e-mail is refused: everyone else still signs in.
+  expect(await signInStatus(app.baseURL, user)).toBe(200);
+});
+
+// Issue #565, "How to verify": every sign-in body goes through the failed-attempt limit.
+test("a form-encoded sign-in past the limit is refused as a JSON one is", async ({ app, user }) => {
+  const person = personOfItsOwn("noa");
+
+  await createUser(app.baseURL, user, person);
+
+  for (let i = 0; i < 5; i++) {
+    expect(
+      await signInStatusAs(app.baseURL, "form", { email: person.email, password: `guess-${i}` }),
+    ).toBe(401);
+  }
+
+  // Refused, even with the right password, whatever the body.
+  expect(await signInStatusAs(app.baseURL, "form", person)).toBe(429);
+  expect(await signInStatus(app.baseURL, person)).toBe(429);
+});
+
+test("a text/plain sign-in is refused", async ({ app, user }) => {
+  expect(await signInStatusAs(app.baseURL, "text", user)).toBe(415);
+  // The refusal counts no attempt: the same person still signs in.
   expect(await signInStatus(app.baseURL, user)).toBe(200);
 });
 

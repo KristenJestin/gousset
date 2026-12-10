@@ -3,6 +3,7 @@ import {
   createSignInLimits,
   guardAttempt,
   resolveClientAddress,
+  signInEmailOf,
   withClientAddress,
 } from "@gousset/auth";
 import { createFileRoute } from "@tanstack/react-router";
@@ -71,10 +72,6 @@ async function forgetUnallowedClientsNow(now: number) {
   await forgetUnallowedClients(db, new Date(now - 24 * HOUR));
 }
 
-const emailOf = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ email: Schema.String })),
-);
-
 const refusalCodeOf = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
 );
@@ -137,14 +134,17 @@ async function handle(request: Request) {
   const run = () => auth.handler(authRequest);
   const attempt = { address, now: Date.now, sleep };
 
+  // Every sign-in goes through the limit: a body whose e-mail cannot be read never runs.
   if (request.method === "POST" && path === "/api/auth/sign-in/email") {
-    const body = emailOf(await authRequest.clone().text());
+    const body = await signInEmailOf(authRequest);
 
-    if (Option.isSome(body)) {
-      return guardAttempt(passwordAttempts, { ...attempt, account: body.value.email }, run, (r) =>
-        Promise.resolve(r.status === 401),
-      );
+    if ("refused" in body) {
+      return body.refused;
     }
+
+    return guardAttempt(passwordAttempts, { ...attempt, account: body.email }, run, (r) =>
+      Promise.resolve(r.status === 401),
+    );
   }
 
   if (request.method === "POST" && path === "/api/auth/change-password") {

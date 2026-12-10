@@ -32,6 +32,8 @@ export {
 
 export { createSignInLimits } from "./sign-in-attempts";
 
+export { signInEmailOf } from "./sign-in-body";
+
 export type AuthConfig = {
   BETTER_AUTH_URL: string;
   /** Left out in development only: better-auth refuses to start without it in production. */

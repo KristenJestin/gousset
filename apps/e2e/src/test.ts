@@ -218,6 +218,7 @@ export {
   personOfItsOwn,
   signIn,
   signInStatus,
+  signInStatusAs,
 } from "./auth";
 
 export { fixDay } from "./clock";
