@@ -161,8 +161,9 @@ From Anthropic's [Writing effective tools for agents](https://www.anthropic.com/
 These guards, held by tests, say when the list grows too big to be read well:
 
 - at most **15 tools**;
-- the tool listing stays under 72,000 characters (Kris, 2026-12-03), so that `planned` joins v0.7, until the per-tool guards of [§6](#6-a-surface-that-grows-without-raising-its-caps) replace it (raised from 30,000: about ten tools of up to 4,000 characters each; then from 40,000 for #32 and #35 on 2026-11-25, from 44,000, from 52,000, from 56,000, from 60,000, [below](#decision-kris-2026-12-01), and from 66,000, [below](#decision-kris-2026-12-03));
-- every **description under 4,000 characters**, within Claude Code's cut of 4,096 for an upfront tool (16,384 for a deferred one, §2). No current version cuts at 2,048 any more (before 2.1.296): the 4,000 stays as decided, and #330 revisits it. The important part comes first, so that a client that cuts still reads what the tool does, with an example call when an argument is easy to get wrong;
+- each **listed tool under 4,000 characters** as `tools/list` gives it (name, title, description, schema, annotations), so that a feature is paid within its own family's budget;
+- every **description under 2,000 characters**, the cut of Claude Code's versions before 2.1.296 (2,048), so that every version reads it whole; the 4,000 it had until #330 stays the cut of today's upfront tool (4,096; 16,384 for a deferred one, §2). The important part comes first, so that a client that cuts still reads what the tool does, with an example call when an argument is easy to get wrong;
+- the tool listing under **45,000 characters in all** (Kris, 2026-12-10, [below](#decision-kris-2026-12-10)), lowered from 72,000 once the per-tool guards were in place: `dev` measured 39,835 that day. Its history: 30,000 (about ten tools of up to 4,000 characters each), then 40,000 for #32 and #35 on 2026-11-25, 44,000, 52,000, 56,000, 60,000, [below](#decision-kris-2026-12-01), 66,000, [below](#decision-kris-2026-12-03), and 72,000;
 - the server instructions under **3,500 characters** (rule 15), within the same cut.
 
 They are not a number to trim to. **A tool keeps the description and the example it needs; a new tool is never paid for by shortening another, and a review refuses such a trim.** When a guard fails, nobody trims: the maintainer decides.
@@ -433,6 +434,10 @@ The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters
 
 **The listing's guard goes to 72,000 characters**, so that the `planned` tool of v0.7 (#278, #283) joins without waiting for the per-tool reform below: « force, on reverra plus tard l'optimisation mcp », his answer to the lead, who proposed raising it to 72,000 rather than moving each tool under its budget first. No description was shortened; each stays under 4,000 characters. Measured by `guards.test.ts` on #278's branch (`next/0.7` with `planned`): the listing 69,658 characters, the instructions 3,430, 12 tools; the descriptions `merchants` 3,994, `imports` 3,989, `subjects` 3,892, `month` 3,807, `investments` 3,443, `categories` 2,474, `planned` 2,083, `rules` 2,044, `accounts` 2,034, `review` 1,563, `lines` 1,532, `data` 953.
 
+### Decision (Kris, 2026-12-10)
+
+**The listing keeps a total guard, lowered from 72,000 to 45,000 characters**, beside the per-tool guards of #330, where the issue first removed it: each listed tool under 4,000, each description under 2,000, the instructions under 3,500, at most 15 tools. His decision, relayed by the lead: the total stays, at 45,000. Measured by `guards.test.ts` on `dev` on 2026-12-10, before and after #330, which changes no text of the listing: the listing 39,835 of 45,000, the instructions 3,434 of 3,500, 12 tools; each tool as listed, with its description: `accounts` 3,951 (990), `planned` 3,981 (1,358), `lines` 3,987 (1,509), `merchants` 3,976 (1,607), `imports` 3,837 (1,772), `subjects` 3,869 (1,382), `categories` 3,802 (1,375), `rules` 3,389 (1,391), `investments` 3,152 (1,397), `review` 2,475 (1,563), `month` 2,059 (1,245), `data` 1,344 (953). Every one passes; nothing was trimmed. Each guard is tried one character under its limit, at it and one over, on made-up figures, and the test prints these figures at each run.
+
 ### The guards that follow
 
 - **At most 15 tools**, as today: the comfortable ceiling for one agent (§3).
@@ -440,7 +445,7 @@ The 60,000 does not fix the instructions: on v0.6 they pass the 4,096 characters
 - **Each description under 2,000 characters**: set on 2026-11-30 for the 2,048 cut of Claude Code's versions before 2.1.296. That cut is gone (§2): no current version loses text between 2,000 and 4,000, so the reason is weaker, and a shorter description stays cheaper to load. The figure stays as decided; #330 revisits it.
 - **The instructions under 3,500 characters**, in place of 750 words: under Claude Code's cut of 4,096 characters, with room for a line per tool up to 15. In characters, because the cut is.
 - **`help` answers as any result**: under 20,000 characters, paged (rule 13).
-- The listing's 72,000 (2026-12-03, above) holds until every tool meets its budget, then goes: the two guards above bound it.
+- **The listing under 45,000 characters in all** (Kris, 2026-12-10, [below](#decision-kris-2026-12-10)): the 72,000 of 2026-12-03 was to go once every tool met its budget; it is lowered instead, and stays beside the per-tool guards.
 
 ### The issues, in order
 
@@ -580,4 +585,4 @@ None breaks a client: tool names, actions and arguments stay, and a client that 
    | Input schema | 2,181 | 1,751 |
 
    The listing: 49,757 characters before on `dev` at `47127739`, 48,678 after (−1,079). The tasks of §5 that use `rules`, replayed before and after: the figures are in the log of `rules-tasks-mcp.spec.ts`, quoted in the pull request. Wrong calls of a real model are not measured (§5).
-5. **`test(mcp)`: the guards per tool.** 4,000 characters per listed tool, 2,000 per description; the listing's total guard removed; the guard test prints its figures at each run.
+5. **`test(mcp)`: the guards per tool** (#330, done). 4,000 characters per listed tool, 2,000 per description, 3,500 of instructions, at most 15 tools; the listing's total guard lowered from 72,000 to 45,000, not removed (decision of 2026-12-10, below); the guard test prints each tool's listed size and description at each run.
