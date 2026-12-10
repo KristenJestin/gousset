@@ -57,7 +57,11 @@ test.describe("OperationsList, a long category", () => {
 
     expect(
       await name.evaluate((node) => ({
-        cut: node.scrollWidth > node.clientWidth,
+        // Measured on the text's own box: browsers differ on the `scrollWidth` of a box that
+        // overflows on the left.
+        cut:
+          (node.querySelector("[dir]")?.getBoundingClientRect().width ?? 0) >
+          node.getBoundingClientRect().width,
         lines: Math.round(
           node.getBoundingClientRect().height /
             Number.parseFloat(getComputedStyle(node).lineHeight),
