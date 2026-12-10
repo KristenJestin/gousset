@@ -99,7 +99,7 @@ import { categoryPath, choicesOf } from "@/lib/categories";
 import { aDialogIsOpen } from "@/lib/dialog-open";
 import { loadBlocks } from "@/lib/load-blocks";
 import { avatarOf, bankAvatarOf, lineLabel, readingOf } from "@/lib/line-reading";
-import { cashMoveReading, tradeReading } from "@/lib/trade-words";
+import { cashMoveReading, tradeReading, transferSideReading } from "@/lib/trade-words";
 import { merchantAvatar } from "@/lib/merchant-logo";
 import {
   OperationsSearch,
@@ -732,6 +732,7 @@ function toRow(
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
     ...cashMoveRowOf(line, nameOf),
+    ...(line.transfer ? transferSideReading(line.transfer, nameOf) : undefined),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { LineCashMove, LineTrade } from "@gousset/core";
+import type { LineCashMove, LineTrade, LineTransferSide } from "@gousset/core";
 import { m } from "@gousset/i18n/messages";
 import { formatQuantity } from "@gousset/ui/lib/money";
 
@@ -56,4 +56,17 @@ export function cashMoveReading(
     },
     avatar: broker === null ? undefined : institutionAvatar(broker),
   };
+}
+
+/**
+ * What a row takes of a paired transfer's side on any other account (#557): the other account,
+ * "to Stock savings plan" or "from Everyday account", under its label. The label stays the bank's.
+ */
+export function transferSideReading(
+  { direction, other }: LineTransferSide,
+  nameOf: (account: LineTransferSide["other"]) => string,
+) {
+  const side = direction === "to" ? m.operationsCashTo : m.operationsCashFrom;
+
+  return { cashMove: { transfer: side({ account: nameOf(other) }), paired: true } };
 }

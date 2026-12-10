@@ -668,6 +668,8 @@ describe("showLine", () => {
       trade: null,
       // Nor a deposit's nor a withdrawal's (#482).
       cashMove: null,
+      // Nor the side of a paired transfer (#557).
+      transfer: null,
       // And the user wrote nothing on it (#457).
       note: null,
     });

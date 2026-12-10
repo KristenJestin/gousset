@@ -1955,3 +1955,38 @@ describe("lines search, a deposit's or a withdrawal's cash line (#482)", () => {
     expect(text).toContain("Investment: withdrawal (operation), no transfer paired yet.");
   });
 });
+
+describe("lines search and show, a transfer's side on any account (#557)", () => {
+  const savings = account("Stock savings plan");
+  const out = { id: memoryId(), name: "Stock savings plan", institution: null };
+  const into = { id: memoryId(), name: "Everyday account", institution: null };
+
+  const sent = line(current.id, "2026-11-03", -20_000, "TRANSFER TO PEA 0000000000000", {
+    transfer: { direction: "to", other: out },
+  });
+
+  const received = line(savings.id, "2026-11-03", 20_000, "TRANSFER FROM EVERYDAY", {
+    transfer: { direction: "from", other: into },
+  });
+
+  const ROWS_PAIRED: MemoryLineRows = { accounts: [current, savings], lines: [sent, received] };
+
+  test("writes `transfer to` or `transfer from` the other account in place of the category", async () => {
+    const { text, isError } = await lines({ action: "search" }, ROWS_PAIRED);
+
+    expect(isError, text).toBe(false);
+
+    const written = (id: string) => text.split("\n").find((each) => each.endsWith(id)) ?? "";
+
+    expect(written(sent.id)).toContain(", transfer to Stock savings plan");
+    expect(written(received.id)).toContain(", transfer from Everyday account");
+    expect(written(sent.id)).not.toContain(", in ");
+  });
+
+  test("`show` says it beside the category's place", async () => {
+    const { text, isError } = await lines({ action: "show", line: sent.id }, ROWS_PAIRED);
+
+    expect(isError, text).toBe(false);
+    expect(text).toContain("Category: transfer to Stock savings plan");
+  });
+});

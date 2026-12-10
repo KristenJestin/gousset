@@ -40,29 +40,48 @@ export type LineCashMove = {
   } | null;
 };
 
-/** The account at the other side of each line among `lineIds` that is a transfer's side. */
-async function otherAccountsOf(transaction: UserTransaction, lineIds: ReadonlyArray<string>) {
-  if (lineIds.length === 0) {
-    return new Map<string, NonNullable<LineCashMove["other"]>>();
+/**
+ * A paired transfer's side on any account that is not an investment's cash line (#557): the other
+ * account, and which way the money went. `to` is the side money left by, `from` the side it came in
+ * by, as a deposit's and a withdrawal's words say it (#482).
+ */
+export type LineTransferSide = {
+  readonly direction: "to" | "from";
+  readonly other: NonNullable<LineCashMove["other"]>;
+};
+
+/** The other side of each line among `lineIds` that is a transfer's side, by line. */
+export async function transferSidesOf(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, LineTransferSide>> {
+  const ids = lineIds.filter(isId);
+
+  if (ids.length === 0) {
+    return new Map<string, LineTransferSide>();
   }
 
   const pairs = await transaction
     .select({ outLineId: transfer.outLineId, inLineId: transfer.inLineId })
     .from(transfer)
-    .where(or(inArray(transfer.outLineId, [...lineIds]), inArray(transfer.inLineId, [...lineIds])));
+    .where(or(inArray(transfer.outLineId, ids), inArray(transfer.inLineId, ids)));
 
   if (pairs.length === 0) {
-    return new Map<string, NonNullable<LineCashMove["other"]>>();
+    return new Map<string, LineTransferSide>();
   }
 
-  const asked = new Set(lineIds);
+  const asked = new Set(ids);
 
-  // Each asked line with the id of its other side.
-  const sides = pairs.map((pair) =>
-    asked.has(pair.outLineId)
-      ? { lineId: pair.outLineId, otherId: pair.inLineId }
-      : { lineId: pair.inLineId, otherId: pair.outLineId },
-  );
+  // Each asked line with the id of its other side, and the way the money went from the line. Both
+  // lines of a pair may be asked at once: each gets its own side.
+  const sides = pairs.flatMap((pair) => [
+    ...(asked.has(pair.outLineId)
+      ? [{ lineId: pair.outLineId, otherId: pair.inLineId, direction: "to" as const }]
+      : []),
+    ...(asked.has(pair.inLineId)
+      ? [{ lineId: pair.inLineId, otherId: pair.outLineId, direction: "from" as const }]
+      : []),
+  ]);
 
   const rows = await transaction
     .select({
@@ -83,10 +102,10 @@ async function otherAccountsOf(transaction: UserTransaction, lineIds: ReadonlyAr
   const accounts = new Map(rows.map(({ lineId, ...found }) => [lineId, found]));
 
   return new Map(
-    sides.flatMap(({ lineId, otherId }) => {
-      const found = accounts.get(otherId);
+    sides.flatMap(({ lineId, otherId, direction }) => {
+      const other = accounts.get(otherId);
 
-      return found === undefined ? [] : [[lineId, found] as const];
+      return other === undefined ? [] : [[lineId, { direction, other }] as const];
     }),
   );
 }
@@ -129,7 +148,7 @@ export async function operationsOfLines(
     .leftJoin(institution, eq(institution.id, account.institutionId))
     .where(inArray(investmentOperation.lineId, ids));
 
-  const others = await otherAccountsOf(
+  const others = await transferSidesOf(
     transaction,
     rows.flatMap((row) =>
       row.kind === "deposit" || row.kind === "withdrawal" ? [row.lineId] : [],
@@ -143,7 +162,11 @@ export async function operationsOfLines(
         : { id: row.brokerId, name: row.brokerName, look: lookOf(row.color, row.logoSha) };
 
     if (row.kind === "deposit" || row.kind === "withdrawal") {
-      cashMoves.set(row.lineId, { kind: row.kind, broker, other: others.get(row.lineId) ?? null });
+      cashMoves.set(row.lineId, {
+        kind: row.kind,
+        broker,
+        other: others.get(row.lineId)?.other ?? null,
+      });
 
       continue;
     }

@@ -866,7 +866,7 @@ export type { OperationKind, Position, PositionOperation } from "./investments/p
 
 export { INSIDE_KINDS, movesInside } from "./investments/cash";
 
-export type { LineCashMove, LineTrade } from "./investments/line-trades";
+export type { LineCashMove, LineTrade, LineTransferSide } from "./investments/line-trades";
 
 export { STALE_AFTER_DAYS, daysBetween, isStale, positionValue } from "./investments/value";
 

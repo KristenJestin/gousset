@@ -25,8 +25,8 @@ import type { NamedMerchant, RestOf } from "./merchants/line-merchant";
 import type { LineCategory } from "./category-store";
 import { maybeRefundsAmong, refundsWithAmong } from "./expenses/expenses";
 import { institutionNameOf } from "./institutions/columns";
-import { operationsOfLines } from "./investments/line-trades";
-import type { LineCashMove, LineTrade } from "./investments/line-trades";
+import { operationsOfLines, transferSidesOf } from "./investments/line-trades";
+import type { LineCashMove, LineTrade, LineTransferSide } from "./investments/line-trades";
 import { NEWEST_FIRST, olderThan } from "./line-order";
 import { LineStore } from "./line-store";
 import { isValueMovement } from "./value-entries";
@@ -247,6 +247,7 @@ function found(
   planned: LinePlanned | null,
   trade: LineTrade | null,
   cashMove: LineCashMove | null,
+  transfer: LineTransferSide | null,
   refundsWith: ReadonlyArray<string> = [],
 ): FoundLine {
   return {
@@ -277,6 +278,7 @@ function found(
     planned,
     trade,
     cashMove,
+    transfer,
     note: row.note,
   };
 }
@@ -383,6 +385,12 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
     rows.map((row) => row.id),
   );
 
+  // A deposit's and a withdrawal's side says its transfer already (#482).
+  const sides = await transferSidesOf(
+    transaction,
+    rows.flatMap((row) => (cashMoves.has(row.id) ? [] : [row.id])),
+  );
+
   // A trade's cash line names no one: it reads as the trade (#455).
   const naming = rows.filter((row) => !trades.has(row.id));
   const named = await merchantsOfLines(transaction, naming);
@@ -424,6 +432,7 @@ async function search(transaction: UserTransaction, query: LineQuery, isHoliday:
             planned.get(row.id) ?? null,
             trades.get(row.id) ?? null,
             cashMoves.get(row.id) ?? null,
+            sides.get(row.id) ?? null,
             refundsWith.get(row.id) ?? [],
           ),
         ];
@@ -486,6 +495,7 @@ async function show(
   const paybacks = await paybackSubjectsOfLines(transaction, [row.id]);
   const receipts = await receiptsOfLineIn(transaction, row.id);
   const { trades, cashMoves } = await operationsOfLines(transaction, [row.id]);
+  const sides = await transferSidesOf(transaction, cashMoves.has(row.id) ? [] : [row.id]);
   const naming = trades.has(row.id) ? [] : [row];
   const named = await merchantsOfLines(transaction, naming);
   const banks = await banksOfLines(transaction, naming, new Set(named.merchants.keys()));
@@ -506,6 +516,7 @@ async function show(
       planned.get(row.id) ?? null,
       trades.get(row.id) ?? null,
       cashMoves.get(row.id) ?? null,
+      sides.get(row.id) ?? null,
     ),
     instalment: instalments.get(row.id) ?? null,
     source: row.source,

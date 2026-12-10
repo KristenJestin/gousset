@@ -792,13 +792,16 @@ const CASH_MOVE_ROWS: ReadonlyArray<OperationRow> = [
     label: "VIR S/ PEA 0000000000",
     account: "Everyday account",
     amount: { minor: -30_000, currency: "EUR" },
+    // The current account's side of that deposit's transfer (#557).
+    cashMove: { transfer: "to PEA", paired: true },
   },
 ];
 
 /**
  * A deposit's and a withdrawal's cash lines (#482): each reads as the operation, the broker's
  * avatar before it, its transfer's other account or that none is paired yet beneath; the paired one
- * says "Transfer" in place of a category.
+ * says "Transfer" in place of a category, with the transfer icon. The current account's side of the
+ * deposit's transfer (#557) reads the same, with its own label.
  */
 export const WithCashMoves: Story = {
   args: {
