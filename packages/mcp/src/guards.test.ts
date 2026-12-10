@@ -25,14 +25,24 @@ import { goussetServer } from "./gousset";
 import { connectInProcess } from "./test-client";
 
 // The budget of docs/mcp.md ("The budget"). When a guard fails, nobody trims a description to make
-// room: the maintainer decides. The tool listing stays under 72,000 characters (Kris, 2026-12-03),
-// raised from 66,000 for `planned` (v0.7); per-tool guards replace it later (#260). The server instructions stay
-// under 3,500 characters (Kris, 2026-11-30): Claude Code keeps their first 4,096, and the rest
-// leaves room for a line per tool up to 15. In characters, because the cut is.
+// room: the maintainer decides. Every limit is exclusive ("under"), in characters, because the
+// clients' cuts are. Each tool, as `tools/list` gives it, stays under 4,000 characters (Kris,
+// 2026-11-30): a feature is paid within its own family. Each description stays under 2,000 (Kris,
+// 2026-11-30), the cut of Claude Code's versions before 2.1.296, so that every version reads it
+// whole. The server instructions stay under 3,500 (Kris, 2026-11-30): Claude Code keeps their
+// first 4,096, and the rest leaves room for a line per tool up to 15. The listing as a whole stays
+// under 45,000 (Kris, 2026-12-10), lowered from 72,000 once the per-tool guards were in place: dev
+// measured 39,835 that day, so a tool that grows meets this one before the 15 tools reach 60,000.
 const MAX_TOOLS = 15;
-const MAX_LISTING_CHARACTERS = 72_000;
-const MAX_DESCRIPTION_CHARACTERS = 4000;
+const MAX_LISTING_CHARACTERS = 45_000;
+const MAX_TOOL_CHARACTERS = 4000;
+const MAX_DESCRIPTION_CHARACTERS = 2000;
 const MAX_INSTRUCTION_CHARACTERS = 3500;
+
+// The one rule of every guard, so that the tests below can show it holds at its limit: a size
+// passes when it is under the limit, and the tool count when it is at most 15.
+const isUnder = (size: number, limit: number) => size < limit;
+const isAtMost = (count: number, limit: number) => count <= limit;
 
 const reader = { userId: "guard", canWrite: false, currency: "EUR" };
 
@@ -81,38 +91,65 @@ describe("the budget", () => {
   test("prints its figures", async () => {
     const tools = await listing();
 
-    const descriptions = tools.map(
-      (tool) => `${tool.name} ${tool.description?.length ?? 0}/${MAX_DESCRIPTION_CHARACTERS}`,
+    const each = tools.map(
+      (tool) =>
+        `${tool.name} ${JSON.stringify(tool).length}/${MAX_TOOL_CHARACTERS} (description ${tool.description?.length ?? 0}/${MAX_DESCRIPTION_CHARACTERS})`,
     );
 
     // oxlint-disable-next-line no-console -- the figures are meant for CI's log, read when a tool grows.
     console.log(
-      `MCP budget: listing ${JSON.stringify(tools).length}/${MAX_LISTING_CHARACTERS}, instructions ${goussetServer.instructions.length}/${MAX_INSTRUCTION_CHARACTERS} characters, ${tools.length}/${MAX_TOOLS} tools, ${descriptions.join(", ")}`,
+      `MCP budget: listing ${JSON.stringify(tools).length}/${MAX_LISTING_CHARACTERS}, instructions ${goussetServer.instructions.length}/${MAX_INSTRUCTION_CHARACTERS} characters, ${tools.length}/${MAX_TOOLS} tools, ${each.join(", ")}`,
     );
 
     expect(tools.length).toBeGreaterThan(0);
   });
 
   test(`at most ${MAX_TOOLS} tools`, async () => {
-    expect((await listing()).length).toBeLessThanOrEqual(MAX_TOOLS);
+    expect(isAtMost((await listing()).length, MAX_TOOLS)).toBe(true);
   });
 
   test(`under ${MAX_LISTING_CHARACTERS} characters of definitions in the listing`, async ({
     annotate,
   }) => {
-    const tools = await listing();
-    const size = JSON.stringify(tools).length;
-    const subjects = JSON.stringify(tools.find((tool) => tool.name === "subjects")).length;
+    const size = JSON.stringify(await listing()).length;
 
     // Each run says the figures, so that a pull request reads them before and after (#300).
-    await annotate(`The listing: ${size} characters, subjects ${subjects}.`);
-    expect(size).toBeLessThan(MAX_LISTING_CHARACTERS);
+    await annotate(`The listing: ${size} characters.`);
+    expect(isUnder(size, MAX_LISTING_CHARACTERS), `${size}`).toBe(true);
+  });
+
+  test(`every tool lists under ${MAX_TOOL_CHARACTERS} characters`, async () => {
+    for (const tool of await listing()) {
+      const size = JSON.stringify(tool).length;
+
+      expect(isUnder(size, MAX_TOOL_CHARACTERS), `${tool.name} ${size}`).toBe(true);
+    }
   });
 
   test(`every description under ${MAX_DESCRIPTION_CHARACTERS} characters`, async () => {
     for (const tool of await listing()) {
-      expect(tool.description?.length ?? 0, tool.name).toBeLessThan(MAX_DESCRIPTION_CHARACTERS);
+      const size = tool.description?.length ?? 0;
+
+      expect(isUnder(size, MAX_DESCRIPTION_CHARACTERS), `${tool.name} ${size}`).toBe(true);
     }
+  });
+
+  // #330: a guard that never fails guards nothing. Each limit is tried at one character under it,
+  // at it and one over, on figures made up, since the real tools are not to be bloated.
+  test.each([
+    ["a tool", MAX_TOOL_CHARACTERS],
+    ["a description", MAX_DESCRIPTION_CHARACTERS],
+    ["the instructions", MAX_INSTRUCTION_CHARACTERS],
+    ["the listing", MAX_LISTING_CHARACTERS],
+  ])("%s fails at its limit and one character over, and passes one under", (_what, limit) => {
+    expect(isUnder(limit - 1, limit)).toBe(true);
+    expect(isUnder(limit, limit)).toBe(false);
+    expect(isUnder(limit + 1, limit)).toBe(false);
+  });
+
+  test("a 16th tool fails, the 15th passes", () => {
+    expect(isAtMost(MAX_TOOLS, MAX_TOOLS)).toBe(true);
+    expect(isAtMost(MAX_TOOLS + 1, MAX_TOOLS)).toBe(false);
   });
 
   // #328: the listing grows by help among the actions and the about it reads, nothing more.
@@ -141,7 +178,9 @@ describe("the instructions", () => {
   const { instructions } = goussetServer;
 
   test(`are under ${MAX_INSTRUCTION_CHARACTERS} characters`, () => {
-    expect(instructions.length).toBeLessThan(MAX_INSTRUCTION_CHARACTERS);
+    expect(isUnder(instructions.length, MAX_INSTRUCTION_CHARACTERS), `${instructions.length}`).toBe(
+      true,
+    );
   });
 
   test("name only tools that exist, and every tool", async () => {
