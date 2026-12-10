@@ -118,6 +118,15 @@ async function handle(request: Request) {
   }
 
   if (path === AUTHORIZE_PATH) {
+    // better-auth also takes the parameters from a form POST; the guards of `hooks.before` read
+    // the query, and no MCP client posts here, so only a GET is answered.
+    if (request.method !== "GET") {
+      return new Response("Authorize with a GET request.", {
+        status: 405,
+        headers: { Allow: "GET" },
+      });
+    }
+
     const now = Date.now();
 
     // An address the app could not read counts with every other one like it.

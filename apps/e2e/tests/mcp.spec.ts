@@ -383,6 +383,52 @@ test("a silent authorization is refused to a client the user never allowed", asy
   expect(refused.headers()["location"]).toBeUndefined();
 });
 
+// Issue #565, "How to verify": the authorize guards read what better-auth reads.
+test("a POST to /oauth2/authorize with prompt=none and a foreign redirect_uri does not redirect there", async ({
+  request,
+  baseURL,
+}) => {
+  const refused = await request.post(`${baseURL}/api/auth/oauth2/authorize`, {
+    form: {
+      response_type: "code",
+      client_id: TEST_CLIENT_ID,
+      redirect_uri: TEST_REDIRECT_URL,
+      scope: "read",
+      prompt: "none",
+      code_challenge: "x".repeat(43),
+      code_challenge_method: "S256",
+    },
+    maxRedirects: 0,
+  });
+
+  // Only a GET is answered: the guards read its query, and no MCP client posts.
+  expect(refused.status()).toBe(405);
+  expect(refused.headers()["location"]).toBeUndefined();
+});
+
+test("a duplicated authorization parameter is refused", async ({ request, baseURL }) => {
+  const authorize = new URL("/api/auth/oauth2/authorize", baseURL);
+
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: TEST_CLIENT_ID,
+    redirect_uri: TEST_REDIRECT_URL,
+    scope: "read",
+    prompt: "none",
+    code_challenge: "x".repeat(43),
+    code_challenge_method: "S256",
+  });
+
+  query.append("prompt", "none");
+  authorize.search = query.toString();
+
+  const refused = await request.get(authorize.toString(), { maxRedirects: 0 });
+
+  // Refused on Gousset's own page, as an unreadable request: never a redirect to the client.
+  expect(refused.status()).toBe(400);
+  expect(refused.headers()["location"]).toBeUndefined();
+});
+
 test("a client asking to write alone can still be allowed read only", async ({
   userPage,
   baseURL,

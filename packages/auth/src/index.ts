@@ -80,6 +80,19 @@ const authorizeQueryOf = Schema.decodeUnknownOption(
   }),
 );
 
+/**
+ * The parameters the authorize guard reads, each given at most once: one given twice arrives as
+ * an array, which the guard could not read.
+ */
+const guardedParametersOnceOf = Schema.decodeUnknownOption(
+  Schema.Struct({
+    client_id: Schema.optional(Schema.String),
+    redirect_uri: Schema.optional(Schema.String),
+    prompt: Schema.optional(Schema.String),
+    scope: Schema.optional(Schema.String),
+  }),
+);
+
 /** A session's user and the one flag the hooks read of it. */
 const flaggedSessionOf = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -279,6 +292,15 @@ export function createAuth(env: AuthConfig, database: Database) {
         }
 
         if (ctx.path === "/oauth2/authorize") {
+          // A parameter given twice would slip past the guards below: refused, not skipped.
+          if (Option.isNone(guardedParametersOnceOf(ctx.query ?? {}))) {
+            throw new APIError("BAD_REQUEST", {
+              error: "invalid_request",
+              error_description:
+                "client_id, redirect_uri, prompt and scope must each be given once",
+            });
+          }
+
           const query = authorizeQueryOf(ctx.query);
 
           if (Option.isSome(query)) {
