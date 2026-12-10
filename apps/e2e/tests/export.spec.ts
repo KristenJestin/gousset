@@ -276,6 +276,46 @@ test("a temporary password exports nothing until it is changed", async ({ app, u
   }
 });
 
+// Issue #565, "How to verify": the export starts only from Gousset's own pages.
+test("a request to /api/export with Sec-Fetch-Site: cross-site is refused", async ({
+  app,
+  user,
+}) => {
+  const context = await request.newContext({
+    baseURL: app.baseURL,
+    storageState: { cookies: [...user.cookies], origins: [] },
+  });
+
+  try {
+    for (const site of ["cross-site", "same-site"]) {
+      const answer = await context.get("/api/export", { headers: { "Sec-Fetch-Site": site } });
+
+      expect(answer.status()).toBe(403);
+      expect(await answer.json()).toEqual({ refused: "CROSS_SITE_REQUEST" });
+    }
+
+    // A client with the session that is no browser sends no such header: it still downloads.
+    const plain = await context.get("/api/export");
+
+    expect(plain.status()).toBe(200);
+    expect(plain.headers()["content-type"]).toBe("application/zip");
+  } finally {
+    await context.dispose();
+  }
+});
+
+test("the Settings page's export still downloads", async ({ userPage }) => {
+  await visit(userPage, "/settings/data");
+
+  const downloading = userPage.waitForEvent("download");
+
+  await userPage.getByRole("link", { name: "Download the export" }).click();
+
+  expect((await downloading).suggestedFilename()).toMatch(
+    /^gousset-export-\d{4}-\d{2}-\d{2}\.zip$/,
+  );
+});
+
 const allowReadOnly = (page: Page) => page.getByRole("button", { name: "Allow read only" }).click();
 
 /** The text of a tool's answer, and whether it is an error. */
