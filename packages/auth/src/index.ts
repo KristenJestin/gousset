@@ -161,6 +161,8 @@ export function createAuth(env: AuthConfig, database: Database) {
       schema: tables,
     }),
     trustedOrigins: [env.BETTER_AUTH_URL],
+    // Gousset never calls it, and it would check a password outside the failed-attempt limit.
+    disabledPaths: ["/verify-password"],
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     emailAndPassword: {

@@ -405,6 +405,16 @@ test("a text/plain sign-in is refused", async ({ app, user }) => {
   expect(await signInStatus(app.baseURL, user)).toBe(200);
 });
 
+// Issue #565: a password is checked only where the failed-attempt limit stands.
+test("checking a password through verify-password is refused", async ({ userPage, app }) => {
+  const response = await userPage.request.post("/api/auth/verify-password", {
+    headers: { Origin: app.baseURL },
+    data: { password: "any-password-e2e" },
+  });
+
+  expect(response.status()).toBe(404);
+});
+
 test("signing in goes to the app in one transition, with a session of 30 days", async ({
   page,
   secondUser,
