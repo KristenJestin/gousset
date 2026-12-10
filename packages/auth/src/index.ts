@@ -18,7 +18,12 @@ import { cimdOptions } from "./cimd";
 import { CLIENT_ADDRESS_HEADER } from "./client-address";
 import { CONSENT_PATH, ISSUED_AT_MS_CLAIM, McpScope, SIGN_IN_PATH, mcpResourceOf } from "./mcp";
 import { alignTokensWithConsents, currentGrant, revokeAllClients } from "./mcp-door";
-import { isMetadataDocumentClient, redirectBoundToClient, withReadForWrite } from "./mcp-guards";
+import {
+  asksSilentAuthorization,
+  isMetadataDocumentClient,
+  redirectBoundToClient,
+  withReadForWrite,
+} from "./mcp-guards";
 import { PASSWORD_LENGTH } from "./password";
 import { clearTemporaryPassword } from "./password-reset";
 
@@ -328,7 +333,7 @@ export function createAuth(env: AuthConfig, database: Database) {
 
             // A silent authorization redirects without showing anything: only for a signed-in user
             // who already allowed this client, never as a redirect from Gousset to anyone.
-            if (prompt.split(" ").includes("none")) {
+            if (asksSilentAuthorization(prompt)) {
               const session = await getSessionFromCtx(ctx);
 
               const allowed =

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   clientHost,
   createRequestLimit,
+  asksSilentAuthorization,
   isMetadataDocumentClient,
   redirectBoundToClient,
   withReadForWrite,
@@ -88,5 +89,21 @@ describe("the request limit", () => {
     expect(limit.admit("198.51.100.7", start + 10)).toBe(false);
     expect(limit.admit("203.0.113.9", start + 10)).toBe(true);
     expect(limit.admit("198.51.100.7", start + 60_002)).toBe(true);
+  });
+});
+
+describe("a silent authorization", () => {
+  test("is asked for by a none token, however it is padded", () => {
+    expect(asksSilentAuthorization("none")).toBe(true);
+    expect(asksSilentAuthorization("none\t")).toBe(true);
+    expect(asksSilentAuthorization(" none")).toBe(true);
+    expect(asksSilentAuthorization("consent\nnone")).toBe(true);
+    expect(asksSilentAuthorization("login  none ")).toBe(true);
+  });
+
+  test("is not asked for otherwise", () => {
+    expect(asksSilentAuthorization("")).toBe(false);
+    expect(asksSilentAuthorization("consent")).toBe(false);
+    expect(asksSilentAuthorization("nonesuch")).toBe(false);
   });
 });

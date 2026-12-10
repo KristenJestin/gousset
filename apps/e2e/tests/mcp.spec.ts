@@ -383,6 +383,31 @@ test("a silent authorization is refused to a client the user never allowed", asy
   expect(refused.headers()["location"]).toBeUndefined();
 });
 
+// Issue #565: the provider trims each prompt token, so a padded none is refused as none is.
+for (const prompt of ["none\t", " none"]) {
+  test(`a silent authorization with prompt ${JSON.stringify(prompt)} is refused as none is`, async ({
+    request,
+    baseURL,
+  }) => {
+    const authorize = new URL("/api/auth/oauth2/authorize", baseURL);
+
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: TEST_CLIENT_ID,
+      redirect_uri: TEST_REDIRECT_URL,
+      scope: "read",
+      prompt,
+      code_challenge: "x".repeat(43),
+      code_challenge_method: "S256",
+    }).toString();
+
+    const refused = await request.get(authorize.toString(), { maxRedirects: 0 });
+
+    expect(refused.status()).toBe(400);
+    expect(refused.headers()["location"]).toBeUndefined();
+  });
+}
+
 // Issue #565, "How to verify": the authorize guards read what better-auth reads.
 test("a POST to /oauth2/authorize with prompt=none and a foreign redirect_uri does not redirect there", async ({
   request,
