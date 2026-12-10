@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 # The one image of Gousset (docs/releases.md, "The image"): the app (pages, server functions,
-# background jobs), its `migrate` one-shot and the `recover-admin` command.
+# background jobs), its `migrate` one-shot and the `recover-admin` and `demo` commands.
 #   docker build -t gousset .
 #   docker run gousset           the app, on port 3001
 #   docker run gousset migrate   applies the database migrations, then exits
 #   docker compose exec web gousset recover-admin <e-mail>   a temporary password for the administrator
+#   docker compose exec web gousset demo [password]   the demonstration user, filled with invented data
 FROM node:26.13.1-slim AS build
 ENV VARLOCK_TELEMETRY_DISABLED=1
 RUN npm install --global pnpm@12.21.0
@@ -17,7 +18,7 @@ RUN pnpm --filter web build && pnpm --filter @gousset/auth build
 # The migrations need drizzle-orm and pg only: one bundled file, its migrations beside it.
 RUN pnpm exec rolldown packages/db/src/migrate.ts --platform node -f esm -o /out/db/migrate.mjs \
   && cp -r packages/db/src/migrations /out/db/migrations \
-  && mkdir -p /out/auth && cp packages/auth/dist/recover-admin.mjs /out/auth/recover-admin.mjs \
+  && mkdir -p /out/auth && cp packages/auth/dist/recover-admin.mjs packages/auth/dist/demo.mjs /out/auth/ \
   && cp -r apps/web/.output/. /out/
 # The third-party notices (#427): the licence and text of every production dependency, which the
 # traced `.output` leaves behind. The build fails on a dependency whose licence is not recognised.

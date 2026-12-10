@@ -6,7 +6,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "build": "rolldown src/recover-admin.ts --platform node -f esm -o dist/recover-admin.mjs",
+    "build": "rolldown src/recover-admin.ts --platform node -f esm -o dist/recover-admin.mjs && rolldown src/demo.ts --platform node -f esm -o dist/demo.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

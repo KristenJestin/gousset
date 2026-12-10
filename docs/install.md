@@ -259,6 +259,21 @@ The command is refused, changing nothing, for any e-mail but the administrator's
 
 Without Compose, `docker run --rm` the image with the same `DATABASE_URL` and password, and `recover-admin <e-mail>` as its command.
 
+## Trying Gousset with invented data
+
+To try Gousset before importing statements of your own, make the demonstration user from the running app's container:
+
+```sh
+docker compose exec web gousset demo            # a password is drawn and printed once
+docker compose exec web gousset demo my-password # or one of your choice (8 to 128 characters)
+```
+
+It makes the user `demo@example.com`, an ordinary user (not the administrator) who signs in at once with that password, filled with invented data: four accounts and their lines for the last six months, categories, transfers, merchants and a PEA's investments. The code is `packages/auth/src/demo.ts`; the data is `packages/fixture`'s, the same `pnpm db:seed` gives in development.
+
+It is safe to run again: a demonstration user who has accounts is left as they are, with a message, and no row changes; one without accounts (a run cut short, or their data deleted) is filled, their password unchanged. A password drawn is printed once and kept nowhere but as its hash; one given as an argument is not printed, but stays in the shell's history. Deleting the demonstration user from Settings, Users removes their data as for any user, and the command can then make it again.
+
+Without Compose, `docker run --rm` the image with the same `DATABASE_URL` and password, and `demo` as its command. User administration has no MCP tool ([`mcp.md`](mcp.md)), so this has none.
+
 ## Good to know
 
 **The database's roles** are made by the migrations, not by hand. Postgres's image makes its user `gousset` (`POSTGRES_USER`), a superuser, which owns the tables and runs `migrate`. The migrations make `gousset_app`, the role the app logs in with, and `gousset_user`, which a user's transaction acts as. `migrate` gives `gousset_app` a password derived from `gousset`'s, and the app derives the same one from the URL it is given: the installation keeps one secret. The app never logs in as the owner.
