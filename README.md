@@ -4,30 +4,51 @@ Gousset answers "where did my money go?" from your bank statements, month by mon
 your investments. It is open source (AGPL-3.0) and self-hosted: one installation serves several
 users, and nobody's bank credentials are handed to anyone.
 
-**Nothing works yet.** The repository holds the documents that describe what will be built
-([`docs/`](docs/)) and the empty project they will be built in.
+## What it does
 
-## Install
+- **Imports your statements**: you download them from your bank and give them to Gousset (OFX, QFX,
+  QIF, CAMT.053, MT940 or CSV). Lines already imported are not imported twice, and an import can
+  be undone.
+- **A review, month by month**: Gousset proposes a merchant and a category for each line; you
+  accept or correct, and every correction can become a rule. Then you read the month: what came
+  in, what was spent, what was set aside, what is left.
+- **Merchants, categories and subjects**: who was paid, what kind of expense it was, and what the
+  money was for (a trip, a car), with receipts attached to lines.
+- **Planned payments**: a salary or a bill known in advance, and what is still to come this month.
+- **Investments**: positions, operations, value at the latest price, what you put in and what it
+  earned.
+- **Several users** on one installation, each with their own data, in English or in French.
+- **An AI agent can use it too**: Gousset serves [MCP](docs/mcp.md), so Claude Code or another
+  client can read, and with your leave change, your own data.
 
-With Docker Compose: `docker-compose.yml`, its secrets and its variables are described in
-[`docs/releases.md`](docs/releases.md), "Installing", with how versions, betas and releases are
-made.
+It is for people who host their own tools and want to understand their personal finances,
+opening it about once a month. [`docs/vision.md`](docs/vision.md) says what it is for and the
+principles it follows. No bank credentials are ever asked for: data comes in through files.
+
+## Quick start
+
+You need Docker with the Compose plugin.
+
+```sh
+mkdir gousset && cd gousset
+curl -fsSLO https://raw.githubusercontent.com/KristenJestin/gousset/main/docker-compose.yml
+mkdir -p secrets
+openssl rand -base64 32 > secrets/postgres_password
+openssl rand -base64 32 > secrets/better_auth_secret
+docker compose up -d
+```
+
+Open <http://localhost:3001>: the first account you create is the administrator's.
+
+[`docs/install.md`](docs/install.md) is the whole guide: serving it over HTTPS, connecting an AI
+agent, updating, backing up and restoring.
 
 ## Prices
 
-Once a day (05:17 UTC), Gousset fetches the last price of every security its users hold from
-Yahoo Finance, the one call it makes out of the server. Yahoo's API is unofficial and may change;
-the tests never call it. What leaves the server is an ISIN or Yahoo's symbol for it, and nothing
-else: no account, quantity, amount, user, cookie or credential. Two requests, to
-`https://query2.finance.yahoo.com`, each with the headers `Accept: application/json` and
-`User-Agent: Mozilla/5.0 (compatible; Gousset)`:
-
-- `GET /v1/finance/search?q=<ISIN>&quotesCount=1&newsCount=0&listsCount=0&enableFuzzyQuery=false`,
-  once per ISIN, to find its symbol, which is kept (an ISIN with none is asked again a week later);
-- `GET /v8/finance/chart/<symbol>?range=5d&interval=1d`, each day, for its last close.
-
-The administrator turns fetching off in the settings: the job then asks nothing, and prices are
-entered by hand, which is possible for any security at any time.
+Once a day, Gousset fetches the last price of every security its users hold from Yahoo Finance,
+the one call it makes out of the server. Only an ISIN or Yahoo's symbol for it leaves, nothing
+else. The administrator can turn it off, and prices are then entered by hand
+([`docs/install.md`](docs/install.md#turning-price-fetching-off)).
 
 ## Develop
 
@@ -43,7 +64,7 @@ pnpm db:seed    # the made-up accounts and lines for every user who has none
 
 The database of development (`docker-compose.dev.yml`) listens on this machine only. To run the
 whole stack from the clone with `pnpm docker:up`, make its two secret files first
-([`docs/releases.md`](docs/releases.md), "Installing").
+([`docs/install.md`](docs/install.md)).
 
 The database of development moved to `docker-compose.dev.yml` (project `gousset-dev`). If you ran
 `pnpm db:start` before, its old container still holds port 5432: remove it with
@@ -51,8 +72,12 @@ The database of development moved to `docker-compose.dev.yml` (project `gousset-
 the old container before removing it (`docker exec gousset-postgres pg_dump -U postgres gousset`)
 and load it into the new one.
 
-`vp check`, `vp test` and `pnpm build` are the checks. How to work in this repository, for
-people and agents alike, is in [`AGENTS.md`](AGENTS.md).
+`vp check`, `vp test` and `pnpm build` are the checks. How versions, betas and releases are made
+is in [`docs/releases.md`](docs/releases.md).
+
+## Contributing
+
+How to work in this repository, for people and agents alike, is in [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 
