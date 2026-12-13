@@ -172,6 +172,21 @@ async function answer(within: Locator, item: string) {
 const toast = (page: Page, text: string) =>
   page.getByRole("region", { name: "Notifications" }).getByText(text, { exact: true });
 
+/**
+ * Sees the toast saying `text`, then dismisses it: bottom right, it covers the block's menu buttons
+ * a next answer presses.
+ */
+async function dismiss(page: Page, text: string) {
+  const notice = page
+    .getByRole("region", { name: "Notifications" })
+    .locator("li")
+    .filter({ hasText: text });
+
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(notice).toBeHidden();
+}
+
 /** Marks the series paid in instalments with its count unknown, from June's block; the block. */
 async function markUnknown(page: Page) {
   await visit(page, JUNE);
@@ -179,7 +194,7 @@ async function markUnknown(page: Page) {
   const block = await openBlock(page, BLOCK);
 
   await answer(block, "Paid in instalments, count unknown");
-  await expect(toast(page, "NordTech: paid in instalments, count unknown.")).toBeVisible();
+  await dismiss(page, "NordTech: paid in instalments, count unknown.");
 
   return block;
 }
