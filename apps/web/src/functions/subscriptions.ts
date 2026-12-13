@@ -32,9 +32,15 @@ const PaidOn = Schema.String.check(
   Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/),
 );
 
-/** A plan's count, 2 to `MAX_INSTALMENTS`; null says the series is no plan. */
+/**
+ * A plan's count, 2 to `MAX_INSTALMENTS`, or "unknown" when the user does not know it (#576); null
+ * says the series is no plan.
+ */
 const Count = Schema.NullOr(
-  Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: MAX_INSTALMENTS })),
+  Schema.Union([
+    Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: MAX_INSTALMENTS })),
+    Schema.Literal("unknown"),
+  ]),
 );
 
 const DismissInput = Schema.Struct({ merchantId: MerchantId, dismissed: Schema.Boolean });
@@ -60,8 +66,8 @@ export const setSubscriptionDismissed = createServerFn({ method: "POST" })
   );
 
 /**
- * Says the merchant's series paid on `paidOn` is a purchase in `count` monthly instalments, or no
- * plan (`count` null).
+ * Says the merchant's series paid on `paidOn` is a purchase in `count` monthly instalments, of a
+ * count unknown ("unknown", #576), or no plan (`count` null).
  */
 export const markInstalments = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])

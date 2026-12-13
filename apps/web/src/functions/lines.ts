@@ -7,7 +7,7 @@ import {
   lineTransferOf,
   linkLine as linkCoreLine,
   linkLines as linkCoreLines,
-  noteLine as noteCoreLine,
+  notePurchaseOrLine,
   pairLineWithAccount as pairCoreLineWithAccount,
   pairLines,
   refuseRefund as refuseCoreRefund,
@@ -17,6 +17,8 @@ import {
   unfundExpense,
   unlinkLine as unlinkCoreLine,
   unpairLine as unpairCoreLine,
+  withLinePurchase,
+  withPurchases,
 } from "@gousset/core";
 import type {
   FundRefused,
@@ -101,6 +103,8 @@ export const getLines = createServerFn({ method: "GET" })
   .handler(({ data, context }) =>
     runCore(
       searchLines(context.owner, data).pipe(
+        // Each instalment of a purchase says which, with the purchase's note (#576).
+        Effect.flatMap((page) => withPurchases(context.owner, page)),
         Effect.map((page) => ({ ok: true as const, page })),
         Effect.catchTags({
           LineSearchRefused: (refusal) => refused(SEARCH_CODES[refusal.reason]),
@@ -120,7 +124,9 @@ export const getLine = createServerFn({ method: "GET" })
   .handler(({ data, context }) =>
     runCore(
       Effect.all([
-        showLine(context.owner, data.lineId),
+        showLine(context.owner, data.lineId).pipe(
+          Effect.flatMap((line) => withLinePurchase(context.owner, line)),
+        ),
         lineTransferOf(context.owner, data.lineId),
         lineExpensesOf(context.owner, data.lineId),
       ]).pipe(
@@ -178,13 +184,16 @@ const noteRefused = (code: NoteRefusalCode) => Effect.succeed({ ok: false as con
 /** Room for a note past its limit, so that the core says it is too long, and no more. */
 const TypedNote = Schema.String.check(Schema.isMaxLength(20_000));
 
-/** Writes the user's own words on the line (#457); empty, they are removed. */
+/**
+ * Writes the user's own words on the line (#457); empty, they are removed. On an instalment of a
+ * purchase (#576), they are the purchase's, which each of its lines shows.
+ */
 export const noteLine = createServerFn({ method: "POST" })
   .middleware([signedIn, slowedInDevelopment])
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ lineId: LineId, note: TypedNote })))
   .handler(({ data, context }) =>
     runCore(
-      noteCoreLine(context.owner, data.lineId, data.note).pipe(
+      notePurchaseOrLine(context.owner, data.lineId, data.note).pipe(
         Effect.map(() => ({ ok: true as const })),
         Effect.catchTags({
           LineNotFound: () => noteRefused("LINE_NOT_FOUND"),

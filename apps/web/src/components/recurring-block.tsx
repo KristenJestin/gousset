@@ -97,8 +97,11 @@ type Series = {
   readonly firstOn: string;
 };
 
-/** The answer a series held before, to undo a new one: a plan's count, or null for none. */
-type Before = { readonly count: number | null };
+/**
+ * The answer a series held before, to undo a new one: a plan's count, "unknown" for one of a count
+ * unknown (#576), or null for none.
+ */
+type Before = { readonly count: number | "unknown" | null };
 
 /** The call that brings a series back to what it was. */
 function backTo(series: Series, before: Before | null): Promise<Answer> {
@@ -216,6 +219,28 @@ export function RecurringAnswers({
     );
   }
 
+  /**
+   * Marks the series paid in instalments, its count unknown (#576): a subscription's row `leaves`
+   * its group for the plans'; a plan's stays.
+   */
+  const markUnknown = (
+    label: string,
+    series: Series,
+    before: Before | null,
+    leaves: boolean,
+  ): RecurringAction => ({
+    label,
+    leaves,
+    onSelect: () =>
+      answer(
+        markInstalments({
+          data: { merchantId: series.merchantId, paidOn: series.paidOn, count: "unknown" },
+        }),
+        m.reviewRecurringMarkedUnknown({ name: series.name }),
+        () => backTo(series, before),
+      ),
+  });
+
   const askCount = (label: string, next: Counting): RecurringAction => ({
     label,
     leaves: false,
@@ -293,8 +318,17 @@ export function RecurringAnswers({
       onSelect: () => askPlan(series),
     };
 
+    const countUnknown = markUnknown(
+      m.reviewRecurringPaidInInstalmentsUnknown(),
+      series,
+      before,
+      true,
+    );
+
     // A subscription seen stopping is not expected any more: nothing to plan.
-    const actions = each.refusedPlan ? [notOne, inInstalments, takeBack] : [notOne, inInstalments];
+    const actions = each.refusedPlan
+      ? [notOne, inInstalments, countUnknown, takeBack]
+      : [notOne, inInstalments, countUnknown];
 
     return {
       id: `subscription:${each.merchantId}:${series.firstOn}`,
@@ -343,7 +377,7 @@ export function RecurringAnswers({
     };
 
     const where = { merchantId: plan.merchantId, paidOn: plan.lastOn };
-    const before: Before | null = plan.confirmed ? { count: plan.count } : null;
+    const before: Before | null = plan.confirmed ? { count: plan.count ?? "unknown" } : null;
     const count = Math.min(Math.max(plan.count ?? plan.paid + 1, 2), most);
 
     const confirmLabel = plan.confirmed
@@ -375,14 +409,30 @@ export function RecurringAnswers({
       onSelect: plan.confirmed ? takeBack : refuse,
     };
 
+    // A count given is taken back to one unknown; a plan of unknown count keeps its own (#576).
+    const unknown =
+      plan.confirmed && plan.count === null
+        ? []
+        : [
+            markUnknown(
+              plan.confirmed
+                ? m.reviewRecurringCountUnknown()
+                : m.reviewRecurringPaidInInstalmentsUnknown(),
+              series,
+              before,
+              false,
+            ),
+          ];
+
     return {
       id: `plan:${plan.merchantId}:${plan.firstOn}`,
       name: plan.merchant,
       avatar: merchantAvatar({ id: plan.merchantId, name: plan.merchant, look: plan.look }),
       line: planLine(plan, day),
-      amount: { minor: plan.amountMinor, currency: plan.currency },
+      // A purchase reads at its total so far (#576), what its instalments paid.
+      amount: { minor: plan.totalMinor, currency: plan.currency },
       chip: plan.confirmed ? undefined : m.reviewRecurringProposed(),
-      actions: [confirm, notOne],
+      actions: [confirm, ...unknown, notOne],
     };
   }
 
@@ -440,13 +490,24 @@ export function RecurringAnswers({
   );
 }
 
-/** What a plan's row says under its name: how many are paid, of how many, and its last one. */
+/**
+ * What a plan's row says under its name: how many are paid, of how many, its next instalment and
+ * its last one, when known (#576).
+ */
 function planLine(plan: InstalmentPlan, day: (value: string) => string): string {
+  const { paid, nextOn } = plan;
+
   if (plan.count === null || plan.endsOn === null) {
-    return m.reviewRecurringPlanPaidUnknown({ paid: plan.paid });
+    return nextOn === null
+      ? m.reviewRecurringPlanPaidUnknown({ paid })
+      : m.reviewRecurringPlanPaidUnknownNext({ paid, next: day(nextOn) });
   }
 
-  return m.reviewRecurringPlanPaid({ paid: plan.paid, count: plan.count, day: day(plan.endsOn) });
+  const known = { paid, count: plan.count, day: day(plan.endsOn) };
+
+  return nextOn === null
+    ? m.reviewRecurringPlanPaid(known)
+    : m.reviewRecurringPlanPaidNext({ ...known, next: day(nextOn) });
 }
 
 /** Asks a plan's count, 2 to `most`, and gives it to `onAnswer`; closes once answered. */
