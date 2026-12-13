@@ -7,6 +7,7 @@ import type {
   LineCategory,
   LineDetail as Line,
   LineExpenses,
+  LinePurchase as Purchase,
   LineRow,
   LineTransfer as Transfer,
   QueuedLine,
@@ -22,6 +23,7 @@ import { ErrorState } from "@gousset/ui/components/error-state";
 import { FormMessage } from "@gousset/ui/components/form-message";
 import { LineDetail } from "@gousset/ui/components/line-detail";
 import { LinePlanned } from "@gousset/ui/components/line-planned";
+import { LinePurchase } from "@gousset/ui/components/line-purchase";
 import { LineExpense, LinkLine, SplitLine } from "@gousset/ui/components/line-expense";
 import type { ExpenseLineView } from "@gousset/ui/components/line-expense";
 import { LineFundedBy, LineFunds } from "@gousset/ui/components/line-funding";
@@ -729,6 +731,7 @@ function toRow(
     refundsWith: line.refundsWith,
     planned: markOfPlanned(line.planned, line.amount, locale, dayOf),
     note: line.note ?? undefined,
+    purchase: line.purchase ? instalmentWords(line.purchase) : undefined,
     // A trade's cash line reads as the trade, at its broker (#455).
     ...(line.trade ? tradeReading(line.trade, locale) : undefined),
     ...cashMoveRowOf(line, nameOf),
@@ -1767,6 +1770,45 @@ function ExpenseOf({
   );
 }
 
+/** Which instalment of a purchase a line pays (#576): "Instalment 2 of 3 · NordTech". */
+function instalmentWords(purchase: Purchase): string {
+  const { number, merchant, count } = purchase;
+
+  return count === null
+    ? m.operationsPurchaseInstalment({ number, merchant })
+    : m.operationsPurchaseInstalmentOf({ number, count, merchant });
+}
+
+/**
+ * The purchase paid in instalments a line pays one of (#576): which instalment, a link that opens
+ * the purchase on the planned payments' page of the line's month, how far it is paid and its total.
+ */
+function LinePurchaseOf({ line, locale }: { line: Line; locale: string }) {
+  const purchase = line.purchase ?? null;
+
+  if (purchase === null) {
+    return null;
+  }
+
+  const total = formatMoney(purchase.total, { locale });
+  const { paid, count } = purchase;
+
+  return (
+    <LinePurchase
+      instalment={
+        <AppLink to="/planned" search={{ month: line.bookedOn.slice(0, 7) }}>
+          {instalmentWords(purchase)}
+        </AppLink>
+      }
+      paid={
+        count === null
+          ? m.operationsPurchasePaid({ paid, total })
+          : m.operationsPurchasePaidOf({ paid, count, total })
+      }
+    />
+  );
+}
+
 /**
  * The planned payment's occurrence a line paid (#282; docs/wireframes, screen 16): its name, a link
  * to its page, the occurrence's day, what was expected and the gap, and Unlink.
@@ -1943,6 +1985,7 @@ function OpenLine({
       // Keyed apart from the receipts, its sibling: one key for both would double the row.
       note={<LineNoteOf key={`note-${line.id}`} line={line} />}
       planned={<LinePlannedOf line={line} locale={locale} />}
+      purchase={<LinePurchaseOf line={line} locale={locale} />}
       {...readingOf(line)}
       {...tradeDetailOf(line, locale)}
       {...cashMoveDetailOf(line, nameOf)}

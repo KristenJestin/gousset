@@ -68,6 +68,8 @@ describe("chargesOf", () => {
         day: "2026-11-08",
         amountMinor: 949,
         currency: "EUR",
+        // Both shares of one line (#576: a purchase's instalments are read by their lines).
+        lineIds: ["line-a"],
       },
     ]);
   });

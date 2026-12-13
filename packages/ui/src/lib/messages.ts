@@ -1157,6 +1157,8 @@ function uiMessages(locale: Locale) {
       columnLatest: m.uiPlannedColumnLatest({}, options),
       nextOn: m.uiPlannedNextOn({}, options),
       linePlanned: m.uiPlannedLinePlanned({}, options),
+      /** A line's block of the purchase paid in instalments it pays one of (#576). */
+      linePurchase: m.uiPlannedLinePurchase({}, options),
       pays: m.uiPlannedPays({}, options),
       unlink: m.uiPlannedUnlink({}, options),
       columnOccurrence: m.uiPlannedColumnOccurrence({}, options),

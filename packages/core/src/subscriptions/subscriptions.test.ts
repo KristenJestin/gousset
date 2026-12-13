@@ -11,7 +11,7 @@ import {
 } from "../errors";
 import { Today } from "../today";
 import type { Charge } from "./detection";
-import type { InstalmentCharge } from "./instalments";
+import type { InstalmentCharge, InstalmentMark } from "./instalments";
 import {
   Subscriptions,
   clearInstalmentPlan,
@@ -123,7 +123,7 @@ const ROWS: MemoryRows = {
  * The user's answers on series, by their first charge's id, as `instalment_plan` keeps them: a
  * plan's count, or null for no plan.
  */
-const marks = new Map<string, number | null>();
+const marks = new Map<string, InstalmentMark | null>();
 
 /** A charge as `chargesOf` reads it, with the user's answer on the series it starts. */
 function withMark(charge: Charge): InstalmentCharge {
@@ -157,6 +157,8 @@ function run<A, E>(
               Effect.sync(() => {
                 marks.set(firstEntryId, count);
               }),
+            marksAPlanFor: () => Effect.succeed([...marks.values()].some((mark) => mark !== null)),
+            purchaseFacts: () => Effect.succeed({ notes: new Map(), receipts: [] }),
             clearInstalments: (_owner, firstEntryId) =>
               Effect.sync(() => {
                 marks.delete(firstEntryId);
@@ -277,6 +279,38 @@ describe("markInstalmentPlan", () => {
 
     expect(Exit.isSuccess(cleared)).toBe(true);
     expect(await stoppedOf()).toEqual([4972]);
+  });
+
+  test("marks a series paid in instalments with its count unknown; a count given later replaces it", async () => {
+    const marked = await run(
+      markInstalmentPlan(OWNER, "Bigshop", "2026-09-05", "unknown"),
+      BIGSHOP,
+    );
+
+    expect(Exit.isSuccess(marked) && marked.value).toEqual({
+      merchant: "Bigshop",
+      firstOn: "2026-07-05",
+      answer: "plan",
+      count: "unknown",
+    });
+    // A plan of unknown count is never flagged as stopped, though no instalment came in November.
+    expect(await stoppedOf()).toEqual([]);
+
+    const october = await run(monthSubscriptions(OWNER, "2026-10"), BIGSHOP);
+
+    expect(Exit.isSuccess(october) && october.value.instalments).toMatchObject([
+      { count: null, paid: 4, totalMinor: 4 * 4972, confirmed: true, endsOn: null },
+    ]);
+
+    await run(markInstalmentPlan(OWNER, "Bigshop", "2026-09-05", 4), BIGSHOP);
+
+    const counted = await run(monthSubscriptions(OWNER, "2026-10"), BIGSHOP);
+
+    expect(Exit.isSuccess(counted) && counted.value.instalments).toMatchObject([
+      { count: 4, paid: 4, nextOn: null, endsOn: "2026-10-05" },
+    ]);
+
+    await run(clearInstalmentPlan(OWNER, "Bigshop", "2026-09-05"), BIGSHOP);
   });
 
   test("says a series is no plan, and takes that back", async () => {

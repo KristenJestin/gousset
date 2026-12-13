@@ -1081,7 +1081,18 @@ export type {
 
 export { KNOWN_CREDIT_INTERMEDIARIES, MAX_INSTALMENTS } from "./subscriptions/instalments";
 
-export type { InstalmentCharge, InstalmentPlan } from "./subscriptions/instalments";
+export type { InstalmentCharge, InstalmentMark, InstalmentPlan } from "./subscriptions/instalments";
+
+export {
+  notePurchaseOrLine,
+  purchaseOfLine,
+  purchasesOf,
+  userPurchases,
+  withLinePurchase,
+  withPurchases,
+} from "./subscriptions/purchases";
+
+export type { LinePurchase, Purchase, PurchaseInstalment } from "./subscriptions/purchases";
 
 export {
   CHARGE_YEARS,
@@ -1101,6 +1112,7 @@ export type {
   ExpiringCredit,
   InstalmentsMarked,
   MonthSubscription,
+  PurchaseFacts,
   MonthSubscriptionsRead,
   SubscriptionCalendar,
   SubscriptionPlanned,

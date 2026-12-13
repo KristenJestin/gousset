@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 
+import { addMonths } from "../values";
 import {
+  MAX_INSTALMENTS,
   instalmentNumberOf,
   instalmentsOfMonth,
   namesCreditIntermediary,
@@ -23,7 +25,7 @@ function charge(
   day: string,
   amountMinor: number,
   label: string,
-  marked: number | null = null,
+  marked: number | "unknown" | null = null,
   refused = false,
 ): InstalmentCharge {
   made += 1;
@@ -204,6 +206,60 @@ describe("recurringOf", () => {
       { count: 4, paid: 4, confirmed: true, nextOn: null, endsOn: "2026-09-05" },
     ]);
     expect(found.subscriptions.map((each) => each.usualMinor)).toEqual([699]);
+  });
+
+  test("a series marked with its count unknown takes each next instalment as it comes (#576)", () => {
+    // The issue's invented series: 41.30 on the 15th, March to May, then June's.
+    const nordtech = ["2026-03", "2026-04", "2026-05", "2026-06"].map((month, index) =>
+      charge(`${month}-15`, 4130, "CARTE NORDTECH.COM", index === 0 ? "unknown" : null),
+    );
+
+    const three = recurringOf(nordtech.slice(0, 3), "2026-06-10");
+
+    expect(three.instalments).toMatchObject([
+      { count: null, paid: 3, totalMinor: 12_390, confirmed: true, nextOn: "2026-06-15" },
+    ]);
+    expect(three.subscriptions).toEqual([]);
+    expect(three.answered.has(nordtech[0]?.id ?? "")).toBe(true);
+
+    // Long past the day the fourth was due, it is still a plan, never a stopped subscription.
+    expect(recurringOf(nordtech.slice(0, 3), "2026-11-20").subscriptions).toEqual([]);
+
+    const four = recurringOf(nordtech, "2026-06-20");
+
+    expect(four.instalments).toMatchObject([
+      { count: null, paid: 4, totalMinor: 16_520, endsOn: null, nextOn: "2026-07-15" },
+    ]);
+  });
+
+  test("a count unknown stops at 36 instalments, so that its first stays within the three years read (#576)", () => {
+    // 38 monthly debits of one price from January 2023, the first marked with its count unknown.
+    const series = Array.from({ length: 38 }, (_, index) =>
+      charge(
+        `${addMonths("2023-01", index)}-15`,
+        2500,
+        "CARTE NORDTECH.COM",
+        index === 0 ? "unknown" : null,
+      ),
+    );
+
+    const [plan] = recurringOf(series, "2026-03-20").instalments;
+
+    expect(plan).toMatchObject({
+      count: null,
+      paid: MAX_INSTALMENTS,
+      totalMinor: MAX_INSTALMENTS * 2500,
+      firstOn: "2023-01-15",
+      lastOn: "2025-12-15",
+      nextOn: null,
+    });
+    expect(plan?.charges).toHaveLength(MAX_INSTALMENTS);
+  });
+
+  test("a plan's total so far is what its instalments paid", () => {
+    const { instalments } = recurringOf(INSTALMENTS.slice(0, 3), "2026-08-20");
+
+    expect(instalments).toMatchObject([{ paid: 3, totalMinor: 3 * 4972 }]);
   });
 
   test("a series through a credit intermediary is proposed as a plan of unknown count", () => {
