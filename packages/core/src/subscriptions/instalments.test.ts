@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 
+import { addMonths } from "../values";
 import {
+  MAX_INSTALMENTS,
   instalmentNumberOf,
   instalmentsOfMonth,
   namesCreditIntermediary,
@@ -228,6 +230,30 @@ describe("recurringOf", () => {
     expect(four.instalments).toMatchObject([
       { count: null, paid: 4, totalMinor: 16_520, endsOn: null, nextOn: "2026-07-15" },
     ]);
+  });
+
+  test("a count unknown stops at 36 instalments, so that its first stays within the three years read (#576)", () => {
+    // 38 monthly debits of one price from January 2023, the first marked with its count unknown.
+    const series = Array.from({ length: 38 }, (_, index) =>
+      charge(
+        `${addMonths("2023-01", index)}-15`,
+        2500,
+        "CARTE NORDTECH.COM",
+        index === 0 ? "unknown" : null,
+      ),
+    );
+
+    const [plan] = recurringOf(series, "2026-03-20").instalments;
+
+    expect(plan).toMatchObject({
+      count: null,
+      paid: MAX_INSTALMENTS,
+      totalMinor: MAX_INSTALMENTS * 2500,
+      firstOn: "2023-01-15",
+      lastOn: "2025-12-15",
+      nextOn: null,
+    });
+    expect(plan?.charges).toHaveLength(MAX_INSTALMENTS);
   });
 
   test("a plan's total so far is what its instalments paid", () => {

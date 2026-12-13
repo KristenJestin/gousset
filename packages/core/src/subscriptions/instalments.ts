@@ -11,7 +11,8 @@ import type { Charge, Subscription } from "./detection";
 // subscriptions detected from what is left.
 //
 // - A series the user marked (`instalment_plan`) is a plan of the count they gave, from its first
-//   payment's expense; with its count unknown (#576), it takes each next instalment as it comes.
+//   payment's expense; with its count unknown (#576), it takes each next instalment as it comes,
+//   up to `MAX_INSTALMENTS`.
 // - A series whose labels number it, `n/N`, one more each month with the same N, is proposed as a
 //   plan of N, until the user confirms it. A date in a card's label (`03/12`) never numbers a
 //   series: its second number changes from one month to the next; nor does a period, a month and
@@ -52,7 +53,8 @@ export type InstalmentNumber = { readonly n: number; readonly of: number };
 
 /**
  * The user's mark on a series (#269): a plan of that many instalments, or of a count they do not
- * know (#576), which takes each next instalment as it comes and is never flagged as stopped.
+ * know (#576), which takes each next instalment as it comes, up to `MAX_INSTALMENTS`, and is never
+ * flagged as stopped.
  */
 export type InstalmentMark = number | "unknown";
 
@@ -270,7 +272,8 @@ function planOf(draft: Draft): InstalmentPlan | null {
     return null;
   }
 
-  const left = count === null ? null : Math.max(count - paid, 0);
+  // A count unknown that reached the most a plan holds takes no more (#576).
+  const left = count === null ? (paid >= MAX_INSTALMENTS ? 0 : null) : Math.max(count - paid, 0);
 
   return {
     merchantId: last.merchantId,
@@ -322,9 +325,10 @@ function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): GroupPlans {
     const mark = charge.instalment?.marked ?? null;
 
     if (mark !== null && !blocked.has(index)) {
-      // A count unknown takes every next instalment of the series (#576).
+      // A count unknown takes each next instalment of the series (#576), up to the most a count
+      // may be: past it, its first would leave the three years detection reads, and the mark with it.
       const count = mark === "unknown" ? null : mark;
-      const chain = chainFrom(sorted, blocked, index, count ?? Number.POSITIVE_INFINITY);
+      const chain = chainFrom(sorted, blocked, index, count ?? MAX_INSTALMENTS);
       const newest = sorted[chain.at(-1) ?? -1]?.instalment?.numbered ?? null;
       const charges = take(chain);
 

@@ -73,7 +73,7 @@ const MOVED = [
   ],
   [
     "edit",
-    "- `edit` with `paid_on` (a day the series was paid, as `month` subscriptions writes it; another day is refused) and `instalments` (2 to 36): that series is a purchase in instalments, no subscription; false: never one. `clear_instalments` takes it back.",
+    "- `edit` with `paid_on` (a day the series was paid, as `month` subscriptions writes it; another day is refused) and `instalments` (2 to 36; true when the user does not know how many): that series is a purchase in instalments, no subscription; false: never one. `clear_instalments` takes it back. A purchase's lines then say which instalment each is, and share one note and the receipts of all (`lines` show).",
   ],
   ["edit", NAMES],
   [
@@ -147,7 +147,7 @@ const MOVED = [
   ],
   [
     "instalments",
-    "edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to 36 (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.",
+    "edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to 36 (three years, as far back as detection reads): no subscription, it ends after the last. true: a purchase paid in instalments whose count the user does not know: it takes each next instalment as it comes, up to 36 (its first must stay within the three years read), is never stopped, and a count given later replaces it. false: it is no plan, never proposed as one.",
   ],
   ["clear_instalments", "edit, with paid_on: true takes back the user's answer, a plan or none."],
 ] as const;

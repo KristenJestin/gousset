@@ -184,7 +184,7 @@ const FIELD_HELP = {
     "edit: false, its payments are no subscription and none is proposed again; true proposes them again.",
   paid_on:
     'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
-  instalments: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. true: a purchase paid in instalments whose count the user does not know: it takes each next instalment as it comes, is never stopped, and a count given later replaces it. false: it is no plan, never proposed as one.`,
+  instalments: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. true: a purchase paid in instalments whose count the user does not know: it takes each next instalment as it comes, up to ${MAX_INSTALMENTS} (its first must stay within the three years read), is never stopped, and a count given later replaces it. false: it is no plan, never proposed as one.`,
   clear_instalments: "edit, with paid_on: true takes back the user's answer, a plan or none.",
 };
 
@@ -682,7 +682,7 @@ function instalmentsText(done: InstalmentsMarked): string {
     case "plan": {
       const paid =
         done.count === "unknown" || done.count === null
-          ? "paid in monthly instalments, count unknown: month subscriptions lists it apart, no subscription, and it takes each next instalment as it comes, never stopped; edit with paid_on and instalments, a count, replaces it once known"
+          ? `paid in monthly instalments, count unknown: month subscriptions lists it apart, no subscription, and it takes each next instalment as it comes, up to ${MAX_INSTALMENTS}, never stopped; edit with paid_on and instalments, a count, replaces it once known`
           : `paid in ${done.count} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment`;
 
       return `${series} is a purchase ${paid}; the merchant's other series stay as they are. Its lines say which instalment each is, and share one note and the receipts of all: lines show on any of them. edit with paid_on and clear_instalments true takes it back.`;
