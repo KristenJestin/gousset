@@ -171,7 +171,7 @@ test("through MCP, the same mark with no count; lines show on the April line nam
     action: "edit",
     merchant: "NordTech",
     paid_on: `${APRIL}-15`,
-    instalments: "unknown",
+    instalments: true,
   });
 
   expect(marked.isError, marked.text).toBe(false);

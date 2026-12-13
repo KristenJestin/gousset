@@ -256,7 +256,7 @@ describe("month subscriptions", () => {
 
     expect(isError, text).toBe(false);
     expect(text).toContain(
-      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
+      'Instalment plans (1; purchases paid in monthly instalments, no subscription; each counts as spent in its month):\n- Bigshop: 49.72 EUR a month, 3 of 4 paid, 149.16 EUR so far; first paid 2026-09-05, last paid 2026-11-05; next 2026-12-05, last 2026-12-05. Proposed from its labels; the user confirms it with merchants {"action":"edit","merchant":"Bigshop","paid_on":"2026-11-05","instalments":4}, or says it is none with instalments false.',
     );
     expect(text).not.toContain("- Bigshop: monthly");
   });

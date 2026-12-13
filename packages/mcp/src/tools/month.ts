@@ -213,9 +213,12 @@ function instalmentText(plan: InstalmentPlan): string {
 
   const proposed = plan.confirmed
     ? ""
-    : ` Proposed from its labels; the user confirms it with merchants ${JSON.stringify(confirm)}${plan.count === null ? ", asked how many instalments in all" : ""}, or says it is none with instalments false.`;
+    : ` Proposed from its labels; the user confirms it with merchants ${JSON.stringify(confirm)}${plan.count === null ? ", asked how many instalments in all (instalments true when they do not know)" : ""}, or says it is none with instalments false.`;
 
-  return `- ${plan.merchant}: ${price} a month, ${paid}; first paid ${plan.firstOn}, last paid ${plan.lastOn}; ${end}.${proposed}`;
+  // A purchase's total so far (#576): what its instalments paid.
+  const total = money(plan.totalMinor, plan.currency);
+
+  return `- ${plan.merchant}: ${price} a month, ${paid}, ${total} so far; first paid ${plan.firstOn}, last paid ${plan.lastOn}; ${end}.${proposed}`;
 }
 
 function subscriptions(owner: string, input: MonthInput) {

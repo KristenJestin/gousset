@@ -160,7 +160,7 @@ test("marking the instalment series leaves the membership in subscriptions", asy
 
   expect(ended.isError, ended.text).toBe(false);
   expect(ended.text).toContain(
-    `- Bigshop: 49.72 EUR a month, 4 of 4 paid; first paid ${FIRST_INSTALMENT}-05, last paid ${LAST_INSTALMENT}-05; ended with its last instalment.`,
+    `- Bigshop: 49.72 EUR a month, 4 of 4 paid, 198.88 EUR so far; first paid ${FIRST_INSTALMENT}-05, last paid ${LAST_INSTALMENT}-05; ended with its last instalment.`,
   );
   expect(ended.text).not.toContain("usually 49.72 EUR");
 

@@ -10,7 +10,7 @@ import {
   lineTransferOf,
   linkLine,
   linkLines,
-  noteLine,
+  notePurchaseOrLine,
   pairEveryLine,
   pairLineWithAccount,
   pairLines,
@@ -18,6 +18,8 @@ import {
   ruleWords,
   searchLines,
   showLine,
+  withLinePurchase,
+  withPurchases,
   splitLine,
   subjectNamed,
   unfundExpense,
@@ -43,6 +45,7 @@ import type {
   LineTransferSide,
   LinePage,
   LinePlanned,
+  LinePurchase,
   LineRow,
   LineTrade,
   LineStore,
@@ -52,6 +55,7 @@ import type {
   PairingSummary,
   Receipt,
   ReceiptStorage,
+  Subscriptions,
   RefundProposal,
   RestOf,
   SplitRefused,
@@ -170,11 +174,11 @@ const LinesInput = Schema.Struct({
 type LinesInput = typeof LinesInput.Type;
 
 // The detail of each action, read with help (#329): moved from the description, never lost.
-const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. A deposit's or a withdrawal's cash line there is written as one too, with its transfer's other account, "deposit (operation), transfer from Everyday account", or "withdrawal (operation), no transfer paired yet": paired it counts as any transfer, unpaired as an income or an expense in its category. A paired transfer's side on any other account says it in place of the category too, "transfer to Stock savings plan" on the side money left by, "transfer from Everyday account" on the side it came in by; a line proposed as a transfer and not paired yet reads as any line. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's). \`text\` finds the user's own note on a line too (#457), and a noted line says it, \`note "two games"\`, cut when long: \`show\` gives it whole.`;
+const SEARCH_HELP = `\`search\` finds lines by a piece of their label, memo or counterparty (\`text\`, any case), one account (\`account\`), a period (\`from\`, \`to\`, YYYY-MM-DD, both included), an amount range (\`amount_min\`, \`amount_max\`), or the lines to review (\`to_review: true\`, listed only then: near duplicates held, transfers whose other side the user chooses, and every counted line still classified by default, that is not classified yet); newest first, with how many match in all, each line's category and its handle. A noted balance's movement on an investment account or a loan is said as a change in value, neither income nor expense, with no category. A line that paid a planned payment's occurrence says it before its handle, with the day it was due: "pays Phone - Mobileco (2026-03-01)". A purchase's, sale's, dividend's or fee's cash line on an investment account is written as that operation in place of its label, "purchase of 20 EXAMPLE WORLD INDEX (operation, counts in no month)": it has no category and counts in no month's figure; \`show\` gives its label, and \`investments\` its position. A deposit's or a withdrawal's cash line there is written as one too, with its transfer's other account, "deposit (operation), transfer from Everyday account", or "withdrawal (operation), no transfer paired yet": paired it counts as any transfer, unpaired as an income or an expense in its category. A paired transfer's side on any other account says it in place of the category too, "transfer to Stock savings plan" on the side money left by, "transfer from Everyday account" on the side it came in by; a line proposed as a transfer and not paired yet reads as any line. Two more filters narrow it (#415): one merchant (\`merchant\`, whatever labels the bank wrote for it) and one category (\`category\`, a parent's with its children's). \`text\` finds the user's own note on a line too (#457), and a noted line says it, \`note "two games"\`, cut when long: \`show\` gives it whole. A line that pays an instalment of a purchase the user marked as paid in instalments (\`merchants\` \`edit\` with \`instalments\`) says which, "instalment 2 of 4 of NordTech" ("instalment 2 of NordTech" when the count is unknown), with the purchase's note.`;
 
-const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A paired transfer's side gives "Category: transfer to <account>" (or "from"), with its transfer's detail below. A noted balance's movement on an investment account or a loan is a change in value, with no category. It gives the user's own note on the line, when it has one.`;
+const SHOW_HELP = `\`show\` gives one line by that handle: its account, days, amount (and the amount in another currency), label, memo, counterparty, category, expiry, the line a held one looks like, its transfer, and the import it came from or how it was made. A paired transfer's side gives "Category: transfer to <account>" (or "from"), with its transfer's detail below. A noted balance's movement on an investment account or a loan is a change in value, with no category. It gives the user's own note on the line, when it has one. A line that pays an instalment of a purchase paid in instalments names the purchase: which instalment, how many are paid (of how many, when known), its total so far, its next and last instalment; its note and its receipts are then the purchase's, those of all its lines.`;
 
-const NOTE_HELP = `Writes, with the write scope: \`note\` puts the user's own words on \`line\`, ${MAX_NOTE} characters at most, trimmed, in place of the note it had; \`"note":""\` removes it. Write only what the user said, never translated. The note is that bank line's alone: lines linked into one expense (a purchase and its refund) each keep their own, and a split line's shares are one line, so one note. Any line takes one, a held line or a side of a transfer included. \`search\` finds it with \`text\`, \`show\` gives it. Refused, with what to do: a note too long, and a handle that names no line (a line thrown away has none).`;
+const NOTE_HELP = `Writes, with the write scope: \`note\` puts the user's own words on \`line\`, ${MAX_NOTE} characters at most, trimmed, in place of the note it had; \`"note":""\` removes it. Write only what the user said, never translated. The note is that bank line's alone: lines linked into one expense (a purchase and its refund) each keep their own, and a split line's shares are one line, so one note. Any line takes one, a held line or a side of a transfer included. One exception: on an instalment of a purchase paid in instalments, the note is the purchase's, kept on its first line and shown on each of them; once the mark is taken back, that first line keeps it. \`search\` finds it with \`text\`, \`show\` gives it. Refused, with what to do: a note too long, and a handle that names no line (a line thrown away has none).`;
 
 const CLASSIFY_HELP = `Writes, with the write scope: \`classify\` says what \`line\` is, by \`kind\`: "transfer", "expense" or "income". With "expense" or "income", the line goes in \`category\`, named as \`categories\` list writes it (any case): a name alone is the top-level category of that name, else its one child; "Parent > Child" names a child. Without \`category\`, the kind's fallback. \`kind\` may be left out with a category: the line's own. Kept as the user's choice: no rule changes it unasked. The answer proposes the \`rules\` call that classifies lines like it the same way from then on. Refused, with what to do: a line held, discarded or of no amount (no expense nor income), a side of a transfer (unpair it first), a line split across several expenses, a kind or category of the other kind than the line's (money out is an expense, money in an income), an archived category, an unknown or ambiguous category name (with the names to choose from), a category with "transfer".`;
 
@@ -461,8 +465,10 @@ function rowText(line: LineRow): string {
   // The occurrence it paid (#454), last before the handle, which stays at the end of the line.
   const planned = line.planned ?? null;
   const pays = planned === null ? "" : `; pays ${planned.payment.name} (${planned.dueOn})`;
+  const purchase = line.purchase ?? null;
+  const instalment = purchase === null ? "" : `, ${instalmentOfText(purchase)}`;
 
-  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${listedNote(line.note ?? null)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}${pays}; line: ${line.id}`;
+  return `- ${line.bookedOn}, ${named(line.account)}: ${amount(line.amount)}, ${readingOf(line)}${rest}${instalment}${listedNote(line.note ?? null)}${category}${value}${payback}${held}${maybe}${subjectsText(line.subjects)}${pays}; line: ${line.id}`;
 }
 
 /** A page of the search: how many match, the filters, the lines, and the call that reads on. */
@@ -808,6 +814,34 @@ export function instalmentText(instalment: LineInstalment | null | undefined): A
 }
 
 /** What a line that paid a planned payment's occurrence paid (#279): one short line. */
+/** Which instalment of a purchase a line pays (#576): "instalment 2 of 4 of NordTech". */
+function instalmentOfText(purchase: LinePurchase): string {
+  const of = purchase.count === null ? "" : ` of ${purchase.count}`;
+
+  return `instalment ${purchase.number}${of} of ${purchase.merchant}`;
+}
+
+/**
+ * The purchase paid in instalments a line pays one of (#576): which one, how far it is paid, its
+ * total so far, and that its note and receipts are the purchase's.
+ */
+function purchaseText(purchase: LinePurchase | null | undefined): Array<string> {
+  if (purchase === null || purchase === undefined) {
+    return [];
+  }
+
+  const { count, paid, number, merchant } = purchase;
+  const of = count === null ? "" : ` of ${count}`;
+  const howMany = count === null ? `${paid} paid` : `${paid} of ${count} paid`;
+  const unknown = count === null ? ", count unknown" : "";
+  const next = purchase.nextOn === null ? "ended" : `next ${purchase.nextOn}`;
+  const last = purchase.endsOn === null ? "" : `, last ${purchase.endsOn}`;
+
+  return [
+    `Instalment ${number}${of} of a purchase paid in instalments to ${merchant}${unknown}: ${howMany}, ${amount(purchase.total)} so far, first paid ${purchase.firstOn}; ${next}${last}. Its note and receipts are the purchase's, shown on each of its lines; a note written on any of them is the purchase's. Each instalment counts as spent in its own line's month.`,
+  ];
+}
+
 export function plannedText(planned: LinePlanned | null | undefined): Array<string> {
   return planned === null || planned === undefined
     ? []
@@ -884,6 +918,7 @@ function showText(
           `Pays back the subject ${paidBack}, which classifies it: no income. If it does not: ${detachPaybackCall(paidBack, [detail.id])}`,
         ]),
     ...instalmentText(detail.instalment),
+    ...purchaseText(detail.purchase),
     ...plannedText(detail.planned),
     ...review,
     ...transferText(detail.id, transfer),
@@ -1365,17 +1400,38 @@ function unlinkRun(input: LinesInput, owner: string) {
   );
 }
 
-/** What `note` did (#457): the words now, and those they replace. */
-function notedText({ note, before }: { note: string | null; before: string | null }): string {
+/**
+ * What `note` did (#457): the words now, and those they replace; on an instalment of a purchase
+ * (#576), the purchase's note, which each of its lines shows.
+ */
+function notedText({
+  note,
+  before,
+  purchase,
+}: {
+  note: string | null;
+  before: string | null;
+  purchase: LinePurchase | null;
+}): string {
+  const whose =
+    purchase === null
+      ? []
+      : [
+          `The line is ${instalmentOfText(purchase)}: the note is the purchase's, shown on each of its lines.`,
+        ];
+
   if (note === null) {
-    return before === null
-      ? "The line had no note: nothing to remove."
-      : `Note removed. It read "${before}".`;
+    return [
+      before === null
+        ? "The line had no note: nothing to remove."
+        : `Note removed. It read "${before}".`,
+      ...whose,
+    ].join("\n");
   }
 
   const replaced = before === null || before === note ? [] : [`It replaces "${before}".`];
 
-  return [`Noted: ${note}`, ...replaced].join("\n");
+  return [`Noted: ${note}`, ...replaced, ...whose].join("\n");
 }
 
 /** `note` (#457): the user's own words on a line. */
@@ -1396,7 +1452,7 @@ function noteRun(input: LinesInput, owner: string) {
     );
   }
 
-  return noteLine(owner, line, note).pipe(
+  return notePurchaseOrLine(owner, line, note).pipe(
     Effect.map(notedText),
     Effect.catchTags({
       LineNotFound: (missing) => lineRefused(missing.lineId, NOT_FOUND),
@@ -1857,6 +1913,7 @@ export const linesTool = defineTool<
   | Merchants
   | UserData
   | ReceiptStorage
+  | Subscriptions
 >({
   name: "lines",
   title: "Lines",
@@ -2014,7 +2071,7 @@ export const linesTool = defineTool<
                   (path, kind) => call({ ...searchArguments(input), category: path, kind }),
                 );
 
-          const page = yield* searchLines(caller.userId, {
+          const searched = yield* searchLines(caller.userId, {
             text: input.text,
             accountId: found?.id,
             subjectId: subject?.id,
@@ -2028,6 +2085,9 @@ export const linesTool = defineTool<
             after: input.after,
             limit: input.limit ?? DEFAULT_LINES,
           });
+
+          // Each instalment of a purchase says which (#576), with the purchase's note.
+          const page = yield* withPurchases(caller.userId, searched);
 
           return searchText(page, input, {
             account: found === undefined ? undefined : named(found),
@@ -2071,7 +2131,9 @@ export const linesTool = defineTool<
 
         return Effect.gen(function* () {
           const [detail, transfer, paid, expenses] = yield* Effect.all([
-            showLine(caller.userId, line.trim()),
+            showLine(caller.userId, line.trim()).pipe(
+              Effect.flatMap((shown) => withLinePurchase(caller.userId, shown)),
+            ),
             lineTransferOf(caller.userId, line.trim()),
             lineMerchant(caller.userId, line.trim()),
             lineExpensesOf(caller.userId, line.trim()),

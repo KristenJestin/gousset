@@ -285,7 +285,8 @@ function onToday(
     PAID,
     Layer.mock(UserData, {}),
     Layer.mock(RuleJobs, {}),
-    Layer.mock(Subscriptions, {}),
+    // No series is marked a plan: no line pays a purchase's instalment (#576).
+    Layer.mock(Subscriptions, { marksAPlan: () => Effect.succeed(false) }),
     Layer.mock(MonthFacts, {}),
     Layer.mock(PlannedFacts, {}),
     Layer.mock(Investments, {}),

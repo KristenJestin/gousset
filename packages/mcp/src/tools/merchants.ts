@@ -21,6 +21,7 @@ import {
 import type {
   AliasMoved,
   CategoryStore,
+  InstalmentMark,
   InstalmentsMarked,
   LineCategory,
   LineMerchantAssigned,
@@ -134,9 +135,9 @@ const MerchantsInput = Schema.Struct({
           },
         ),
       ),
-      Schema.Literal(false),
+      Schema.Boolean,
     ]).annotate({
-      description: `edit, with paid_on: 2 to ${MAX_INSTALMENTS}; false: none.`,
+      description: `edit, with paid_on: 2 to ${MAX_INSTALMENTS}; true: count unknown; false: none.`,
     }),
   ),
   clear_instalments: Schema.optional(
@@ -183,7 +184,7 @@ const FIELD_HELP = {
     "edit: false, its payments are no subscription and none is proposed again; true proposes them again.",
   paid_on:
     'edit, with instalments or clear_instalments: a day one payment of the series was made, YYYY-MM-DD, as month subscriptions writes it: {"action":"edit","merchant":"Bigshop","paid_on":"2026-06-05","instalments":4}.',
-  instalments: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. false: it is no plan, never proposed as one.`,
+  instalments: `edit, with paid_on: that series is a purchase paid in this many monthly instalments, 2 to ${MAX_INSTALMENTS} (three years, as far back as detection reads): no subscription, it ends after the last. true: a purchase paid in instalments whose count the user does not know: it takes each next instalment as it comes, is never stopped, and a count given later replaces it. false: it is no plan, never proposed as one.`,
   clear_instalments: "edit, with paid_on: true takes back the user's answer, a plan or none.",
 };
 
@@ -207,7 +208,7 @@ const EDIT_HELP = [
   `- \`edit\` with \`category\`: sets the merchant's default category, the one its entries go in by default, expense or income, named as \`categories\` lists it ("Parent > Child" for a child; add \`kind\` when an expense and an income category share the name). \`clear_category: true\`, alone, clears it. Its entries not classified yet (classified by default) of that kind move to it, and still count as to review; cleared, they go back to the fallback; the user's own choices stay. An archived or unknown category is refused. Merging categories moves it; archiving keeps it, shown archived, and it then classifies nothing new.`,
   "- `edit` with `intermediary` true/false: marks it a payment intermediary (PayPal…), whose labels hide who was paid, or not.",
   "- `edit` with `subscription` false: its payments are no subscription, and `month` subscriptions never proposes them again; true proposes them again.",
-  `- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back.`,
+  `- \`edit\` with \`paid_on\` (a day the series was paid, as \`month\` subscriptions writes it; another day is refused) and \`instalments\` (2 to ${MAX_INSTALMENTS}; true when the user does not know how many): that series is a purchase in instalments, no subscription; false: never one. \`clear_instalments\` takes it back. A purchase's lines then say which instalment each is, and share one note and the receipts of all (\`lines\` show).`,
 ];
 
 const MERGE_HELP =
@@ -679,7 +680,12 @@ function instalmentsText(done: InstalmentsMarked): string {
 
   switch (done.answer) {
     case "plan": {
-      return `${series} is a purchase paid in ${done.count ?? 0} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment; the merchant's other series stay as they are. edit with paid_on and clear_instalments true takes it back.`;
+      const paid =
+        done.count === "unknown" || done.count === null
+          ? "paid in monthly instalments, count unknown: month subscriptions lists it apart, no subscription, and it takes each next instalment as it comes, never stopped; edit with paid_on and instalments, a count, replaces it once known"
+          : `paid in ${done.count} monthly instalments: month subscriptions lists it apart, no subscription, and it ends after its last instalment`;
+
+      return `${series} is a purchase ${paid}; the merchant's other series stay as they are. Its lines say which instalment each is, and share one note and the receipts of all: lines show on any of them. edit with paid_on and clear_instalments true takes it back.`;
     }
 
     case "none": {
@@ -692,12 +698,21 @@ function instalmentsText(done: InstalmentsMarked): string {
   }
 }
 
+/** The answer `instalments` gives: a count, true for one unknown (#576), false for no plan. */
+function markOf(instalments: number | boolean): InstalmentMark | null {
+  if (instalments === true) {
+    return "unknown";
+  }
+
+  return instalments === false ? null : instalments;
+}
+
 /** A valid call that answers on a series of the merchant, or takes the answer back. */
 function instalmentsCall(
   merchant: string,
   day: string,
   clearing: boolean,
-  count: number | false = 4,
+  count: number | boolean = 4,
 ): Encoded {
   return clearing
     ? { action: "edit", merchant, paid_on: day, clear_instalments: true }
@@ -732,7 +747,7 @@ function instalments(owner: string, merchant: string, input: MerchantsInput) {
     return instalmentsText(
       count === undefined
         ? yield* clearInstalmentPlan(owner, found.id, day)
-        : yield* markInstalmentPlan(owner, found.id, day, count === false ? null : count),
+        : yield* markInstalmentPlan(owner, found.id, day, markOf(count)),
     );
   }).pipe(
     Effect.catchTags({
