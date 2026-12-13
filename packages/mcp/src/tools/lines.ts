@@ -204,7 +204,7 @@ const DELETE_RECEIPT_HELP =
 
 // What each field's description said before it shrank to what a call needs (#329).
 const FIELD_HELP = {
-  text: "search: a piece of the label, memo or counterparty's name, any case. The user's note too.",
+  text: "search: a piece of the label, memo or counterparty's name, any case. The user's note too; a purchase's note in instalments is its first line's, so the search finds that line alone; merchant, the purchase's, finds the others.",
   account:
     "search: one account's lines, by its name as accounts lists it (any case). pair, classify: in place of other, an account kept by its balance, whose side Gousset makes.",
   institution:
