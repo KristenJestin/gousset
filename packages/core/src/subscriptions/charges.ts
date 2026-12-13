@@ -17,7 +17,7 @@ import type { Look } from "../look";
 import { merchantKey } from "../merchants/labels";
 import { logoShaOf } from "../merchants/look-columns";
 import { instalmentNumberOf, namesCreditIntermediary } from "./instalments";
-import type { ChargeInstalment, InstalmentCharge } from "./instalments";
+import type { ChargeInstalment, InstalmentCharge, InstalmentMark } from "./instalments";
 
 // What subscriptions are detected from (#34; docs/data-model.md, v0.4): the user's expenses, read
 // in a transaction of theirs, each as one charge of one merchant in one currency. Nothing is stored:
@@ -36,8 +36,11 @@ export type ChargePart = {
   readonly counterpartyName: string | null;
   readonly source: "import" | "manual" | "balance" | "counterpart";
   readonly currency: string;
-  /** The count of the instalment plan the user marked from this expense (#269); null for none. */
-  readonly marked: number | null;
+  /**
+   * The count of the instalment plan the user marked from this expense (#269), or "unknown" (#576);
+   * null for none.
+   */
+  readonly marked: InstalmentMark | null;
   /** The user said the series this expense starts is no instalment plan (#269). */
   readonly refused: boolean;
   /** Its line pays a planned payment's occurrence (#279): the expense shows as planned (#280). */
@@ -106,6 +109,7 @@ function joinedByLine(made: ReadonlyArray<EntryCharge>): ReadonlyArray<Instalmen
             id: charge.id < known.id ? charge.id : known.id,
             day: charge.day < known.day ? charge.day : known.day,
             amountMinor: known.amountMinor + charge.amountMinor,
+            lineIds: [...new Set([...(known.lineIds ?? []), ...(charge.lineIds ?? [])])],
             instalment: joinedInstalment(known.instalment, charge.instalment),
           },
     );
@@ -239,6 +243,7 @@ export function chargesOf(
               day: first.happenedOn,
               amountMinor,
               currency,
+              lineIds: [...new Set(payments.map((part) => part.lineId))],
               instalment: instalmentOf(payments),
             },
             lines: payments.map((part) => part.lineId),
@@ -273,7 +278,8 @@ function instalmentOf(payments: ReadonlyArray<ChargePart>): ChargeInstalment | u
 /**
  * The user's expenses that happened from `from` to `to`, both included, as charges (`chargesOf`), in
  * `owner`'s transaction, in the order of their ids: the same read gives the same charges. An answer
- * on instalments with no count is a series the user said is no plan (#269).
+ * on instalments with no count, nor a count unknown (#576), is a series the user said is no plan
+ * (#269).
  */
 export async function chargesIn(
   transaction: UserTransaction,
@@ -290,7 +296,8 @@ export async function chargesIn(
       counterpartyName: statementLine.counterpartyName,
       source: statementLine.source,
       currency: account.currency,
-      marked: instalmentPlan.count,
+      count: instalmentPlan.count,
+      countUnknown: instalmentPlan.countUnknown,
       answered: instalmentPlan.firstEntryId,
       planned: sql<boolean>`exists (select 1 from ${plannedPaymentMatch} paid where paid.line_id = ${statementLine.id})`,
       paysInstalment: sql<boolean>`exists (select 1 from ${loanInstalment} due where due.line_id = ${statementLine.id})`,
@@ -313,10 +320,11 @@ export async function chargesIn(
     return [];
   }
 
-  const parts = rows.map(({ answered, ...part }) => ({
-    ...part,
-    refused: answered !== null && part.marked === null,
-  }));
+  const parts = rows.map(({ answered, count, countUnknown, ...part }): ChargePart => {
+    const marked = countUnknown === true ? "unknown" : count;
+
+    return { ...part, marked, refused: answered !== null && marked === null };
+  });
 
   const aliases = await transaction
     .select({ alias: merchantAlias.alias, merchantId: merchantAlias.merchantId })

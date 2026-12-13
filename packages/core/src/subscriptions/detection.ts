@@ -66,6 +66,8 @@ export type Charge = {
   /** Positive, in minor units of `currency`. */
   readonly amountMinor: number;
   readonly currency: string;
+  /** The statement lines that paid it (#576: a purchase's instalments); left out by a test's. */
+  readonly lineIds?: ReadonlyArray<string>;
 };
 
 export type Subscription = {

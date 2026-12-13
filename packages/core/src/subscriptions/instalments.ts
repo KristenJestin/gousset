@@ -11,7 +11,7 @@ import type { Charge, Subscription } from "./detection";
 // subscriptions detected from what is left.
 //
 // - A series the user marked (`instalment_plan`) is a plan of the count they gave, from its first
-//   payment's expense.
+//   payment's expense; with its count unknown (#576), it takes each next instalment as it comes.
 // - A series whose labels number it, `n/N`, one more each month with the same N, is proposed as a
 //   plan of N, until the user confirms it. A date in a card's label (`03/12`) never numbers a
 //   series: its second number changes from one month to the next; nor does a period, a month and
@@ -50,13 +50,19 @@ const CREDIT = new Set<string>(KNOWN_CREDIT_INTERMEDIARIES);
 /** The instalment a label numbers: the `n`th of `of`. */
 export type InstalmentNumber = { readonly n: number; readonly of: number };
 
+/**
+ * The user's mark on a series (#269): a plan of that many instalments, or of a count they do not
+ * know (#576), which takes each next instalment as it comes and is never flagged as stopped.
+ */
+export type InstalmentMark = number | "unknown";
+
 /** What a charge says of instalments: its label's number and intermediary, and the user's mark. */
 export type ChargeInstalment = {
   readonly numbered: InstalmentNumber | null;
   /** Its label names a known credit intermediary (`KNOWN_CREDIT_INTERMEDIARIES`). */
   readonly viaCredit: boolean;
   /** The count the user gave, when its expense is the first of a plan they marked. */
-  readonly marked: number | null;
+  readonly marked: InstalmentMark | null;
   /** The user said the series its expense starts is no instalment plan. */
   readonly refused: boolean;
 };
@@ -75,6 +81,8 @@ export type InstalmentPlan = {
   readonly charges: ReadonlyArray<Charge>;
   /** The newest instalment's amount. */
   readonly amountMinor: number;
+  /** What its instalments paid so far (#576): the purchase's total once the last is paid. */
+  readonly totalMinor: number;
   /** How many instalments pay it; null when only a credit intermediary says it is a plan. */
   readonly count: number | null;
   /** How many are paid: the newest one's number, for a plan its labels number. */
@@ -271,6 +279,7 @@ function planOf(draft: Draft): InstalmentPlan | null {
     currency: last.currency,
     charges,
     amountMinor: last.amountMinor,
+    totalMinor: charges.reduce((sum, charge) => sum + charge.amountMinor, 0),
     count,
     paid,
     confirmed,
@@ -310,10 +319,12 @@ function plansOfGroup(group: ReadonlyArray<InstalmentCharge>): GroupPlans {
 
   // The user's marks first: their word is the plan.
   for (const [index, charge] of sorted.entries()) {
-    const count = charge.instalment?.marked ?? null;
+    const mark = charge.instalment?.marked ?? null;
 
-    if (count !== null && !blocked.has(index)) {
-      const chain = chainFrom(sorted, blocked, index, count);
+    if (mark !== null && !blocked.has(index)) {
+      // A count unknown takes every next instalment of the series (#576).
+      const count = mark === "unknown" ? null : mark;
+      const chain = chainFrom(sorted, blocked, index, count ?? Number.POSITIVE_INFINITY);
       const newest = sorted[chain.at(-1) ?? -1]?.instalment?.numbered ?? null;
       const charges = take(chain);
 

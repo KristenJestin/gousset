@@ -1,10 +1,12 @@
 import { account, entryPart, instalmentPlan, statementLine } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed } from "@gousset/db/user-data";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AccountStore } from "../account-store";
+import { receiptsOfLinesIn } from "../attachments/attachments";
+import type { Receipt } from "../attachments/attachments";
 import type { AccountRecord } from "../account-store";
 import { creditsLeft, expiringOf } from "../credits";
 import type { CountedLine } from "../credits";
@@ -23,7 +25,7 @@ import { chargesIn } from "./charges";
 import { calendarDays, subscriptionsOfMonth } from "./detection";
 import type { CalendarItem, Subscription } from "./detection";
 import { instalmentsOfMonth, recurringOf, seriesPaidOn } from "./instalments";
-import type { InstalmentCharge, InstalmentPlan, Recurring } from "./instalments";
+import type { InstalmentCharge, InstalmentMark, InstalmentPlan, Recurring } from "./instalments";
 
 // The subscriptions (#34; docs/data-model.md, v0.4): detected on read from the user's expenses,
 // never stored. A detection depends on today (a payment that did not come) and on every edit of the
@@ -34,6 +36,14 @@ import type { InstalmentCharge, InstalmentPlan, Recurring } from "./instalments"
 
 /** How far back the charges are read: three years before the day detection looks from. */
 export const CHARGE_YEARS = 3;
+
+/** What a purchase paid in instalments keeps on its lines (#576): their notes and receipts. */
+export type PurchaseFacts = {
+  /** Each line's note, by its id: those with none are left out. */
+  readonly notes: ReadonlyMap<string, string>;
+  /** Their receipts, the first attached first, whichever line holds each. */
+  readonly receipts: ReadonlyArray<Receipt>;
+};
 
 /** The account a payment came from: its name, and its currency, a planned payment's amount's. */
 export type PaidFrom = { readonly id: string; readonly name: string; readonly currency: string };
@@ -48,14 +58,21 @@ export class Subscriptions extends Context.Service<
       range: { readonly from: string; readonly to: string },
     ) => Effect.Effect<ReadonlyArray<InstalmentCharge>, QueryFailed>;
     /**
-     * Marks the series that starts with `firstEntryId` as a plan of `count` instalments (#269);
-     * with no count, as no plan.
+     * Marks the series that starts with `firstEntryId` as a plan of `count` instalments (#269), or
+     * of a count unknown (#576); with no count, as no plan.
      */
     readonly markInstalments: (
       owner: string,
       firstEntryId: string,
-      count: number | null,
+      count: InstalmentMark | null,
     ) => Effect.Effect<void, QueryFailed>;
+    /** Whether the user marked any series a plan, of a count or of one unknown (#576). */
+    readonly marksAPlan: (owner: string) => Effect.Effect<boolean, QueryFailed>;
+    /** The notes and receipts of the user's lines `lineIds` (#576): a purchase's instalments'. */
+    readonly purchaseFacts: (
+      owner: string,
+      lineIds: ReadonlyArray<string>,
+    ) => Effect.Effect<PurchaseFacts, QueryFailed>;
     /** Takes back the answer on the series that starts with `firstEntryId`. */
     readonly clearInstalments: (
       owner: string,
@@ -78,12 +95,47 @@ export const subscriptionsLayer = Layer.effect(
     return {
       charges: (owner, range) =>
         userData.transaction(owner, (transaction) => chargesIn(transaction, range)),
-      markInstalments: (owner, firstEntryId, count) =>
+      markInstalments: (owner, firstEntryId, mark) =>
         userData.transaction(owner, async (transaction) => {
+          const countUnknown = mark === "unknown";
+          const answer = { count: countUnknown ? null : mark, countUnknown };
+
           await transaction
             .insert(instalmentPlan)
-            .values({ userId: owner, firstEntryId, count })
-            .onConflictDoUpdate({ target: instalmentPlan.firstEntryId, set: { count } });
+            .values({ userId: owner, firstEntryId, ...answer })
+            .onConflictDoUpdate({ target: instalmentPlan.firstEntryId, set: answer });
+        }),
+      marksAPlan: (owner) =>
+        userData.transaction(owner, async (transaction) => {
+          const [plan] = await transaction
+            .select({ id: instalmentPlan.firstEntryId })
+            .from(instalmentPlan)
+            .where(or(isNotNull(instalmentPlan.count), eq(instalmentPlan.countUnknown, true)))
+            .limit(1);
+
+          return plan !== undefined;
+        }),
+      purchaseFacts: (owner, lineIds) =>
+        userData.transaction(owner, async (transaction) => {
+          const noted =
+            lineIds.length === 0
+              ? []
+              : await transaction
+                  .select({ id: statementLine.id, note: statementLine.note })
+                  .from(statementLine)
+                  .where(
+                    and(inArray(statementLine.id, [...lineIds]), isNotNull(statementLine.note)),
+                  );
+
+          const notes = new Map<string, string>();
+
+          for (const { id, note } of noted) {
+            if (note !== null) {
+              notes.set(id, note);
+            }
+          }
+
+          return { notes, receipts: await receiptsOfLinesIn(transaction, lineIds) };
         }),
       clearInstalments: (owner, firstEntryId) =>
         userData.transaction(owner, async (transaction) => {
@@ -187,7 +239,7 @@ export const checkedToday = (month: string) =>
 export const chargeRange = (asOf: string) => ({ from: yearsBefore(asOf, CHARGE_YEARS), to: asOf });
 
 /** The subscriptions and instalment plans as of `asOf`, from the three years of charges up to it. */
-const detectedAsOf = (owner: string, asOf: string) =>
+export const detectedAsOf = (owner: string, asOf: string) =>
   Effect.gen(function* () {
     const store = yield* Subscriptions;
     const charges = yield* store.charges(owner, chargeRange(asOf));
@@ -310,7 +362,8 @@ export type InstalmentsMarked = {
   readonly merchant: string;
   readonly firstOn: string;
   readonly answer: "plan" | "none" | "taken_back";
-  readonly count: number | null;
+  /** A plan's count; "unknown" for one whose count the user does not know (#576). */
+  readonly count: InstalmentMark | null;
 };
 
 /** The newest payment of each series of `merchantId`, or of each the user answered on. */
@@ -333,8 +386,10 @@ function newestDays(
 /**
  * Says the series of the user's merchant paid on `day` (any of its payments), a subscription or a
  * plan, is a purchase paid in `count` monthly instalments (#269): it is no subscription from then
- * on, and ends after its last instalment; the merchant's other series stay as they are. With no
- * `count`, it is no plan, and never proposed as one again. Answered again, the answer changes.
+ * on, and ends after its last instalment; the merchant's other series stay as they are. With
+ * `count` "unknown" (#576), it is a plan whose count the user does not know: it takes each next
+ * instalment as it comes, and is never flagged as stopped. With no `count`, it is no plan, and never
+ * proposed as one again. Answered again, the answer changes.
  * Detected as of today; refused when no series of the merchant has a payment that day
  * (`InstalmentSeriesNotFound`).
  */
@@ -342,7 +397,7 @@ export const markInstalmentPlan = (
   owner: string,
   merchantId: string,
   day: string,
-  count: number | null,
+  count: InstalmentMark | null,
 ) =>
   Effect.gen(function* () {
     const recurring = yield* detectedAsOf(owner, yield* today);

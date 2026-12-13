@@ -15,6 +15,7 @@ import type { LineInstalment } from "./loans/loans";
 import type { LinePlanned } from "./planned/paying";
 import type { Money } from "./month";
 import type { SubjectName } from "./subjects/counting";
+import type { LinePurchase } from "./subscriptions/purchases";
 import { today } from "./today";
 
 // Every line of every account, searched and read for the operations page and the MCP door alike
@@ -159,8 +160,16 @@ export type LineRow = {
    * one proposed as a transfer and not paired yet included.
    */
   readonly transfer?: LineTransferSide | null;
-  /** The user's own words on this line (#457); null for most. */
+  /**
+   * The user's own words on this line (#457); null for most. On an instalment of a purchase (#576),
+   * the purchase's: its first line's.
+   */
   readonly note?: string | null;
+  /**
+   * The purchase paid in instalments it pays one of (#576): which one, of how many, and the
+   * purchase's total so far; null or left out for most lines.
+   */
+  readonly purchase?: LinePurchase | null;
 };
 
 export type LinePage = {
@@ -179,7 +188,10 @@ export type LineDetail = LineRow & {
   readonly counterpartyIban: string | null;
   /** A benefit account's credit: the day it expires. */
   readonly expiresOn: string | null;
-  /** Its receipts (#217), the first attached first: none for most lines. */
+  /**
+   * Its receipts (#217), the first attached first: none for most lines. On an instalment of a
+   * purchase (#576), those of all the purchase's lines.
+   */
   readonly receipts: ReadonlyArray<Receipt>;
   /**
    * The loan's instalment it pays (#286): its schedule splits it, interest and insurance its

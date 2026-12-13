@@ -645,7 +645,14 @@ export const INSTALMENT_PLANS: ExportTable = {
   columns: [
     { name: "first_entry_id", holds: "the expense of its first instalment (entries.id)" },
     OWNER,
-    { name: "count", holds: "how many monthly instalments pay it" },
+    {
+      name: "count",
+      holds: "how many monthly instalments pay it; empty for a series you said is no plan",
+    },
+    {
+      name: "count_unknown",
+      holds: "a purchase paid in instalments whose count you do not know: it takes each next one",
+    },
     CREATED_AT,
   ],
   orderedBy: ["first_entry_id"],

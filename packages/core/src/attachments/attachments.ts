@@ -1,7 +1,7 @@
 import { lineAttachment, statementLine, subject } from "@gousset/db/schema/ledger";
 import { QueryFailed, UserData } from "@gousset/db/user-data";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { LineNotFound } from "../errors";
@@ -347,6 +347,27 @@ export async function receiptsOfLineIn(
     .select(receiptColumns)
     .from(lineAttachment)
     .where(eq(lineAttachment.lineId, lineId))
+    .orderBy(asc(lineAttachment.id));
+
+  return rows.map(receiptOf);
+}
+
+/**
+ * The receipts of every line of `lineIds`, the first attached first, whichever line holds it: a
+ * purchase paid in instalments (#576) shows those of all its instalments' lines.
+ */
+export async function receiptsOfLinesIn(
+  transaction: UserTransaction,
+  lineIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Receipt>> {
+  if (lineIds.length === 0) {
+    return [];
+  }
+
+  const rows = await transaction
+    .select(receiptColumns)
+    .from(lineAttachment)
+    .where(inArray(lineAttachment.lineId, [...lineIds]))
     .orderBy(asc(lineAttachment.id));
 
   return rows.map(receiptOf);
