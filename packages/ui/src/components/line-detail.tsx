@@ -122,6 +122,11 @@ export type LineDetailProps = {
    * left out for a line that paid none.
    */
   planned?: ReactNode;
+  /**
+   * The purchase paid in instalments the line pays one of (`LinePurchase`, #576), under its note,
+   * which is the purchase's; left out for every other line.
+   */
+  purchase?: ReactNode;
   /** The line's transfer or its candidates (`LineTransfer`), after its account and days. */
   transfer?: ReactNode;
   /**
@@ -246,6 +251,7 @@ export function LineDetail({
   subjects,
   note,
   planned,
+  purchase,
   transfer,
   expense,
   receipts,
@@ -348,6 +354,7 @@ export function LineDetail({
       )}
       {subjects}
       {note}
+      {purchase}
       {planned}
       {looksLike === undefined ? null : (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">

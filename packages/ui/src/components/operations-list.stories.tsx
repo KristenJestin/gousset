@@ -727,6 +727,34 @@ export const WithNotesOnPhone: Story = {
   globals: { viewport: { value: "mobile1", isRotated: false } },
 };
 
+/** #576's invented monitor, bought from NordTech in instalments of 41.30, its count unknown. */
+const PURCHASE_ROWS: ReadonlyArray<OperationRow> = ["May", "Apr", "Mar"].map((month, index) => ({
+  id: `line-nordtech-${month}`,
+  day: `${month} 15`,
+  month: { May: "May", Apr: "April", Mar: "March" }[month] ?? month,
+  label: "NordTech",
+  bankLabel: `CARTE 14/0${5 - index} NORDTECH.COM`,
+  account: "Current account",
+  amount: { minor: -4130, currency: "EUR" },
+  category: "Leisure",
+  purchase: `Instalment ${3 - index} · NordTech`,
+  note: "27-inch monitor",
+}));
+
+/**
+ * The lines of a purchase paid in instalments (#576): each says which instalment it pays, before
+ * the bank's label, and shows the purchase's note.
+ */
+export const WithPurchase: Story = {
+  args: { withCategory: true, rows: PURCHASE_ROWS, total: PURCHASE_ROWS.length },
+};
+
+/** The same on a phone. */
+export const WithPurchaseOnPhone: Story = {
+  ...WithPurchase,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+};
+
 const FUND = "EXAMPLE WORLD INDEX UCITS ETF - Acc EUR ACC";
 const NORTHBROKER = { name: "Northbroker" };
 

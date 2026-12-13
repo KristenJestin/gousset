@@ -128,6 +128,11 @@ export type OperationRow = {
    * one line, cut. A row that already has a second line grows by one.
    */
   note?: string;
+  /**
+   * The purchase paid in instalments it pays one of (#576), already worded ("Instalment 2 of 3 ·
+   * NordTech"): first in the row's second line, before the bank's label, which gives way.
+   */
+  purchase?: string;
 };
 
 export type OperationsListProps = {
@@ -180,6 +185,7 @@ const NOTE_HEIGHT = 16;
 const hasThirdLine = (row: OperationRow | undefined) =>
   row?.note !== undefined &&
   (row.bankLabel !== undefined ||
+    row.purchase !== undefined ||
     row.trade !== undefined ||
     row.cashMove !== undefined ||
     (row.maybeRefund === true && (row.refundsWith ?? 0) > 0));
@@ -820,10 +826,16 @@ function RowButton({
   // Under the name, in the room of a row's second line, as the group's mention takes it.
   const under =
     row.bankLabel === undefined &&
+    row.purchase === undefined &&
     row.trade === undefined &&
     row.cashMove === undefined &&
     refundsWith === "" ? null : (
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        {row.purchase === undefined ? null : (
+          <span data-slot="operation-purchase" className="shrink-0">
+            {row.purchase}
+          </span>
+        )}
         {/* First, so that it starts where the title does on every trade's row (#474). */}
         {row.trade === undefined ? null : (
           <span className={cn("flex shrink-0", withCategory ? "@3xl/list:hidden" : undefined)}>
