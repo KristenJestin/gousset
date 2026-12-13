@@ -4,6 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import type { Receipt } from "../attachments/attachments";
 import type { LineDetail, LineRow } from "../lines";
 import { Today } from "../today";
+import { meetsAMarkedSeries } from "./charges";
 import { instalmentNumberOf } from "./instalments";
 import type { InstalmentCharge, InstalmentMark } from "./instalments";
 import { purchaseOfLine, purchasesOf, withLinePurchase, withPurchases } from "./purchases";
@@ -118,11 +119,25 @@ const KEPT = {
   receipts: [receipt("line-2026-04", "invoice"), receipt("line-2026-05", "ticket")],
 };
 
+/** The lines that pay the series' expenses: those `marksAPlanFor` finds of a marked series. */
+const SERIES_LINES = new Set(SERIES.flatMap((each) => each.lineIds ?? []));
+
+/** How many times the charges were read, by the last layer made: each read is a detection. */
+let reads = 0;
+
 function layerOf(marked: boolean) {
+  reads = 0;
+
   return Layer.mergeAll(
     Layer.mock(Subscriptions, {
-      charges: () => Effect.succeed(SERIES),
-      marksAPlan: () => Effect.succeed(marked),
+      charges: () =>
+        Effect.sync(() => {
+          reads += 1;
+
+          return SERIES;
+        }),
+      marksAPlanFor: (_owner, _range, lineIds) =>
+        Effect.succeed(marked && lineIds.some((id) => SERIES_LINES.has(id))),
       purchaseFacts: (_owner, lineIds) =>
         Effect.succeed({
           notes: new Map([...KEPT.notes].filter(([id]) => lineIds.includes(id))),
@@ -186,6 +201,30 @@ describe("withPurchases", () => {
     const page = { lines: [row("line-2026-05", null)], next: null, total: 1 };
 
     expect(await run(withPurchases(OWNER, page), false)).toEqual(page);
+    expect(reads).toBe(0);
+  });
+
+  test("runs no detection for a page with no line of a marked series' merchant", async () => {
+    const page = { lines: [row("line-other", "other")], next: null, total: 1 };
+
+    expect(await run(withPurchases(OWNER, page))).toEqual(page);
+    expect(reads).toBe(0);
+  });
+});
+
+describe("meetsAMarkedSeries", () => {
+  const marked = [SERIES[0] ?? nordtech("2026-03")];
+
+  test("a charge of the merchant and currency of a marked series meets it", () => {
+    expect(meetsAMarkedSeries(marked, [nordtech("2026-05")])).toBe(true);
+  });
+
+  test("one of another merchant, or of another currency, does not", () => {
+    const other = { ...nordtech("2026-05"), merchantId: "bigshop" };
+    const dollars = { ...nordtech("2026-05"), currency: "USD" };
+
+    expect(meetsAMarkedSeries(marked, [other, dollars])).toBe(false);
+    expect(meetsAMarkedSeries([], [nordtech("2026-05")])).toBe(false);
   });
 });
 

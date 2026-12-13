@@ -164,7 +164,7 @@ function connect(given: Connection = {}) {
 
                     return charges.filter((each) => each.day >= range.from && each.day <= range.to);
                   }),
-                marksAPlan: () => Effect.succeed(false),
+                marksAPlanFor: () => Effect.succeed(false),
                 purchaseFacts: () => Effect.succeed({ notes: new Map(), receipts: [] }),
                 markInstalments: () => Effect.void,
                 clearInstalments: () => Effect.void,

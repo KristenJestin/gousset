@@ -157,7 +157,7 @@ function run<A, E>(
               Effect.sync(() => {
                 marks.set(firstEntryId, count);
               }),
-            marksAPlan: () => Effect.succeed([...marks.values()].some((mark) => mark !== null)),
+            marksAPlanFor: () => Effect.succeed([...marks.values()].some((mark) => mark !== null)),
             purchaseFacts: () => Effect.succeed({ notes: new Map(), receipts: [] }),
             clearInstalments: (_owner, firstEntryId) =>
               Effect.sync(() => {

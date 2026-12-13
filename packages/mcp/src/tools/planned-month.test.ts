@@ -167,7 +167,7 @@ function connect(rows: PlannedRows = MARCH, day = TODAY) {
               Layer.mock(Institutions, {}),
               Layer.succeed(Subscriptions, {
                 charges: () => Effect.succeed([]),
-                marksAPlan: () => Effect.succeed(false),
+                marksAPlanFor: () => Effect.succeed(false),
                 purchaseFacts: () => Effect.succeed({ notes: new Map(), receipts: [] }),
                 markInstalments: () => Effect.void,
                 clearInstalments: () => Effect.void,

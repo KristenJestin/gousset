@@ -1,7 +1,7 @@
 import { account, entryPart, instalmentPlan, statementLine } from "@gousset/db/schema/ledger";
 import { UserData } from "@gousset/db/user-data";
 import type { QueryFailed } from "@gousset/db/user-data";
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AccountStore } from "../account-store";
@@ -21,7 +21,7 @@ import { plannedOfSeries } from "../planned/from-subscription";
 import { createPlannedPayment } from "../planned/planned";
 import { today } from "../today";
 import { addMonths } from "../values";
-import { chargesIn } from "./charges";
+import { chargesIn, meetsAMarkedSeriesIn } from "./charges";
 import { calendarDays, subscriptionsOfMonth } from "./detection";
 import type { CalendarItem, Subscription } from "./detection";
 import { instalmentsOfMonth, recurringOf, seriesPaidOn } from "./instalments";
@@ -66,8 +66,16 @@ export class Subscriptions extends Context.Service<
       firstEntryId: string,
       count: InstalmentMark | null,
     ) => Effect.Effect<void, QueryFailed>;
-    /** Whether the user marked any series a plan, of a count or of one unknown (#576). */
-    readonly marksAPlan: (owner: string) => Effect.Effect<boolean, QueryFailed>;
+    /**
+     * Whether one of `lineIds` pays an expense of the merchant and currency of a series the user
+     * marked a plan, of a count or of one unknown, in `range` (#576): only then can it pay an
+     * instalment of a purchase (`meetsAMarkedSeriesIn`).
+     */
+    readonly marksAPlanFor: (
+      owner: string,
+      range: { readonly from: string; readonly to: string },
+      lineIds: ReadonlyArray<string>,
+    ) => Effect.Effect<boolean, QueryFailed>;
     /** The notes and receipts of the user's lines `lineIds` (#576): a purchase's instalments'. */
     readonly purchaseFacts: (
       owner: string,
@@ -105,16 +113,10 @@ export const subscriptionsLayer = Layer.effect(
             .values({ userId: owner, firstEntryId, ...answer })
             .onConflictDoUpdate({ target: instalmentPlan.firstEntryId, set: answer });
         }),
-      marksAPlan: (owner) =>
-        userData.transaction(owner, async (transaction) => {
-          const [plan] = await transaction
-            .select({ id: instalmentPlan.firstEntryId })
-            .from(instalmentPlan)
-            .where(or(isNotNull(instalmentPlan.count), eq(instalmentPlan.countUnknown, true)))
-            .limit(1);
-
-          return plan !== undefined;
-        }),
+      marksAPlanFor: (owner, range, lineIds) =>
+        userData.transaction(owner, (transaction) =>
+          meetsAMarkedSeriesIn(transaction, range, lineIds),
+        ),
       purchaseFacts: (owner, lineIds) =>
         userData.transaction(owner, async (transaction) => {
           const noted =

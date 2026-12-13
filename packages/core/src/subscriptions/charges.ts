@@ -10,7 +10,8 @@ import {
 } from "@gousset/db/schema/ledger";
 import { plannedPaymentMatch } from "@gousset/db/schema/planned";
 import type { UserTransaction } from "@gousset/db/user-data";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { lookOf } from "../look";
 import type { Look } from "../look";
@@ -276,14 +277,65 @@ function instalmentOf(payments: ReadonlyArray<ChargePart>): ChargeInstalment | u
 }
 
 /**
+ * Whether one of `paid` is of the merchant and currency of one of `marked` (#576): a plan is read
+ * from one merchant's charges in one currency, so a charge of none of the marked plans' first
+ * charges' can be an instalment of no purchase.
+ */
+export function meetsAMarkedSeries(
+  marked: ReadonlyArray<InstalmentCharge>,
+  paid: ReadonlyArray<InstalmentCharge>,
+): boolean {
+  const groups = new Set(
+    marked.map((charge) => JSON.stringify([charge.merchantId, charge.currency])),
+  );
+
+  return paid.some((charge) => groups.has(JSON.stringify([charge.merchantId, charge.currency])));
+}
+
+/**
+ * Whether one of the lines `lineIds` pays an expense of the merchant and currency of a series the
+ * user marked a plan (#576), from `range`'s charges: only then can it pay an instalment of a
+ * purchase, and the whole detection be worth reading. Each side is read as the detection reads it
+ * (`chargesIn`), from the marked expenses and from those the lines pay, so it never says no to a
+ * line the detection would put in a purchase.
+ */
+export async function meetsAMarkedSeriesIn(
+  transaction: UserTransaction,
+  range: { readonly from: string; readonly to: string },
+  lineIds: ReadonlyArray<string>,
+): Promise<boolean> {
+  if (lineIds.length === 0) {
+    return false;
+  }
+
+  const marked = await chargesIn(
+    transaction,
+    range,
+    or(isNotNull(instalmentPlan.count), eq(instalmentPlan.countUnknown, true)),
+  );
+
+  if (marked.length === 0) {
+    return false;
+  }
+
+  const paidBy = transaction
+    .select({ id: entryPart.entryId })
+    .from(entryPart)
+    .where(and(inArray(entryPart.lineId, [...lineIds]), eq(entryPart.role, "payment")));
+
+  return meetsAMarkedSeries(marked, await chargesIn(transaction, range, inArray(entry.id, paidBy)));
+}
+
+/**
  * The user's expenses that happened from `from` to `to`, both included, as charges (`chargesOf`), in
  * `owner`'s transaction, in the order of their ids: the same read gives the same charges. An answer
  * on instalments with no count, nor a count unknown (#576), is a series the user said is no plan
- * (#269).
+ * (#269). `only` narrows the expenses read, each still read whole.
  */
 export async function chargesIn(
   transaction: UserTransaction,
   range: { readonly from: string; readonly to: string },
+  only?: SQL,
 ): Promise<ReadonlyArray<InstalmentCharge>> {
   const rows = await transaction
     .select({
@@ -312,6 +364,7 @@ export async function chargesIn(
         eq(entry.kind, "expense"),
         gte(entry.happenedOn, range.from),
         lte(entry.happenedOn, range.to),
+        only,
       ),
     )
     .orderBy(entry.id, entryPart.id);

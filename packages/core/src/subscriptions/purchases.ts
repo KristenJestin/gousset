@@ -6,7 +6,7 @@ import type { Look } from "../look";
 import type { Money } from "../month";
 import { today } from "../today";
 import type { Recurring } from "./instalments";
-import { Subscriptions, detectedAsOf } from "./subscriptions";
+import { Subscriptions, chargeRange, detectedAsOf } from "./subscriptions";
 
 // A purchase paid in instalments (#576; docs/data-model.md, v0.4): to the user, one purchase paid
 // in several times, with one merchant, one note, its receipts and its total so far. It is the plan
@@ -139,16 +139,22 @@ export function purchaseOfLine(
 export const noteLineOf = (purchase: Purchase): string | undefined =>
   purchase.instalments[0]?.lineIds[0];
 
-/** The user's purchases as of today; none read when no series is marked a plan. */
-export const userPurchases = (owner: string) =>
+/**
+ * The user's purchases as of today that the lines `lineIds` may pay instalments of: none read, nor
+ * any detection run, when none of them pays an expense of a marked series' merchant and currency
+ * (`marksAPlanFor`), as for most lists of lines. A purchase ended is still read: its lines still say
+ * which instalment each paid.
+ */
+export const userPurchases = (owner: string, lineIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Subscriptions;
+    const asOf = yield* today;
 
-    if (!(yield* store.marksAPlan(owner))) {
+    if (!(yield* store.marksAPlanFor(owner, chargeRange(asOf), lineIds))) {
       return [];
     }
 
-    return purchasesOf(yield* detectedAsOf(owner, yield* today));
+    return purchasesOf(yield* detectedAsOf(owner, asOf));
   });
 
 /**
@@ -157,7 +163,10 @@ export const userPurchases = (owner: string) =>
  */
 export const withPurchases = (owner: string, page: LinePage) =>
   Effect.gen(function* () {
-    const purchases = yield* userPurchases(owner);
+    const purchases = yield* userPurchases(
+      owner,
+      page.lines.map((row) => row.id),
+    );
 
     const found = page.lines.flatMap((row) => {
       const of = purchaseOfLine(purchases, row.id);
@@ -199,7 +208,7 @@ export const withPurchases = (owner: string, page: LinePage) =>
  */
 export const withLinePurchase = (owner: string, detail: LineDetail) =>
   Effect.gen(function* () {
-    const of = purchaseOfLine(yield* userPurchases(owner), detail.id);
+    const of = purchaseOfLine(yield* userPurchases(owner, [detail.id]), detail.id);
 
     if (of === undefined) {
       return detail;
@@ -226,7 +235,7 @@ export const withLinePurchase = (owner: string, detail: LineDetail) =>
  */
 export const notePurchaseOrLine = (owner: string, lineId: string, typed: string) =>
   Effect.gen(function* () {
-    const of = purchaseOfLine(yield* userPurchases(owner), lineId);
+    const of = purchaseOfLine(yield* userPurchases(owner, [lineId]), lineId);
     const target = of === undefined ? lineId : (noteLineOf(of.purchase) ?? lineId);
     const written = yield* noteLine(owner, target, typed);
 
