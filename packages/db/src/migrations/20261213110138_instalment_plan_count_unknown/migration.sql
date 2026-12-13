@@ -1,0 +1,2 @@
+ALTER TABLE "instalment_plan" ADD COLUMN "count_unknown" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "instalment_plan" ADD CONSTRAINT "instalment_plan_count_unknown" CHECK (not ("count_unknown" and "count" is not null));

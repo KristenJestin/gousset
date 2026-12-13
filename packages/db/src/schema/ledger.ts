@@ -1163,6 +1163,8 @@ export const lineAttachment = pgTable.withRLS(
  * merge of merchants keeps the answer. Only the user's answer is stored: subscriptions and plans
  * are detected on read (docs/data-model.md, v0.4). An undone import takes the answer with its
  * expense. At most 36 instalments: the three years detection reads, so that the first is read.
+ * `count_unknown` (#576): a plan whose count the user does not know, with no `count`; it takes each
+ * next instalment as it comes, until a count is given in its place.
  */
 export const instalmentPlan = pgTable.withRLS(
   "instalment_plan",
@@ -1170,6 +1172,7 @@ export const instalmentPlan = pgTable.withRLS(
     firstEntryId: uuid("first_entry_id").primaryKey(),
     userId: owner(),
     count: integer("count"),
+    countUnknown: boolean("count_unknown").default(false).notNull(),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1179,6 +1182,10 @@ export const instalmentPlan = pgTable.withRLS(
       foreignColumns: [entry.userId, entry.id],
     }).onDelete("cascade"),
     check("instalment_plan_count", sql`${table.count} between 2 and 36`),
+    check(
+      "instalment_plan_count_unknown",
+      sql`not (${table.countUnknown} and ${table.count} is not null)`,
+    ),
     ownRowsOnly("instalment_plan"),
   ],
 );

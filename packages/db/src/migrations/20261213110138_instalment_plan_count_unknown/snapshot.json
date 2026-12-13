@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "82180dfb-feef-4644-8512-18c44d828f42",
+  "prevIds": ["9818894d-d0c6-4ac9-9031-d02ef6a97c07"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "instalment_plan", "count_unknown"],
+      "writes": [
+        "s|col|public.instalment_plan.count_unknown",
+        "n|col|public.instalment_plan.count_unknown",
+        "e|col|public.instalment_plan.count_unknown"
+      ],
+      "reads": ["n|tbl|public.instalment_plan", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "instalment_plan"],
+      "writes": [
+        "s|ck|public.instalment_plan.instalment_plan_count_unknown",
+        "n|ck|public.instalment_plan.instalment_plan_count_unknown",
+        "e|ck|public.instalment_plan.instalment_plan_count_unknown",
+        "n|con|public.instalment_plan.instalment_plan_count_unknown"
+      ],
+      "reads": [
+        "n|tbl|public.instalment_plan",
+        "n|sch|public",
+        "n|col|public.instalment_plan.count_unknown",
+        "n|col|public.instalment_plan.count"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "count_unknown",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instalment_plan",
+        "name": "instalment_plan_count_unknown",
+        "value": "not (\"count_unknown\" and \"count\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
