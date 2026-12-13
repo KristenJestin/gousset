@@ -649,11 +649,11 @@ export const INSTALMENT_PLANS: ExportTable = {
       name: "count",
       holds: "how many monthly instalments pay it; empty for a series you said is no plan",
     },
+    CREATED_AT,
     {
       name: "count_unknown",
       holds: "a purchase paid in instalments whose count you do not know: it takes each next one",
     },
-    CREATED_AT,
   ],
   orderedBy: ["first_entry_id"],
 };
