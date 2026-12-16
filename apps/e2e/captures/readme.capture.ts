@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,6 +40,12 @@ const PASSWORD = "readme-captures-only";
 const OUT =
   process.env.README_CAPTURES_OUT ??
   fileURLToPath(new URL("../../../docs/images/", import.meta.url));
+
+/** Where the social preview's rendering goes: `brand/png/`, or the folder `run.sh` names. */
+const PREVIEW_OUT =
+  process.env.README_PREVIEW_OUT ?? fileURLToPath(new URL("../../../brand/png/", import.meta.url));
+
+const PREVIEW_SVG = fileURLToPath(new URL("../../../brand/social-preview.svg", import.meta.url));
 
 let data: ReturnType<typeof openUserData>;
 
@@ -206,10 +212,13 @@ test("the README's screenshots", async ({ page, app, user }) => {
   await page.context().addCookies([...demo.cookies]);
   await fixDay(page, TODAY);
 
-  // 1. The month: its four totals and its categories against their benchmarks.
+  // 1. The month: its four totals and its categories against their benchmarks, which take a
+  // taller window than the other screens.
+  await page.setViewportSize({ width: 1440, height: 1600 });
   await visit(page, "/");
   await expect(page.locator('[data-slot="month-figure"][data-role="spent"]')).toBeVisible();
   await capture(page, "month");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 2. The review: the lines to review, the first open with its proposal.
   await operations(page, "/operations?review=true");
@@ -245,4 +254,21 @@ test("the README's screenshots", async ({ page, app, user }) => {
   await visit(page, "/investments");
   await expect(page.getByRole("table", { name: "Positions of Northbank PEA" })).toBeVisible();
   await capture(page, "investments");
+});
+
+test("the social preview", async ({ page }) => {
+  // The drawing alone, at GitHub's size: its text is set in the Geist it embeds.
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.setContent(
+    `<html><body style="margin:0">${readFileSync(PREVIEW_SVG, "utf8")}</body></html>`,
+  );
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  mkdirSync(PREVIEW_OUT, { recursive: true });
+
+  const drawing = page.locator("svg");
+
+  expect(await drawing.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 640 });
+  await drawing.screenshot({ path: join(PREVIEW_OUT, "social-preview.png") });
 });
