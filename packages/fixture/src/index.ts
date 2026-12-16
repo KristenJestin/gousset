@@ -3,6 +3,7 @@
 export {
   FIXTURE_SEED,
   madeUpAccounts,
+  madeUpMerchantDefaults,
   madeUpMonth,
   madeUpSecurities,
   madeUpUnitPrice,

@@ -60,9 +60,13 @@ const OPENING_BALANCES: ReadonlyMap<string, number> = new Map([
  * `classified`: each line the fixture says was reviewed has its entry in the fixture's category, as
  * the user's review left it (the demonstration user, #581); the others wait in the review. Without
  * it, every entry stays in its kind's fallback category, as an import gives it (the end-to-end
- * tests' seed).
+ * tests' seed). `categoryNames`: the user's name of each of the fixture's (English) category names,
+ * for a user whose categories were made in another language (#585); a name left out is the same.
  */
-export type SeedOptions = { readonly classified?: boolean };
+export type SeedOptions = {
+  readonly classified?: boolean;
+  readonly categoryNames?: ReadonlyMap<string, string>;
+};
 
 /** What a seed wrote; all zero for a user who already had an account. */
 export type SeedSummary = { accounts: number; imports: number; lines: number };
@@ -314,7 +318,7 @@ async function writeMadeUpData(
   await joinPayments(transaction, paidInSeveral, lineIds);
 
   if (options.classified === true) {
-    await classifyReviewed(transaction, reviewedIn, lineIds);
+    await classifyReviewed(transaction, reviewedIn, lineIds, options.categoryNames ?? new Map());
   }
 
   return summary;
@@ -322,20 +326,22 @@ async function writeMadeUpData(
 
 /**
  * Puts the entry of each line reviewed in the category of the user's that bears the fixture's
- * name, of the entry's kind, as the user's own choice; a name the default set lacks (meal vouchers)
+ * name (in the user's language, `categoryNames`), of the entry's kind, as the user's own choice; a name the default set lacks (meal vouchers)
  * leaves it where it is.
  */
 async function classifyReviewed(
   transaction: UserTransaction,
   reviewedIn: ReadonlyMap<string, string>,
   lineIds: ReadonlyMap<string, string>,
+  categoryNames: ReadonlyMap<string, string>,
 ): Promise<void> {
   const categories = await transaction
     .select({ id: category.id, name: category.name, kind: category.kind })
     .from(category)
     .where(isNull(category.archivedAt));
 
-  for (const [madeUpId, name] of reviewedIn) {
+  for (const [madeUpId, fixtureName] of reviewedIn) {
+    const name = categoryNames.get(fixtureName) ?? fixtureName;
     const lineId = lineIds.get(madeUpId);
 
     if (lineId === undefined) {

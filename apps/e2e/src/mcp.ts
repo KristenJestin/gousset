@@ -116,6 +116,11 @@ export type McpConnection = {
   clientId?: string;
   /** The protocol revision the client speaks; 2025-11-25 (`initialize`) by default. */
   revision?: Revision;
+  /**
+   * Headers every request to `/mcp` carries: the day cookie of `fixDay`, for a scene whose server
+   * reads a fixed day (the README's agent transcript, #585). None by default.
+   */
+  headers?: Readonly<Record<string, string>>;
 };
 
 /** A connected client, and the tokens its authorization gave it. */
@@ -151,15 +156,40 @@ export async function connectMcp(connection: McpConnection): Promise<McpSession>
       : undefined,
   );
 
+  const extra = Object.entries(connection.headers ?? {});
+
+  // The headers go to `/mcp` alone: the authorization server refuses a cookie with no Origin.
+  const fetchWithHeaders = async (url: string | URL, init?: RequestInit) => {
+    if (extra.length === 0 || new URL(url).pathname !== endpoint.pathname) {
+      return fetch(url, init);
+    }
+
+    const headers = new Headers(init?.headers);
+
+    for (const [name, value] of extra) {
+      headers.set(name, value);
+    }
+
+    return fetch(url, { ...init, headers });
+  };
+
   const connectAgain = async (again: Revision) => {
     const client = connectedClient(again);
 
-    await client.connect(new StreamableHTTPClientTransport(endpoint, { authProvider: provider }));
+    await client.connect(
+      new StreamableHTTPClientTransport(endpoint, {
+        authProvider: provider,
+        fetch: fetchWithHeaders,
+      }),
+    );
 
     return client;
   };
 
-  const first = new StreamableHTTPClientTransport(endpoint, { authProvider: provider });
+  const first = new StreamableHTTPClientTransport(endpoint, {
+    authProvider: provider,
+    fetch: fetchWithHeaders,
+  });
 
   try {
     const client = connectedClient(revision);

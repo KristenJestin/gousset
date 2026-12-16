@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { APP_HOST } from "./app-server";
 
 /** The cookie the app's server reads its day from, under `GOUSSET_E2E_CLOCK` only (apps/web/src/lib/today.ts). */
-const DAY_COOKIE = "gousset-e2e-day";
+export const DAY_COOKIE = "gousset-e2e-day";
 
 /**
  * Fixes both clocks on `day` (`YYYY-MM-DD`), so that months and expiries read the same on every
