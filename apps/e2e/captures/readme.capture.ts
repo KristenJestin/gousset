@@ -415,7 +415,14 @@ async function agent(
     }),
   );
 
-  await page.setContent(transcriptHtml({ language, stylesheets, steps }));
+  // Served at an address of the app's own, with no Content-Security-Policy: the app's would refuse
+  // the page's own style, and its fonts load from the same origin.
+  const address = new URL("/readme-agent-transcript", baseURL).toString();
+  const html = transcriptHtml({ language, stylesheets, steps });
+
+  await page.route(address, (route) => route.fulfill({ contentType: "text/html", body: html }));
+  await page.goto(address);
+  await page.unroute(address);
   await page.evaluate(async () => {
     await document.fonts.load('13px "Geist Variable"');
     await document.fonts.ready;
