@@ -12,7 +12,7 @@ import {
 import type { LineOperation, Statement } from "@gousset/fixture";
 import { Effect } from "effect";
 
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNull } from "drizzle-orm";
 
 import { insertDefaultEntries } from "./entries";
 import { investmentOperation, security } from "./schema/investments";
@@ -55,6 +55,14 @@ const OPENING_BALANCES: ReadonlyMap<string, number> = new Map([
   ["current", 184_250],
   ["livret-a", 1_250_000],
 ]);
+
+/**
+ * `classified`: each line the fixture says was reviewed has its entry in the fixture's category, as
+ * the user's review left it (the demonstration user, #581); the others wait in the review. Without
+ * it, every entry stays in its kind's fallback category, as an import gives it (the end-to-end
+ * tests' seed).
+ */
+export type SeedOptions = { readonly classified?: boolean };
 
 /** What a seed wrote; all zero for a user who already had an account. */
 export type SeedSummary = { accounts: number; imports: number; lines: number };
@@ -114,6 +122,7 @@ async function writeMadeUpData(
   owner: string,
   months: ReadonlyArray<string>,
   today: string,
+  options: SeedOptions,
 ): Promise<SeedSummary> {
   const existing = await transaction.select({ id: account.id }).from(account).limit(1);
 
@@ -140,6 +149,8 @@ async function writeMadeUpData(
   const operations = new Map<string, LineOperation>();
   // The made-up expenses paid by several lines: their lines' made-up ids, the first one's first.
   const paidInSeveral: Array<ReadonlyArray<string>> = [];
+  // The fixture's category of each line reviewed, by the made-up id.
+  const reviewedIn = new Map<string, string>();
 
   for (const made of madeUpAccounts) {
     const openingBalanceMinor = OPENING_BALANCES.get(made.id) ?? 0;
@@ -180,6 +191,10 @@ async function writeMadeUpData(
     }
 
     for (const line of lines) {
+      if (line.reviewed && line.category !== null) {
+        reviewedIn.set(line.id, line.category);
+      }
+
       if (line.amountMinor < 0 && line.counterpartLineId !== null) {
         otherSides.set(line.id, line.counterpartLineId);
       }
@@ -298,7 +313,52 @@ async function writeMadeUpData(
   await insertDefaultEntries(transaction, owner, [...lineIds.values()]);
   await joinPayments(transaction, paidInSeveral, lineIds);
 
+  if (options.classified === true) {
+    await classifyReviewed(transaction, reviewedIn, lineIds);
+  }
+
   return summary;
+}
+
+/**
+ * Puts the entry of each line reviewed in the category of the user's that bears the fixture's
+ * name, of the entry's kind, as the user's own choice; a name the default set lacks (meal vouchers)
+ * leaves it where it is.
+ */
+async function classifyReviewed(
+  transaction: UserTransaction,
+  reviewedIn: ReadonlyMap<string, string>,
+  lineIds: ReadonlyMap<string, string>,
+): Promise<void> {
+  const categories = await transaction
+    .select({ id: category.id, name: category.name, kind: category.kind })
+    .from(category)
+    .where(isNull(category.archivedAt));
+
+  for (const [madeUpId, name] of reviewedIn) {
+    const lineId = lineIds.get(madeUpId);
+
+    if (lineId === undefined) {
+      continue;
+    }
+
+    const entries = await transaction
+      .select({ id: entry.id, kind: entry.kind })
+      .from(entry)
+      .innerJoin(entryPart, eq(entryPart.entryId, entry.id))
+      .where(eq(entryPart.lineId, lineId));
+
+    for (const each of entries) {
+      const named = categories.find((one) => one.name === name && one.kind === each.kind);
+
+      if (named !== undefined) {
+        await transaction
+          .update(entry)
+          .set({ categoryId: named.id, classifiedBy: "user" })
+          .where(eq(entry.id, each.id));
+      }
+    }
+  }
 }
 
 /**
@@ -387,12 +447,13 @@ export function seedMadeUpData(
   owner: string,
   months: ReadonlyArray<string>,
   today: string,
+  options: SeedOptions = {},
 ): Effect.Effect<SeedSummary, QueryFailed, UserData> {
   return Effect.gen(function* () {
     const userData = yield* UserData;
 
     return yield* userData.transaction(owner, (transaction) =>
-      writeMadeUpData(transaction, owner, months, today),
+      writeMadeUpData(transaction, owner, months, today, options),
     );
   });
 }
