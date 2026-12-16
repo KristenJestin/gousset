@@ -1,6 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { Merchants, merchantsLayer, recogniseMerchants } from "@gousset/core/merchants";
+import {
+  MAX_MERCHANTS_LISTED,
+  Merchants,
+  merchantsLayer,
+  recogniseMerchants,
+} from "@gousset/core/merchants";
 import { DEFAULT_CATEGORIES, copyDefaultCategories } from "@gousset/core/default-categories";
 import type { SetLanguage } from "@gousset/core/default-categories";
 import type { Database } from "@gousset/db";
@@ -56,8 +61,7 @@ function namesIn(language: SetLanguage): ReadonlyMap<string, string> {
 
 /**
  * Gives the merchants of `madeUpMerchantDefaults` their default category, as the person did on
- * their page: their lines still to review then propose it. A merchant recognition named otherwise
- * is left as it is.
+ * their page: their lines still to review then propose it.
  */
 const giveMerchantDefaults = (owner: string, names: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
@@ -75,12 +79,21 @@ const giveMerchantDefaults = (owner: string, names: ReadonlyMap<string, string>)
       const wanted = names.get(categoryName) ?? categoryName;
       const chosen = categories.find((each) => each.name === wanted);
 
-      const found = yield* merchants
-        .named(owner, merchantName)
-        .pipe(Effect.catchTag("MerchantNameUnknown", () => Effect.succeed(undefined)));
+      if (chosen === undefined) {
+        continue;
+      }
 
-      if (chosen !== undefined && found !== undefined) {
-        yield* merchants.edit(owner, found.id, { defaultCategoryId: chosen.id });
+      // Recognition names a merchant after its labels, its town kept (`Corner Grocer Riverton`):
+      // every merchant whose name or label holds the fixture's name.
+      const found = yield* merchants.list(owner, {
+        text: merchantName,
+        after: null,
+        limit: MAX_MERCHANTS_LISTED,
+        lineless: false,
+      });
+
+      for (const each of found.merchants) {
+        yield* merchants.edit(owner, each.id, { defaultCategoryId: chosen.id });
       }
     }
   }).pipe(Effect.provide(merchantsLayer));
