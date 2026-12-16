@@ -116,6 +116,11 @@ export type McpConnection = {
   clientId?: string;
   /** The protocol revision the client speaks; 2025-11-25 (`initialize`) by default. */
   revision?: Revision;
+  /**
+   * Headers every request to `/mcp` carries: the day cookie of `fixDay`, for a scene whose server
+   * reads a fixed day (the README's agent transcript, #585). None by default.
+   */
+  headers?: Readonly<Record<string, string>>;
 };
 
 /** A connected client, and the tokens its authorization gave it. */
@@ -151,15 +156,22 @@ export async function connectMcp(connection: McpConnection): Promise<McpSession>
       : undefined,
   );
 
+  const requestInit = { headers: { ...connection.headers } };
+
   const connectAgain = async (again: Revision) => {
     const client = connectedClient(again);
 
-    await client.connect(new StreamableHTTPClientTransport(endpoint, { authProvider: provider }));
+    await client.connect(
+      new StreamableHTTPClientTransport(endpoint, { authProvider: provider, requestInit }),
+    );
 
     return client;
   };
 
-  const first = new StreamableHTTPClientTransport(endpoint, { authProvider: provider });
+  const first = new StreamableHTTPClientTransport(endpoint, {
+    authProvider: provider,
+    requestInit,
+  });
 
   try {
     const client = connectedClient(revision);
