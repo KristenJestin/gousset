@@ -343,7 +343,8 @@ async function agent(
 ): Promise<void> {
   const words = WORDS[language];
   const [monthStep, reviewStep, classifyStep, ruleStep] = words.steps;
-  const context = await browser.newContext({ baseURL });
+  // In English whatever the picture's language: the consent page's buttons are found by name.
+  const context = await browser.newContext({ baseURL, locale: "en-US" });
   const consentPage = await context.newPage();
   const steps: Array<Step> = [];
 
