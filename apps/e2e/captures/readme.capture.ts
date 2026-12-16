@@ -220,7 +220,7 @@ test("the README's screenshots", async ({ page, app, user }) => {
   await capture(page, "month");
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 2. The review: the lines to review, the refund open with its proposal, the payment it cancels.
+  // 2. The review: the lines to review, the refund that came in open with its proposal.
   await operations(page, "/operations?review=true");
   await openRow(page, operationRows(page).filter({ hasText: "SEPA TRF PERKSHUB REFUND" }).first());
   await expect(page.locator('[data-slot="review-proposal"]').first()).toBeVisible();
