@@ -4,8 +4,10 @@
 # `packages/fixture`, each screen captured headless by Playwright's Chromium, in dark mode at
 # 1440 x 900, never in a window. The scene is `apps/e2e/captures/readme.capture.ts`, on the
 # end-to-end harness (apps/e2e/README.md): every day is fixed, so a second run draws the same
-# pictures. It also renders the social preview, brand/social-preview.svg, to
-# brand/png/social-preview.png (1280 x 640).
+# pictures. Each screen is drawn in English into docs/images and in French into docs/images/fr,
+# and a real MCP client's review of the month is drawn as agent.png in both (#585);
+# docs/images/README.md lists them. It also renders the social preview, brand/social-preview.svg,
+# to brand/png/social-preview.png (1280 x 640).
 #
 #   tools/readme-captures/run.sh [<out folder> [<preview folder>]]   # docs/images and brand/png
 #
