@@ -156,13 +156,31 @@ export async function connectMcp(connection: McpConnection): Promise<McpSession>
       : undefined,
   );
 
-  const requestInit = { headers: { ...connection.headers } };
+  const extra = Object.entries(connection.headers ?? {});
+
+  // The headers go to `/mcp` alone: the authorization server refuses a cookie with no Origin.
+  const fetchWithHeaders = async (url: string | URL, init?: RequestInit) => {
+    if (extra.length === 0 || new URL(url).pathname !== endpoint.pathname) {
+      return fetch(url, init);
+    }
+
+    const headers = new Headers(init?.headers);
+
+    for (const [name, value] of extra) {
+      headers.set(name, value);
+    }
+
+    return fetch(url, { ...init, headers });
+  };
 
   const connectAgain = async (again: Revision) => {
     const client = connectedClient(again);
 
     await client.connect(
-      new StreamableHTTPClientTransport(endpoint, { authProvider: provider, requestInit }),
+      new StreamableHTTPClientTransport(endpoint, {
+        authProvider: provider,
+        fetch: fetchWithHeaders,
+      }),
     );
 
     return client;
@@ -170,7 +188,7 @@ export async function connectMcp(connection: McpConnection): Promise<McpSession>
 
   const first = new StreamableHTTPClientTransport(endpoint, {
     authProvider: provider,
-    requestInit,
+    fetch: fetchWithHeaders,
   });
 
   try {
