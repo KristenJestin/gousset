@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
+    "@gousset/auth": "workspace:*",
     "@gousset/config": "workspace:*",
     "@gousset/core": "workspace:*",
     "@gousset/db": "workspace:*",

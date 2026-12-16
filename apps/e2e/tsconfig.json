@@ -3,5 +3,12 @@
   "compilerOptions": {
     "lib": ["ESNext", "DOM"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "playwright.config.ts", "drizzle.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "captures/**/*.ts",
+    "playwright.config.ts",
+    "captures.config.ts",
+    "drizzle.config.ts"
+  ]
 }
