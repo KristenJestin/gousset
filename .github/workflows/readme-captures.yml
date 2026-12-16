@@ -1,9 +1,9 @@
-# The README's screenshots, their French twins, the agent transcript (#585) and the social preview's
-# rendering (#581): `tools/readme-captures/run.sh`
+# The README's screenshots (#581), their French twins and the agent transcript (#585):
+# `tools/readme-captures/run.sh`
 # on the built app and a throwaway Postgres, in the official Playwright image, so that the fonts
 # render as packages/ui's references do. It runs twice and fails when the two runs' pictures
 # differ, then keeps them as the artifact `readme-captures`, to be looked at and committed to
-# docs/images and brand/png by hand. It never pushes: its
+# docs/images by hand. It never pushes: its
 # token reads only. Not a required check; it runs on a pull request that touches the scene, the
 # invented data, the demonstration user or this workflow, and by hand (Actions, "Run workflow").
 #
@@ -19,7 +19,6 @@ on:
       - packages/fixture/**
       - packages/auth/src/demo-user.ts
       - packages/db/src/seed.ts
-      - brand/social-preview.svg
       - .github/workflows/readme-captures.yml
   workflow_dispatch:
 

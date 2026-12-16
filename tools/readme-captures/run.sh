@@ -6,10 +6,10 @@
 # end-to-end harness (apps/e2e/README.md): every day is fixed, so a second run draws the same
 # pictures. Each screen is drawn in English into docs/images and in French into docs/images/fr,
 # and a real MCP client's review of the month is drawn as agent.png in both (#585);
-# docs/images/README.md lists them. It also renders the social preview, brand/social-preview.svg,
-# to brand/png/social-preview.png (1280 x 640).
+# docs/images/README.md lists them. The social preview (brand/png/social-preview.png) is a fixed
+# image, not drawn here.
 #
-#   tools/readme-captures/run.sh [<out folder> [<preview folder>]]   # docs/images and brand/png
+#   tools/readme-captures/run.sh [<out folder>]   # docs/images by default
 #
 # Needs: `pnpm build` done, Playwright's Chromium installed
 # (`pnpm --filter @gousset/e2e exec playwright install chromium`), and a Postgres 18 server the
@@ -23,16 +23,14 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$root/docs/images}
-preview=${2:-$root/brand/png}
 
 if [ ! -f "$root/apps/web/.output/server/index.mjs" ]; then
   echo "readme-captures: the app is not built; run \`pnpm build\` first." >&2
   exit 1
 fi
 
-mkdir -p "$out" "$preview"
+mkdir -p "$out"
 out=$(cd "$out" && pwd)
-preview=$(cd "$preview" && pwd)
 
 cd "$root/apps/e2e"
-README_CAPTURES_OUT=$out README_PREVIEW_OUT=$preview exec pnpm exec playwright test --config captures.config.ts
+README_CAPTURES_OUT=$out exec pnpm exec playwright test --config captures.config.ts
