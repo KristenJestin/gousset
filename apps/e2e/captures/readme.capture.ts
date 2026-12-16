@@ -45,7 +45,8 @@ const OUT =
 const PREVIEW_OUT =
   process.env.README_PREVIEW_OUT ?? fileURLToPath(new URL("../../../brand/png/", import.meta.url));
 
-const PREVIEW_SVG = fileURLToPath(new URL("../../../brand/social-preview.svg", import.meta.url));
+/** The social preview in each language: the drawing and the picture it is rendered to. */
+const PREVIEWS = ["social-preview", "social-preview-fr"];
 
 let data: ReturnType<typeof openUserData>;
 
@@ -258,19 +259,24 @@ test("the README's screenshots", async ({ page, app, user }) => {
   await capture(page, "investments");
 });
 
-test("the social preview", async ({ page }) => {
-  // The drawing alone, at GitHub's size: its text is set in the Geist it embeds.
-  await page.setViewportSize({ width: 1280, height: 640 });
-  await page.setContent(
-    `<html><body style="margin:0">${readFileSync(PREVIEW_SVG, "utf8")}</body></html>`,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
+for (const name of PREVIEWS) {
+  test(`the ${name}`, async ({ page }) => {
+    // The drawing alone, at GitHub's size: its text is set in the Geist it embeds.
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await page.setContent(
+      `<html><body style="margin:0">${readFileSync(
+        fileURLToPath(new URL(`../../../brand/${name}.svg`, import.meta.url)),
+        "utf8",
+      )}</body></html>`,
+    );
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    mkdirSync(PREVIEW_OUT, { recursive: true });
+
+    const drawing = page.locator("svg");
+
+    expect(await drawing.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 640 });
+    await drawing.screenshot({ path: join(PREVIEW_OUT, `${name}.png`) });
   });
-  mkdirSync(PREVIEW_OUT, { recursive: true });
-
-  const drawing = page.locator("svg");
-
-  expect(await drawing.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 640 });
-  await drawing.screenshot({ path: join(PREVIEW_OUT, "social-preview.png") });
-});
+}

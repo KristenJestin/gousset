@@ -17,6 +17,7 @@ on:
       - apps/e2e/captures.config.ts
       - packages/fixture/**
       - brand/social-preview.svg
+      - brand/social-preview-fr.svg
       - .github/workflows/readme-captures.yml
   workflow_dispatch:
 
