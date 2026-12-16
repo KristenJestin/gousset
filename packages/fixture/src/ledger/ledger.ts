@@ -180,6 +180,16 @@ const SUBJECTS_OF_MERCHANT: ReadonlyMap<string, ReadonlyArray<string>> = new Map
 ]);
 
 /**
+ * The merchants the person gave a default category, by the category's name (#585): their lines go
+ * in it, still Gousset's guess until reviewed, so the review proposes keeping them there.
+ */
+export const madeUpMerchantDefaults: ReadonlyMap<string, string> = new Map([
+  ["Greenmarket", "Groceries"],
+  ["Corner Grocer", "Groceries"],
+  ["Fresh Basket", "Groceries"],
+]);
+
+/**
  * A unit's price in a month, in ten-thousandths of a euro: a few euro cents more each month from
  * January 2025, never below 10 €.
  */
