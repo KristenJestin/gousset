@@ -164,6 +164,15 @@ const DIVIDEND_MINOR = 412;
 /** The subscription's price goes up in October 2026, so that the review has a change to flag. */
 const SUBSCRIPTION_RISE = "2026-10";
 
+/**
+ * From November 2026, the big grocery run of the 20th is paid in two: the meal card's daily limit
+ * first, the rest by bank card, one expense on two accounts (docs/vision.md, "An expense is not a
+ * bank line"). The months before it, which the end-to-end tests seed, stay as they were.
+ */
+const PAID_IN_TWO_FROM = "2026-11";
+const MEAL_CARD_DAILY_LIMIT_MINOR = 2500;
+const PAID_IN_TWO_MINOR = 6840;
+
 /** What a merchant's expenses are spent for; the same every month. */
 const SUBJECTS_OF_MERCHANT: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
   ["Fuelstop", ["Van"]],
@@ -176,6 +185,33 @@ const SUBJECTS_OF_MERCHANT: ReadonlyMap<string, ReadonlyArray<string>> = new Map
  */
 function priceIn(year: number, month: number, january2025: number, rise: number): number {
   return Math.max(january2025 + ((year - 2025) * 12 + (month - 1)) * rise, 100_000);
+}
+
+/** Each ETF's price in January 2025 and its rise a month, in ten-thousandths of a euro. */
+const PRICES: ReadonlyMap<string, { january2025: number; rise: number }> = new Map([
+  [WORLD_INDEX, { january2025: 1_124_519, rise: 3700 }],
+  [EMERGING_MARKETS, { january2025: 245_310, rise: 1100 }],
+]);
+
+/** An ETF's unit price in a month, in ten-thousandths of a euro. */
+function unitPriceIn(isin: string, year: number, month: number): number {
+  const price = PRICES.get(isin);
+
+  if (price === undefined) {
+    throw new Error(`No made-up security has the ISIN ${isin}.`);
+  }
+
+  return priceIn(year, month, price.january2025, price.rise);
+}
+
+/**
+ * An ETF's unit price in a month, as its purchases pay it that month, four places (`112.4519`): the
+ * price a person would enter by hand that month.
+ */
+export function madeUpUnitPrice(isin: string, month: string): string {
+  const { year, month: monthNumber } = monthParts(month);
+
+  return fourPlaces(unitPriceIn(isin, year, monthNumber));
 }
 
 /** Ten-thousandths as a decimal of four places: 1124519 is `112.4519`. */
@@ -222,6 +258,8 @@ type Draft = Omit<Line, "id" | "counterpartLineId" | "reviewed" | "operation"> &
   counterpartIndex?: number;
   /** A refund names the payment it cancels part of, by its index among the drafts. */
   refundsIndex?: number;
+  /** A second payment of one expense names the first, by its index among the drafts. */
+  alsoPaysIndex?: number;
 };
 
 /**
@@ -384,6 +422,28 @@ export function madeUpMonth(month: string, seed: number = FIXTURE_SEED): MadeUpM
     month < SUBSCRIPTION_RISE ? 899 : 949,
   );
 
+  if (month >= PAID_IN_TWO_FROM) {
+    const onMealCard = spend(
+      "mealcard",
+      day(20),
+      "MEALCARD GREENMARKET RIVERTON",
+      "Greenmarket",
+      "Groceries",
+      MEAL_CARD_DAILY_LIMIT_MINOR,
+    );
+
+    drafts.push({
+      accountId: "current",
+      bookedOn: day(20),
+      amountMinor: -(PAID_IN_TWO_MINOR - MEAL_CARD_DAILY_LIMIT_MINOR),
+      label: "CB GREENMARKET RIVERTON",
+      kind: "expense",
+      merchant: "Greenmarket",
+      category: "Groceries",
+      alsoPaysIndex: onMealCard,
+    });
+  }
+
   const pixelplay = spend("current", anyDay(), "PAYLINK *PIXELPLAY", "Pixelplay", "Leisure", 1499);
   const gymDay = random.between(1, lastDay - 1);
   const gym = spend("current", day(gymDay), "CB RIVERSIDE GYM", "Riverside Gym", "Leisure", 3500);
@@ -427,7 +487,7 @@ export function madeUpMonth(month: string, seed: number = FIXTURE_SEED): MadeUpM
       operation: purchaseOf(
         WORLD_INDEX,
         worldMinor,
-        priceIn(year, monthNumber, 1_124_519, 3700),
+        unitPriceIn(WORLD_INDEX, year, monthNumber),
         99,
       ),
     },
@@ -442,7 +502,7 @@ export function madeUpMonth(month: string, seed: number = FIXTURE_SEED): MadeUpM
       operation: purchaseOf(
         EMERGING_MARKETS,
         EMERGING_MINOR,
-        priceIn(year, monthNumber, 245_310, 1100),
+        unitPriceIn(EMERGING_MARKETS, year, monthNumber),
         0,
       ),
     },
@@ -523,6 +583,7 @@ function assemble(
   }));
 
   const refundsOf = new Map<number, Array<number>>();
+  const otherPaymentsOf = new Map<number, Array<number>>();
 
   for (const [index, draft] of drafts.entries()) {
     if (draft.refundsIndex !== undefined) {
@@ -531,16 +592,34 @@ function assemble(
       refunds.push(index);
       refundsOf.set(draft.refundsIndex, refunds);
     }
+
+    if (draft.alsoPaysIndex !== undefined) {
+      const payments = otherPaymentsOf.get(draft.alsoPaysIndex) ?? [];
+
+      payments.push(index);
+      otherPaymentsOf.set(draft.alsoPaysIndex, payments);
+    }
   }
 
   const expenses: Array<Expense> = [];
 
   for (const { draft, index } of order) {
-    if (draft.kind !== "expense" || draft.merchant === null || draft.category === null) {
+    if (
+      draft.kind !== "expense" ||
+      draft.merchant === null ||
+      draft.category === null ||
+      draft.alsoPaysIndex !== undefined
+    ) {
       continue;
     }
 
     const refunds = refundsOf.get(index) ?? [];
+    const otherPayments = otherPaymentsOf.get(index) ?? [];
+
+    const paidElsewhere = otherPayments.reduce(
+      (sum, paymentIndex) => sum + (drafts[paymentIndex]?.amountMinor ?? 0),
+      0,
+    );
 
     const refunded = refunds.reduce(
       (sum, refundIndex) => sum + (drafts[refundIndex]?.amountMinor ?? 0),
@@ -552,9 +631,9 @@ function assemble(
       bookedOn: draft.bookedOn,
       merchant: draft.merchant,
       category: draft.category,
-      paymentLineIds: [lineId(index)],
+      paymentLineIds: [lineId(index), ...otherPayments.map(lineId)],
       refundLineIds: refunds.map(lineId),
-      netMinor: -draft.amountMinor - refunded,
+      netMinor: -draft.amountMinor - paidElsewhere - refunded,
       subjects: SUBJECTS_OF_MERCHANT.get(draft.merchant) ?? [],
     });
   }

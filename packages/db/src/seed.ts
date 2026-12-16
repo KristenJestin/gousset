@@ -12,7 +12,7 @@ import {
 import type { LineOperation, Statement } from "@gousset/fixture";
 import { Effect } from "effect";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { insertDefaultEntries } from "./entries";
 import { investmentOperation, security } from "./schema/investments";
@@ -20,6 +20,8 @@ import {
   account,
   accountBalance,
   category,
+  entry,
+  entryPart,
   importFile,
   institution,
   statementImport,
@@ -136,6 +138,8 @@ async function writeMadeUpData(
   const otherSides = new Map<string, string>();
   // What the PEA's lines were, as its broker says, by the made-up id.
   const operations = new Map<string, LineOperation>();
+  // The made-up expenses paid by several lines: their lines' made-up ids, the first one's first.
+  const paidInSeveral: Array<ReadonlyArray<string>> = [];
 
   for (const made of madeUpAccounts) {
     const openingBalanceMinor = OPENING_BALANCES.get(made.id) ?? 0;
@@ -161,8 +165,19 @@ async function writeMadeUpData(
   }
 
   for (const month of months) {
+    const made = madeUpMonth(month);
     // Nothing booked after today, as on a statement downloaded today.
-    const lines = madeUpMonth(month).lines.filter((line) => line.bookedOn <= today);
+    const lines = made.lines.filter((line) => line.bookedOn <= today);
+    const booked = new Set(lines.map((line) => line.id));
+
+    for (const expense of made.expenses) {
+      if (
+        expense.paymentLineIds.length > 1 &&
+        expense.paymentLineIds.every((id) => booked.has(id))
+      ) {
+        paidInSeveral.push(expense.paymentLineIds);
+      }
+    }
 
     for (const line of lines) {
       if (line.amountMinor < 0 && line.counterpartLineId !== null) {
@@ -281,8 +296,50 @@ async function writeMadeUpData(
   // After the transfers and the operations: their sides, and the cash of a purchase, a dividend
   // and a fee, get no entry.
   await insertDefaultEntries(transaction, owner, [...lineIds.values()]);
+  await joinPayments(transaction, paidInSeveral, lineIds);
 
   return summary;
+}
+
+/**
+ * Makes each expense paid by several lines one entry, as linking them does (#27): the first line's
+ * entry takes the other lines' payment parts, and their own entries, left with none, go.
+ */
+async function joinPayments(
+  transaction: UserTransaction,
+  paidInSeveral: ReadonlyArray<ReadonlyArray<string>>,
+  lineIds: ReadonlyMap<string, string>,
+): Promise<void> {
+  for (const madeUpIds of paidInSeveral) {
+    const [first, ...others] = madeUpIds.flatMap((id) => lineIds.get(id) ?? []);
+
+    if (first === undefined || others.length === 0) {
+      continue;
+    }
+
+    const kept = only(
+      await transaction
+        .select({ entryId: entryPart.entryId })
+        .from(entryPart)
+        .where(eq(entryPart.lineId, first)),
+    );
+
+    const left = await transaction
+      .select({ entryId: entryPart.entryId })
+      .from(entryPart)
+      .where(inArray(entryPart.lineId, others));
+
+    await transaction
+      .update(entryPart)
+      .set({ entryId: kept.entryId })
+      .where(inArray(entryPart.lineId, others));
+    await transaction.delete(entry).where(
+      inArray(
+        entry.id,
+        left.map((each) => each.entryId),
+      ),
+    );
+  }
 }
 
 /** The securities of the made-up operations, and an operation beside each line of theirs saved. */
