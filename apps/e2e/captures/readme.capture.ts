@@ -214,15 +214,15 @@ test("the README's screenshots", async ({ page, app, user }) => {
 
   // 1. The month: its four totals and its categories against their benchmarks, which take a
   // taller window than the other screens.
-  await page.setViewportSize({ width: 1440, height: 1600 });
+  await page.setViewportSize({ width: 1440, height: 1400 });
   await visit(page, "/");
   await expect(page.locator('[data-slot="month-figure"][data-role="spent"]')).toBeVisible();
   await capture(page, "month");
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 2. The review: the lines to review, the first open with its proposal.
+  // 2. The review: the lines to review, the refund open with its proposal, the payment it cancels.
   await operations(page, "/operations?review=true");
-  await openRow(page, operationRows(page).first());
+  await openRow(page, operationRows(page).filter({ hasText: "SEPA TRF PERKSHUB REFUND" }).first());
   await expect(page.locator('[data-slot="review-proposal"]').first()).toBeVisible();
   await capture(page, "review");
 
@@ -250,7 +250,9 @@ test("the README's screenshots", async ({ page, app, user }) => {
   ).toContainText("2 new");
   await capture(page, "import");
 
-  // 5. The PEA: its value at the prices entered by hand, what was put in, the gain, its positions.
+  // 5. The PEA: its value at the prices entered by hand, what was put in, the gain, its positions,
+  // both in sight.
+  await page.setViewportSize({ width: 1440, height: 1040 });
   await visit(page, "/investments");
   await expect(page.getByRole("table", { name: "Positions of Northbank PEA" })).toBeVisible();
   await capture(page, "investments");
