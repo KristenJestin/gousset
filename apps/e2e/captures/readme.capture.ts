@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,12 +52,6 @@ const PASSWORD = "readme-captures-only";
 const OUT =
   process.env.README_CAPTURES_OUT ??
   fileURLToPath(new URL("../../../docs/images/", import.meta.url));
-
-/** Where the social preview's rendering goes: `brand/png/`, or the folder `run.sh` names. */
-const PREVIEW_OUT =
-  process.env.README_PREVIEW_OUT ?? fileURLToPath(new URL("../../../brand/png/", import.meta.url));
-
-const PREVIEW_SVG = fileURLToPath(new URL("../../../brand/social-preview.svg", import.meta.url));
 
 /** The languages the pictures are drawn in: the user's interface and categories. */
 type Language = "en" | "fr";
@@ -456,21 +450,4 @@ test.describe("in French", () => {
     await screens(page, "fr");
     await agent(page, browser, app.baseURL, mcpClientId, demo, "fr");
   });
-});
-
-test("the social preview", async ({ page }) => {
-  // The drawing alone, at GitHub's size: its text is set in the Geist it embeds.
-  await page.setViewportSize({ width: 1280, height: 640 });
-  await page.setContent(
-    `<html><body style="margin:0">${readFileSync(PREVIEW_SVG, "utf8")}</body></html>`,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  mkdirSync(PREVIEW_OUT, { recursive: true });
-
-  const drawing = page.locator("svg");
-
-  expect(await drawing.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 640 });
-  await drawing.screenshot({ path: join(PREVIEW_OUT, "social-preview.png") });
 });

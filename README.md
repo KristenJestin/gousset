@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="brand/png/social-preview.png" alt="Gousset: where did my money go? The month's four totals, sketched from its home page" width="100%">
+<img src="brand/png/social-preview.png" alt="Gousset: where did my money go? The month's four totals over a balance curve, and the spending by category with its benchmark" width="100%">
 
 [![Latest release](https://img.shields.io/github/v/release/KristenJestin/gousset)](https://github.com/KristenJestin/gousset/releases/latest)
 [![Licence: AGPL-3.0](https://img.shields.io/github/license/KristenJestin/gousset)](LICENSE)
