@@ -11,5 +11,6 @@ The mark: a G drawn in one stroke, its bar replaced by a coin. The wordmark: "Go
 | `png/apple-touch-icon.png` | iOS home screen (180 px) |
 | `marque.svg`, `marque-fond-clair.svg` | the mark alone, on dark and on light |
 | `logo.svg`, `logo-fond-clair.svg` | the mark and the wordmark, transparent background |
+| `social-preview.svg`, `png/social-preview.png` | GitHub's social preview and the README's top (1280 × 640): the logo, one sentence and the month's four totals sketched from the home page; its text is set in Geist, embedded. `tools/readme-captures/run.sh` renders the PNG; the maintainer uploads it in the repository's settings |
 
 Colours (`colors.txt`): violet `#b49af7` on dark, `#6a44c8` on light; cream `#ece5d8`; tile background `#14120f`; ink on light `#1d1a15`.

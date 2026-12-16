@@ -1,25 +1,49 @@
+<p align="center">
+  <img src="brand/png/social-preview.png" alt="Gousset: where did my money go? The month's four totals, sketched from its home page" width="100%">
+</p>
+
 # Gousset
 
 Gousset answers "where did my money go?" from your bank statements, month by month, and follows
 your investments. It is open source (AGPL-3.0) and self-hosted: one installation serves several
 users, and nobody's bank credentials are handed to anyone.
 
+![The month: what came in, what was spent, what was set aside and what is left, and each category against its usual amount](docs/images/month.png)
+
 ## What it does
 
 - **Imports your statements**: you download them from your bank and give them to Gousset (OFX, QFX,
   QIF, CAMT.053, MT940 or CSV). Lines already imported are not imported twice, and an import can
   be undone.
+
+  ![An import's result: the current account's statement, two new lines and the rest already known](docs/images/import.png)
+
 - **A review, month by month**: Gousset proposes a merchant and a category for each line; you
   accept or correct, and every correction can become a rule. Then you read the month: what came
   in, what was spent, what was set aside, what is left.
+
+  ![The review: the lines Gousset was not sure of, one open with its proposal](docs/images/review.png)
+
 - **Merchants, categories and subjects**: who was paid, what kind of expense it was, and what the
-  money was for (a trip, a car), with receipts attached to lines.
+  money was for (a trip, a car), with receipts attached to lines. An expense is not a bank line:
+  groceries paid partly with the meal voucher card and the rest by bank card are one expense.
+
+  ![One expense paid on two accounts: the meal voucher card's part and the bank card's, counted once](docs/images/expense.png)
+
 - **Planned payments**: a salary or a bill known in advance, and what is still to come this month.
 - **Investments**: positions, operations, value at the latest price, what you put in and what it
   earned.
+
+  ![A PEA: its value at the latest prices, what was put in, the gain, and its positions](docs/images/investments.png)
+
 - **Several users** on one installation, each with their own data, in English or in French.
 - **An AI agent can use it too**: Gousset serves [MCP](docs/mcp.md), so Claude Code or another
   client can read, and with your leave change, your own data.
+
+The screenshots show the real app filled with invented data, the demonstration user's
+([Trying Gousset with invented data](docs/install.md#trying-gousset-with-invented-data)).
+`tools/readme-captures/run.sh` makes them again, headless, on a throwaway database: the comment at
+its top says what it needs.
 
 It is for people who host their own tools and want to understand their personal finances,
 opening it about once a month. [`docs/vision.md`](docs/vision.md) says what it is for and the

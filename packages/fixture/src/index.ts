@@ -5,6 +5,7 @@ export {
   madeUpAccounts,
   madeUpMonth,
   madeUpSecurities,
+  madeUpUnitPrice,
   monthParts,
 } from "./ledger/ledger";
 

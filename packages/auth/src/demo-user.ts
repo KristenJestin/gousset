@@ -40,7 +40,9 @@ const fillWithInventedData = (owner: string, today: string) =>
   Effect.gen(function* () {
     // Every user starts with the default categories, in English here: no request, no language.
     yield* copyDefaultCategories(owner, "en");
-    yield* seedMadeUpData(owner, recentMonths(today, DEMO_MONTHS), today);
+    // Classified as the person's review left it: their month has its categories, and the lines
+    // the rules were not sure of wait in the review.
+    yield* seedMadeUpData(owner, recentMonths(today, DEMO_MONTHS), today, { classified: true });
     // What the app does once at boot, so that the merchants are there without a restart.
     yield* recogniseMerchants(owner);
   });

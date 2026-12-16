@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { FIXTURE_SEED, madeUpAccounts, madeUpMonth, madeUpSecurities } from "./ledger";
+import {
+  FIXTURE_SEED,
+  madeUpAccounts,
+  madeUpMonth,
+  madeUpSecurities,
+  madeUpUnitPrice,
+} from "./ledger";
 
 /** What the made-up subscription cost in a month: negative, money out. */
 const subscriptionPrice = (month: string) =>
@@ -189,6 +195,40 @@ describe("madeUpMonth", () => {
         expect(cash, `${month} ${line.label}`).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+
+  test("pays one grocery run on two accounts from November 2026: the meal card's limit, then the bank card", () => {
+    const { lines, expenses } = madeUpMonth("2026-11");
+    const inTwo = expenses.filter((expense) => expense.paymentLineIds.length > 1);
+
+    expect(inTwo).toHaveLength(1);
+
+    const [expense] = inTwo;
+    const payments = lines.filter((line) => expense?.paymentLineIds.includes(line.id));
+
+    expect(expense?.merchant).toBe("Greenmarket");
+    expect(expense?.netMinor).toBe(6840);
+    expect(payments.map((line) => [line.accountId, line.bookedOn, line.amountMinor])).toEqual([
+      ["mealcard", "2026-11-20", -2500],
+      ["current", "2026-11-20", -4340],
+    ]);
+    expect(madeUpMonth("2026-10").expenses.every((each) => each.paymentLineIds.length === 1)).toBe(
+      true,
+    );
+  });
+
+  test("prices each ETF in a month at what its purchases paid that month", () => {
+    for (const month of ["2025-01", "2026-11"]) {
+      for (const line of madeUpMonth(month).lines) {
+        const operation = line.operation;
+
+        if (operation?.kind === "purchase" && operation.isin !== null) {
+          expect(madeUpUnitPrice(operation.isin, month)).toBe(operation.unitPrice);
+        }
+      }
+    }
+
+    expect(() => madeUpUnitPrice("XX0000000000", "2026-11")).toThrow(/XX0000000000/);
   });
 
   test("refuses a month that is not YYYY-MM", () => {
